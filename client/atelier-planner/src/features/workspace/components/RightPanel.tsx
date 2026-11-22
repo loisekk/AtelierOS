@@ -23,6 +23,7 @@ interface RightPanelProps {
   speechMuted: boolean;
   toggleSpeechMuted: () => void;
   tasks: Task[];
+  isConnected?: boolean;
 }
 
 /** Voice Command waveform — bar visualizer fed by useVoice's getAudioData().
@@ -79,7 +80,7 @@ const VoiceWave: FC<{ isListening: boolean; getAudioData: () => Uint8Array | nul
   );
 };
 
-export const RightPanel: FC<RightPanelProps> = ({ mode, viewMode = '3d', placedItems, selectedId, maxCapacity, roomArea, openCost, onStatusChange, onConfigure, onWalkTo, brainResponses, isListening, toggleListening, getAudioData, voiceProcessing, agentSpeaking, speechMuted, toggleSpeechMuted, tasks }) => {
+export const RightPanel: FC<RightPanelProps> = ({ mode, viewMode = '3d', placedItems, selectedId, maxCapacity, roomArea, openCost, onStatusChange, onConfigure, onWalkTo, brainResponses, isListening, toggleListening, getAudioData, voiceProcessing, agentSpeaking, speechMuted, toggleSpeechMuted, tasks, isConnected = false }) => {
   const seats = placedItems.reduce((s, i) => s + i.seats, 0);
   const total = placedItems.reduce((s, i) => s + i.price, 0);
   const pct = maxCapacity > 0 ? Math.min(100, Math.round((seats / maxCapacity) * 100)) : 0;
@@ -87,6 +88,12 @@ export const RightPanel: FC<RightPanelProps> = ({ mode, viewMode = '3d', placedI
   
   const employees = placedItems.filter(i => i.role);
   const selectedEmployee = placedItems.find(i => i.id === selectedId && i.role);
+
+  const workingCount = employees.filter(e => e.status === 'working').length;
+  const idleCount = employees.filter(e => e.status === 'idle').length;
+  const activeTasksCount = tasks.filter(t => t.status === 'running' || t.status === 'queued').length;
+  const errorCount = employees.filter(e => e.status === 'error').length;
+  const systemHealth = isConnected ? Math.max(10, 100 - errorCount * 20) : null;
 
   if (mode === 'main') {
     if (viewMode === '2d') {
@@ -100,31 +107,33 @@ export const RightPanel: FC<RightPanelProps> = ({ mode, viewMode = '3d', placedI
                 <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
                   <i className="fa-solid fa-users text-[10px]"></i> Total Employees
                 </span>
-                <span className="font-mono font-bold text-[12px]" style={{ color: 'var(--charcoal)' }}>{Math.max(employees.length, 7)}</span>
+                <span className="font-mono font-bold text-[12px]" style={{ color: 'var(--charcoal)' }}>{employees.length}</span>
               </div>
               <div className="status-stat-row">
                 <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
                   <span className="w-2 h-2 rounded-full" style={{ background: 'var(--success)' }}></span> Working
                 </span>
-                <span className="font-mono font-bold text-[12px]" style={{ color: 'var(--success)' }}>3</span>
+                <span className="font-mono font-bold text-[12px]" style={{ color: 'var(--success)' }}>{workingCount}</span>
               </div>
               <div className="status-stat-row">
                 <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
                   <span className="w-2 h-2 rounded-full" style={{ background: 'var(--charcoal-3)' }}></span> Idle
                 </span>
-                <span className="font-mono font-bold text-[12px]" style={{ color: 'var(--charcoal)' }}>4</span>
+                <span className="font-mono font-bold text-[12px]" style={{ color: 'var(--charcoal)' }}>{idleCount}</span>
               </div>
               <div className="status-stat-row">
                 <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
                   <span className="w-2 h-2 rounded-full" style={{ background: '#38bdf8' }}></span> Active Tasks
                 </span>
-                <span className="font-mono font-bold text-[12px]" style={{ color: 'var(--charcoal)' }}>5</span>
+                <span className="font-mono font-bold text-[12px]" style={{ color: 'var(--charcoal)' }}>{activeTasksCount}</span>
               </div>
               <div className="status-stat-row">
                 <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
-                  <i className="fa-solid fa-gear text-[10px]" style={{ color: '#fbbf24' }}></i> System Health
+                  <i className="fa-solid fa-gear text-[10px]" style={{ color: isConnected ? '#fbbf24' : 'var(--danger)' }}></i> System Health
                 </span>
-                <span className="font-mono font-bold text-[12px]" style={{ color: 'var(--success)' }}>100%</span>
+                <span className="font-mono font-bold text-[12px]" style={{ color: isConnected ? 'var(--success)' : 'var(--danger)' }}>
+                  {isConnected ? `${systemHealth}%` : 'Offline'}
+                </span>
               </div>
             </div>
           </div>
@@ -235,8 +244,9 @@ export const RightPanel: FC<RightPanelProps> = ({ mode, viewMode = '3d', placedI
           <div className="panel-section-title">Company Status</div>
           <div className="space-y-0.5">
             <div className="stat-row"><span className="stat-label">Total Employees</span><span className="stat-value font-mono">{employees.length}</span></div>
-            <div className="stat-row"><span className="stat-label">Working</span><span className="stat-value font-mono" style={{color: 'var(--success)'}}>{employees.filter(e => e.status === 'working').length}</span></div>
-            <div className="stat-row"><span className="stat-label">Idle</span><span className="stat-value font-mono">{employees.filter(e => e.status === 'idle').length}</span></div>
+            <div className="stat-row"><span className="stat-label">Working</span><span className="stat-value font-mono" style={{color: 'var(--success)'}}>{workingCount}</span></div>
+            <div className="stat-row"><span className="stat-label">Idle</span><span className="stat-value font-mono">{idleCount}</span></div>
+            <div className="stat-row"><span className="stat-label">System Health</span><span className="stat-value font-mono" style={{color: isConnected ? 'var(--success)' : 'var(--danger)'}}>{isConnected ? `${systemHealth}%` : 'Offline'}</span></div>
           </div>
         </div>
 

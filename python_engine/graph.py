@@ -38,14 +38,19 @@ logger = logging.getLogger("atelier.graph")
 redis_client = redis.Redis(host='localhost', port=6379, db=0, decode_responses=True)
 
 # Qdrant: Semantic Memory (Vector embeddings)
-qdrant_client = QdrantClient(host='localhost', port=6333)
 try:
+    qdrant_client = QdrantClient(host='localhost', port=6333, timeout=1.0)
     qdrant_client.get_collection("atelier_memory")
 except Exception:
-    qdrant_client.create_collection(
-        collection_name="atelier_memory",
-        vectors_config=VectorParams(size=4, distance=Distance.COSINE) # Dummy size for MVP
-    )
+    try:
+        qdrant_client = QdrantClient(location=":memory:")
+        qdrant_client.create_collection(
+            collection_name="atelier_memory",
+            vectors_config=VectorParams(size=4, distance=Distance.COSINE) # Dummy size for MVP
+        )
+    except Exception as e:
+        logger.warning(f"Qdrant fallback warning: {e}")
+        qdrant_client = None
 
 # Neo4j: Graph Memory (Entity & Dependency Mapping)
 neo4j_driver = GraphDatabase.driver("bolt://localhost:7687", auth=("neo4j", "password"))

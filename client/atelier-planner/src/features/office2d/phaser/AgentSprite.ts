@@ -4,11 +4,11 @@ import { renderBlobAvatar, renderAura, statusColor } from './blobAvatar';
 import type { Agent2D } from '../types';
 
 /** World-locked display sizes (world units).
- *  Glyph = 1.15 u avatar sheet (clear, crisp pixel art footprint).
- *  Aura = 1.9 u ring sheet (0.85 u ring radius, mirrors seatedAura).
+ *  Glyph = 1.6 u avatar sheet (crisp, highly visible pixel art character).
+ *  Aura = 2.2 u ring sheet (mirrors seatedAura).
  *  Name pill = screen-space with 1/zoom compensation. */
-const GLYPH_WORLD = 1.15;
-const AURA_WORLD = 1.9;
+const GLYPH_WORLD = 1.6;
+const AURA_WORLD = 2.2;
 const TAU = Math.PI * 2;
 
 /**
@@ -81,8 +81,11 @@ export class AgentSprite {
     const texKey = `char_${this.charKey}`;
     if (scene.textures.exists(texKey)) {
       this.isPixelSprite = true;
+      const tex = scene.textures.get(texKey);
+      if (tex) tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
       const sprite = scene.add.sprite(a.x, a.z, texKey, 0).setDepth(5)
-        .setDisplaySize(GLYPH_WORLD, GLYPH_WORLD);
+        .setDisplaySize(GLYPH_WORLD, GLYPH_WORLD)
+        .setOrigin(0.5, 0.65);
       this.glyph = sprite;
       const idleAnim = `${this.charKey}_idle`;
       if (scene.anims.exists(idleAnim)) {
@@ -185,7 +188,7 @@ export class AgentSprite {
     }
 
     this.aura.setPosition(a.x, a.z);
-    this.pill.setPosition(a.x, a.z + 0.52).setScale(1 / zoom);
+    this.pill.setPosition(a.x, a.z + 0.65).setScale(1 / zoom);
     // In handcrafted pixel mode, let the character sprite shine cleanly without text pill clutter
     this.pill.setVisible(this.isPixelSprite ? false : zoom >= 6);
     if ((a.status ?? 'idle') !== this.status) this.retex(a);

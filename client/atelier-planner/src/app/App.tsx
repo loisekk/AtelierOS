@@ -239,6 +239,8 @@ function App() {
   // task runs or a HITL approval pends. (DAG steps live in a ref, not state —
   // tasks/approvalData are the React-visible truth of "the Brain is busy".)
   const brainActive = tasks.some(t => t.status === 'running') || approvalData !== null;
+  const errorCount = employees.filter(e => e.status === 'error').length;
+  const systemHealth = isConnected ? Math.max(10, 100 - errorCount * 20) : null;
 
   const handleView = (v: 'office' | 'ceo' | 'command' | 'knowledge' | 'top' | '2d') => {
     if (v === '2d') {
@@ -440,8 +442,10 @@ function App() {
           <div className="hud hud-tr">
             <div className="flex items-center gap-4 text-[10.5px]">
               <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full" style={{ background: 'var(--success)' }}></span>
-                <span className="font-mono" style={{ color: 'var(--charcoal)' }}>System Health: 100%</span>
+                <span className="w-2 h-2 rounded-full" style={{ background: isConnected ? 'var(--success)' : 'var(--danger)' }}></span>
+                <span className="font-mono" style={{ color: 'var(--charcoal)' }}>
+                  System Health: {isConnected ? `${systemHealth}%` : 'Offline'}
+                </span>
               </div>
               <div className="font-mono" style={{ color: 'var(--charcoal-3)' }}>{employees.length} Agents</div>
             </div>
@@ -523,6 +527,7 @@ function App() {
           speechMuted={speechMuted}
           toggleSpeechMuted={() => setSpeechMuted(m => !m)}
           tasks={tasks}
+          isConnected={isConnected}
         />
       </div>
 

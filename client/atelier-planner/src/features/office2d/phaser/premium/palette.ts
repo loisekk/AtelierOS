@@ -69,10 +69,12 @@ export const P2 = {
 
   // live layers (JS-side — used by OfficeScene)
   label: {
-    bg: 0x2a2826,
-    bgAlpha: 0.88,
-    fg: '#FFFFFF',
-    sub: 'rgba(255, 255, 255, 0.62)',
+    bg: 0xFDFBF7,
+    bgAlpha: 0.94,
+    border: 0xD8C6B0,
+    borderAlpha: 0.85,
+    fg: '#2E2218',
+    sub: '#8C6848',
     accent: 0xb96d3d,
   },
   egress: 0xe2542c,

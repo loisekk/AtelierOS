@@ -116,7 +116,7 @@ export class OfficeScene extends Phaser.Scene {
       });
     }
 
-    // 5. LimeZu Hybrid Furniture Assets
+    // 5. LimeZu Hybrid & Pixel Furniture Assets
     this.load.image('limezu_exec_desk', '/assets/pixel-world/furniture/limezu_executive_mahogany_desk.png');
     this.load.image('limezu_conf_table', '/assets/pixel-world/furniture/limezu_conference_table_long.png');
     this.load.image('limezu_espresso_bar', '/assets/pixel-world/furniture/limezu_espresso_coffee_bar.png');
@@ -125,6 +125,24 @@ export class OfficeScene extends Phaser.Scene {
     this.load.image('limezu_bookshelf_oak', '/assets/pixel-world/furniture/limezu_bookshelf_oak_tall.png');
     this.load.image('limezu_bookshelf_scrolls', '/assets/pixel-world/furniture/limezu_bookshelf_scrolls.png');
     this.load.image('limezu_monstera_plant', '/assets/pixel-world/furniture/limezu_potted_monstera_plant.png');
+
+    // Supplemental office furniture & environment
+    this.load.image('reception_counter', '/assets/pixel-world/furniture/reception_counter.png');
+    this.load.image('desk_circular_pod', '/assets/pixel-world/furniture/desk_circular_pod.png');
+    this.load.image('desk_curved_command', '/assets/pixel-world/furniture/desk_curved_command.png');
+    this.load.image('desk_team', '/assets/pixel-world/furniture/desk_team.png');
+    this.load.image('desk_executive', '/assets/pixel-world/furniture/desk_executive.png');
+    this.load.image('table_conference', '/assets/pixel-world/furniture/table_conference.png');
+    this.load.image('sofa_couch_blue', '/assets/pixel-world/furniture/sofa_couch_blue.png');
+    this.load.image('arcade_cabinet', '/assets/pixel-world/furniture/arcade_cabinet.png');
+    this.load.image('plant_ficus_pot', '/assets/pixel-world/furniture/plant_ficus_pot.png');
+    this.load.image('cat_sleeping', '/assets/pixel-world/furniture/cat_sleeping.png');
+    this.load.image('bookshelf_tall', '/assets/pixel-world/furniture/bookshelf_tall.png');
+    this.load.image('computer_dual_monitor', '/assets/pixel-world/furniture/computer_dual_monitor.png');
+    this.load.image('chair_office_up', '/assets/pixel-world/furniture/chair_office_up.png');
+    this.load.image('chair_office_down', '/assets/pixel-world/furniture/chair_office_down.png');
+    this.load.image('chair_office_left', '/assets/pixel-world/furniture/chair_office_left.png');
+    this.load.image('chair_office_right', '/assets/pixel-world/furniture/chair_office_right.png');
   }
 
   create(): void {
@@ -137,40 +155,118 @@ export class OfficeScene extends Phaser.Scene {
 
     // Handcrafted LimeZu Hybrid Furniture Layer
     this.hybridFurnitureLayer = this.add.container(0, 0).setDepth(3);
-    const addFurn = (key: string, x: number, z: number, w: number, h: number) => {
+    const addFurn = (key: string, x: number, z: number, w: number, h: number, alpha = 1) => {
       if (this.textures.exists(key)) {
-        const img = this.add.image(x, z, key).setDisplaySize(w, h);
+        const tex = this.textures.get(key);
+        if (tex) tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
+        const img = this.add.image(x, z, key).setDisplaySize(w, h).setAlpha(alpha);
         this.hybridFurnitureLayer?.add(img);
       }
     };
 
-    // Home Workspace (CEO Studio)
-    addFurn('limezu_exec_desk', -14.0, 11.8, 3.0, 1.8);
+    // 1. Home Workspace (CEO Private Studio) — [-22.5, -10] X, [8, 16.5] Z
+    addFurn('limezu_exec_desk', -14.0, 11.8, 3.2, 1.8);
+    addFurn('limezu_cyber_monitor', -14.0, 11.2, 1.5, 1.1);
+    addFurn('chair_office_up', -14.0, 12.8, 0.9, 0.9);
     addFurn('limezu_bookshelf_oak', -16.8, 15.2, 1.8, 2.4);
-    addFurn('limezu_monstera_plant', -14.5, 7.8, 1.2, 1.6);
+    addFurn('limezu_bookshelf_scrolls', -12.0, 15.2, 1.8, 2.4);
+    addFurn('limezu_monstera_plant', -21.0, 14.8, 1.2, 1.6);
+    addFurn('plant_ficus_pot', -10.8, 9.0, 1.1, 1.4);
 
-    // Knowledge Hub (Library)
+    // 2. CEO Brain Chamber — [-22.5, -10] X, [-7.5, 7.5] Z (Rotunda Dais at [-11.1, -0.3])
+    addFurn('limezu_server_rack', -21.2, 3.0, 1.8, 2.4);
+    addFurn('limezu_server_rack', -21.2, -3.0, 1.8, 2.4);
+    addFurn('limezu_cyber_monitor', -18.5, 5.2, 1.6, 1.2);
+    addFurn('limezu_cyber_monitor', -18.5, -5.2, 1.6, 1.2);
+    addFurn('plant_ficus_pot', -21.0, 6.2, 1.1, 1.4);
+    addFurn('plant_ficus_pot', -21.0, -6.2, 1.1, 1.4);
+
+    // 3. Workspace Showcase — [-22.5, -10] X, [-16.5, -8] Z
+    addFurn('desk_circular_pod', -16.0, -12.2, 3.4, 3.4);
+    addFurn('limezu_cyber_monitor', -16.0, -12.6, 1.5, 1.1);
+    addFurn('sofa_couch_blue', -16.0, -15.4, 2.8, 1.6);
+    addFurn('arcade_cabinet', -21.0, -9.5, 1.3, 1.8);
+    addFurn('bookshelf_tall', -21.0, -14.8, 1.8, 2.4);
+    addFurn('plant_ficus_pot', -11.2, -9.5, 1.1, 1.4);
+
+    // 4. Agent Space (Engineering Team Pod) — [-10, 1] X, [8, 16.5] Z
+    addFurn('desk_team', -4.5, 12.8, 4.4, 2.2);
+    addFurn('limezu_cyber_monitor', -5.6, 12.2, 1.4, 1.1);
+    addFurn('limezu_cyber_monitor', -3.4, 12.2, 1.4, 1.1);
+    addFurn('chair_office_up', -5.6, 13.9, 0.9, 0.9);
+    addFurn('chair_office_up', -3.4, 13.9, 0.9, 0.9);
+    addFurn('limezu_bookshelf_oak', -8.2, 15.2, 1.8, 2.4);
+    addFurn('limezu_server_rack', -8.2, 9.6, 1.8, 2.4);
+    addFurn('limezu_monstera_plant', -0.8, 9.6, 1.2, 1.6);
+
+    // 5. Command Hub (Operations & Telemetry) — [-10, 1] X, [-7.5, 7.5] Z
+    addFurn('desk_curved_command', -4.5, 2.5, 3.8, 2.0);
+    addFurn('limezu_cyber_monitor', -4.5, 2.0, 1.8, 1.3);
+    addFurn('chair_office_up', -4.5, 3.4, 0.9, 0.9);
+    addFurn('limezu_server_rack', -8.2, 4.8, 1.8, 2.4);
+    addFurn('limezu_server_rack', -8.2, -4.8, 1.8, 2.4);
+    addFurn('plant_ficus_pot', -0.8, 5.5, 1.1, 1.4);
+    addFurn('plant_ficus_pot', -8.2, 0.0, 1.1, 1.4);
+
+    // 6. Office Floor (QA & Testing Workstations) — [-10, 1] X, [-16.5, -8] Z
+    addFurn('desk_executive', -4.5, -12.5, 3.2, 1.8);
+    addFurn('computer_dual_monitor', -4.5, -12.8, 1.5, 1.1);
+    addFurn('chair_office_up', -4.5, -11.5, 0.9, 0.9);
+    addFurn('bookshelf_tall', -8.2, -15.2, 1.8, 2.4);
+    addFurn('sofa_couch_blue', -0.8, -12.5, 1.6, 2.6);
+    addFurn('limezu_monstera_plant', -8.2, -9.6, 1.2, 1.6);
+
+    // 7. Knowledge Hub (Library & Research) — [1, 22.5] X, [8, 16.5] Z
     addFurn('limezu_bookshelf_scrolls', 4.5, 15.2, 1.8, 2.4);
-    addFurn('limezu_bookshelf_oak', 6.5, 15.2, 1.8, 2.4);
+    addFurn('limezu_bookshelf_scrolls', 9.5, 15.2, 1.8, 2.4);
+    addFurn('limezu_bookshelf_oak', 14.5, 15.2, 1.8, 2.4);
+    addFurn('limezu_bookshelf_oak', 19.5, 15.2, 1.8, 2.4);
+    addFurn('table_conference', 11.5, 11.8, 4.2, 2.0);
+    addFurn('limezu_cyber_monitor', 11.5, 11.2, 1.6, 1.2);
+    addFurn('chair_office_up', 10.2, 12.8, 0.9, 0.9);
+    addFurn('chair_office_up', 12.8, 12.8, 0.9, 0.9);
+    addFurn('sofa_couch_blue', 18.5, 10.0, 2.6, 1.6);
     addFurn('limezu_monstera_plant', 2.5, 14.8, 1.2, 1.6);
+    addFurn('limezu_monstera_plant', 21.2, 14.8, 1.2, 1.6);
 
-    // Command Hub
-    addFurn('limezu_server_rack', -2.0, 3.5, 2.0, 2.4);
-    addFurn('limezu_cyber_monitor', -0.05, 2.5, 1.8, 1.4);
+    // 8. Meeting Room (Boardroom & Standup) — [1, 15] X, [-7.5, 7.5] Z
+    addFurn('limezu_conf_table', 6.0, 0.0, 4.8, 2.2);
+    addFurn('chair_office_down', 4.5, -1.5, 0.8, 0.8);
+    addFurn('chair_office_down', 6.0, -1.5, 0.8, 0.8);
+    addFurn('chair_office_down', 7.5, -1.5, 0.8, 0.8);
+    addFurn('chair_office_up', 4.5, 1.5, 0.8, 0.8);
+    addFurn('chair_office_up', 6.0, 1.5, 0.8, 0.8);
+    addFurn('chair_office_up', 7.5, 1.5, 0.8, 0.8);
+    addFurn('limezu_cyber_monitor', 9.5, 0.0, 1.8, 1.4);
+    addFurn('plant_ficus_pot', 2.5, 5.5, 1.1, 1.4);
+    addFurn('plant_ficus_pot', 2.5, -5.5, 1.1, 1.4);
+    addFurn('plant_ficus_pot', 13.5, 5.5, 1.1, 1.4);
+    addFurn('plant_ficus_pot', 13.5, -5.5, 1.1, 1.4);
 
-    // AI Club Lounge
-    addFurn('limezu_espresso_bar', 8.8, -8.5, 2.8, 2.0);
+    // 9. Reception (Main Gate Entrance & Receptionist) — [15, 22.5] X, [-7.5, 7.5] Z
+    addFurn('reception_counter', 17.2, -1.0, 2.4, 3.6);
+    addFurn('computer_dual_monitor', 17.2, -1.0, 1.3, 0.9);
+    addFurn('chair_office_right', 16.0, -1.0, 0.8, 0.8);
+    addFurn('sofa_couch_blue', 20.5, 4.5, 2.8, 1.6);
+    addFurn('plant_ficus_pot', 21.2, -5.5, 1.2, 1.5);
+    addFurn('limezu_monstera_plant', 16.2, 5.8, 1.2, 1.6);
 
-    // Meeting Room
-    addFurn('limezu_conf_table', 6.0, 0.0, 4.2, 2.0);
+    // 10. AI Club Lounge & Espresso Bar — [1, 22.5] X, [-16.5, -8] Z
+    addFurn('limezu_espresso_bar', 8.8, -10.5, 3.2, 2.2);
+    addFurn('sofa_couch_blue', 15.5, -12.5, 2.6, 1.6);
+    addFurn('sofa_couch_blue', 19.0, -12.5, 2.6, 1.6);
+    addFurn('arcade_cabinet', 21.2, -14.8, 1.4, 1.8);
+    addFurn('cat_sleeping', 13.5, -13.5, 1.2, 1.0);
+    addFurn('plant_ficus_pot', 2.5, -14.8, 1.1, 1.4);
+    addFurn('plant_ficus_pot', 21.2, -9.5, 1.1, 1.4);
 
     this.hybridFurnitureLayer.setVisible(true);
 
     if (this.textures.exists('ai_club_neon')) {
-      this.neonClubSign = this.add.image(11.75, -12.25, 'ai_club_neon')
+      this.neonClubSign = this.add.image(8.8, -8.6, 'ai_club_neon')
         .setDepth(4)
-        .setDisplaySize(1.6, 1.6)
-        .setAlpha(0.9);
+        .setDisplaySize(1.8, 1.8)
+        .setAlpha(0.95);
     }
 
     this.created = true;
@@ -308,12 +404,18 @@ export class OfficeScene extends Phaser.Scene {
     this.labelLayer = this.add.container(0, 0).setDepth(8);
     const mk = (name: string, cx: number, cz: number, room: RoomZone | null): void => {
       const bg = this.add.graphics();
-      const nameT = this.add.text(0, -5, name, {
-        fontFamily: 'Archivo, sans-serif', fontSize: '11px', fontStyle: 'bold',
-        color: P2.label.fg, resolution: 2,
+      const nameT = this.add.text(0, -6, name.toUpperCase(), {
+        fontFamily: 'Archivo, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        fontSize: '11px',
+        fontStyle: 'bold',
+        color: P2.label.fg,
+        resolution: 2,
       }).setOrigin(0.5, 1);
-      const subT = this.add.text(0, -2, '', {
-        fontFamily: 'Archivo, sans-serif', fontSize: '8px', color: P2.label.sub,
+      const subT = this.add.text(0, -3, '', {
+        fontFamily: 'Archivo, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        fontSize: '8px',
+        fontStyle: 'bold',
+        color: P2.label.sub,
         resolution: 2,
       }).setOrigin(0.5, 0);
       const pill = this.add.container(cx, cz, [bg, nameT, subT]);
@@ -323,9 +425,12 @@ export class OfficeScene extends Phaser.Scene {
 
     for (const z of ROOM_ZONES) {
       if (z.id === 'brain_chamber') continue;
-      mk(z.label, (z.minX + z.maxX) / 2, (z.minZ + z.maxZ) / 2, z);
+      // Position label along top/north edge of each room so it never collides with center furniture or seated agents
+      const cx = (z.minX + z.maxX) / 2;
+      const cz = z.minZ + 1.6;
+      mk(z.label, cx, cz, z);
     }
-    mk('CEO Brain Core', BRAIN_ANCHOR.x, BRAIN_ANCHOR.z, null);
+    mk('CEO BRAIN CORE', BRAIN_ANCHOR.x, -5.8, null);
     this.labelLayer.setVisible(this.state.labelsVisible);
     this.syncLabels(true);
   }
@@ -345,13 +450,18 @@ export class OfficeScene extends Phaser.Scene {
       }
       if (force || p.sub.text !== sub) {
         p.sub.setText(sub);
-        const w = Math.max(p.name.width, p.sub.width) + 14;
-        const h = p.name.height + p.sub.height + 6;
+        const w = Math.max(p.name.width, p.sub.width) + 18;
+        const h = p.name.height + p.sub.height + 7;
         p.bg.clear();
+        // Warm ivory parchment badge
         p.bg.fillStyle(P2.label.bg, P2.label.bgAlpha);
         p.bg.fillRoundedRect(-w / 2, -h / 2 - 3, w, h + 6, 4);
+        // Subtle architectural border
+        p.bg.lineStyle(1, P2.label.border, P2.label.borderAlpha);
+        p.bg.strokeRoundedRect(-w / 2, -h / 2 - 3, w, h + 6, 4);
+        // Terracotta accent indicator on left edge
         p.bg.fillStyle(P2.label.accent, 1);
-        p.bg.fillRoundedRect(-w / 2 + 5, -h / 2 - 1, 2, h + 2, 1);
+        p.bg.fillRoundedRect(-w / 2 + 4, -h / 2 - 1, 2.5, h + 2, 1);
       }
     }
   }
@@ -585,9 +695,10 @@ export class OfficeScene extends Phaser.Scene {
       const la = Phaser.Math.Clamp((zoom - 3.2) / 1.8, 0, 1);
       this.labelLayer.setVisible(this.state.labelsVisible && la > 0.02);
       this.labelLayer.setAlpha(la);
+      const scale = 1 / zoom;
       for (const child of this.labelLayer.list) {
         if (child instanceof Phaser.GameObjects.Container) {
-          child.setScale((1 / zoom) * 0.38);
+          child.setScale(scale);
         }
       }
     }
