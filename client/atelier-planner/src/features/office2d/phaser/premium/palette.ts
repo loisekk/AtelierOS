@@ -25,51 +25,51 @@ export const P2 = {
     curbShadow: '#1A1816',
     stairTop: '#D8C9B0',
     stairSide: '#A6957C',
-    stairBorder: '#4A3B2C',
+    stairBorder: '#9f8164ff',
     treeDark: '#1E3E1A',
     treeMid: '#306424',
     treeLight: '#52963A',
     treeHighlight: '#74BC4E',
     treeBorder: '#12260F',
-    trunk: '#503826',
-    trunkShadow: '#322318',
+    trunk: '#a97f5eff',
+    trunkShadow: '#b79176ff',
   },
 
   // Foundation & Corridor Floors
-  floorBase: '#42352B',
-  corridor: '#78685A',
-  corridorJoint: '#5E5146',
+  floorBase: '#7A5B42',
+  corridor: '#B88A68',
+  corridorJoint: '#8A6448',
   aoTop: 'rgba(24, 18, 12, 0.35)', // Inset ambient shadow where floor meets walls
 
   // Reference A Authentic Room Floor Tones
   rooms: {
-    home_workspace: '#966D47', // Warm honey oak planks
-    brain_chamber:  '#281738', // Deep high-tech violet dais
-    showcase:        '#926943', // Warm parquet oak
-    agent_space:     '#9E754E', // Studio warm planking
-    command_hub:     '#665B54', // Slate command tiles
-    office_floor:    '#966D47', // Office parquet
-    knowledge_hub:   '#865E3A', // Rich library dark oak
-    meeting_room:    '#7E5634', // Boardroom executive parquet
-    ai_club:         '#604642', // Cozy lounge dark wood
-    reception:       '#9E846A', // Sandstone foyer tile
+    home_workspace: '#C8946E', // Warm golden honey oak planks
+    brain_chamber: '#2E1C44', // Deep high-tech indigo-violet dais
+    showcase: '#C8946E', // Warm parquet oak
+    agent_space: '#C8946E', // Studio warm planking
+    command_hub: '#C08868', // Slate command tiles
+    office_floor: '#C8946E', // Office parquet
+    knowledge_hub: '#C09068', // Rich library warm oak
+    meeting_room: '#C08860', // Boardroom executive honey parquet
+    ai_club: '#eba67fff', // Cozy wine/burgundy lounge carpet
+    reception: '#DECBB1', // Sandstone foyer tile
   } as Record<string, string>,
 
   // Per-room floor material patterns
   materials: {
-    wood: 'rgba(54, 34, 18, 0.38)',
-    woodEdge: 'rgba(54, 34, 18, 0.52)',
-    carpet: 'rgba(40, 24, 20, 0.32)',
-    tile: 'rgba(48, 38, 30, 0.42)',
+    wood: 'rgba(54, 34, 18, 0.28)',
+    woodEdge: 'rgba(54, 34, 18, 0.40)',
+    carpet: 'rgba(40, 24, 20, 0.28)',
+    tile: 'rgba(78, 58, 44, 0.35)',
   },
 
   // Two-face extruded walls (sunlight from NW)
   walls: {
-    top: '#B8A38B',
-    side: '#6B5746',
-    line: '#33261D',
+    top: '#DECBB1',
+    side: '#6B4D36',
+    line: '#2A1D15',
     shadow: 'rgba(16, 12, 8, 0.55)',
-    pillarTop: '#C8B49C',
+    pillarTop: '#E5D6C0',
   },
 
   // Furniture symbol tokens (if needed for fallback)

@@ -71,3 +71,6 @@ client/atelier-planner/.floorplan-*
 client/atelier-planner/.glbmeta.json
 **/.glbmeta.json
 client/atelier-planner/.floorplan-probe.log
+
+# External Research Repositories
+research/munder-difflin/

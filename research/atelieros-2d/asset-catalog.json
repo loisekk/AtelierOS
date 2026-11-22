@@ -1,9 +1,9 @@
 {
   "metadata": {
-    "title": "AtelierOS 2D Asset Catalog",
-    "version": "2.0.0",
+    "title": "AtelierOS 2D Asset Catalog (Phase 2 Expanded)",
+    "version": "2.1.0",
     "reference_source": "AtelierOS Pixel 2d.png",
-    "asset_count": 31,
+    "asset_count": 29,
     "standards": "16x16 / 32x32 Grid Alignment, Nearest-Neighbor Filtering, Alpha Transparency"
   },
   "categories": [
@@ -11,12 +11,13 @@
     "exterior",
     "furniture",
     "fx",
-    "characters"
+    "characters",
+    "decor"
   ],
   "assets": [
     {
-      "id": "arch_stone_perimeter_wall",
-      "name": "Perimeter Stone Wall & Bevels",
+      "id": "arch_perimeter_walls",
+      "name": "Perimeter Stone Walls with 45\u00b0 Chamfers",
       "category": "architecture",
       "subcategory": "walls",
       "source": "Modern Interiors (LimeZu) / AtelierOS Pixel Reference",
@@ -37,10 +38,10 @@
       "target_rooms": [
         "all"
       ],
-      "description": "Outer perimeter walls of the office featuring warm limestone masonry, decorative buttresses, and 45-degree beveled southern corners."
+      "description": "Outer perimeter walls featuring warm sandstone coping (#DECBB1), 2.5D shaded elevation (#6B4D36), and symmetrical 45\u00b0 beveled southern corners."
     },
     {
-      "id": "arch_rotunda_circular_chamber",
+      "id": "arch_rotunda_chamber",
       "name": "Circular CEO Brain Rotunda",
       "category": "architecture",
       "subcategory": "rotunda",
@@ -48,8 +49,8 @@
       "license": "MIT / AtelierOS Native IP",
       "file_path": "/assets/pixel-world/rooms/brain_chamber.png",
       "dimensions": {
-        "width": 176,
-        "height": 176
+        "width": 230,
+        "height": 172
       },
       "world_size": {
         "width": 12.56,
@@ -62,15 +63,15 @@
       "target_rooms": [
         "brain_chamber"
       ],
-      "description": "Cylindrical rotunda with radial stone dais, concentric energy rings, and open archway facing south."
+      "description": "Cylindrical stone rotunda with radial dais, concentric purple energy rings, and open south portal."
     },
     {
-      "id": "arch_entrance_grand_stairs",
-      "name": "Grand Entrance Stairs & Balustrade",
+      "id": "arch_grand_stairs",
+      "name": "Grand Entrance Tiered Limestone Stairs",
       "category": "exterior",
       "subcategory": "stairs",
-      "source": "AtelierOS Pixel Reference / LimeZu",
-      "license": "LimeZu Complete Version License / MIT",
+      "source": "AtelierOS Pixel Reference",
+      "license": "MIT / CC0",
       "file_path": "/assets/pixel-world/architecture/grand_stairs.png",
       "dimensions": {
         "width": 152,
@@ -88,57 +89,7 @@
         "reception",
         "exterior"
       ],
-      "description": "Symmetrical tiered limestone grand entrance stairs leading from reception gate south to the garden courtyard."
-    },
-    {
-      "id": "ext_cobblestone_pavement",
-      "name": "Exterior Cobblestone Apron",
-      "category": "exterior",
-      "subcategory": "floors",
-      "source": "Modern Interiors (LimeZu)",
-      "license": "LimeZu Complete Version License",
-      "file_path": "/assets/pixel-world/tilesets/floor_tileset.png",
-      "dimensions": {
-        "width": 256,
-        "height": 256
-      },
-      "world_size": {
-        "width": 54.0,
-        "height": 48.0
-      },
-      "anchor": [
-        0.5,
-        0.5
-      ],
-      "target_rooms": [
-        "exterior"
-      ],
-      "description": "Warm slate cobblestone pavement surrounding the building footprint."
-    },
-    {
-      "id": "ext_perimeter_trees",
-      "name": "Perimeter Lush Canopy Trees",
-      "category": "exterior",
-      "subcategory": "foliage",
-      "source": "Modern Interiors (LimeZu) / AtelierOS Nature Pack",
-      "license": "LimeZu Complete Version License",
-      "file_path": "/assets/pixel-world/furniture/plant_ficus_pot.png",
-      "dimensions": {
-        "width": 64,
-        "height": 64
-      },
-      "world_size": {
-        "width": 4.5,
-        "height": 4.5
-      },
-      "anchor": [
-        0.5,
-        0.5
-      ],
-      "target_rooms": [
-        "exterior"
-      ],
-      "description": "Dense lush green deciduous trees providing natural perimeter borders."
+      "description": "Symmetrical 5-tier limestone entrance stairs flanked by stone balustrades and ornamental urn planters."
     },
     {
       "id": "furn_exec_desk_mahogany",
@@ -163,86 +114,11 @@
       "target_rooms": [
         "home_workspace"
       ],
-      "description": "Handcrafted executive wood desk with brass hardware, dual desktop space, and cable grommets."
-    },
-    {
-      "id": "furn_conf_table_long",
-      "name": "Boardroom Long Conference Table",
-      "category": "furniture",
-      "subcategory": "tables",
-      "source": "LimeZu Modern Interiors RPG Pack",
-      "license": "LimeZu Complete Version License",
-      "file_path": "/assets/pixel-world/furniture/limezu_conference_table_long.png",
-      "dimensions": {
-        "width": 64,
-        "height": 32
-      },
-      "world_size": {
-        "width": 4.8,
-        "height": 2.2
-      },
-      "anchor": [
-        0.5,
-        0.5
-      ],
-      "target_rooms": [
-        "meeting_room"
-      ],
-      "description": "Walnut executive conference table seating 6 to 8 agents for standups and strategy meetings."
-    },
-    {
-      "id": "furn_curved_command_desk",
-      "name": "Command Hub Panoramic Curved Console",
-      "category": "furniture",
-      "subcategory": "desks",
-      "source": "AtelierOS Hybrid Asset Collection",
-      "license": "MIT / CC0",
-      "file_path": "/assets/pixel-world/furniture/desk_curved_command.png",
-      "dimensions": {
-        "width": 64,
-        "height": 32
-      },
-      "world_size": {
-        "width": 4.2,
-        "height": 2.2
-      },
-      "anchor": [
-        0.5,
-        0.5
-      ],
-      "target_rooms": [
-        "command_hub"
-      ],
-      "description": "Semi-circular command console wrapping around the operator with integrated displays."
-    },
-    {
-      "id": "furn_reception_counter_arc",
-      "name": "Reception Arc Desk Counter",
-      "category": "furniture",
-      "subcategory": "desks",
-      "source": "AtelierOS Hybrid Asset Collection",
-      "license": "MIT / CC0",
-      "file_path": "/assets/pixel-world/furniture/reception_counter.png",
-      "dimensions": {
-        "width": 64,
-        "height": 32
-      },
-      "world_size": {
-        "width": 4.5,
-        "height": 2.4
-      },
-      "anchor": [
-        0.5,
-        0.5
-      ],
-      "target_rooms": [
-        "reception"
-      ],
-      "description": "Semicircular reception greeting counter welcoming visitors entering through the south portal."
+      "description": "Executive wood desk with brass hardware, dual desktop space, and monitor mounts."
     },
     {
       "id": "furn_team_desk_pod",
-      "name": "Team Workstation Pod Desk",
+      "name": "Team Workstation Desk Pod",
       "category": "furniture",
       "subcategory": "desks",
       "source": "AtelierOS Hybrid Asset Collection",
@@ -253,22 +129,22 @@
         "height": 32
       },
       "world_size": {
-        "width": 3.6,
-        "height": 2.2
+        "width": 3.4,
+        "height": 2.0
       },
       "anchor": [
         0.5,
         0.5
       ],
       "target_rooms": [
-        "agent_space",
-        "office_floor"
+        "office_floor",
+        "showcase"
       ],
-      "description": "Collaborative modular workstation desk for multi-agent engineering and operations."
+      "description": "Individual/team workstation desk with monitor, keyboard, and cable management."
     },
     {
       "id": "furn_circular_pod_desk",
-      "name": "Circular Pod Collaboration Desk",
+      "name": "Circular Collaboration Pod Desk",
       "category": "furniture",
       "subcategory": "desks",
       "source": "AtelierOS Hybrid Asset Collection",
@@ -290,7 +166,389 @@
         "agent_space",
         "knowledge_hub"
       ],
-      "description": "Round collaboration desk with radial seating for group research and brainstorming."
+      "description": "Round collaboration desk with radial multi-agent seating."
+    },
+    {
+      "id": "furn_curved_command_desk",
+      "name": "Command Hub Panoramic Curved Console",
+      "category": "furniture",
+      "subcategory": "desks",
+      "source": "AtelierOS Hybrid Asset Collection",
+      "license": "MIT / CC0",
+      "file_path": "/assets/pixel-world/furniture/desk_curved_command.png",
+      "dimensions": {
+        "width": 64,
+        "height": 32
+      },
+      "world_size": {
+        "width": 4.5,
+        "height": 2.4
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "target_rooms": [
+        "command_hub"
+      ],
+      "description": "Semi-circular command console wrapping around operator with integrated telemetry readouts."
+    },
+    {
+      "id": "furn_reception_counter_arc",
+      "name": "Reception Curved Greeting Counter",
+      "category": "furniture",
+      "subcategory": "desks",
+      "source": "AtelierOS Hybrid Asset Collection",
+      "license": "MIT / CC0",
+      "file_path": "/assets/pixel-world/furniture/reception_counter.png",
+      "dimensions": {
+        "width": 64,
+        "height": 32
+      },
+      "world_size": {
+        "width": 4.5,
+        "height": 2.4
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "target_rooms": [
+        "reception"
+      ],
+      "description": "Semicircular reception greeting counter welcoming visitors entering through south portal."
+    },
+    {
+      "id": "furn_conf_table_long",
+      "name": "Boardroom Conference Table",
+      "category": "furniture",
+      "subcategory": "tables",
+      "source": "LimeZu Modern Interiors RPG Pack",
+      "license": "LimeZu Complete Version License",
+      "file_path": "/assets/pixel-world/furniture/limezu_conference_table_long.png",
+      "dimensions": {
+        "width": 64,
+        "height": 32
+      },
+      "world_size": {
+        "width": 5.0,
+        "height": 2.2
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "target_rooms": [
+        "meeting_room"
+      ],
+      "description": "Executive boardroom conference table seating 6 to 8 agents for standups and strategy meetings."
+    },
+    {
+      "id": "furn_ceo_brain_large",
+      "name": "Prominent Pixel-Art CEO Brain Centerpiece",
+      "category": "fx",
+      "subcategory": "centerpiece",
+      "source": "AtelierOS Pixel Reference Core",
+      "license": "MIT / AtelierOS Native IP",
+      "file_path": "/assets/pixel-world/effects/ceo_brain_large.png",
+      "dimensions": {
+        "width": 114,
+        "height": 90
+      },
+      "world_size": {
+        "width": 4.6,
+        "height": 3.6
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "target_rooms": [
+        "brain_chamber"
+      ],
+      "description": "Massive detailed pixel-art brain with cyan synaptic pulses, magenta convolutions, and radiant psychic energy aura."
+    },
+    {
+      "id": "furn_rotunda_wall_consoles",
+      "name": "Rotunda Curved Wall Telemetry Consoles",
+      "category": "technology",
+      "subcategory": "screens",
+      "source": "AtelierOS Custom Pixel Pack",
+      "license": "MIT / CC0",
+      "file_path": "/assets/pixel-world/furniture/rotunda_wall_consoles.png",
+      "dimensions": {
+        "width": 96,
+        "height": 20
+      },
+      "world_size": {
+        "width": 4.8,
+        "height": 1.2
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "target_rooms": [
+        "brain_chamber"
+      ],
+      "description": "Curved bank of computer monitors mounted along back rotunda wall."
+    },
+    {
+      "id": "furn_strategy_wall_screen",
+      "name": "Meeting Room Strategy Wall Display",
+      "category": "technology",
+      "subcategory": "screens",
+      "source": "AtelierOS Custom Pixel Pack",
+      "license": "MIT / CC0",
+      "file_path": "/assets/pixel-world/furniture/strategy_wall_screen.png",
+      "dimensions": {
+        "width": 48,
+        "height": 32
+      },
+      "world_size": {
+        "width": 3.2,
+        "height": 1.6
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "target_rooms": [
+        "meeting_room"
+      ],
+      "description": "Widescreen strategy dashboard screen showing live performance analytics and project roadmaps."
+    },
+    {
+      "id": "furn_server_rack_dual",
+      "name": "Dual Blade Server Rack",
+      "category": "technology",
+      "subcategory": "servers",
+      "source": "LimeZu Modern Interiors RPG Pack",
+      "license": "LimeZu Complete Version License",
+      "file_path": "/assets/pixel-world/furniture/limezu_server_rack_dual.png",
+      "dimensions": {
+        "width": 32,
+        "height": 48
+      },
+      "world_size": {
+        "width": 2.0,
+        "height": 2.8
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "target_rooms": [
+        "brain_chamber",
+        "agent_space",
+        "command_hub"
+      ],
+      "description": "Server rack with activity LEDs, cable trays, and ventilation grilles."
+    },
+    {
+      "id": "furn_cyber_dual_monitor",
+      "name": "Cyber Dual Monitor Arm",
+      "category": "technology",
+      "subcategory": "screens",
+      "source": "LimeZu Modern Interiors RPG Pack",
+      "license": "LimeZu Complete Version License",
+      "file_path": "/assets/pixel-world/furniture/limezu_cyber_dual_monitor.png",
+      "dimensions": {
+        "width": 32,
+        "height": 24
+      },
+      "world_size": {
+        "width": 1.6,
+        "height": 1.2
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "target_rooms": [
+        "all"
+      ],
+      "description": "Dual display screens mounted on an articulating desk arm."
+    },
+    {
+      "id": "furn_bookshelf_oak_tall",
+      "name": "Tall Oak Archival Bookshelf",
+      "category": "furniture",
+      "subcategory": "storage",
+      "source": "LimeZu Modern Interiors RPG Pack",
+      "license": "LimeZu Complete Version License",
+      "file_path": "/assets/pixel-world/furniture/limezu_bookshelf_oak_tall.png",
+      "dimensions": {
+        "width": 32,
+        "height": 48
+      },
+      "world_size": {
+        "width": 2.0,
+        "height": 2.8
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "target_rooms": [
+        "knowledge_hub",
+        "home_workspace",
+        "office_floor"
+      ],
+      "description": "Classic library tall bookshelf with reference volumes and archives."
+    },
+    {
+      "id": "furn_bookshelf_scrolls",
+      "name": "Historical Scroll & Manuscript Shelf",
+      "category": "furniture",
+      "subcategory": "storage",
+      "source": "LimeZu Modern Interiors RPG Pack",
+      "license": "LimeZu Complete Version License",
+      "file_path": "/assets/pixel-world/furniture/limezu_bookshelf_scrolls.png",
+      "dimensions": {
+        "width": 32,
+        "height": 48
+      },
+      "world_size": {
+        "width": 2.0,
+        "height": 2.8
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "target_rooms": [
+        "knowledge_hub",
+        "home_workspace"
+      ],
+      "description": "Wood shelving unit housing rolled parchment scrolls and documentation."
+    },
+    {
+      "id": "furn_water_cooler",
+      "name": "Office Water Bottle Dispenser",
+      "category": "furniture",
+      "subcategory": "amenities",
+      "source": "LimeZu Modern Interiors RPG Pack",
+      "license": "LimeZu Complete Version License",
+      "file_path": "/assets/pixel-world/furniture/water_cooler.png",
+      "dimensions": {
+        "width": 16,
+        "height": 32
+      },
+      "world_size": {
+        "width": 1.0,
+        "height": 1.8
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "target_rooms": [
+        "office_floor",
+        "ai_club"
+      ],
+      "description": "Pure mineral water dispenser for office hydration breaks."
+    },
+    {
+      "id": "furn_whiteboard_corkboard",
+      "name": "Presentation Whiteboard & Corkboard",
+      "category": "furniture",
+      "subcategory": "office_decor",
+      "source": "LimeZu Modern Interiors RPG Pack",
+      "license": "LimeZu Complete Version License",
+      "file_path": "/assets/pixel-world/furniture/whiteboard_corkboard.png",
+      "dimensions": {
+        "width": 48,
+        "height": 32
+      },
+      "world_size": {
+        "width": 3.0,
+        "height": 1.8
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "target_rooms": [
+        "office_floor",
+        "showcase"
+      ],
+      "description": "Sprint planning board with sticky notes and architecture diagrams."
+    },
+    {
+      "id": "furn_library_globe",
+      "name": "Vintage Library Globe on Stand",
+      "category": "furniture",
+      "subcategory": "decor",
+      "source": "AtelierOS Custom Pixel Pack",
+      "license": "MIT / CC0",
+      "file_path": "/assets/pixel-world/furniture/library_globe_pedestal.png",
+      "dimensions": {
+        "width": 16,
+        "height": 24
+      },
+      "world_size": {
+        "width": 1.0,
+        "height": 1.5
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "target_rooms": [
+        "knowledge_hub"
+      ],
+      "description": "Hand-painted terrestrial world globe mounted on a brass arc and wood pedestal."
+    },
+    {
+      "id": "furn_reception_medallion",
+      "name": "Reception Inlaid Floor Medallion",
+      "category": "decor",
+      "subcategory": "flooring",
+      "source": "AtelierOS Custom Pixel Pack",
+      "license": "MIT / CC0",
+      "file_path": "/assets/pixel-world/furniture/reception_floor_medallion.png",
+      "dimensions": {
+        "width": 48,
+        "height": 48
+      },
+      "world_size": {
+        "width": 3.0,
+        "height": 3.0
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "target_rooms": [
+        "reception"
+      ],
+      "description": "Polished bronze and limestone floor emblem embedded at main entrance."
+    },
+    {
+      "id": "furn_pool_table_billiards",
+      "name": "Regulation Billiards Pool Table",
+      "category": "furniture",
+      "subcategory": "entertainment",
+      "source": "AtelierOS Custom Pixel Pack",
+      "license": "MIT / CC0",
+      "file_path": "/assets/pixel-world/furniture/pool_table_billiards.png",
+      "dimensions": {
+        "width": 64,
+        "height": 32
+      },
+      "world_size": {
+        "width": 4.2,
+        "height": 2.2
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "target_rooms": [
+        "ai_club"
+      ],
+      "description": "Solid oak billiards table with green felt, leather drop pockets, and ball set."
     },
     {
       "id": "furn_espresso_bar",
@@ -315,135 +573,7 @@
       "target_rooms": [
         "ai_club"
       ],
-      "description": "Full-service espresso coffee bar counter complete with dual grinders, mugs, and steam wand."
-    },
-    {
-      "id": "furn_server_rack_dual",
-      "name": "Dual Blade Server Rack",
-      "category": "furniture",
-      "subcategory": "technology",
-      "source": "LimeZu Modern Interiors RPG Pack",
-      "license": "LimeZu Complete Version License",
-      "file_path": "/assets/pixel-world/furniture/limezu_server_rack_dual.png",
-      "dimensions": {
-        "width": 32,
-        "height": 48
-      },
-      "world_size": {
-        "width": 2.0,
-        "height": 2.8
-      },
-      "anchor": [
-        0.5,
-        0.5
-      ],
-      "target_rooms": [
-        "brain_chamber",
-        "agent_space",
-        "command_hub"
-      ],
-      "description": "Heavy-duty server chassis with activity LEDs, cable trays, and ventilation grilles."
-    },
-    {
-      "id": "furn_cyber_dual_monitor",
-      "name": "Cyber Dual Monitor Arm",
-      "category": "furniture",
-      "subcategory": "technology",
-      "source": "LimeZu Modern Interiors RPG Pack",
-      "license": "LimeZu Complete Version License",
-      "file_path": "/assets/pixel-world/furniture/limezu_cyber_dual_monitor.png",
-      "dimensions": {
-        "width": 32,
-        "height": 24
-      },
-      "world_size": {
-        "width": 1.6,
-        "height": 1.2
-      },
-      "anchor": [
-        0.5,
-        0.5
-      ],
-      "target_rooms": [
-        "all"
-      ],
-      "description": "High-resolution dual display screens mounted on an articulating desk mount."
-    },
-    {
-      "id": "furn_bookshelf_oak_tall",
-      "name": "Tall Oak Archival Bookshelf",
-      "category": "furniture",
-      "subcategory": "storage",
-      "source": "LimeZu Modern Interiors RPG Pack",
-      "license": "LimeZu Complete Version License",
-      "file_path": "/assets/pixel-world/furniture/limezu_bookshelf_oak_tall.png",
-      "dimensions": {
-        "width": 32,
-        "height": 48
-      },
-      "world_size": {
-        "width": 2.0,
-        "height": 2.8
-      },
-      "anchor": [
-        0.5,
-        0.5
-      ],
-      "target_rooms": [
-        "knowledge_hub",
-        "home_workspace"
-      ],
-      "description": "Classic library tall bookshelf with hardbound reference volumes and research archives."
-    },
-    {
-      "id": "furn_bookshelf_scrolls",
-      "name": "Historical Scroll & Manuscript Shelf",
-      "category": "furniture",
-      "subcategory": "storage",
-      "source": "LimeZu Modern Interiors RPG Pack",
-      "license": "LimeZu Complete Version License",
-      "file_path": "/assets/pixel-world/furniture/limezu_bookshelf_scrolls.png",
-      "dimensions": {
-        "width": 32,
-        "height": 48
-      },
-      "world_size": {
-        "width": 2.0,
-        "height": 2.8
-      },
-      "anchor": [
-        0.5,
-        0.5
-      ],
-      "target_rooms": [
-        "knowledge_hub"
-      ],
-      "description": "Wood shelving unit housing rolled parchment scrolls and system documentation."
-    },
-    {
-      "id": "furn_monstera_plant",
-      "name": "Potted Monstera Deliciosa",
-      "category": "furniture",
-      "subcategory": "decor",
-      "source": "LimeZu Modern Interiors RPG Pack",
-      "license": "LimeZu Complete Version License",
-      "file_path": "/assets/pixel-world/furniture/limezu_potted_monstera_plant.png",
-      "dimensions": {
-        "width": 24,
-        "height": 32
-      },
-      "world_size": {
-        "width": 1.4,
-        "height": 1.8
-      },
-      "anchor": [
-        0.5,
-        0.5
-      ],
-      "target_rooms": [
-        "all"
-      ],
-      "description": "Broadleaf tropical potted plant providing natural air filtration and visual balance."
+      "description": "Espresso bar counter complete with dual grinders, mugs, and steam wand."
     },
     {
       "id": "furn_sofa_blue",
@@ -468,9 +598,10 @@
       "target_rooms": [
         "ai_club",
         "home_workspace",
-        "showcase"
+        "showcase",
+        "knowledge_hub"
       ],
-      "description": "Upholstered blue fabric lounge sofa for casual agent interactions and breaks."
+      "description": "Upholstered blue fabric lounge sofa for casual agent interactions."
     },
     {
       "id": "furn_arcade_cabinet",
@@ -525,69 +656,69 @@
       "description": "Peacefully curled ginger feline sleeping quietly on the studio rug."
     },
     {
-      "id": "fx_ceo_brain_pulse",
-      "name": "CEO Brain Hologram Pulse",
-      "category": "fx",
-      "subcategory": "hologram",
-      "source": "AtelierOS Custom Shader / Spritesheet",
-      "license": "MIT / AtelierOS Native IP",
-      "file_path": "/assets/pixel-world/effects/ceo_brain_pulse_sheet.png",
+      "id": "furn_monstera_plant",
+      "name": "Potted Monstera Deliciosa",
+      "category": "furniture",
+      "subcategory": "decor",
+      "source": "LimeZu Modern Interiors RPG Pack",
+      "license": "LimeZu Complete Version License",
+      "file_path": "/assets/pixel-world/furniture/limezu_potted_monstera_plant.png",
       "dimensions": {
-        "width": 512,
-        "height": 64
-      },
-      "world_size": {
-        "width": 3.6,
-        "height": 3.6
-      },
-      "anchor": [
-        0.5,
-        0.5
-      ],
-      "target_rooms": [
-        "brain_chamber"
-      ],
-      "description": "8-frame radiant purple neural energy hologram floating over the central dais."
-    },
-    {
-      "id": "fx_ai_club_neon",
-      "name": "AI Club Purple Neon Sign",
-      "category": "fx",
-      "subcategory": "lighting",
-      "source": "AtelierOS Custom Pixel Asset",
-      "license": "MIT / AtelierOS Native IP",
-      "file_path": "/assets/pixel-world/effects/ai_club_neon.png",
-      "dimensions": {
-        "width": 32,
+        "width": 24,
         "height": 32
       },
       "world_size": {
-        "width": 2.2,
-        "height": 2.2
+        "width": 1.4,
+        "height": 1.8
       },
       "anchor": [
         0.5,
         0.5
       ],
       "target_rooms": [
-        "ai_club"
+        "all"
       ],
-      "description": "Pulsing violet neon disc insignia branding the employee social club."
+      "description": "Broadleaf tropical potted plant providing natural air filtration."
     },
     {
-      "id": "fx_monitor_telemetry",
-      "name": "Monitor Telemetry Waveform",
-      "category": "fx",
-      "subcategory": "screen",
-      "source": "AtelierOS Custom Pixel Asset",
-      "license": "MIT / AtelierOS Native IP",
-      "file_path": "/assets/pixel-world/effects/monitor_telemetry_sheet.png",
+      "id": "furn_plant_ficus_pot",
+      "name": "Tall Potted Ficus Tree",
+      "category": "furniture",
+      "subcategory": "decor",
+      "source": "AtelierOS Hybrid Asset Collection",
+      "license": "MIT / CC0",
+      "file_path": "/assets/pixel-world/furniture/plant_ficus_pot.png",
       "dimensions": {
-        "width": 96,
+        "width": 24,
+        "height": 32
+      },
+      "world_size": {
+        "width": 1.2,
+        "height": 1.6
+      },
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "target_rooms": [
+        "all"
+      ],
+      "description": "Tall ornamental ficus tree in terracotta pot."
+    },
+    {
+      "id": "furn_chair_office_up",
+      "name": "Ergonomic Office Chair (Facing North)",
+      "category": "furniture",
+      "subcategory": "seating",
+      "source": "AtelierOS Hybrid Asset Collection",
+      "license": "MIT / CC0",
+      "file_path": "/assets/pixel-world/furniture/chair_office_up.png",
+      "dimensions": {
+        "width": 16,
         "height": 16
       },
       "world_size": {
-        "width": 1.4,
+        "width": 0.9,
         "height": 0.9
       },
       "anchor": [
@@ -595,214 +726,34 @@
         0.5
       ],
       "target_rooms": [
-        "command_hub"
+        "all"
       ],
-      "description": "4-frame cyan oscilloscope telemetry readout animated on active screens."
+      "description": "Black mesh swivel office chair facing north towards desk."
     },
     {
-      "id": "char_ceo",
-      "name": "Chief Executive Officer (CEO)",
-      "category": "characters",
-      "subcategory": "executive",
-      "source": "Munder Difflin Canvas Pipeline / AtelierOS Sprites",
+      "id": "furn_chair_office_down",
+      "name": "Ergonomic Office Chair (Facing South)",
+      "category": "furniture",
+      "subcategory": "seating",
+      "source": "AtelierOS Hybrid Asset Collection",
       "license": "MIT / CC0",
-      "file_path": "/assets/pixel-world/characters/ceo/spritesheet.png",
+      "file_path": "/assets/pixel-world/furniture/chair_office_down.png",
       "dimensions": {
-        "width": 128,
-        "height": 256
+        "width": 16,
+        "height": 16
       },
       "world_size": {
-        "width": 1.4,
-        "height": 1.4
+        "width": 0.9,
+        "height": 0.9
       },
       "anchor": [
         0.5,
-        0.8
+        0.5
       ],
       "target_rooms": [
-        "home_workspace",
-        "brain_chamber"
+        "all"
       ],
-      "description": "Master orchestrator agent wearing dark formal executive attire with holographic headset."
-    },
-    {
-      "id": "char_engineering",
-      "name": "Engineering Lead (Alice)",
-      "category": "characters",
-      "subcategory": "technical",
-      "source": "Munder Difflin Canvas Pipeline / AtelierOS Sprites",
-      "license": "MIT / CC0",
-      "file_path": "/assets/pixel-world/characters/engineering/spritesheet.png",
-      "dimensions": {
-        "width": 128,
-        "height": 256
-      },
-      "world_size": {
-        "width": 1.4,
-        "height": 1.4
-      },
-      "anchor": [
-        0.5,
-        0.8
-      ],
-      "target_rooms": [
-        "agent_space",
-        "office_floor"
-      ],
-      "description": "Senior backend architect with blue engineer uniform and technical toolset."
-    },
-    {
-      "id": "char_research",
-      "name": "Research Scientist (Bob)",
-      "category": "characters",
-      "subcategory": "science",
-      "source": "Munder Difflin Canvas Pipeline / AtelierOS Sprites",
-      "license": "MIT / CC0",
-      "file_path": "/assets/pixel-world/characters/research/spritesheet.png",
-      "dimensions": {
-        "width": 128,
-        "height": 256
-      },
-      "world_size": {
-        "width": 1.4,
-        "height": 1.4
-      },
-      "anchor": [
-        0.5,
-        0.8
-      ],
-      "target_rooms": [
-        "knowledge_hub"
-      ],
-      "description": "AI research specialist in white lab coat with clipboard and neural analytics datapad."
-    },
-    {
-      "id": "char_design",
-      "name": "Design & UX Specialist (Charlie)",
-      "category": "characters",
-      "subcategory": "creative",
-      "source": "Munder Difflin Canvas Pipeline / AtelierOS Sprites",
-      "license": "MIT / CC0",
-      "file_path": "/assets/pixel-world/characters/design/spritesheet.png",
-      "dimensions": {
-        "width": 128,
-        "height": 256
-      },
-      "world_size": {
-        "width": 1.4,
-        "height": 1.4
-      },
-      "anchor": [
-        0.5,
-        0.8
-      ],
-      "target_rooms": [
-        "showcase",
-        "agent_space"
-      ],
-      "description": "Creative director with beret, stylish scarf, and graphic stylus tablet."
-    },
-    {
-      "id": "char_qa",
-      "name": "QA & Security Auditor (Echo)",
-      "category": "characters",
-      "subcategory": "security",
-      "source": "Munder Difflin Canvas Pipeline / AtelierOS Sprites",
-      "license": "MIT / CC0",
-      "file_path": "/assets/pixel-world/characters/qa/spritesheet.png",
-      "dimensions": {
-        "width": 128,
-        "height": 256
-      },
-      "world_size": {
-        "width": 1.4,
-        "height": 1.4
-      },
-      "anchor": [
-        0.5,
-        0.8
-      ],
-      "target_rooms": [
-        "office_floor",
-        "agent_space"
-      ],
-      "description": "Verification engineer in security uniform with magnifying probe."
-    },
-    {
-      "id": "char_operations",
-      "name": "Operations Controller (Nova)",
-      "category": "characters",
-      "subcategory": "ops",
-      "source": "Munder Difflin Canvas Pipeline / AtelierOS Sprites",
-      "license": "MIT / CC0",
-      "file_path": "/assets/pixel-world/characters/operations/spritesheet.png",
-      "dimensions": {
-        "width": 128,
-        "height": 256
-      },
-      "world_size": {
-        "width": 1.4,
-        "height": 1.4
-      },
-      "anchor": [
-        0.5,
-        0.8
-      ],
-      "target_rooms": [
-        "command_hub"
-      ],
-      "description": "Telemetry and system health monitor agent with communications headset."
-    },
-    {
-      "id": "char_marketing",
-      "name": "Marketing & Evangelist (Dave)",
-      "category": "characters",
-      "subcategory": "growth",
-      "source": "Munder Difflin Canvas Pipeline / AtelierOS Sprites",
-      "license": "MIT / CC0",
-      "file_path": "/assets/pixel-world/characters/marketing/spritesheet.png",
-      "dimensions": {
-        "width": 128,
-        "height": 256
-      },
-      "world_size": {
-        "width": 1.4,
-        "height": 1.4
-      },
-      "anchor": [
-        0.5,
-        0.8
-      ],
-      "target_rooms": [
-        "office_floor",
-        "ai_club"
-      ],
-      "description": "Growth and brand evangelist agent in casual blazer with megaphone."
-    },
-    {
-      "id": "char_receptionist",
-      "name": "Receptionist & Concierge (Iris)",
-      "category": "characters",
-      "subcategory": "hospitality",
-      "source": "Munder Difflin Canvas Pipeline / AtelierOS Sprites",
-      "license": "MIT / CC0",
-      "file_path": "/assets/pixel-world/characters/receptionist/spritesheet.png",
-      "dimensions": {
-        "width": 128,
-        "height": 256
-      },
-      "world_size": {
-        "width": 1.4,
-        "height": 1.4
-      },
-      "anchor": [
-        0.5,
-        0.8
-      ],
-      "target_rooms": [
-        "reception"
-      ],
-      "description": "Front desk concierge agent greeting incoming arrivals and routing communications."
+      "description": "Black mesh swivel office chair facing south."
     }
   ]
 }

@@ -125,6 +125,15 @@ export class OfficeScene extends Phaser.Scene {
     this.load.image('limezu_monstera_plant', '/assets/pixel-world/furniture/limezu_potted_monstera_plant.png');
 
     // Supplemental office furniture & environment
+    this.load.image('ceo_brain_large', '/assets/pixel-world/effects/ceo_brain_large.png');
+    this.load.image('rotunda_wall_consoles', '/assets/pixel-world/furniture/rotunda_wall_consoles.png');
+    this.load.image('strategy_wall_screen', '/assets/pixel-world/furniture/strategy_wall_screen.png');
+    this.load.image('pool_table_billiards', '/assets/pixel-world/furniture/pool_table_billiards.png');
+    this.load.image('water_cooler', '/assets/pixel-world/furniture/water_cooler.png');
+    this.load.image('whiteboard_corkboard', '/assets/pixel-world/furniture/whiteboard_corkboard.png');
+    this.load.image('library_globe', '/assets/pixel-world/furniture/library_globe_pedestal.png');
+    this.load.image('reception_medallion', '/assets/pixel-world/furniture/reception_floor_medallion.png');
+
     this.load.image('reception_counter', '/assets/pixel-world/furniture/reception_counter.png');
     this.load.image('desk_circular_pod', '/assets/pixel-world/furniture/desk_circular_pod.png');
     this.load.image('desk_curved_command', '/assets/pixel-world/furniture/desk_curved_command.png');
@@ -310,77 +319,86 @@ export class OfficeScene extends Phaser.Scene {
         { id: 'hw_plant', asset: 'limezu_monstera_plant', name: 'Monstera Pot', x: -21.2, z: -8.2, width: 1.4, height: 1.8 },
 
         // 2. CEO Brain Core
-        { id: 'brain_server_w', asset: 'limezu_server_rack', name: 'Primary Server Rack', x: -4.8, z: -12.86, width: 2.0, height: 2.8 },
-        { id: 'brain_server_e', asset: 'limezu_server_rack', name: 'Secondary Server Rack', x: 4.8, z: -12.86, width: 2.0, height: 2.8 },
-        { id: 'brain_plant_w', asset: 'plant_ficus_pot', name: 'Ficus Pot Left', x: -4.8, z: -8.5, width: 1.2, height: 1.5 },
-        { id: 'brain_plant_e', asset: 'plant_ficus_pot', name: 'Ficus Pot Right', x: 4.8, z: -8.5, width: 1.2, height: 1.5 },
+        { id: 'brain_wall_consoles', asset: 'rotunda_wall_consoles', name: 'Curved Wall Telemetry Displays', x: 0.0, z: -17.2, width: 4.8, height: 1.2 },
+        { id: 'brain_operator_desk', asset: 'desk_curved_command', name: 'Operator Command Console', x: 0.0, z: -8.8, width: 4.2, height: 2.2 },
+        { id: 'brain_operator_chair', asset: 'chair_office_up', name: 'Operator High-Back Chair', x: 0.0, z: -7.8, width: 0.9, height: 0.9 },
+        { id: 'brain_server_w', asset: 'limezu_server_rack', name: 'Primary Server Rack West', x: -4.6, z: -13.0, width: 2.0, height: 2.8 },
+        { id: 'brain_server_e', asset: 'limezu_server_rack', name: 'Primary Server Rack East', x: 4.6, z: -13.0, width: 2.0, height: 2.8 },
+        { id: 'brain_plant_w', asset: 'plant_ficus_pot', name: 'Ficus Pot Left', x: -4.6, z: -8.8, width: 1.2, height: 1.6 },
+        { id: 'brain_plant_e', asset: 'plant_ficus_pot', name: 'Ficus Pot Right', x: 4.6, z: -8.8, width: 1.2, height: 1.6 },
 
         // 3. Workspace Showcase
-        { id: 'sc_table_main', asset: 'table_conference', name: 'Project Showcase Table', x: 15.55, z: -13.2, width: 4.2, height: 2.0 },
-        { id: 'sc_monitor_main', asset: 'limezu_cyber_monitor', name: 'Showcase Monitor', x: 15.55, z: -14.0, width: 1.6, height: 1.2 },
-        { id: 'sc_arcade', asset: 'arcade_cabinet', name: 'Arcade Cabinet', x: 21.2, z: -17.5, width: 1.4, height: 1.8 },
-        { id: 'sc_couch', asset: 'sofa_couch_blue', name: 'Observer Couch', x: 15.55, z: -8.2, width: 2.8, height: 1.6 },
+        { id: 'sc_table_main', asset: 'limezu_conf_table', name: 'Project Showcase Table', x: 15.55, z: -13.8, width: 4.8, height: 2.2 },
+        { id: 'sc_monitor_main', asset: 'limezu_cyber_monitor', name: 'Showcase Monitor', x: 15.55, z: -14.8, width: 1.6, height: 1.2 },
+        { id: 'sc_workstation_team', asset: 'desk_team', name: 'Demo Workstation Desk', x: 11.5, z: -13.8, width: 3.0, height: 2.0 },
+        { id: 'sc_corkboard_east', asset: 'whiteboard_corkboard', name: 'Architecture Project Board', x: 21.4, z: -13.8, width: 3.0, height: 1.8 },
+        { id: 'sc_couch', asset: 'sofa_couch_blue', name: 'Observer Couch', x: 15.55, z: -8.4, width: 3.0, height: 1.6 },
+        { id: 'sc_arcade', asset: 'arcade_cabinet', name: 'Arcade Cabinet', x: 21.2, z: -18.0, width: 1.4, height: 1.8 },
         { id: 'sc_plant', asset: 'limezu_monstera_plant', name: 'Corner Monstera', x: 9.8, z: -18.2, width: 1.4, height: 1.8 },
 
         // 4. Agent Space (AI Employees)
         { id: 'as_pod_nw', asset: 'desk_circular_pod', name: 'Engineering Pod', x: -18.0, z: -3.5, width: 3.4, height: 3.4 },
         { id: 'as_pod_ne', asset: 'desk_circular_pod', name: 'QA Pod', x: -13.0, z: -3.5, width: 3.4, height: 3.4 },
-        { id: 'as_pod_sw', asset: 'desk_circular_pod', name: 'Design Pod', x: -18.0, z: 1.5, width: 3.4, height: 3.4 },
-        { id: 'as_pod_se', asset: 'desk_circular_pod', name: 'Operations Pod', x: -13.0, z: 1.5, width: 3.4, height: 3.4 },
-        { id: 'as_server', asset: 'limezu_server_rack', name: 'Team Server Rack', x: -21.2, z: -1.1, width: 2.0, height: 2.8 },
+        { id: 'as_pod_sw', asset: 'desk_circular_pod', name: 'Design Pod', x: -18.0, z: 1.6, width: 3.4, height: 3.4 },
+        { id: 'as_pod_se', asset: 'desk_circular_pod', name: 'Operations Pod', x: -13.0, z: 1.6, width: 3.4, height: 3.4 },
+        { id: 'as_server', asset: 'limezu_server_rack', name: 'Team Server Rack', x: -21.2, z: -1.0, width: 2.0, height: 2.8 },
         { id: 'as_plant', asset: 'limezu_monstera_plant', name: 'Monstera Greenery', x: -9.8, z: 3.2, width: 1.4, height: 1.8 },
 
         // 5. Command Hub
-        { id: 'ch_desk_main', asset: 'desk_curved_command', name: 'Command Panoramic Desk', x: 0.0, z: -1.8, width: 4.2, height: 2.2 },
-        { id: 'ch_monitor_main', asset: 'limezu_cyber_monitor', name: 'Multi-Monitor Telemetry', x: 0.0, z: -2.6, width: 1.8, height: 1.3 },
-        { id: 'ch_chair', asset: 'chair_office_up', name: 'Operator Chair', x: 0.0, z: -0.8, width: 1.0, height: 1.0 },
+        { id: 'ch_desk_main', asset: 'desk_curved_command', name: 'Command Panoramic Desk', x: 0.0, z: -1.8, width: 4.6, height: 2.4 },
+        { id: 'ch_monitor_main', asset: 'limezu_cyber_monitor', name: 'Multi-Monitor Telemetry', x: 0.0, z: -2.8, width: 2.4, height: 1.2 },
+        { id: 'ch_chair', asset: 'chair_office_up', name: 'Operator Chair', x: 0.0, z: -0.6, width: 0.9, height: 0.9 },
         { id: 'ch_server_w', asset: 'limezu_server_rack', name: 'Telemetry Node Left', x: -4.8, z: -1.8, width: 2.0, height: 2.8 },
         { id: 'ch_server_e', asset: 'limezu_server_rack', name: 'Telemetry Node Right', x: 4.8, z: -1.8, width: 2.0, height: 2.8 },
-        { id: 'ch_plant_w', asset: 'plant_ficus_pot', name: 'Hub Plant Left', x: -4.8, z: 1.6, width: 1.1, height: 1.4 },
-        { id: 'ch_plant_e', asset: 'plant_ficus_pot', name: 'Hub Plant Right', x: 4.8, z: 1.6, width: 1.1, height: 1.4 },
+        { id: 'ch_plant_w', asset: 'plant_ficus_pot', name: 'Hub Plant Left', x: -4.8, z: 1.6, width: 1.2, height: 1.6 },
+        { id: 'ch_plant_e', asset: 'plant_ficus_pot', name: 'Hub Plant Right', x: 4.8, z: 1.6, width: 1.2, height: 1.6 },
 
-        // 6. Office Floor
-        { id: 'of_desk_1', asset: 'desk_team', name: 'Engineering Desk 1', x: 12.5, z: -3.5, width: 3.6, height: 2.2 },
-        { id: 'of_desk_2', asset: 'desk_team', name: 'Marketing Desk', x: 18.5, z: -3.5, width: 3.6, height: 2.2 },
-        { id: 'of_desk_3', asset: 'desk_team', name: 'QA Testing Desk', x: 12.5, z: 1.5, width: 3.6, height: 2.2 },
-        { id: 'of_desk_4', asset: 'desk_team', name: 'Research Desk', x: 18.5, z: 1.5, width: 3.6, height: 2.2 },
-        { id: 'of_bookshelf', asset: 'limezu_bookshelf_oak', name: 'Office Bookshelf', x: 21.2, z: -1.1, width: 2.0, height: 2.6 },
-        { id: 'of_plant', asset: 'limezu_monstera_plant', name: 'Office Monstera', x: 9.8, z: 3.2, width: 1.4, height: 1.8 },
+        // 6. Office Floor (6-Desk Arrangement)
+        { id: 'of_desk_1', asset: 'desk_team', name: 'Team Desk NW', x: 12.0, z: -3.8, width: 3.2, height: 2.0 },
+        { id: 'of_desk_2', asset: 'desk_team', name: 'Team Desk NE', x: 18.5, z: -3.8, width: 3.2, height: 2.0 },
+        { id: 'of_desk_3', asset: 'desk_team', name: 'Team Desk MW', x: 12.0, z: -1.1, width: 3.2, height: 2.0 },
+        { id: 'of_desk_4', asset: 'desk_team', name: 'Team Desk ME', x: 18.5, z: -1.1, width: 3.2, height: 2.0 },
+        { id: 'of_desk_5', asset: 'desk_team', name: 'Team Desk SW', x: 12.0, z: 1.6, width: 3.2, height: 2.0 },
+        { id: 'of_desk_6', asset: 'desk_team', name: 'Team Desk SE', x: 18.5, z: 1.6, width: 3.2, height: 2.0 },
+        { id: 'of_water_cooler', asset: 'water_cooler', name: 'Mineral Water Dispenser', x: 9.8, z: -4.2, width: 1.0, height: 1.8 },
+        { id: 'of_bookshelf', asset: 'limezu_bookshelf_oak', name: 'Office Bookshelf', x: 21.4, z: -1.1, width: 2.0, height: 2.8 },
 
         // 7. Knowledge Hub
-        { id: 'kh_shelf_oak_1', asset: 'limezu_bookshelf_oak', name: 'Library Oak Shelf 1', x: -20.5, z: 6.2, width: 2.0, height: 2.6 },
-        { id: 'kh_shelf_scrolls', asset: 'limezu_bookshelf_scrolls', name: 'Scrolls Archive', x: -17.5, z: 6.2, width: 2.0, height: 2.6 },
-        { id: 'kh_shelf_oak_2', asset: 'limezu_bookshelf_oak', name: 'Library Oak Shelf 2', x: -14.5, z: 6.2, width: 2.0, height: 2.6 },
-        { id: 'kh_table_study', asset: 'desk_circular_pod', name: 'Circular Study Table', x: -15.55, z: 12.0, width: 3.4, height: 3.4 },
-        { id: 'kh_chair_1', asset: 'chair_office_up', name: 'Study Chair 1', x: -15.55, z: 14.0, width: 0.9, height: 0.9 },
-        { id: 'kh_couch', asset: 'sofa_couch_blue', name: 'Reading Armchair', x: -12.0, z: 17.5, width: 2.6, height: 1.6 },
-        { id: 'kh_plant', asset: 'limezu_monstera_plant', name: 'Library Plant', x: -21.2, z: 12.0, width: 1.4, height: 1.8 },
+        { id: 'kh_shelf_oak_1', asset: 'limezu_bookshelf_oak', name: 'Library Oak Shelf 1', x: -21.0, z: 6.2, width: 2.0, height: 2.8 },
+        { id: 'kh_shelf_scrolls', asset: 'limezu_bookshelf_scrolls', name: 'Scrolls Archive', x: -18.0, z: 6.2, width: 2.0, height: 2.8 },
+        { id: 'kh_shelf_oak_2', asset: 'limezu_bookshelf_oak', name: 'Library Oak Shelf 2', x: -15.0, z: 6.2, width: 2.0, height: 2.8 },
+        { id: 'kh_table_study', asset: 'desk_circular_pod', name: 'Circular Study Table', x: -15.55, z: 11.8, width: 3.4, height: 3.4 },
+        { id: 'kh_chair_1', asset: 'chair_office_up', name: 'Study Chair 1', x: -15.55, z: 13.8, width: 0.9, height: 0.9 },
+        { id: 'kh_couch', asset: 'sofa_couch_blue', name: 'Reading Armchair', x: -12.0, z: 17.2, width: 3.0, height: 1.6 },
+        { id: 'kh_globe', asset: 'library_globe', name: 'Terrestrial Globe', x: -20.5, z: 12.0, width: 1.0, height: 1.5 },
+        { id: 'kh_plant', asset: 'limezu_monstera_plant', name: 'Library Plant', x: -20.5, z: 17.2, width: 1.4, height: 1.8 },
 
         // 8. Meeting Room
-        { id: 'mr_table_conf', asset: 'limezu_conf_table', name: 'Boardroom Table', x: 0.0, z: 7.5, width: 4.8, height: 2.2 },
-        { id: 'mr_screen', asset: 'limezu_cyber_monitor', name: 'Strategy Wall Screen', x: 0.0, z: 4.5, width: 2.4, height: 1.4 },
-        { id: 'mr_chair_n1', asset: 'chair_office_down', name: 'Meeting Chair N1', x: -1.5, z: 6.0, width: 0.8, height: 0.8 },
-        { id: 'mr_chair_n2', asset: 'chair_office_down', name: 'Meeting Chair N2', x: 0.0, z: 6.0, width: 0.8, height: 0.8 },
-        { id: 'mr_chair_n3', asset: 'chair_office_down', name: 'Meeting Chair N3', x: 1.5, z: 6.0, width: 0.8, height: 0.8 },
-        { id: 'mr_chair_s1', asset: 'chair_office_up', name: 'Meeting Chair S1', x: -1.5, z: 9.0, width: 0.8, height: 0.8 },
+        { id: 'mr_table_conf', asset: 'limezu_conf_table', name: 'Boardroom Table', x: 0.0, z: 7.6, width: 5.0, height: 2.2 },
+        { id: 'mr_screen', asset: 'strategy_wall_screen', name: 'Strategy Wall Screen', x: 0.0, z: 4.2, width: 3.2, height: 1.6 },
+        { id: 'mr_chair_n1', asset: 'chair_office_down', name: 'Meeting Chair N1', x: -1.6, z: 6.2, width: 0.8, height: 0.8 },
+        { id: 'mr_chair_n2', asset: 'chair_office_down', name: 'Meeting Chair N2', x: 0.0, z: 6.2, width: 0.8, height: 0.8 },
+        { id: 'mr_chair_n3', asset: 'chair_office_down', name: 'Meeting Chair N3', x: 1.6, z: 6.2, width: 0.8, height: 0.8 },
+        { id: 'mr_chair_s1', asset: 'chair_office_up', name: 'Meeting Chair S1', x: -1.6, z: 9.0, width: 0.8, height: 0.8 },
         { id: 'mr_chair_s2', asset: 'chair_office_up', name: 'Meeting Chair S2', x: 0.0, z: 9.0, width: 0.8, height: 0.8 },
-        { id: 'mr_chair_s3', asset: 'chair_office_up', name: 'Meeting Chair S3', x: 1.5, z: 9.0, width: 0.8, height: 0.8 },
-        { id: 'mr_plant_w', asset: 'plant_ficus_pot', name: 'Ficus Meeting Left', x: -4.8, z: 7.5, width: 1.1, height: 1.4 },
-        { id: 'mr_plant_e', asset: 'plant_ficus_pot', name: 'Ficus Meeting Right', x: 4.8, z: 7.5, width: 1.1, height: 1.4 },
+        { id: 'mr_chair_s3', asset: 'chair_office_up', name: 'Meeting Chair S3', x: 1.6, z: 9.0, width: 0.8, height: 0.8 },
+        { id: 'mr_plant_w', asset: 'plant_ficus_pot', name: 'Ficus Meeting Left', x: -4.8, z: 7.6, width: 1.2, height: 1.6 },
+        { id: 'mr_plant_e', asset: 'plant_ficus_pot', name: 'Ficus Meeting Right', x: 4.8, z: 7.6, width: 1.2, height: 1.6 },
 
         // 9. AI Club Lounge
-        { id: 'ac_espresso_bar', asset: 'limezu_espresso_bar', name: 'Espresso Bar', x: 12.0, z: 6.8, width: 3.4, height: 2.2 },
-        { id: 'ac_pool_table', asset: 'table_conference', name: 'Club Pool Table', x: 15.55, z: 12.0, width: 4.2, height: 2.2 },
-        { id: 'ac_sofa_1', asset: 'sofa_couch_blue', name: 'Club Couch Top', x: 15.55, z: 16.5, width: 2.8, height: 1.6 },
+        { id: 'ac_espresso_bar', asset: 'limezu_espresso_bar', name: 'Espresso Bar', x: 12.0, z: 7.0, width: 3.4, height: 2.2 },
+        { id: 'ac_pool_table', asset: 'pool_table_billiards', name: 'Club Pool Table', x: 15.55, z: 12.0, width: 4.2, height: 2.2 },
+        { id: 'ac_sofa_1', asset: 'sofa_couch_blue', name: 'Club Couch', x: 15.55, z: 16.8, width: 3.2, height: 1.6 },
         { id: 'ac_arcade', asset: 'arcade_cabinet', name: 'Lounge Arcade', x: 21.2, z: 11.0, width: 1.4, height: 1.8 },
         { id: 'ac_plant', asset: 'limezu_monstera_plant', name: 'Club Monstera', x: 9.8, z: 17.5, width: 1.4, height: 1.8 },
 
         // 10. Reception
-        { id: 'rec_desk_arc', asset: 'reception_counter', name: 'Curved Greeting Desk', x: 0.0, z: 16.5, width: 4.5, height: 2.4 },
-        { id: 'rec_monitor', asset: 'computer_dual_monitor', name: 'Receptionist Terminal', x: 0.0, z: 16.0, width: 1.3, height: 0.9 },
-        { id: 'rec_chair', asset: 'chair_office_up', name: 'Receptionist Chair', x: 0.0, z: 17.5, width: 0.9, height: 0.9 },
-        { id: 'rec_lantern_w', asset: 'plant_ficus_pot', name: 'Entrance Planter West', x: -4.8, z: 18.2, width: 1.2, height: 1.5 },
-        { id: 'rec_lantern_e', asset: 'plant_ficus_pot', name: 'Entrance Planter East', x: 4.8, z: 18.2, width: 1.2, height: 1.5 },
+        { id: 'rec_desk_arc', asset: 'reception_counter', name: 'Curved Greeting Desk', x: 0.0, z: 16.2, width: 4.5, height: 2.4 },
+        { id: 'rec_monitor', asset: 'computer_dual_monitor', name: 'Receptionist Terminal', x: 0.0, z: 15.6, width: 1.4, height: 1.0 },
+        { id: 'rec_chair', asset: 'chair_office_up', name: 'Receptionist Chair', x: 0.0, z: 17.2, width: 0.9, height: 0.9 },
+        { id: 'rec_medallion', asset: 'reception_medallion', name: 'Floor Medallion', x: 0.0, z: 16.5, width: 3.0, height: 3.0 },
+        { id: 'rec_lantern_w', asset: 'plant_ficus_pot', name: 'Entrance Planter West', x: -4.8, z: 18.2, width: 1.2, height: 1.6 },
+        { id: 'rec_lantern_e', asset: 'plant_ficus_pot', name: 'Entrance Planter East', x: 4.8, z: 18.2, width: 1.2, height: 1.6 },
       ];
     }
 
@@ -403,9 +421,9 @@ export class OfficeScene extends Phaser.Scene {
     this.plaqueLayer = this.add.container(0, 0).setDepth(8);
 
     const plaques = [
-      { key: 'ui_plaque_home_workspace', x: -15.55, z: -17.8 },
-      { key: 'ui_plaque_brain_chamber',  x: 0.0,    z: -18.2 },
-      { key: 'ui_plaque_showcase',       x: 15.55,  z: -17.8 },
+      { key: 'ui_plaque_home_workspace', x: -15.55, z: -17.2 },
+      { key: 'ui_plaque_brain_chamber',  x: 0.0,    z: -17.6 },
+      { key: 'ui_plaque_showcase',       x: 15.55,  z: -17.2 },
       { key: 'ui_plaque_agent_space',    x: -15.55, z: -5.2 },
       { key: 'ui_plaque_command_hub',    x: 0.0,    z: -5.2 },
       { key: 'ui_plaque_office_floor',   x: 15.55,  z: -5.2 },
@@ -466,7 +484,23 @@ export class OfficeScene extends Phaser.Scene {
     this.brainCore = this.add.image(BRAIN_ANCHOR_2D.x, BRAIN_ANCHOR_2D.z, coreKey).setDepth(4)
       .setDisplaySize(ROTUNDA_R * 0.44, ROTUNDA_R * 0.44);
 
-    if (this.textures.exists('ceo_brain_pulse_sheet')) {
+    if (this.textures.exists('ceo_brain_large')) {
+      const tex = this.textures.get('ceo_brain_large');
+      if (tex) tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
+      this.brainPixelSprite = this.add.sprite(BRAIN_ANCHOR_2D.x, BRAIN_ANCHOR_2D.z - 0.35, 'ceo_brain_large')
+        .setDepth(5)
+        .setDisplaySize(4.6, 3.6);
+      this.tweens.add({
+        targets: this.brainPixelSprite,
+        y: BRAIN_ANCHOR_2D.z - 0.55,
+        alpha: { from: 0.90, to: 1.0 },
+        duration: 1800,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+      this.brainCore.setVisible(false);
+    } else if (this.textures.exists('ceo_brain_pulse_sheet')) {
       this.brainPixelSprite = this.add.sprite(BRAIN_ANCHOR_2D.x, BRAIN_ANCHOR_2D.z, 'ceo_brain_pulse_sheet', 0)
         .setDepth(4.5)
         .setDisplaySize(ROTUNDA_R * 0.58, ROTUNDA_R * 0.58);
@@ -684,7 +718,7 @@ export class OfficeScene extends Phaser.Scene {
     const availW = cam.width;
     const availH = cam.height;
     // Scale to show full building and lush trees with comfortable margin matching Reference A
-    const targetZoom = Math.min(availW / 49, availH / 42);
+    const targetZoom = Math.min(availW / 52, availH / 49.5);
     cam.zoom = Phaser.Math.Clamp(targetZoom, ZOOM_MIN, ZOOM_MAX);
     cam.centerOn(0, 0);
   }

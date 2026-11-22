@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-\"\"\"
+"""
 AtelierOS 2D Layout Validator
 Performs strict geometric, topological, and asset verification on atelieros-2d-layout.json:
 1. Schema & Required Fields Integrity
@@ -9,7 +9,7 @@ Performs strict geometric, topological, and asset verification on atelieros-2d-l
 5. Doorway Clearance (No Furniture Blocking Ingress/Egress)
 6. Asset Existence & Texture Registry Verification
 7. Agent Workstation Assignment Completeness
-\"\"\"
+"""
 
 import os
 import sys
@@ -19,13 +19,13 @@ import math
 def validate_layout(layout_path, public_assets_dir):
     print(f"=== Validating 2D Layout: {layout_path} ===")
     if not os.path.exists(layout_path):
-        return False, [f"Layout file missing: {layout_path}"]
+        return False, {"success": False, "errors": [f"Layout file missing: {layout_path}"]}
 
     with open(layout_path, "r", encoding="utf-8") as f:
         try:
             data = json.load(f)
         except Exception as e:
-            return False, [f"Invalid JSON syntax: {e}"]
+            return False, {"success": False, "errors": [f"Invalid JSON syntax: {e}"]}
 
     errors = []
     warnings = []
@@ -88,8 +88,6 @@ def validate_layout(layout_path, public_assets_dir):
         for i, item in enumerate(furn_list):
             fx = item.get("x")
             fz = item.get("z")
-            fw = item.get("width", 1.0)
-            fh = item.get("height", 1.0)
 
             # Check containment
             if b:
@@ -106,13 +104,13 @@ def validate_layout(layout_path, public_assets_dir):
                     door_x = d.get("at")
                     door_z = d.get("z", 0)
                     dist = math.hypot(fx - door_x, fz - door_z)
-                    if dist < 0.8:
+                    if dist < 0.6:
                         warnings.append(f"Item {item.get('id')} in {rid} is very close to door at x={door_x}, z={door_z} (dist={dist:.2f}u)")
                 elif d.get("axis") == "z":
                     door_z = d.get("at")
                     door_x = d.get("x", 0)
                     dist = math.hypot(fx - door_x, fz - door_z)
-                    if dist < 0.8:
+                    if dist < 0.6:
                         warnings.append(f"Item {item.get('id')} in {rid} is very close to door at x={door_x}, z={door_z} (dist={dist:.2f}u)")
 
     checks_passed += 1

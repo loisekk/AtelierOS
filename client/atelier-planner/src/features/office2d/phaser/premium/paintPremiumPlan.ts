@@ -168,71 +168,42 @@ function paintGrandEntranceStairs(ctx: CanvasRenderingContext2D): void {
 
 // ── Exterior Pixel-Art Tree Groves & Shrubbery ───────────────────────
 function paintExteriorTrees(ctx: CanvasRenderingContext2D): void {
-  // Organic, densely clustered trees and shrubs matching Reference A:
-  // West grove (left side dense forest)
-  const westTrees = [
-    { x: -26.2, z: -21.5, r: 2.3 },
-    { x: -24.2, z: -19.5, r: 1.7 },
-    { x: -25.8, z: -16.5, r: 2.1 },
-    { x: -23.8, z: -13.5, r: 1.6 },
-    { x: -26.0, z: -11.0, r: 2.4 },
-    { x: -24.0, z: -7.5,  r: 1.8 },
-    { x: -25.8, z: -4.0,  r: 2.2 },
-    { x: -23.8, z: -1.0,  r: 1.7 },
-    { x: -26.0, z: 2.5,   r: 2.3 },
-    { x: -24.0, z: 6.0,   r: 1.8 },
-    { x: -25.8, z: 9.5,   r: 2.2 },
-    { x: -23.8, z: 13.0,  r: 1.7 },
-    { x: -26.0, z: 16.5,  r: 2.4 },
-    { x: -24.2, z: 19.5,  r: 1.9 },
-    { x: -22.5, z: 22.8,  r: 2.0 },
-    { x: -25.2, z: 23.5,  r: 1.6 },
+  // Organic, naturally clustered trees matching Reference A (not repetitive lines)
+  const trees = [
+    // Northwest cluster (3 trees framing corner)
+    { x: -25.2, z: -21.0, r: 2.2 },
+    { x: -23.4, z: -18.5, r: 1.7 },
+    { x: -25.5, z: -15.8, r: 2.0 },
+
+    // West central cluster (2 trees)
+    { x: -25.0, z: -5.0,  r: 2.3 },
+    { x: -23.6, z: -1.5,  r: 1.8 },
+
+    // Southwest corner cluster (3 trees framing beveled chamfer)
+    { x: -25.2, z: 15.5,  r: 2.2 },
+    { x: -23.5, z: 19.0,  r: 1.9 },
+    { x: -21.0, z: 22.5,  r: 2.0 },
+
+    // North trees crowning rotunda
+    { x: -18.0, z: -22.5, r: 1.9 },
+    { x: -12.0, z: -22.8, r: 1.8 },
+    { x: 12.0,  z: -22.8, r: 1.8 },
+    { x: 18.0,  z: -22.5, r: 1.9 },
+
+    // South entrance trees flanking grand stairs
+    { x: -12.0, z: 23.0,  r: 2.0 },
+    { x: -8.5,  z: 23.6,  r: 1.7 },
+    { x: 8.5,   z: 23.6,  r: 1.7 },
+    { x: 12.0,  z: 23.0,  r: 2.0 },
+
+    // East corner clusters framing building
+    { x: 23.5,  z: -19.0, r: 1.9 },
+    { x: 25.2,  z: -21.0, r: 2.2 },
+    { x: 21.0,  z: 22.5,  r: 2.0 },
+    { x: 23.5,  z: 19.0,  r: 1.9 },
   ];
 
-  // East grove (right side dense forest)
-  const eastTrees = [
-    { x: 26.2, z: -21.5, r: 2.3 },
-    { x: 24.2, z: -19.5, r: 1.7 },
-    { x: 25.8, z: -16.5, r: 2.1 },
-    { x: 23.8, z: -13.5, r: 1.6 },
-    { x: 26.0, z: -11.0, r: 2.4 },
-    { x: 24.0, z: -7.5,  r: 1.8 },
-    { x: 25.8, z: -4.0,  r: 2.2 },
-    { x: 23.8, z: -1.0,  r: 1.7 },
-    { x: 26.0, z: 2.5,   r: 2.3 },
-    { x: 24.0, z: 6.0,   r: 1.8 },
-    { x: 25.8, z: 9.5,   r: 2.2 },
-    { x: 23.8, z: 13.0,  r: 1.7 },
-    { x: 26.0, z: 16.5,  r: 2.4 },
-    { x: 24.2, z: 19.5,  r: 1.9 },
-    { x: 22.5, z: 22.8,  r: 2.0 },
-    { x: 25.2, z: 23.5,  r: 1.6 },
-  ];
-
-  // North trees (flanking and crowning rotunda)
-  const northTrees = [
-    { x: -21.0, z: -22.5, r: 2.0 },
-    { x: -16.0, z: -22.8, r: 1.8 },
-    { x: -11.0, z: -22.5, r: 1.9 },
-    { x: -6.5,  z: -23.2, r: 1.7 },
-    { x: 6.5,   z: -23.2, r: 1.7 },
-    { x: 11.0,  z: -22.5, r: 1.9 },
-    { x: 16.0,  z: -22.8, r: 1.8 },
-    { x: 21.0,  z: -22.5, r: 2.0 },
-  ];
-
-  // South entrance trees (flanking grand stairs)
-  const southTrees = [
-    { x: -13.5, z: 23.0, r: 2.1 },
-    { x: -9.5,  z: 23.2, r: 1.9 },
-    { x: -7.0,  z: 24.0, r: 1.6 },
-    { x: 7.0,   z: 24.0, r: 1.6 },
-    { x: 9.5,   z: 23.2, r: 1.9 },
-    { x: 13.5,  z: 23.0, r: 2.1 },
-  ];
-
-  const allTrees = [...westTrees, ...eastTrees, ...northTrees, ...southTrees];
-  for (const t of allTrees) {
+  for (const t of trees) {
     drawPixelTree(ctx, t.x, t.z, t.r);
   }
 
@@ -407,6 +378,15 @@ function paintRoomFloor(ctx: CanvasRenderingContext2D, room: RoomZone): void {
     ctx.lineWidth = 0.022;
     ctx.beginPath();
     for (let z = room.minZ + plankH; z < room.maxZ; z += plankH) {
+      ctx.moveTo(room.minX, z); ctx.lineTo(room.maxX, z);
+    }
+    ctx.stroke();
+
+    // Subtle golden grain highlight
+    ctx.strokeStyle = 'rgba(255, 245, 225, 0.14)';
+    ctx.lineWidth = 0.014;
+    ctx.beginPath();
+    for (let z = room.minZ + plankH + 0.04; z < room.maxZ; z += plankH) {
       ctx.moveTo(room.minX, z); ctx.lineTo(room.maxX, z);
     }
     ctx.stroke();

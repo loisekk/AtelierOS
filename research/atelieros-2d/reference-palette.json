@@ -1,0 +1,301 @@
+{
+  "version": "2.0.0",
+  "metadata": {
+    "title": "AtelierOS 2D Reference Color Palette Specification",
+    "reference_source": "AtelierOS Pixel 2d.png",
+    "color_space": "sRGB Hex & Normalized RGB",
+    "design_language": "Warm Honey Oak Architecture with High-Tech Violet Rotunda & Charcoal Slate Shell"
+  },
+  "tokens": {
+    "shell": {
+      "canvas_background": {
+        "hex": "#201F2B",
+        "rgb": [
+          32,
+          31,
+          43
+        ],
+        "description": "Dark slate charcoal shell unifying 2D canvas with outer AtelierOS application panels."
+      },
+      "grid_lines": {
+        "hex": "rgba(255, 255, 255, 0.03)",
+        "description": "Subtle background coordinate grid."
+      }
+    },
+    "exterior": {
+      "cobblestone_apron": {
+        "hex": "#3B3733",
+        "rgb": [
+          59,
+          55,
+          51
+        ],
+        "description": "Warm slate cobblestone pavement surrounding the building foundation."
+      },
+      "cobblestone_joint": {
+        "hex": "#262422",
+        "rgb": [
+          38,
+          36,
+          34
+        ],
+        "description": "Joint grout lines between cobblestones."
+      },
+      "stone_curb": {
+        "hex": "#6E645A",
+        "rgb": [
+          110,
+          100,
+          90
+        ],
+        "description": "Raised sandstone curbing border."
+      },
+      "grand_stairs_top": {
+        "hex": "#DECBB1",
+        "rgb": [
+          222,
+          203,
+          177
+        ],
+        "description": "Tiered limestone stair tread tops."
+      },
+      "grand_stairs_riser": {
+        "hex": "#A6957C",
+        "rgb": [
+          166,
+          149,
+          124
+        ],
+        "description": "Shaded limestone stair risers."
+      },
+      "tree_foliage_dark": {
+        "hex": "#1E3E1A",
+        "rgb": [
+          30,
+          62,
+          26
+        ],
+        "description": "Deep forest shadow foliage for exterior trees."
+      },
+      "tree_foliage_mid": {
+        "hex": "#306424",
+        "rgb": [
+          48,
+          100,
+          36
+        ],
+        "description": "Mid-tone vibrant green foliage canopy."
+      },
+      "tree_foliage_light": {
+        "hex": "#52963A",
+        "rgb": [
+          82,
+          150,
+          58
+        ],
+        "description": "Sunlit outer leaf cluster highlights."
+      },
+      "tree_foliage_glint": {
+        "hex": "#74BC4E",
+        "rgb": [
+          116,
+          188,
+          78
+        ],
+        "description": "Northwest sunlight specular highlight on leaves."
+      }
+    },
+    "walls": {
+      "coping_top": {
+        "hex": "#DECBB1",
+        "rgb": [
+          222,
+          203,
+          177
+        ],
+        "description": "Warm sandstone coping border along top of all interior and exterior walls."
+      },
+      "elevation_side": {
+        "hex": "#6B4D36",
+        "rgb": [
+          107,
+          77,
+          54
+        ],
+        "description": "Warm shaded front elevation face creating 2.5D isometric depth."
+      },
+      "wall_contour_line": {
+        "hex": "#2A1D15",
+        "rgb": [
+          42,
+          29,
+          21
+        ],
+        "description": "Dark brown pixel-art contour line defining wall edges."
+      },
+      "contact_shadow": {
+        "hex": "rgba(16, 12, 8, 0.55)",
+        "description": "Isometric ground contact shadow cast southeast from wall bases."
+      }
+    },
+    "rooms": {
+      "home_workspace": {
+        "hex": "#C8946E",
+        "rgb": [
+          200,
+          148,
+          110
+        ],
+        "material": "wood_parquet",
+        "description": "Warm golden honey oak planks."
+      },
+      "brain_chamber": {
+        "hex": "#2E1C44",
+        "rgb": [
+          46,
+          28,
+          68
+        ],
+        "material": "violet_dais",
+        "description": "Deep high-tech indigo-violet cosmic energy platform."
+      },
+      "showcase": {
+        "hex": "#C8946E",
+        "rgb": [
+          200,
+          148,
+          110
+        ],
+        "material": "wood_parquet",
+        "description": "Warm golden honey oak parquet."
+      },
+      "agent_space": {
+        "hex": "#C8946E",
+        "rgb": [
+          200,
+          148,
+          110
+        ],
+        "material": "wood_parquet",
+        "description": "Warm golden honey oak planks."
+      },
+      "command_hub": {
+        "hex": "#C08868",
+        "rgb": [
+          192,
+          136,
+          104
+        ],
+        "material": "slate_tech_tile",
+        "description": "Sandstone-accented command tiles."
+      },
+      "office_floor": {
+        "hex": "#C8946E",
+        "rgb": [
+          200,
+          148,
+          110
+        ],
+        "material": "wood_parquet",
+        "description": "Warm golden honey oak planks."
+      },
+      "knowledge_hub": {
+        "hex": "#C09068",
+        "rgb": [
+          192,
+          144,
+          104
+        ],
+        "material": "wood_parquet",
+        "description": "Warm oak library flooring."
+      },
+      "meeting_room": {
+        "hex": "#C08860",
+        "rgb": [
+          192,
+          136,
+          96
+        ],
+        "material": "wood_parquet",
+        "description": "Executive honey parquet with dark boardroom furniture."
+      },
+      "ai_club": {
+        "hex": "#684848",
+        "rgb": [
+          104,
+          72,
+          72
+        ],
+        "material": "lounge_carpet",
+        "description": "Cozy wine/burgundy lounge carpet."
+      },
+      "reception": {
+        "hex": "#DECBB1",
+        "rgb": [
+          222,
+          203,
+          177
+        ],
+        "material": "limestone_tile",
+        "description": "Warm light limestone foyer tiles with central medallion."
+      }
+    },
+    "corridors": {
+      "floor_base": {
+        "hex": "#B88A68",
+        "rgb": [
+          184,
+          138,
+          104
+        ],
+        "description": "Warm light brown stone corridor tiles."
+      },
+      "joint_line": {
+        "hex": "#8A6448",
+        "rgb": [
+          138,
+          100,
+          72
+        ],
+        "description": "Corridor tile expansion joint seams."
+      }
+    },
+    "ceo_brain": {
+      "dais_base": {
+        "hex": "#3B2158",
+        "rgb": [
+          59,
+          33,
+          88
+        ],
+        "description": "Radial stone dais inner platform."
+      },
+      "telemetry_rings": {
+        "hex": "rgba(192, 132, 252, 0.70)",
+        "description": "Concentric glowing neon purple telemetry circles."
+      },
+      "energy_spokes": {
+        "hex": "rgba(168, 85, 247, 0.50)",
+        "description": "8 radial energy spokes emanating from center."
+      },
+      "synaptic_cyan": {
+        "hex": "#5EEAD4",
+        "rgb": [
+          94,
+          234,
+          212
+        ],
+        "description": "High-frequency neural pulses across brain sulci."
+      },
+      "magenta_aura": {
+        "hex": "#D946EF",
+        "rgb": [
+          217,
+          70,
+          239
+        ],
+        "description": "Radiant psychic energy aura enveloping the centerpiece."
+      }
+    }
+  }
+}
