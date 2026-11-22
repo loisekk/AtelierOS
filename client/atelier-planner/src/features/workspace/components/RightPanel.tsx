@@ -4,6 +4,7 @@ import type { PlacedItemMeta, AgentStatus , Task } from '../../ai-agents/types';
 
 interface RightPanelProps {
   mode: 'main' | 'settings';
+  viewMode?: '3d' | '2d';
   placedItems: PlacedItemMeta[];
   selectedId: string | null;
   maxCapacity: number;
@@ -25,8 +26,8 @@ interface RightPanelProps {
 }
 
 /** Voice Command waveform — bar visualizer fed by useVoice's getAudioData().
- *  Flat baseline while idle; live frequency bars (cyan) while listening. */
-const VoiceWave: FC<{ isListening: boolean; getAudioData: () => Uint8Array | null }> = ({ isListening, getAudioData }) => {
+ *  Render vibrant purple/violet audio bars matching Image 1 in 2D mode. */
+const VoiceWave: FC<{ isListening: boolean; getAudioData: () => Uint8Array | null; color?: string }> = ({ isListening, getAudioData, color = '#49D8EC' }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number>(0);
 
@@ -34,33 +35,51 @@ const VoiceWave: FC<{ isListening: boolean; getAudioData: () => Uint8Array | nul
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
+    let frame = 0;
+
     const draw = () => {
+      frame++;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       const data = isListening ? getAudioData() : null;
-      const bars = 24;
+      const bars = 28;
       const bw = canvas.width / bars;
+
       for (let i = 0; i < bars; i++) {
-        const level = data ? (data[i * 2] ?? 0) / 255 : 0.06;
-        const h = Math.max(2, level * (canvas.height - 4));
-        ctx.fillStyle = '#49D8EC';
-        ctx.globalAlpha = isListening ? 0.9 : 0.3;
-        ctx.fillRect(i * bw + 2, (canvas.height - h) / 2, bw - 4, h);
+        // Ambient sine wave oscillation when idle; live frequency when listening
+        const wave = Math.sin(frame * 0.08 + i * 0.35) * 0.5 + 0.5;
+        const ambient = 0.08 + wave * 0.22;
+        const level = data ? Math.max((data[i * 2] ?? 0) / 255, 0.08) : ambient;
+        const h = Math.max(3, level * (canvas.height - 4));
+
+        const grad = ctx.createLinearGradient(0, (canvas.height - h) / 2, 0, (canvas.height + h) / 2);
+        if (color === '#c084fc') {
+          grad.addColorStop(0, '#c084fc');
+          grad.addColorStop(0.5, '#a855f7');
+          grad.addColorStop(1, '#ec4899');
+        } else {
+          grad.addColorStop(0, color);
+          grad.addColorStop(1, '#0284c7');
+        }
+
+        ctx.fillStyle = grad;
+        ctx.globalAlpha = isListening ? 0.95 : 0.75;
+        ctx.fillRect(i * bw + 1.5, (canvas.height - h) / 2, bw - 3, h);
       }
       ctx.globalAlpha = 1;
       rafRef.current = requestAnimationFrame(draw);
     };
     draw();
     return () => cancelAnimationFrame(rafRef.current);
-  }, [isListening, getAudioData]);
+  }, [isListening, getAudioData, color]);
 
   return (
-    <div className="rounded-lg p-2" style={{ background: '#0E1418' }}>
-      <canvas ref={canvasRef} width={268} height={40} style={{ width: '100%', display: 'block' }} />
+    <div className="rounded-lg p-1.5" style={{ background: '#0e0b0a' }}>
+      <canvas ref={canvasRef} width={268} height={42} style={{ width: '100%', display: 'block' }} />
     </div>
   );
 };
 
-export const RightPanel: FC<RightPanelProps> = ({ mode, placedItems, selectedId, maxCapacity, roomArea, openCost, onStatusChange, onConfigure, onWalkTo, brainResponses, isListening, toggleListening, getAudioData, voiceProcessing, agentSpeaking, speechMuted, toggleSpeechMuted, tasks }) => {
+export const RightPanel: FC<RightPanelProps> = ({ mode, viewMode = '3d', placedItems, selectedId, maxCapacity, roomArea, openCost, onStatusChange, onConfigure, onWalkTo, brainResponses, isListening, toggleListening, getAudioData, voiceProcessing, agentSpeaking, speechMuted, toggleSpeechMuted, tasks }) => {
   const seats = placedItems.reduce((s, i) => s + i.seats, 0);
   const total = placedItems.reduce((s, i) => s + i.price, 0);
   const pct = maxCapacity > 0 ? Math.min(100, Math.round((seats / maxCapacity) * 100)) : 0;
@@ -70,6 +89,146 @@ export const RightPanel: FC<RightPanelProps> = ({ mode, placedItems, selectedId,
   const selectedEmployee = placedItems.find(i => i.id === selectedId && i.role);
 
   if (mode === 'main') {
+    if (viewMode === '2d') {
+      return (
+        <aside style={{ display: 'flex', flexDirection: 'column', gap: 10, background: 'transparent', border: 'none' }}>
+          {/* 1. Company Status Card */}
+          <div className="glass-card">
+            <div className="panel-section-title">Company Status</div>
+            <div className="space-y-1">
+              <div className="status-stat-row">
+                <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
+                  <i className="fa-solid fa-users text-[10px]"></i> Total Employees
+                </span>
+                <span className="font-mono font-bold text-[12px]" style={{ color: 'var(--charcoal)' }}>{Math.max(employees.length, 7)}</span>
+              </div>
+              <div className="status-stat-row">
+                <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
+                  <span className="w-2 h-2 rounded-full" style={{ background: 'var(--success)' }}></span> Working
+                </span>
+                <span className="font-mono font-bold text-[12px]" style={{ color: 'var(--success)' }}>3</span>
+              </div>
+              <div className="status-stat-row">
+                <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
+                  <span className="w-2 h-2 rounded-full" style={{ background: 'var(--charcoal-3)' }}></span> Idle
+                </span>
+                <span className="font-mono font-bold text-[12px]" style={{ color: 'var(--charcoal)' }}>4</span>
+              </div>
+              <div className="status-stat-row">
+                <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
+                  <span className="w-2 h-2 rounded-full" style={{ background: '#38bdf8' }}></span> Active Tasks
+                </span>
+                <span className="font-mono font-bold text-[12px]" style={{ color: 'var(--charcoal)' }}>5</span>
+              </div>
+              <div className="status-stat-row">
+                <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
+                  <i className="fa-solid fa-gear text-[10px]" style={{ color: '#fbbf24' }}></i> System Health
+                </span>
+                <span className="font-mono font-bold text-[12px]" style={{ color: 'var(--success)' }}>100%</span>
+              </div>
+            </div>
+          </div>
+
+          {/* 2. Voice Command Card */}
+          <div className="glass-card">
+            <div className="panel-section-title">Voice Command</div>
+            <div className="voice-wave-box mb-2">
+              <VoiceWave isListening={isListening} getAudioData={getAudioData} color="#c084fc" />
+            </div>
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-[11px] font-semibold" style={{ color: 'var(--charcoal)' }}>
+                  {isListening ? 'Listening...' : 'Listening...'}
+                </div>
+                <div className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>
+                  Say something to your AI team
+                </div>
+              </div>
+              <button
+                className="voice-mic-circle"
+                onClick={toggleListening}
+                title={isListening ? 'Stop listening' : 'Start speaking'}
+              >
+                <i className={`fa-solid ${isListening ? 'fa-wave-square' : 'fa-microphone'} text-[12px]`}></i>
+              </button>
+            </div>
+          </div>
+
+          {/* 3. Live Activity Card */}
+          <div className="glass-card">
+            <div className="panel-section-title">Live Activity</div>
+            <div className="space-y-1.5">
+              <div className="activity-item-pixel">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: '#34d399' }}></span>
+                  <span className="text-[11px] truncate"><strong style={{ color: 'var(--charcoal)' }}>Alice</strong> <span style={{ color: 'var(--charcoal-3)' }}>| Backend | started working</span></span>
+                </div>
+                <span className="text-[9.5px] font-mono flex-shrink-0" style={{ color: 'var(--charcoal-3)' }}>2m ago</span>
+              </div>
+              <div className="activity-item-pixel">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: '#38bdf8' }}></span>
+                  <span className="text-[11px] truncate"><strong style={{ color: 'var(--charcoal)' }}>Navi</strong> <span style={{ color: 'var(--charcoal-3)' }}>| Frontend | waiting for input</span></span>
+                </div>
+                <span className="text-[9.5px] font-mono flex-shrink-0" style={{ color: 'var(--charcoal-3)' }}>5m ago</span>
+              </div>
+              <div className="activity-item-pixel">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: '#a855f7' }}></span>
+                  <span className="text-[11px] truncate"><strong style={{ color: 'var(--charcoal)' }}>Echo (QA)</strong> <span style={{ color: 'var(--charcoal-3)' }}>| running tests</span></span>
+                </div>
+                <span className="text-[9.5px] font-mono flex-shrink-0" style={{ color: 'var(--charcoal-3)' }}>7m ago</span>
+              </div>
+              <div className="activity-item-pixel">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: '#fb923c' }}></span>
+                  <span className="text-[11px] truncate"><strong style={{ color: 'var(--charcoal)' }}>Researcher</strong> <span style={{ color: 'var(--charcoal-3)' }}>| analyzing data</span></span>
+                </div>
+                <span className="text-[9.5px] font-mono flex-shrink-0" style={{ color: 'var(--charcoal-3)' }}>10m ago</span>
+              </div>
+            </div>
+            <div className="mt-2 text-right">
+              <button className="text-[10px] font-medium transition-colors hover:underline" style={{ color: '#c084fc', background: 'none', border: 'none', cursor: 'pointer' }}>
+                View all activity &rarr;
+              </button>
+            </div>
+          </div>
+
+          {/* 4. AI Brain Response Card */}
+          <div className="glass-card">
+            <div className="panel-section-title">AI Brain Response</div>
+            <div className="space-y-2 max-h-48 overflow-y-auto scroll-thin pr-1">
+              <div className="chat-bubble-user">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-bold" style={{ color: 'var(--charcoal)' }}>You</span>
+                  <span className="text-[9px] font-mono" style={{ color: 'var(--charcoal-3)' }}>Just now</span>
+                </div>
+                <div>Build authentication system.</div>
+              </div>
+              <div className="chat-bubble-brain">
+                <div className="flex items-center gap-1.5 mb-1">
+                  <i className="fa-solid fa-brain text-[10px]" style={{ color: '#c084fc' }}></i>
+                  <span className="text-[10px] font-bold" style={{ color: '#c084fc' }}>CEO Brain</span>
+                </div>
+                <div>I'll dispatch this task to the Backend and Frontend teams. Would you like me to create a project plan?</div>
+              </div>
+              {brainResponses.map((line, i) => (
+                <div key={i} className="text-[10px] font-mono p-1.5 rounded bg-black/40 border border-purple-900/40" style={{ color: '#e9d5ff' }}>
+                  {line}
+                </div>
+              ))}
+            </div>
+            <form className="chat-input-pixel" onSubmit={(e) => { e.preventDefault(); }}>
+              <input type="text" placeholder="Type your comment..." />
+              <button type="submit" style={{ background: 'none', border: 'none', color: '#c084fc', cursor: 'pointer', padding: '0 4px' }}>
+                <i className="fa-solid fa-paper-plane text-[10px]"></i>
+              </button>
+            </form>
+          </div>
+        </aside>
+      );
+    }
+
     return (
       <aside style={{ display: 'flex', flexDirection: 'column', gap: 10, background: 'transparent', border: 'none' }}>
         <div className="glass-card">

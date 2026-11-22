@@ -76,8 +76,78 @@ export const ITEM_CATALOG: Catalog = {
       return g;
     }
   },
-  backend_desk: { name: 'Backend Engineer', icon: 'fa-server', price: 0, seats: 0, dim: [2.0, 1.2], role: 'Backend', factory: (bc) => ITEM_CATALOG.frontend_desk.factory(bc) },
-  qa_desk: { name: 'QA Engineer', icon: 'fa-bug', price: 0, seats: 0, dim: [2.0, 1.2], role: 'QA', factory: (bc) => ITEM_CATALOG.frontend_desk.factory(bc) },
+  backend_desk: { name: 'Backend Engineer', icon: 'fa-server', price: 0, seats: 0, dim: [0.5, 0.5], role: 'Backend', factory: (bc) => ITEM_CATALOG.frontend_desk.factory(bc) },
+  qa_desk: { name: 'QA Engineer', icon: 'fa-bug', price: 0, seats: 0, dim: [0.5, 0.5], role: 'QA', factory: (bc) => ITEM_CATALOG.frontend_desk.factory(bc) },
+  ceo_desk: {
+    name: 'Chief Executive Officer', icon: 'fa-crown', price: 0, seats: 0, dim: [0.5, 0.5], role: 'CEO',
+    factory: (bc) => {
+      const g = new THREE.Group();
+      const ch = mkChair(); g.add(ch);
+      const avatar = createAgentAvatar(bc);
+      avatar.position.set(0, 0.06, 0);
+      avatar.rotation.y = Math.PI;
+      avatar.userData.isAgent = true;
+      avatar.userData.agentRole = 'CEO';
+      g.add(avatar);
+      return g;
+    }
+  },
+  research_desk: {
+    name: 'Research Scientist', icon: 'fa-flask', price: 0, seats: 0, dim: [0.5, 0.5], role: 'Research',
+    factory: (bc) => {
+      const g = new THREE.Group();
+      const ch = mkChair(); g.add(ch);
+      const avatar = createAgentAvatar(bc);
+      avatar.position.set(0, 0.06, 0);
+      avatar.rotation.y = Math.PI;
+      avatar.userData.isAgent = true;
+      avatar.userData.agentRole = 'Research';
+      g.add(avatar);
+      return g;
+    }
+  },
+  operations_desk: {
+    name: 'Operations Lead', icon: 'fa-sliders', price: 0, seats: 0, dim: [0.5, 0.5], role: 'Operations',
+    factory: (bc) => {
+      const g = new THREE.Group();
+      const ch = mkChair(); g.add(ch);
+      const avatar = createAgentAvatar(bc);
+      avatar.position.set(0, 0.06, 0);
+      avatar.rotation.y = Math.PI;
+      avatar.userData.isAgent = true;
+      avatar.userData.agentRole = 'Operations';
+      g.add(avatar);
+      return g;
+    }
+  },
+  design_desk: {
+    name: 'Product Designer', icon: 'fa-palette', price: 0, seats: 0, dim: [0.5, 0.5], role: 'Design',
+    factory: (bc) => {
+      const g = new THREE.Group();
+      const ch = mkChair(); g.add(ch);
+      const avatar = createAgentAvatar(bc);
+      avatar.position.set(0, 0.06, 0);
+      avatar.rotation.y = Math.PI;
+      avatar.userData.isAgent = true;
+      avatar.userData.agentRole = 'Design';
+      g.add(avatar);
+      return g;
+    }
+  },
+  receptionist_desk: {
+    name: 'Receptionist', icon: 'fa-bell-concierge', price: 0, seats: 0, dim: [0.5, 0.5], role: 'Receptionist',
+    factory: (bc) => {
+      const g = new THREE.Group();
+      const ch = mkChair(); g.add(ch);
+      const avatar = createAgentAvatar(bc);
+      avatar.position.set(0, 0.06, 0);
+      avatar.rotation.y = Math.PI;
+      avatar.userData.isAgent = true;
+      avatar.userData.agentRole = 'Receptionist';
+      g.add(avatar);
+      return g;
+    }
+  },
 
   // --- OFFICE FURNITURE ---
   workstation_set: {

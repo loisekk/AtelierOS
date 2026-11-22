@@ -1,40 +1,104 @@
 import * as THREE from 'three';
 
-// Helper function to easily create Vector3s from arrays (replaces the missing 'V' import)
+// Helper function to create Vector3s from arrays
 const V = (arr: [number, number, number]) => new THREE.Vector3(arr[0], arr[1], arr[2]);
 
-// TODO: UPDATE THESE COORDINATES USING THE logCameraPosition() DEBUG TOOL IN ATELIERENGINE.TS
-// For now, they are set to temporary placeholders for rapid validation.
-const WAYPOINT_SEEDS: Record<string, [number, number, number]> = {
-  office_center: [0, 0, 5],
-  office_door: [0, 0, 3],
-  spine_center: [0, 0, 0],
-  meeting_door: [0, 0, -3],
-  meeting_table: [0, 0, -5],
-  knowledge_door: [-8, 0, 4.5],
-  knowledge_center: [-19.5, 0, 7.5],
-  ceo_door: [0, 0, -4.5],
-  ceo_center: [0, 0, -8.0]
+/**
+ * Calibrated navigation waypoints corresponding to the 10-room AtelierOS building
+ * Bounds: X in [-22.5, 22.5], Z in [-16.5, 16.5], Floor Y = 0.
+ * Reception Gate at [18.5, 0, 0] is the authoritative arrival entry portal.
+ */
+export const WAYPOINT_SEEDS: Record<string, [number, number, number]> = {
+  // Main Reception Arrival Gate & Portal
+  reception_gate:   [ 18.5, 0,   0.0 ],
+  reception_door:   [ 14.5, 0,   0.0 ],
+
+  // Central Corridor Spine
+  meeting_door:     [  2.5, 0,   0.0 ],
+  meeting_table:    [  6.0, 0,   0.0 ],
+  spine_center:     [ -3.0, 0,   0.0 ],
+
+  // Front Wing - Knowledge Hub (Left, +Z)
+  knowledge_door:   [  1.5, 0,   6.2 ],
+  knowledge_center: [  6.0, 0,  12.0 ],
+
+  // Front Wing - AI Club Lounge (Right, -Z)
+  club_door:        [  1.5, 0,  -6.2 ],
+  club_center:      [  6.0, 0, -12.0 ],
+
+  // Mid Wing - Agent Space / Engineering (+Z)
+  agent_door:       [ -4.5, 0,   6.2 ],
+  agent_center:     [ -4.5, 0,  12.0 ],
+
+  // Mid Wing - Command Hub (Center)
+  command_door:     [ -4.5, 0,  -2.0 ],
+  command_center:   [ -4.5, 0,   0.0 ],
+
+  // Mid Wing - Office Floor / Cross-functional (-Z)
+  office_door:      [ -4.5, 0,  -6.2 ],
+  office_center:    [ -4.5, 0, -11.9 ],
+
+  // Rear Wing - CEO Brain Chamber Rotunda
+  ceo_door:         [ -9.0, 0,   0.0 ],
+  ceo_center:       [-11.1, 0,  -0.3 ],
+
+  // Rear Wing - Home Workspace (CEO Private Studio, +Z)
+  home_door:        [ -9.0, 0,  10.0 ],
+  home_center:      [-14.0, 0,  12.0 ],
+
+  // Rear Wing - Workspace Showcase (-Z)
+  showcase_door:    [ -9.0, 0, -10.0 ],
+  showcase_center:  [-14.0, 0, -12.0 ],
 };
 
-// Convert the seeds into actual THREE.Vector3 objects for the pathfinding engine
+// Convert seeds into actual THREE.Vector3 objects
 export const WAYPOINTS: Record<string, THREE.Vector3> = Object.fromEntries(
   Object.entries(WAYPOINT_SEEDS).map(([key, pos]) => [key, V(pos)])
 );
 
+// Bidirectional corridor and doorway graph
 const EDGES: Record<string, string[]> = {
-  office_center: ['office_door'],
-  office_door: ['office_center', 'spine_center'],
-  spine_center: ['office_door', 'meeting_door', 'knowledge_door', 'ceo_door'],
-  meeting_door: ['spine_center', 'meeting_table'],
-  meeting_table: ['meeting_door'],
-  knowledge_door: ['spine_center', 'knowledge_center'],
+  reception_gate:   ['reception_door'],
+  reception_door:   ['reception_gate', 'meeting_door'],
+
+  meeting_door:     ['reception_door', 'meeting_table', 'spine_center', 'knowledge_door', 'club_door'],
+  meeting_table:    ['meeting_door'],
+
+  knowledge_door:   ['meeting_door', 'knowledge_center'],
   knowledge_center: ['knowledge_door'],
-  ceo_door: ['spine_center', 'ceo_center'],
-  ceo_center: ['ceo_door']
+
+  club_door:        ['meeting_door', 'club_center'],
+  club_center:      ['club_door'],
+
+  spine_center:     ['meeting_door', 'agent_door', 'command_door', 'office_door', 'ceo_door'],
+
+  agent_door:       ['spine_center', 'agent_center'],
+  agent_center:     ['agent_door'],
+
+  command_door:     ['spine_center', 'command_center'],
+  command_center:   ['command_door'],
+
+  office_door:      ['spine_center', 'office_center'],
+  office_center:    ['office_door'],
+
+  ceo_door:         ['spine_center', 'ceo_center', 'home_door', 'showcase_door'],
+  ceo_center:       ['ceo_door'],
+
+  home_door:        ['ceo_door', 'home_center'],
+  home_center:      ['home_door'],
+
+  showcase_door:    ['ceo_door', 'showcase_center'],
+  showcase_center:  ['showcase_door'],
 };
 
+/**
+ * BFS shortest-path finder between graph waypoints
+ */
 export function findPath(startKey: string, endKey: string): THREE.Vector3[] {
+  if (startKey === endKey) {
+    return [WAYPOINTS[startKey] ? WAYPOINTS[startKey].clone() : new THREE.Vector3(0, 0, 0)];
+  }
+
   const queue: string[] = [startKey];
   const visited: Record<string, boolean> = { [startKey]: true };
   const parent: Record<string, string | null> = { [startKey]: null };
@@ -54,15 +118,20 @@ export function findPath(startKey: string, endKey: string): THREE.Vector3[] {
   const path: THREE.Vector3[] = [];
   let current: string | null = endKey;
   while (current) {
-    // Safety check: if a waypoint is somehow missing, default to 0,0,0 to prevent crashes
-    path.unshift(WAYPOINTS[current] || new THREE.Vector3(0, 0, 0));
+    if (WAYPOINTS[current]) {
+      path.unshift(WAYPOINTS[current].clone());
+    }
     current = parent[current];
   }
-  return path;
+
+  return path.length > 0 && path[0].equals(WAYPOINTS[startKey]) ? path : [];
 }
 
+/**
+ * Returns the closest waypoint key to any arbitrary world-space coordinate
+ */
 export function getClosestWaypoint(pos: THREE.Vector3): string {
-  let closestWaypoint = 'office_center';
+  let closestWaypoint = 'spine_center';
   let minDist = Infinity;
   
   Object.entries(WAYPOINTS).forEach(([key, p]) => {
@@ -75,3 +144,32 @@ export function getClosestWaypoint(pos: THREE.Vector3): string {
   
   return closestWaypoint;
 }
+
+/**
+ * Computes an end-to-end corridor path between arbitrary 3D world coordinates,
+ * routing through graph doorways and waypoints.
+ */
+export function findCoordinatePath(startPos: THREE.Vector3, targetPos: THREE.Vector3): THREE.Vector3[] {
+  const startKey = getClosestWaypoint(startPos);
+  const endKey = getClosestWaypoint(targetPos);
+  const path = findPath(startKey, endKey);
+
+  if (path.length === 0) {
+    return [targetPos.clone()];
+  }
+
+  // Prepend start position if distinct from the first waypoint
+  const first = path[0];
+  if (first && startPos.distanceTo(first) > 0.4) {
+    path.unshift(startPos.clone());
+  }
+
+  // Append target position to reach the exact desk / destination
+  const last = path[path.length - 1];
+  if (last && targetPos.distanceTo(last) > 0.3) {
+    path.push(targetPos.clone());
+  }
+
+  return path;
+}
+

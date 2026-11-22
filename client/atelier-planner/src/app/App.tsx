@@ -47,6 +47,8 @@ function App() {
   // displays the SAME live office. Nothing resets on switch, by construction.
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [labelsVisible, setLabelsVisible] = useState(true);
+  const [zonesVisible, setZonesVisible] = useState(true);
+  const toggleZones = useCallback(() => setZonesVisible(prev => !prev), []);
   const toggleLabels = useCallback(() => {
     setLabelsVisible(prev => {
       const next = !prev;
@@ -394,7 +396,7 @@ function App() {
     // Phase 13 G — full-bleed glass shell: the 3D office runs edge-to-edge,
     // glass panels + HUD float above it. (The old flex-column shell crushed
     // the stage and stretched the panels to the full window.)
-    <div className="workspace-full">
+    <div className={`workspace-full ${viewMode === '2d' ? 'theme-pixel-2d' : ''}`}>
       {/* 3D stage: NEVER unmounted — display:none only (unmount = engine
           dispose = state reset). Engine + simulation keep running in 2D mode. */}
       <div ref={containerRef} className={`blueprint-grid stage-full ${viewMode === '2d' ? 'stage-hidden' : ''}`} />
@@ -404,6 +406,7 @@ function App() {
           items={placedItems}
           selectedId={selectedId}
           labelsVisible={labelsVisible}
+          zonesVisible={zonesVisible}
           brainActive={brainActive}
           fireActive={fireActive}
           onSelect={handle2DSelect}
@@ -421,6 +424,7 @@ function App() {
       <div className="floating-left">
         <LeftPanel
           mode={isCustomizing ? 'settings' : 'main'}
+          viewMode={viewMode}
           selectedType={selectedType}
           onSelectType={handleSelectType}
           onUndo={handleUndo}
@@ -433,35 +437,62 @@ function App() {
       </div>
 
         <div className="stage-hud-layer">
-          <div className="hud hud-tr">
-            <div className="flex items-center gap-4 text-[10.5px]">
-              <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full" style={{ background: 'var(--success)' }}></span>
-                <span className="font-mono" style={{ color: 'var(--charcoal)' }}>System Health: 100%</span>
-              </div>
-              <div className="font-mono" style={{ color: 'var(--charcoal-3)' }}>{employees.length} Agents</div>
-            </div>
-          </div>
-
-          <div className="hud hud-bc">
-            <div className="flex items-center gap-3 text-[10.5px]">
-              <button className="btn btn-icon" title="Walk Mode" onClick={() => handleView('office')}><i className="fa-solid fa-person-walking text-[10px]"></i></button>
-              <button className="btn btn-icon" title="Fly Mode" onClick={() => handleView('top')}><i className="fa-solid fa-paper-plane text-[10px]"></i></button>
-              <button className="btn btn-icon" title="Focus Agent" onClick={() => handleView('office')}><i className="fa-solid fa-crosshairs text-[10px]"></i></button>
-              
-              <button className="btn btn-accent" title="Gather Team for Meeting" onClick={handleStartMeeting}>
-                <i className="fa-solid fa-users-medical text-[10px]"></i> Start Standup
+          {viewMode === '2d' ? (
+            <div className="hud-pixel-bottom">
+              <button className="pixel-hud-btn" title="Walk Mode" onClick={() => handleView('office')}>
+                <i className="fa-solid fa-person-walking text-[11px]"></i>
+                <span>Walk</span>
               </button>
-
-              <div className="w-px h-4" style={{ background: 'var(--line)' }}></div>
-              <span className="font-mono" style={{ color: 'var(--charcoal)' }}>{seats} Seats</span>
-              <span className="w-px h-3" style={{ background: 'var(--line)' }}></span>
-              <span className="flex items-center gap-1.5 font-mono">
-                <span className="w-1.5 h-1.5 rounded-full" style={{ background: isConnected ? 'var(--success)' : 'var(--danger)' }}></span>
-                <span style={{ color: isConnected ? 'var(--success)' : 'var(--danger)' }}>{isConnected ? 'Cognitive Engine Online' : 'Engine Offline'}</span>
-              </span>
+              <button className="pixel-hud-btn" title="Fly Mode" onClick={() => handleView('top')}>
+                <i className="fa-solid fa-paper-plane text-[11px]"></i>
+                <span>Fly</span>
+              </button>
+              <button className="pixel-hud-btn" title="Focus View" onClick={() => handleView('office')}>
+                <i className="fa-solid fa-crosshairs text-[11px]"></i>
+                <span>Focus</span>
+              </button>
+              <button className={`pixel-hud-btn ${zonesVisible ? 'active' : ''}`} title="Toggle Zones" onClick={toggleZones}>
+                <i className="fa-solid fa-layer-group text-[11px]"></i>
+                <span>Zones</span>
+              </button>
+              <button className={`pixel-hud-btn ${labelsVisible ? 'active' : ''}`} title="Toggle Labels" onClick={toggleLabels}>
+                <i className="fa-solid fa-tags text-[11px]"></i>
+                <span>Labels</span>
+              </button>
             </div>
-          </div>
+          ) : (
+            <>
+              <div className="hud hud-tr">
+                <div className="flex items-center gap-4 text-[10.5px]">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full" style={{ background: 'var(--success)' }}></span>
+                    <span className="font-mono" style={{ color: 'var(--charcoal)' }}>System Health: 100%</span>
+                  </div>
+                  <div className="font-mono" style={{ color: 'var(--charcoal-3)' }}>{employees.length} Agents</div>
+                </div>
+              </div>
+
+              <div className="hud hud-bc">
+                <div className="flex items-center gap-3 text-[10.5px]">
+                  <button className="btn btn-icon" title="Walk Mode" onClick={() => handleView('office')}><i className="fa-solid fa-person-walking text-[10px]"></i></button>
+                  <button className="btn btn-icon" title="Fly Mode" onClick={() => handleView('top')}><i className="fa-solid fa-paper-plane text-[10px]"></i></button>
+                  <button className="btn btn-icon" title="Focus Agent" onClick={() => handleView('office')}><i className="fa-solid fa-crosshairs text-[10px]"></i></button>
+                  
+                  <button className="btn btn-accent" title="Gather Team for Meeting" onClick={handleStartMeeting}>
+                    <i className="fa-solid fa-users-medical text-[10px]"></i> Start Standup
+                  </button>
+
+                  <div className="w-px h-4" style={{ background: 'var(--line)' }}></div>
+                  <span className="font-mono" style={{ color: 'var(--charcoal)' }}>{seats} Seats</span>
+                  <span className="w-px h-3" style={{ background: 'var(--line)' }}></span>
+                  <span className="flex items-center gap-1.5 font-mono">
+                    <span className="w-1.5 h-1.5 rounded-full" style={{ background: isConnected ? 'var(--success)' : 'var(--danger)' }}></span>
+                    <span style={{ color: isConnected ? 'var(--success)' : 'var(--danger)' }}>{isConnected ? 'Cognitive Engine Online' : 'Engine Offline'}</span>
+                  </span>
+                </div>
+              </div>
+            </>
+          )}
 
           {selectedItem && (
             <div className="hud hud-bl">
@@ -490,6 +521,7 @@ function App() {
       <div className="floating-right">
         <RightPanel 
           mode={isCustomizing ? 'settings' : 'main'} 
+          viewMode={viewMode}
           placedItems={placedItems} 
           selectedId={selectedId}
           maxCapacity={MAX_CAPACITY} 

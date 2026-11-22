@@ -27,19 +27,15 @@ export interface Office2DAppState {
   brainActive: boolean;
   /** v2 — fire-egress drill overlay (parity with the 3D Fire button). */
   fireActive: boolean;
+  /** Pixel-art world mode toggle */
+  pixelArtMode?: boolean;
 }
 
 const TAU = Math.PI * 2;
 const ROTUNDA_R = 6.1;
 const ZOOM_MIN = 3, ZOOM_MAX = 60;
 
-/** Sheet-content signature — exactly what the static bake paints (items
- *  geometry). Agent STATUS is deliberately excluded: the engine clones
- *  `placedItems` on every status change, but a status never reaches the
- *  baked sheet (agents live in the sprite layer). LABELS are excluded too
- *  since the v2 bake — they are live pills now, so toggling [Labels] flips
- *  a layer, never a ~100 ms rebake. Selection/brain/zones/fire are live
- *  layers — never in the signature. */
+/** Sheet-content signature — exactly what the static bake paints (items geometry). */
 function bakeSigOf(items: PlacedItemMeta[]): string {
   return items.map(i =>
     `${i.id},${i.type},${i.name},${i.role ?? ''},${i.ws ? 1 : 0},` +
@@ -57,15 +53,18 @@ export class OfficeScene extends Phaser.Scene {
   private deps: OfficeSceneDeps;
   private state: Office2DAppState = {
     items: [], selectedId: null, labelsVisible: true, zonesVisible: false, brainActive: false, fireActive: false,
+    pixelArtMode: false,
   };
   private planImage: Phaser.GameObjects.Image | null = null;
+  private pixelWorldImage: Phaser.GameObjects.Image | null = null;
+  private hybridFurnitureLayer: Phaser.GameObjects.Container | null = null;
+  private brainPixelSprite: Phaser.GameObjects.Sprite | null = null;
+  private neonClubSign: Phaser.GameObjects.Image | null = null;
   private planKey = '';
   private bakeSeq = 0;
-  /** create() finished? setAppState can arrive BEFORE Phaser boots the scene
-   *  (the React effect fires right after `new Phaser.Game`) — pre-boot pushes
-   *  only store state; create() then bakes from it. */
+  /** create() finished? setAppState can arrive BEFORE Phaser boots the scene */
   private created = false;
-  /** Signature of the last actual bake — see bakeSigOf(). */
+  /** Signature of the last actual bake */
   private bakeSig = '';
   private zoneFx!: Phaser.GameObjects.Graphics;
   private fx!: Phaser.GameObjects.Graphics;
@@ -73,7 +72,7 @@ export class OfficeScene extends Phaser.Scene {
   private brainGlow!: Phaser.GameObjects.Image;
   private brainDots: Phaser.GameObjects.Image[] = [];
   private sprites = new Map<string, AgentSprite>();
-  /** v2 — floating room-label pills (like the 3D's sprite labels). */
+  /** v2 — floating room-label pills */
   private labelLayer!: Phaser.GameObjects.Container;
   private labelPills: LabelPill[] = [];
   private labelSyncAt = 0;
@@ -81,11 +80,6 @@ export class OfficeScene extends Phaser.Scene {
   private moved = false;
   private downX = 0; private downY = 0;
   private lastPersist = 0;
-  /** Camera size seen last frame — used to keep the world centre fixed when
-   *  the RESIZE scale mode settles (e.g. the host div changes width between
-   *  scene create() and the first layout pass; scroll is defined relative to
-   *  the half-viewport — `scroll = centre − w/2` — so a size change would
-   *  otherwise drag the view off-centre). */
   private lastCamW = 0;
   private lastCamH = 0;
 
@@ -94,21 +88,110 @@ export class OfficeScene extends Phaser.Scene {
     this.deps = deps;
   }
 
+  preload(): void {
+    // 1. Architecture base & overview
+    this.load.image('pixel_building_overview', '/assets/pixel-world/architecture/building_overview.png');
+    this.load.image('pixel_building_base', '/assets/pixel-world/architecture/building_base.png');
+
+    // 2. Room layers & UI plaques
+    const rooms = [
+      'home_workspace', 'brain_chamber', 'showcase',
+      'agent_space', 'command_hub', 'office_floor',
+      'knowledge_hub', 'meeting_room', 'reception', 'ai_club',
+    ];
+    for (const r of rooms) {
+      this.load.image(`room_${r}`, `/assets/pixel-world/rooms/${r}.png`);
+      this.load.image(`ui_plaque_${r}`, `/assets/pixel-world/ui/${r}_plaque.png`);
+    }
+
+    // 3. Environmental Effects
+    this.load.spritesheet('ceo_brain_pulse_sheet', '/assets/pixel-world/effects/ceo_brain_pulse_sheet.png', {
+      frameWidth: 64, frameHeight: 64,
+    });
+    this.load.image('ai_club_neon', '/assets/pixel-world/effects/ai_club_neon.png');
+    this.load.spritesheet('monitor_telemetry_sheet', '/assets/pixel-world/effects/monitor_telemetry_sheet.png', {
+      frameWidth: 24, frameHeight: 16,
+    });
+
+    // 4. Character Spritesheets (8 archetypes, 32x32 frames)
+    const characters = ['ceo', 'engineering', 'research', 'design', 'qa', 'operations', 'marketing', 'receptionist'];
+    for (const c of characters) {
+      this.load.spritesheet(`char_${c}`, `/assets/pixel-world/characters/${c}/spritesheet.png`, {
+        frameWidth: 32, frameHeight: 32,
+      });
+    }
+
+    // 5. LimeZu Hybrid Furniture Assets
+    this.load.image('limezu_exec_desk', '/assets/pixel-world/furniture/limezu_executive_mahogany_desk.png');
+    this.load.image('limezu_conf_table', '/assets/pixel-world/furniture/limezu_conference_table_long.png');
+    this.load.image('limezu_espresso_bar', '/assets/pixel-world/furniture/limezu_espresso_coffee_bar.png');
+    this.load.image('limezu_server_rack', '/assets/pixel-world/furniture/limezu_server_rack_dual.png');
+    this.load.image('limezu_cyber_monitor', '/assets/pixel-world/furniture/limezu_cyber_dual_monitor.png');
+    this.load.image('limezu_bookshelf_oak', '/assets/pixel-world/furniture/limezu_bookshelf_oak_tall.png');
+    this.load.image('limezu_bookshelf_scrolls', '/assets/pixel-world/furniture/limezu_bookshelf_scrolls.png');
+    this.load.image('limezu_monstera_plant', '/assets/pixel-world/furniture/limezu_potted_monstera_plant.png');
+  }
+
   create(): void {
+    this.registerAnimations();
     this.zoneFx = this.add.graphics().setDepth(2);
     this.fx = this.add.graphics().setDepth(4);
     this.buildBrain();
     this.buildLabels();
     this.rebake(false);           // bakes this.state (possibly pre-filled by setAppState)
+
+    if (this.textures.exists('pixel_building_overview')) {
+      this.pixelWorldImage = this.add.image(-0.4, 1.2, 'pixel_building_overview')
+        .setDisplaySize(73.58, 40.27)
+        .setDepth(1)
+        .setVisible(this.state.pixelArtMode ?? false);
+      if (this.state.pixelArtMode) {
+        this.planImage?.setVisible(false);
+      }
+    }
+
+    // Handcrafted LimeZu Hybrid Furniture Layer
+    this.hybridFurnitureLayer = this.add.container(0, 0).setDepth(3);
+    const addFurn = (key: string, x: number, z: number, w: number, h: number) => {
+      if (this.textures.exists(key)) {
+        const img = this.add.image(x, z, key).setDisplaySize(w, h);
+        this.hybridFurnitureLayer?.add(img);
+      }
+    };
+
+    // Home Workspace (CEO Studio)
+    addFurn('limezu_exec_desk', -14.0, 11.8, 3.0, 1.8);
+    addFurn('limezu_bookshelf_oak', -16.8, 15.2, 1.8, 2.4);
+    addFurn('limezu_monstera_plant', -14.5, 7.8, 1.2, 1.6);
+
+    // Knowledge Hub (Library)
+    addFurn('limezu_bookshelf_scrolls', 4.5, 15.2, 1.8, 2.4);
+    addFurn('limezu_bookshelf_oak', 6.5, 15.2, 1.8, 2.4);
+    addFurn('limezu_monstera_plant', 2.5, 14.8, 1.2, 1.6);
+
+    // Command Hub
+    addFurn('limezu_server_rack', -2.0, 3.5, 2.0, 2.4);
+    addFurn('limezu_cyber_monitor', -0.05, 2.5, 1.8, 1.4);
+
+    // AI Club Lounge
+    addFurn('limezu_espresso_bar', 8.8, -8.5, 2.8, 2.0);
+
+    // Meeting Room
+    addFurn('limezu_conf_table', 6.0, 0.0, 4.2, 2.0);
+
+    this.hybridFurnitureLayer.setVisible(this.state.pixelArtMode ?? false);
+
+    if (this.textures.exists('ai_club_neon')) {
+      this.neonClubSign = this.add.image(11.75, -12.25, 'ai_club_neon')
+        .setDepth(4)
+        .setDisplaySize(1.6, 1.6)
+        .setAlpha(0.9);
+    }
+
     this.created = true;
 
     const cam = this.cameras.main;
-    cam.setBackgroundColor(P2D.paper);
-    // NO setBounds: when the fit view is wider than the plan (always true at
-    // fit zoom — the sheet has margins), Phaser clamps scroll to bounds.minX
-    // and pins the sheet to the TOP-LEFT instead of centering it, and it
-    // would equally corrupt a persisted restore at low zoom. The 14.5 canvas
-    // baseline camera is free/unbounded — parity means no bounds here too.
+    cam.setBackgroundColor(this.state.pixelArtMode ? 0x141110 : P2D.paper);
     if (persist.zoom > 0) {
       cam.zoom = Phaser.Math.Clamp(persist.zoom, ZOOM_MIN, ZOOM_MAX);
       cam.centerOn(persist.x, persist.z);
@@ -128,7 +211,7 @@ export class OfficeScene extends Phaser.Scene {
         if (this.moved) {
           cam.scrollX -= (p.x - p.prevPosition.x) / cam.zoom;
           cam.scrollY -= (p.y - p.prevPosition.y) / cam.zoom;
-          this.deps.onHover(null, { x: -1, y: -1 }); // no tooltip mid-pan
+          this.deps.onHover(null, { x: -1, y: -1 });
           return;
         }
       }
@@ -141,43 +224,86 @@ export class OfficeScene extends Phaser.Scene {
       if (wasPan) return;
       const hit = hitTestWorldPoint(this.frameForHit(), ...this.pointerWorld(p));
       if (hit?.kind === 'agent' || hit?.kind === 'workstation') this.deps.onSelect(hit.id);
-      else this.deps.onSelect(null); // empty-plan click clears — mirrors 3D
+      else this.deps.onSelect(null);
     });
     this.input.on('wheel', (p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
-      // World point under the cursor BEFORE the zoom changes.
       const wp = cam.getWorldPoint(p.x, p.y);
       cam.zoom = Phaser.Math.Clamp(cam.zoom * Math.exp(-dy * 0.0012), ZOOM_MIN, ZOOM_MAX);
-      // Phaser ≥3.90 scroll semantics: `preRender` computes
-      //   midPoint (= world centre) = scroll + halfViewport  and
-      //   world = scroll + w/2 + (screen - w/2) / zoom
-      // so scroll is a world centre with a FIXED pixel half-size offset — the
-      // classic `wp - cursor/zoom` form (pre-3.90) would throw the view off the
-      // plan by (w/2 - w/(2·zoom)) world units on every wheel tick. Invert the
-      // actual identity instead:  scroll = world - w/2 - (cursor - w/2)/zoom.
       cam.scrollX = wp.x - cam.width / 2 - (p.x - cam.width / 2) / cam.zoom;
       cam.scrollY = wp.y - cam.height / 2 - (p.y - cam.height / 2) / cam.zoom;
     });
 
     this.events.once('shutdown', () => this.persistCamera());
-    this.drawZones(); // apply a zones toggle that arrived pre-boot
+    this.drawZones();
 
-    // Dev-only inspection hook (stripped from prod builds) — lets automated
-    // verification read the camera/pointer/hit state without a rebuild.
     if (import.meta.env.DEV) {
       (window as unknown as Record<string, unknown>).__office2d = this;
     }
   }
 
-  /** React pushes presentation state — cheap, no re-init. Safe to call at
-   *  ANY time: pre-create calls only store the state (create() bakes it);
-   *  post-create the sheet rebakes only when its own content changed. */
+  private registerAnimations(): void {
+    if (this.textures.exists('ceo_brain_pulse_sheet') && !this.anims.exists('ceo_brain_pulse')) {
+      this.anims.create({
+        key: 'ceo_brain_pulse',
+        frames: this.anims.generateFrameNumbers('ceo_brain_pulse_sheet', { start: 0, end: 7 }),
+        frameRate: 6,
+        repeat: -1,
+      });
+    }
+
+    if (this.textures.exists('monitor_telemetry_sheet') && !this.anims.exists('monitor_telemetry')) {
+      this.anims.create({
+        key: 'monitor_telemetry',
+        frames: this.anims.generateFrameNumbers('monitor_telemetry_sheet', { start: 0, end: 3 }),
+        frameRate: 4,
+        repeat: -1,
+      });
+    }
+
+    const characters = ['ceo', 'engineering', 'research', 'design', 'qa', 'operations', 'marketing', 'receptionist'];
+    for (const c of characters) {
+      const texKey = `char_${c}`;
+      if (!this.textures.exists(texKey)) continue;
+
+      const animDefs = [
+        { key: `${c}_idle`, start: 0, end: 3, frameRate: 4 },
+        { key: `${c}_walk_down`, start: 4, end: 7, frameRate: 6 },
+        { key: `${c}_walk_up`, start: 8, end: 11, frameRate: 6 },
+        { key: `${c}_walk_left`, start: 12, end: 15, frameRate: 6 },
+        { key: `${c}_walk_right`, start: 16, end: 19, frameRate: 6 },
+        { key: `${c}_type`, start: 20, end: 23, frameRate: 6 },
+        { key: `${c}_think`, start: 24, end: 27, frameRate: 4 },
+        { key: `${c}_celebrate`, start: 28, end: 31, frameRate: 6 },
+      ];
+
+      for (const a of animDefs) {
+        if (!this.anims.exists(a.key)) {
+          this.anims.create({
+            key: a.key,
+            frames: this.anims.generateFrameNumbers(texKey, { start: a.start, end: a.end }),
+            frameRate: a.frameRate,
+            repeat: -1,
+          });
+        }
+      }
+    }
+  }
+
   public setAppState(next: Office2DAppState): void {
     const sig = bakeSigOf(next.items);
     this.state = next;
-    if (!this.created) return; // create() bakes the stored state on boot
-    if (sig !== this.bakeSig) this.rebake(true); // items geometry changed
-    this.drawZones(); // toggle-only redraw — never per frame
-    this.labelLayer?.setVisible(next.labelsVisible); // pills flip, no rebake
+    if (next.pixelArtMode !== undefined) {
+      if (this.pixelWorldImage) {
+        this.cameras.main?.setBackgroundColor(next.pixelArtMode ? 0x141110 : P2D.paper);
+        this.pixelWorldImage.setVisible(next.pixelArtMode);
+        this.planImage?.setVisible(!next.pixelArtMode);
+      }
+      this.hybridFurnitureLayer?.setVisible(next.pixelArtMode);
+    }
+    if (!this.created) return;
+    if (sig !== this.bakeSig) this.rebake(true);
+    this.drawZones();
+    this.labelLayer?.setVisible(!this.state.pixelArtMode && next.labelsVisible);
   }
 
   // ── static sheet ─────────────────────────────────────────────────────
@@ -196,14 +322,13 @@ export class OfficeScene extends Phaser.Scene {
       this.planImage = this.add.image(0, 0, key)
         .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h).setDepth(1);
     }
+    if (this.state.pixelArtMode) {
+      this.planImage.setVisible(false);
+    }
     this.planKey = key;
   }
 
-  // ── v2 — floating room-label pills (like the 3D target) ──────────────
-  /** Dark pills (bold white name + grey live sub-line) floating ABOVE the
-   *  sheet — the single biggest "premium 3D" label cue, and alive: the sub
-   *  line shows live headcount per room (updated at 2 Hz), and the rotunda
-   *  pill mirrors brainActive. */
+  // ── floating room-label pills ───────────────────────────────────────
   private buildLabels(): void {
     this.labelLayer = this.add.container(0, 0).setDepth(8);
     const mk = (name: string, cx: number, cz: number, room: RoomZone | null): void => {
@@ -220,11 +345,9 @@ export class OfficeScene extends Phaser.Scene {
       this.labelLayer.add(pill);
       this.labelPills.push({ room, name: nameT, sub: subT, bg });
     };
-    // Rect rooms from the zone truth; the rotunda pill anchors on the
-    // GLB-measured BRAIN_ANCHOR (the zone rect centre is inside the wall —
-    // never anchor anything to it, see SpatialConfig v4.1).
+
     for (const z of ROOM_ZONES) {
-      if (z.id === 'brain_chamber') continue; // rotunda pill replaces it
+      if (z.id === 'brain_chamber') continue;
       mk(z.label, (z.minX + z.maxX) / 2, (z.minZ + z.maxZ) / 2, z);
     }
     mk('CEO Brain Core', BRAIN_ANCHOR.x, BRAIN_ANCHOR.z, null);
@@ -232,7 +355,6 @@ export class OfficeScene extends Phaser.Scene {
     this.syncLabels(true);
   }
 
-  /** Refresh pill sub-lines (live headcount / brain state) + pill backing. */
   private syncLabels(force = false): void {
     const agents = this.deps.getAgents();
     for (const p of this.labelPills) {
@@ -259,7 +381,7 @@ export class OfficeScene extends Phaser.Scene {
     }
   }
 
-  // ── brain (dynamic — matches the 14.4 painter math exactly) ───────────
+  // ── brain (dynamic) ───────────────────────────────────────────────────
   private buildBrain(): void {
     const mk = (size: number, draw: (ctx: CanvasRenderingContext2D) => void): string => {
       const c = document.createElement('canvas'); c.width = c.height = size;
@@ -288,13 +410,24 @@ export class OfficeScene extends Phaser.Scene {
       .setDisplaySize(ROTUNDA_R * 1.24, ROTUNDA_R * 1.24);
     this.brainCore = this.add.image(BRAIN_ANCHOR.x, BRAIN_ANCHOR.z, coreKey).setDepth(4)
       .setDisplaySize(ROTUNDA_R * 0.44, ROTUNDA_R * 0.44);
+
+    if (this.textures.exists('ceo_brain_pulse_sheet')) {
+      this.brainPixelSprite = this.add.sprite(BRAIN_ANCHOR.x, BRAIN_ANCHOR.z, 'ceo_brain_pulse_sheet', 0)
+        .setDepth(4.5)
+        .setDisplaySize(ROTUNDA_R * 0.58, ROTUNDA_R * 0.58);
+      if (this.anims.exists('ceo_brain_pulse')) {
+        this.brainPixelSprite.play('ceo_brain_pulse');
+      }
+      this.brainCore.setVisible(false);
+    }
+
     for (let i = 0; i < 3; i++) {
       this.brainDots.push(this.add.image(0, 0, dotKey).setDepth(4)
         .setDisplaySize(0.6, 0.6));
     }
   }
 
-  // ── zones overlay (toggle-only redraw — never per frame) ──────────────
+  // ── zones overlay ────────────────────────────────────────────────────
   private drawZones(): void {
     const g = this.zoneFx;
     g.clear();
@@ -331,7 +464,7 @@ export class OfficeScene extends Phaser.Scene {
     }
   }
 
-  // ── v2 — fire-egress drill overlay (3D Fire-button parity) ───────────
+  // ── v2 — fire-egress drill overlay ───────────────────────────────────
   private drawEgress(t: number): void {
     this.fx.fillStyle(P2.egress, 0.045 + 0.02 * Math.sin(t * 3.2));
     this.fx.fillRect(BOUNDS.minX, BOUNDS.minZ, BOUNDS.maxX - BOUNDS.minX, BOUNDS.maxZ - BOUNDS.minZ);
@@ -339,7 +472,6 @@ export class OfficeScene extends Phaser.Scene {
       const pulse = (t * 1.3 + i * 0.25) % 1;
       this.fx.lineStyle(0.09, P2.egress, 0.9 * (1 - pulse));
       this.fx.strokeCircle(x, z, 0.45 + pulse * 1.25);
-      // outward chevron pointing away from the building centre
       const d = Math.hypot(x, z) || 1;
       const ux = x / d, uz = z / d;
       const px = x + ux * 1.45, pz = z + uz * 1.45;
@@ -355,14 +487,12 @@ export class OfficeScene extends Phaser.Scene {
 
   // ── per-frame live layer ──────────────────────────────────────────────
   update(time: number): void {
-    this.fx.clear(); // live layer redraws every frame; the sheet never does
+    this.fx.clear();
     const t = time / 1000;
     const cam = this.cameras.main;
     const zoom = cam.zoom;
     const agents = this.deps.getAgents();
 
-    // Viewport settled to a new size (Scale.RESIZE): hold the world centre.
-    // scroll = centre − halfViewport, so carry the old centre across.
     if (cam.width !== this.lastCamW || cam.height !== this.lastCamH) {
       const cx = cam.scrollX + this.lastCamW / 2;
       const cy = cam.scrollY + this.lastCamH / 2;
@@ -372,7 +502,7 @@ export class OfficeScene extends Phaser.Scene {
       this.lastCamH = cam.height;
     }
 
-    // sync agent sprites (create/destroy/prune)
+    // sync agent sprites
     const live = new Set(agents.map(a => a.id));
     for (const [id, sp] of this.sprites) {
       if (!live.has(id)) { sp.destroy(); this.sprites.delete(id); }
@@ -390,7 +520,7 @@ export class OfficeScene extends Phaser.Scene {
       }
     }
 
-    // hover/selection rings on agents (accent dashed — mirrors the 3D ring)
+    // hover/selection rings on agents
     for (const a of agents) {
       const sel = a.id === this.state.selectedId;
       if (!sel) continue;
@@ -403,7 +533,7 @@ export class OfficeScene extends Phaser.Scene {
       }
     }
 
-    // furniture selection — dashed accent rect, rotation honored
+    // furniture selection
     const selItem = this.state.items.find(i => i.id === this.state.selectedId && !i.role);
     if (selItem) {
       const dim = ITEM_CATALOG[selItem.type]?.dim ?? [0.7, 0.7];
@@ -418,7 +548,7 @@ export class OfficeScene extends Phaser.Scene {
       }
     }
 
-    // meeting halo (§13) — ≥2 gathered at the table
+    // meeting halo
     const meetN = agents.filter(a => Math.hypot(a.x - MEETING_ANCHOR.x, a.z - MEETING_ANCHOR.z) < 2.6).length;
     if (meetN >= 2) {
       const pulse = 0.5 + 0.5 * Math.sin(t * 2);
@@ -433,12 +563,24 @@ export class OfficeScene extends Phaser.Scene {
       }
     }
 
-    // Brain — idle breath / active neural orbits + dispatch ring (14.4 math)
+    // Brain animations
     const active = this.state.brainActive;
     const breathe = 1 + Math.sin(t * (active ? 4.2 : 1.2)) * (active ? 0.10 : 0.04);
     const base = ROTUNDA_R * 0.44;
     this.brainCore.setDisplaySize(base * breathe, base * breathe);
     this.brainGlow.setAlpha(active ? 0.9 + 0.1 * Math.sin(t * 4.2) : 0.45);
+
+    if (this.brainPixelSprite) {
+      this.brainPixelSprite.anims.timeScale = active ? 1.6 : 0.8;
+      const pBreathe = 1 + Math.sin(t * (active ? 4.2 : 1.2)) * (active ? 0.08 : 0.03);
+      const pBase = ROTUNDA_R * 0.58;
+      this.brainPixelSprite.setDisplaySize(pBase * pBreathe, pBase * pBreathe);
+    }
+
+    if (this.neonClubSign) {
+      this.neonClubSign.setAlpha(0.85 + 0.15 * Math.sin(t * 3));
+    }
+
     if (active) {
       for (let i = 0; i < 3; i++) {
         const a = t * 1.7 + (i * TAU) / 3;
@@ -456,17 +598,25 @@ export class OfficeScene extends Phaser.Scene {
       this.brainDots.forEach(d => d.setVisible(false));
     }
 
-    // v2 — fire-egress drill overlay (3D parity)
+    // Fire egress
     if (this.state.fireActive) this.drawEgress(t);
 
-    // v2 — label pills: constant screen size (1/zoom), fade in from zoom 3.2
+    // Label pills: In pixel art mode, room banners are already handcrafted onto the floor textures
     if (this.labelLayer) {
-      const la = Phaser.Math.Clamp((zoom - 3.2) / 1.8, 0, 1);
-      this.labelLayer.setVisible(this.state.labelsVisible && la > 0.02);
-      this.labelLayer.setAlpha(la);
-      this.labelLayer.setScale(1 / zoom);
+      if (this.state.pixelArtMode) {
+        this.labelLayer.setVisible(false);
+      } else {
+        const la = Phaser.Math.Clamp((zoom - 3.2) / 1.8, 0, 1);
+        this.labelLayer.setVisible(this.state.labelsVisible && la > 0.02);
+        this.labelLayer.setAlpha(la);
+        for (const child of this.labelLayer.list) {
+          if (child instanceof Phaser.GameObjects.Container) {
+            child.setScale(1 / zoom);
+          }
+        }
+      }
     }
-    if (time - this.labelSyncAt > 500) { // live headcount refresh at 2 Hz
+    if (time - this.labelSyncAt > 500) {
       this.syncLabels();
       this.labelSyncAt = time;
     }
@@ -485,8 +635,17 @@ export class OfficeScene extends Phaser.Scene {
 
   private fitCamera(): void {
     const cam = this.cameras.main;
-    cam.zoom = Math.min(cam.width / PLAN_WORLD.w, cam.height / PLAN_WORLD.h) * 0.92;
-    cam.centerOn(0, 0);
+    if (this.state.pixelArtMode) {
+      // In pixel art mode, center diorama (-0.4, 1.2) comfortably between floating sidebars
+      const availW = Math.max(340, cam.width - 560);
+      const availH = Math.max(340, cam.height - 84);
+      const targetZoom = Math.min(availW / 45, availH / 30);
+      cam.zoom = Phaser.Math.Clamp(targetZoom, ZOOM_MIN, ZOOM_MAX);
+      cam.centerOn(-0.4, 1.2);
+    } else {
+      cam.zoom = Math.min(cam.width / PLAN_WORLD.w, cam.height / PLAN_WORLD.h) * 0.92;
+      cam.centerOn(0, 0);
+    }
   }
 
   private persistCamera(): void {

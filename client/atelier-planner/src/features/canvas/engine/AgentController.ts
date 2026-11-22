@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { PlacedItemMeta, AgentStatus } from '../../ai-agents/types';
-import { findPath, getClosestWaypoint } from './Navigation';
+import { findCoordinatePath, WAYPOINTS } from './Navigation';
 import { ScreenManager } from './ScreenManager';
 import { MEETING_ANCHOR, WORLD } from '../architecture/SpatialConfig';
 
@@ -67,25 +67,89 @@ export class AgentController {
     agentIds.forEach(id => this.walkAgentTo(id, 'meeting_table'));
   }
 
-  public walkAgentTo(agentId: string, destinationKey: string) {
+  /**
+   * Character arrival sequence: Spawns the agent at the Reception Gate portal
+   * (X: 18.5, Z: 0.0) and guides them through the corridor graph into their
+   * assigned workstation desk, transitioning to seated idle upon arrival.
+   */
+  public arriveAgentFromReception(agentId: string, targetPos?: THREE.Vector3, callbacks?: EngineCallbacksLike) {
     const item = this.placedItems.find(i => i.id === agentId);
     const avatar = this.avatars.get(agentId);
     if (!item || !avatar) return;
 
     if (avatar.parent !== this.scene) this.scene.attach(avatar);
 
-    const deskPos = new THREE.Vector3(item.position.x, 0, item.position.z);
-    const startKey = getClosestWaypoint(deskPos);
-    const path = findPath(startKey, destinationKey);
+    const gate = WAYPOINTS.reception_gate || new THREE.Vector3(18.5, this.floorY + 0.1, 0.0);
+    avatar.position.set(gate.x, this.floorY + 0.1, gate.z);
+    avatar.rotation.y = -Math.PI / 2; // Face towards reception door (-X)
+
+    const deskPos = targetPos || new THREE.Vector3(item.position.x, this.floorY, item.position.z);
+    const path = findCoordinatePath(gate, deskPos);
+
+    if (path.length > 0) {
+      this.agentPaths.set(agentId, path);
+      this.agentWalkTargets.set(agentId, 'desk');
+      this.updateAgentStatus(agentId, 'walking', callbacks);
+    } else {
+      this.returnAgentToDesk(agentId, callbacks);
+    }
+  }
+
+  /**
+   * Dynamically guides an agent from their current world position back to their assigned desk.
+   */
+  public walkAgentBackToDesk(agentId: string, callbacks?: EngineCallbacksLike) {
+    const item = this.placedItems.find(i => i.id === agentId);
+    const avatar = this.avatars.get(agentId);
+    if (!item || !avatar) return;
+
+    const deskPos = new THREE.Vector3(item.position.x, this.floorY, item.position.z);
+    const currPos = new THREE.Vector3();
+    avatar.getWorldPosition(currPos);
+
+    if (currPos.distanceTo(deskPos) < 0.6) {
+      this.returnAgentToDesk(agentId, callbacks);
+      return;
+    }
+
+    if (avatar.parent !== this.scene) this.scene.attach(avatar);
+    const path = findCoordinatePath(currPos, deskPos);
+
+    if (path.length > 0) {
+      this.agentPaths.set(agentId, path);
+      this.agentWalkTargets.set(agentId, 'desk');
+      this.updateAgentStatus(agentId, 'walking', callbacks);
+    } else {
+      this.returnAgentToDesk(agentId, callbacks);
+    }
+  }
+
+  public walkAgentTo(agentId: string, destinationKey: string, callbacks?: EngineCallbacksLike) {
+    if (destinationKey === 'desk') {
+      this.walkAgentBackToDesk(agentId, callbacks);
+      return;
+    }
+
+    const item = this.placedItems.find(i => i.id === agentId);
+    const avatar = this.avatars.get(agentId);
+    if (!item || !avatar) return;
+
+    if (avatar.parent !== this.scene) this.scene.attach(avatar);
+
+    const currPos = new THREE.Vector3();
+    avatar.getWorldPosition(currPos);
+
+    const destWP = WAYPOINTS[destinationKey];
+    const path = destWP ? findCoordinatePath(currPos, destWP) : [];
 
     if (path.length > 0) {
       this.agentPaths.set(agentId, path);
       this.agentWalkTargets.set(agentId, destinationKey);
-      this.updateAgentStatus(agentId, 'walking');
+      this.updateAgentStatus(agentId, 'walking', callbacks);
     }
   }
 
-  public returnAgentToDesk(agentId: string) {
+  public returnAgentToDesk(agentId: string, callbacks?: EngineCallbacksLike) {
     const item = this.placedItems.find(i => i.id === agentId);
     const avatar = this.avatars.get(agentId);
     if (!item || !avatar) return;
@@ -98,7 +162,7 @@ export class AgentController {
     }
     this.agentPaths.delete(agentId);
     this.agentWalkTargets.delete(agentId);
-    this.updateAgentStatus(agentId, 'idle');
+    this.updateAgentStatus(agentId, 'idle', callbacks);
   }
 
   /** Phase 14 — live world positions for the 2D renderer (READ-ONLY).
@@ -149,7 +213,7 @@ export class AgentController {
         this.meetingTimer = null;
         this.meetingBubble.visible = false;
         this.meetingBubbleLight.intensity = 0;
-        this.meetingAgents.forEach(id => this.returnAgentToDesk(id));
+        this.meetingAgents.forEach(id => this.walkAgentBackToDesk(id, callbacks));
         this.meetingAgents = [];
       }
     }
@@ -184,20 +248,20 @@ export class AgentController {
               this.agentWalkTargets.delete(item.id);
 
               if (targetKey === 'desk') {
-                this.returnAgentToDesk(item.id);
+                this.returnAgentToDesk(item.id, callbacks);
               } else if (targetKey === 'meeting_table') {
                 this.updateAgentStatus(item.id, 'waiting', callbacks);
                 avatar.rotation.y = Math.atan2(MEETING_ANCHOR.x - avatar.position.x, MEETING_ANCHOR.z - avatar.position.z);
 
                 const allArrived = this.meetingAgents.every(id => {
                   const agentItem = this.placedItems.find(i => i.id === id);
-                  return agentItem && agentItem.status === 'waiting';
+                  return agentItem && (agentItem.status === 'waiting' || agentItem.status === 'idle');
                 });
                 if (allArrived && this.meetingTimer === null && this.meetingAgents.length > 0) {
                   this.meetingTimer = 6.0;
                 }
               } else {
-                this.updateAgentStatus(item.id, 'working', callbacks);
+                this.updateAgentStatus(item.id, 'idle', callbacks);
               }
             }
           } else {

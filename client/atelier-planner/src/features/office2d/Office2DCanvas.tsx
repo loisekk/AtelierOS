@@ -11,6 +11,7 @@ interface Office2DCanvasProps {
   items: PlacedItemMeta[];
   selectedId: string | null;
   labelsVisible: boolean;
+  zonesVisible?: boolean;
   /** Phase 14.4 — live Brain state (tasks running / HITL pending). */
   brainActive: boolean;
   /** v2 — fire-egress drill state (3D Fire-button parity in the 2D view). */
@@ -39,12 +40,12 @@ interface Tooltip { x: number; y: number; title: string; subtitle: string }
  *
  * v2 — carries fireActive through to the scene (egress drill overlay);
  * the fallback renderer keeps its Phase 18 prop shape (emergency path). */
-export const Office2DCanvas: FC<Office2DCanvasProps> = ({ engineRef, items, selectedId, labelsVisible, brainActive, fireActive, onSelect }) => {
+export const Office2DCanvas: FC<Office2DCanvasProps> = ({ engineRef, items, selectedId, labelsVisible, zonesVisible = false, brainActive, fireActive, onSelect }) => {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
   const [mode, setMode] = useState<'loading' | 'phaser' | 'fallback'>('loading');
   const [tooltip, setTooltip] = useState<Tooltip | null>(null);
-  const [zonesOn, setZonesOn] = useState(false);
+  const pixelArtMode = true;
 
   const onSelectRef = useRef(onSelect);
   useEffect(() => { onSelectRef.current = onSelect; }, [onSelect]);
@@ -75,7 +76,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({ engineRef, items, sele
         game = new Phaser.Game({
           type: Phaser.AUTO,
           parent,
-          backgroundColor: '#F1E7D8',
+          backgroundColor: '#141110',
           scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
           render: { antialias: true },
           scene: [scene],
@@ -94,31 +95,23 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({ engineRef, items, sele
 
   // App state → scene (no re-init; the game loop picks it up next frame).
   useEffect(() => {
-    const state: Office2DAppState = { items, selectedId, labelsVisible, zonesVisible: zonesOn, brainActive, fireActive };
+    const state: Office2DAppState = {
+      items, selectedId, labelsVisible, zonesVisible, brainActive, fireActive, pixelArtMode,
+    };
     sceneRef.current?.setAppState(state);
-  }, [items, selectedId, labelsVisible, zonesOn, brainActive, fireActive, mode]);
+  }, [items, selectedId, labelsVisible, zonesVisible, brainActive, fireActive, pixelArtMode, mode]);
 
   return (
-    <div className="office2d-root">
+    <div className="office2d-root" style={{ backgroundColor: '#141110' }}>
       {mode === 'fallback' ? (
         <Office2DCanvasFallback
           engineRef={engineRef} items={items} selectedId={selectedId}
-          labelsVisible={labelsVisible} zonesOn={zonesOn} brainActive={brainActive}
+          labelsVisible={labelsVisible} zonesOn={zonesVisible} brainActive={brainActive}
           onSelect={onSelect} onHover={(hit, at) => hoverRef.current(hit, at)}
         />
       ) : (
         <div ref={hostRef} style={{ position: 'absolute', inset: 0 }} />
       )}
-
-      <button
-        type="button"
-        className={`btn ${zonesOn ? 'active' : ''}`}
-        style={{ position: 'absolute', top: 74, right: 328, zIndex: 30, padding: '4px 10px', fontSize: '10px' }}
-        onClick={() => setZonesOn(v => !v)}
-        title="Toggle zone overlay"
-      >
-        <i className="fa-solid fa-layer-group text-[10px]"></i> Zones
-      </button>
 
       {tooltip && (
         <div className="office2d-tooltip" style={{ left: tooltip.x + 14, top: tooltip.y - 10 }}>

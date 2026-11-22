@@ -254,6 +254,7 @@ export class AtelierEngine {
 
       this.workstationRegistry = new WorkstationRegistry(building);
       this.autoFurnish();
+      this.spawnDefaultTeam(true);
       this.roomLabelsGroup = addRoomLabels(this.scene, WORLD.floorY);
       this.initBrain(this.detectBrainAnchor(building));
       // v4.2 — the DAG wall fixture is GONE: the big screen is now a real
@@ -348,6 +349,7 @@ export class AtelierEngine {
     }
     this.workstationRegistry = new WorkstationRegistry(this.buildingRoot);
     this.autoFurnish(preset);
+    this.spawnDefaultTeam(false);
     this.initBrain(this.detectBrainAnchor(this.buildingRoot));
     this.validateLayout();
     console.log(`🔄 Office reset to canonical default layout v${DEFAULT_OFFICE_LAYOUT_VERSION} (preset: ${preset})`);
@@ -747,6 +749,74 @@ export class AtelierEngine {
   public startMeeting(agentIds: string[]) { this.agentController.startMeeting(agentIds); }
   public walkAgentTo(agentId: string, dest: string) { this.agentController.walkAgentTo(agentId, dest); }
   public returnAgentToDesk(agentId: string) { this.agentController.returnAgentToDesk(agentId); }
+  public arriveAgentFromReception(agentId: string, targetPos?: THREE.Vector3) {
+    this.agentController.arriveAgentFromReception(agentId, targetPos, this.callbacks);
+  }
+  public spawnDefaultTeam(walkIn = true) {
+    const prevAuto = this._autoFurnishing;
+    this._autoFurnishing = true;
+
+    const team = [
+      {
+        type: 'ceo_desk',
+        pos: new THREE.Vector3(-14.0, WORLD.floorY, 11.8),
+        rotY: Math.PI / 2,
+        config: { name: 'Marcus Vance', model: 'claude-3-5-sonnet', harness: 'opencode', provider: 'Anthropic' },
+      },
+      {
+        type: 'frontend_desk',
+        pos: new THREE.Vector3(-4.225, WORLD.floorY, 15.14),
+        rotY: -Math.PI / 2,
+        config: { name: 'Alice Chen', model: 'glm-4', harness: 'opencode', provider: 'Zhipu' },
+      },
+      {
+        type: 'backend_desk',
+        pos: new THREE.Vector3(-4.225, WORLD.floorY, 9.36),
+        rotY: -Math.PI / 2,
+        config: { name: 'Bob Smith', model: 'glm-4', harness: 'opencode', provider: 'Zhipu' },
+      },
+      {
+        type: 'qa_desk',
+        pos: new THREE.Vector3(-6.975, WORLD.floorY, -9.7),
+        rotY: -Math.PI / 2,
+        config: { name: 'Charlie Day', model: 'gpt-4o', harness: 'opencode', provider: 'OpenAI' },
+      },
+      {
+        type: 'operations_desk',
+        pos: new THREE.Vector3(-6.975, WORLD.floorY, -12.25),
+        rotY: -Math.PI / 2,
+        config: { name: 'Diana Prince', model: 'claude-3-5-haiku', harness: 'opencode', provider: 'Anthropic' },
+      },
+      {
+        type: 'research_desk',
+        pos: new THREE.Vector3(3.39, WORLD.floorY, 13.974),
+        rotY: Math.PI,
+        config: { name: 'Dr. Elena Rostova', model: 'o1-preview', harness: 'opencode', provider: 'OpenAI' },
+      },
+      {
+        type: 'receptionist_desk',
+        pos: new THREE.Vector3(16.06, WORLD.floorY, 0.0),
+        rotY: -Math.PI / 2,
+        config: { name: 'Robin Banks', model: 'gpt-4o-mini', harness: 'opencode', provider: 'OpenAI' },
+      },
+    ];
+
+    const spawned: { id: string; targetPos: THREE.Vector3 }[] = [];
+    team.forEach(member => {
+      const id = this.placeItem(member.type, member.pos, member.rotY, member.config);
+      spawned.push({ id, targetPos: member.pos });
+    });
+
+    this._autoFurnishing = prevAuto;
+
+    if (walkIn) {
+      spawned.forEach((agent, idx) => {
+        setTimeout(() => {
+          this.arriveAgentFromReception(agent.id, agent.targetPos);
+        }, idx * 450);
+      });
+    }
+  }
   public updateAgentStatus(id: string, status: AgentStatus) {
     this.agentController.updateAgentStatus(id, status, this.callbacks);
     if (this.selectedId === id) this.setSelected(id);
@@ -1059,6 +1129,10 @@ export class AtelierEngine {
     this.placedItems.push(meta);
     if (!this._autoFurnishing) this.history.push({ type: 'place', item: meta });
     this.callbacks.onStatsUpdate(this.placedItems);
+
+    if (item.role && !this._autoFurnishing) {
+      this.arriveAgentFromReception(id, mesh.position.clone());
+    }
 
     return id;
   }

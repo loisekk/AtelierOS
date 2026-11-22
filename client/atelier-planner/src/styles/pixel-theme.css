@@ -1,0 +1,345 @@
+/* ══════════════════════════════════════════════════════════════════
+   Phase 14 — Dark Pixel-Art UI Theme (Image-1 Target Specification)
+   Scoped strictly under .theme-pixel-2d to guarantee ZERO regression
+   in canonical 3D mode.
+   ══════════════════════════════════════════════════════════════════ */
+
+.theme-pixel-2d {
+  --bg: #141110;
+  --bg-2: #1e1816;
+  --surface: rgba(26, 21, 19, 0.94);
+  --surface-2: rgba(34, 27, 24, 0.94);
+
+  --charcoal: #ede4db;
+  --charcoal-2: #c6b7a9;
+  --charcoal-3: #927e70;
+
+  --line: #382a24;
+  --line-soft: rgba(72, 53, 44, 0.55);
+
+  --glass-bg: rgba(26, 21, 19, 0.92);
+  --glass-bg-soft: rgba(32, 26, 23, 0.96);
+  --glass-border: rgba(68, 51, 42, 0.75);
+  --chip-bg: rgba(28, 22, 20, 0.90);
+  --block-shadow: 0 14px 40px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+  --accent: #d4622b;
+  --accent-rgb: 212, 98, 43;
+  --accent-2: #be5321;
+  --accent-soft: rgba(212, 98, 43, 0.22);
+
+  --brain-accent: #a855f7;
+  --brain-glow: rgba(168, 85, 247, 0.35);
+  --success: #34d399;
+  --warn: #fbbf24;
+  --danger: #ef4444;
+}
+
+/* Base canvas container */
+.theme-pixel-2d .office2d-root {
+  background-color: #141110 !important;
+}
+
+/* Glass cards and chips in Dark Theme */
+.theme-pixel-2d .glass-card {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--block-shadow);
+  color: var(--charcoal);
+}
+
+.theme-pixel-2d .glass-chip {
+  background: var(--chip-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  color: var(--charcoal);
+}
+
+/* Section titles */
+.theme-pixel-2d .panel-section-title {
+  color: #9c897b;
+  letter-spacing: 0.16em;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+/* Buttons in dark theme */
+.theme-pixel-2d .btn {
+  background: rgba(36, 29, 26, 0.85);
+  border: 1px solid var(--line);
+  color: var(--charcoal);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.theme-pixel-2d .btn:hover {
+  background: rgba(50, 40, 35, 0.95);
+  border-color: #554035;
+  color: #ffffff;
+}
+
+.theme-pixel-2d .btn.active {
+  background: #3e2d26;
+  border-color: #63473b;
+  color: #ffffff;
+}
+
+.theme-pixel-2d .btn-accent {
+  background: #d4622b !important;
+  border-color: #e5723a !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 16px rgba(212, 98, 43, 0.45) !important;
+}
+
+.theme-pixel-2d .btn-accent:hover {
+  background: #bc5322 !important;
+  border-color: #d4622b !important;
+  box-shadow: 0 6px 20px rgba(212, 98, 43, 0.6) !important;
+}
+
+.theme-pixel-2d .btn-primary {
+  background: #2b221e;
+  border-color: var(--line);
+  color: #ffffff;
+}
+
+.theme-pixel-2d .btn-primary:hover {
+  background: #3b2e28;
+  border-color: #5a4439;
+}
+
+/* Top bar pills & active 2D indicator */
+.theme-pixel-2d .btn-mode-2d-active {
+  background: #7c3aed !important;
+  border-color: #9333ea !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 12px rgba(124, 58, 237, 0.55) !important;
+}
+
+/* Left panel navigation item styling */
+.theme-pixel-2d .nav-item-pixel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--charcoal-2);
+  transition: all 0.16s ease;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.theme-pixel-2d .nav-item-pixel:hover {
+  background: rgba(45, 36, 32, 0.7);
+  color: #ffffff;
+}
+
+.theme-pixel-2d .nav-item-pixel.active {
+  background: #2f231e;
+  border-color: #48352d;
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.theme-pixel-2d .nav-item-pixel.brain {
+  color: #c084fc;
+}
+
+/* Department badge items */
+.theme-pixel-2d .dept-item-pixel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-radius: 7px;
+  font-size: 11px;
+  color: var(--charcoal-2);
+  transition: background 0.15s ease;
+}
+
+.theme-pixel-2d .dept-item-pixel:hover {
+  background: rgba(42, 33, 29, 0.6);
+}
+
+/* CEO Profile card in bottom-left */
+.theme-pixel-2d .ceo-profile-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--block-shadow);
+}
+
+.theme-pixel-2d .ceo-avatar-badge {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, #581c87 0%, #1e0b36 100%);
+  border: 1.5px solid #a855f7;
+  box-shadow: 0 0 14px rgba(168, 85, 247, 0.45);
+  color: #e9d5ff;
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+/* Right Panel Cards */
+.theme-pixel-2d .status-stat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 0;
+  font-size: 11.5px;
+  border-bottom: 1px solid rgba(60, 46, 38, 0.4);
+}
+
+.theme-pixel-2d .status-stat-row:last-child {
+  border-bottom: none;
+}
+
+/* Voice command visualizer */
+.theme-pixel-2d .voice-wave-box {
+  background: #110e0d;
+  border: 1px solid #2e221d;
+  border-radius: 10px;
+  padding: 10px;
+  position: relative;
+  overflow: hidden;
+}
+
+.theme-pixel-2d .voice-mic-circle {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #7c3aed;
+  border: 1px solid #9333ea;
+  box-shadow: 0 0 16px rgba(124, 58, 237, 0.5);
+  color: #ffffff;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  flex-shrink: 0;
+}
+
+.theme-pixel-2d .voice-mic-circle:hover {
+  background: #6d28d9;
+  transform: scale(1.05);
+}
+
+/* Live Activity rows */
+.theme-pixel-2d .activity-item-pixel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(60, 46, 38, 0.35);
+  font-size: 11px;
+}
+
+.theme-pixel-2d .activity-item-pixel:last-child {
+  border-bottom: none;
+}
+
+/* AI Brain Response Chat */
+.theme-pixel-2d .chat-bubble-user {
+  background: #231c19;
+  border: 1px solid #3d2d26;
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-size: 11px;
+  color: var(--charcoal);
+}
+
+.theme-pixel-2d .chat-bubble-brain {
+  background: rgba(88, 28, 135, 0.18);
+  border: 1px solid rgba(168, 85, 247, 0.32);
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-size: 11px;
+  color: #e9d5ff;
+}
+
+.theme-pixel-2d .chat-input-pixel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #120e0d;
+  border: 1px solid #362924;
+  border-radius: 8px;
+  padding: 7px 11px;
+  margin-top: 10px;
+}
+
+.theme-pixel-2d .chat-input-pixel input {
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--charcoal);
+  font-size: 11px;
+  width: 100%;
+}
+
+.theme-pixel-2d .chat-input-pixel input::placeholder {
+  color: #7d6b5e;
+}
+
+/* Bottom centered HUD bar matching Image 1 */
+.theme-pixel-2d .hud-pixel-bottom {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(26, 21, 19, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  padding: 5px 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7);
+}
+
+.theme-pixel-2d .pixel-hud-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--charcoal-2);
+  font-family: 'Manrope', sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+}
+
+.theme-pixel-2d .pixel-hud-btn:hover {
+  background: rgba(45, 36, 32, 0.8);
+  color: #ffffff;
+}
+
+.theme-pixel-2d .pixel-hud-btn.active {
+  background: #362822;
+  border-color: #554035;
+  color: #fbbf24;
+}
+

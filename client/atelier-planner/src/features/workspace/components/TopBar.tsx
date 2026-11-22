@@ -19,7 +19,6 @@ export const TopBar: React.FC<{
   // renderers; Office/CEO/Cmd are 3D rigs (clicking any of them from 2D
   // returns to 3D at that rig). 'top' (ortho dollhouse) remains a valid rig —
   // reachable via the HUD Fly button / LeftPanel — but the chip now means 2D.
-  const active = (v: ViewKey) => (v === '2d' ? viewMode === '2d' : viewMode === '3d' && view === v);
   return (
     // Phase 13 G — fully transparent top bar: floating glass chips, no bar background.
     // The 3D office canvas runs behind it (full-bleed stage).
@@ -29,7 +28,7 @@ export const TopBar: React.FC<{
           <i className="fa-solid fa-brain text-white text-lg"></i>
         </div>
         <div>
-          <div className="font-display font-bold text-[15px] leading-none" style={{ color: 'var(--charcoal)' }}>Atelier</div>
+          <div className="font-display font-bold text-[15px] leading-none" style={{ color: 'var(--charcoal)' }}>AtelierOS</div>
           <div className="text-[9px] tracking-[0.18em] uppercase mt-0.5" style={{ color: 'var(--charcoal-3)' }}>AI Company OS</div>
         </div>
       </div>
@@ -54,14 +53,37 @@ export const TopBar: React.FC<{
         <div className="glass-chip">
           {([
             ['office', 'fa-building', 'Office'],
-            ['ceo', 'fa-user-tie', 'CEO'],
-            ['command', 'fa-chart-network', 'Cmd'],
+            ['ceo', 'fa-brain', 'CEO Brain'],
             ['2d', 'fa-vector-square', '2D'],
-          ] as const).map(([v, icon, label]) => (
-            <button key={v} style={{ padding: '5px 11px', border: 'none', background: active(v) ? 'var(--charcoal)' : 'transparent', color: active(v) ? '#fff' : 'var(--charcoal-3)', fontSize: '11px', borderRadius: '7px', cursor: 'pointer', fontWeight: 600, transition: 'all 0.2s' }} onClick={() => setView(v)}>
-              <i className={`fa-solid ${icon} text-[10px]`}></i> {label}
-            </button>
-          ))}
+            ['top', 'fa-cube', '3D'],
+          ] as const).map(([v, icon, label]) => {
+            const is2D = v === '2d';
+            const is3D = v === 'top';
+            const isAct = is2D ? viewMode === '2d' : is3D ? viewMode === '3d' : view === v && viewMode === '3d';
+            const clickTarget = is2D ? '2d' : is3D ? 'office' : v;
+            
+            return (
+              <button
+                key={v}
+                className={is2D && isAct ? 'btn-mode-2d-active' : ''}
+                style={{
+                  padding: '5px 11px',
+                  border: 'none',
+                  background: is2D && isAct ? '#7c3aed' : isAct ? 'var(--charcoal)' : 'transparent',
+                  color: is2D && isAct ? '#fff' : isAct ? '#fff' : v === 'ceo' ? '#c084fc' : 'var(--charcoal-3)',
+                  fontSize: '11px',
+                  borderRadius: '7px',
+                  cursor: 'pointer',
+                  fontWeight: 600,
+                  transition: 'all 0.2s',
+                  boxShadow: is2D && isAct ? '0 2px 10px rgba(124, 58, 237, 0.5)' : 'none',
+                }}
+                onClick={() => setView(clickTarget)}
+              >
+                <i className={`fa-solid ${icon} text-[10px]`}></i> {label}
+              </button>
+            );
+          })}
         </div>
 
         <div className="glass-chip">
