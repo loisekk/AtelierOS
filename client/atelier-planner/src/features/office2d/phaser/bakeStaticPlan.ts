@@ -1,38 +1,29 @@
-import { BOUNDS } from '../../canvas/architecture/SpatialConfig';
+import { BOUNDS_2D } from './premium/planGeometry';
 import { paintPremiumPlan } from './premium/paintPremiumPlan';
 import type { PlacedItemMeta } from '../../ai-agents/types';
 
-/** ── v2 PREMIUM sheet bake ─────────────────────────────────────────────
- *  paintPremiumPlan renders the complete architectural MODEL (paper stage,
- *  room floors with materials, extruded two-face walls with door swings,
- *  GLB-measured rotunda, two-face furniture symbols with shadows, dressing)
- *  ONCE into an offscreen canvas — then Phaser displays it as a single
- *  world-fixed image. The dressing (title block, north arrow, TRUE 5 m
- *  scale bar) pans/zooms WITH the sheet, so the printed scale always reads
- *  true against the plan.
- *
- *  v2 changes vs the Phase 18 bake:
- *    · paintArchitecture (old canvas painters) → paintPremiumPlan — the
- *      bake no longer depends on the painters at all (they remain the
- *      emergency fallback renderer's engine, untouched).
- *    · Room LABELS are NOT baked anymore — OfficeScene renders them as
- *      floating pills (like the 3D), so the signature drops labelsVisible.
- *      Toggling [Labels] no longer triggers a ~100 ms rebake.
- *    · Fully deterministic: same layout → identical pixels (no dates, no
- *      Math.random — seeded grain/patterns only).
- *
- *  When a real-GLB PlanExtractor lands (probeFloorPlan), planGeometry.ts
- *  swaps its data source and this bake inherits true walls with ZERO
- *  changes here. */
+/** ── Reference A Static Plan Bake ───────────────────────────────────────
+ *  paintPremiumPlan renders the complete architectural MODEL:
+ *    · 3-column office geometry strictly aligned with AtelierOS Pixel 2d.png
+ *    · circular CEO rotunda dais at (0.0, -12.86)
+ *    · grand entrance stairs extending south from Reception
+ *    · room floors with authentic wood / carpet / tile materials
+ *    · two-face extruded walls with door openings & beveled corners
+ *    · lush exterior landscaping, cobblestone courtyard, and surrounding trees
+ *  into an offscreen canvas once, displayed by Phaser as a single high-performance image. */
 
-export const PLAN_PPU = 64;    // bake px per world unit (sheet ≤ 4096² GPU max)
-export const PLAN_MARGIN = 7;  // sheet margin around BOUNDS (world units)
+export const PLAN_PPU = 48;      // bake px per world unit
+export const PLAN_MARGIN = 8.5;  // world units margin for exterior trees and pavement
 
-const w = (BOUNDS.maxX - BOUNDS.minX) + PLAN_MARGIN * 2;
-const h = (BOUNDS.maxZ - BOUNDS.minZ) + PLAN_MARGIN * 2;
+const w = (BOUNDS_2D.maxX - BOUNDS_2D.minX) + PLAN_MARGIN * 2;
+const h = (BOUNDS_2D.maxZ - BOUNDS_2D.minZ) + PLAN_MARGIN * 2;
 export const PLAN_WORLD = {
-  minX: BOUNDS.minX - PLAN_MARGIN, minZ: BOUNDS.minZ - PLAN_MARGIN,
-  w, h, maxX: BOUNDS.maxX + PLAN_MARGIN, maxZ: BOUNDS.maxZ + PLAN_MARGIN,
+  minX: BOUNDS_2D.minX - PLAN_MARGIN,
+  minZ: BOUNDS_2D.minZ - PLAN_MARGIN,
+  w,
+  h,
+  maxX: BOUNDS_2D.maxX + PLAN_MARGIN,
+  maxZ: BOUNDS_2D.maxZ + PLAN_MARGIN,
 };
 
 export function bakeStaticPlan(items: PlacedItemMeta[]): HTMLCanvasElement {

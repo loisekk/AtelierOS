@@ -204,8 +204,8 @@ body { font-family: 'Manrope', sans-serif; background: var(--bg); color: var(--c
    Phase 14 — 2D Office mode (architectural renderer)
    ══════════════════════════════════════════════════════════════════ */
 .stage-hidden { display: none; } /* 3D canvas hidden — NEVER unmounted */
-.office2d-root { position: absolute; inset: 0; background: var(--bg); cursor: grab; }
-.office2d-root:active { cursor: grabbing; }
+.office2d-root { position: absolute; inset: 0; background: #201F2B; cursor: default; }
+.office2d-root:active { cursor: default; }
 .office2d-root canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 /* -- Phase 14.5 -- 2D hover tooltip (DOM, for crisp typography) -- */
 .office2d-tooltip {

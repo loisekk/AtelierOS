@@ -1,52 +1,78 @@
-/** ── Premium 2D palette (v2 sheet) ─────────────────────────────────────
- *  Single token source for the premium bake, sprites and label pills.
- *  Derived from the 3D target (warm beiges, two-tone extruded walls,
- *  violet brain core) + the Atelier brand swatches. No literal colours in
- *  the painters — everything reads from here so the sheet, the live layers
- *  and the 3D keep reading as ONE product.
- *
- *  NEW FILE — office2d/phaser/premium/palette.ts */
+/** ── Premium 2D palette (Reference A Reconstruction) ─────────────────────
+ *  Single token source for the 2D reference-accurate office reconstruction.
+ *  Strictly matched to AtelierOS Pixel 2d.png:
+ *    · Rich, warm pixel-art wood, tile, and carpet tones
+ *    · High-tech violet energy rotunda
+ *    · Two-face extruded stone walls with warm sandstone coping
+ *    · Lush exterior landscaping (deep greens, cobblestone, limestone)
+ *    · Dark charcoal background (#201F2B) matching application shell */
 
 export const P2 = {
-  // sheet (the drafting-paper stage the model sits on)
-  paper: '#F2E8D9',
-  grid: 'rgba(146, 113, 78, 0.09)',
+  // Application background & exterior slate
+  paper: '#201F2B',
+  grid: 'rgba(255, 255, 255, 0.03)',
   frame: 'rgba(74, 56, 38, 0.40)',
   ink: '#3E2E20',
   inkSoft: 'rgba(62, 46, 32, 0.55)',
 
-  // floors
-  floorBase: '#E9DCC3',
-  aoTop: 'rgba(74, 52, 28, 0.10)', // inset ambient shadow where floor meets walls
-  rooms: {
-    home_workspace: '#EBDCC0',
-    brain_chamber: '#E6DAE9',
-    showcase: '#E8D8C6',
-    agent_space: '#ECDFC8',
-    command_hub: '#DFE4E0',
-    office_floor: '#E9DCC3',
-    knowledge_hub: '#E4D8C6',
-    meeting_room: '#E8DCC8',
-    ai_club: '#E7D6E2',
-    reception: '#F0E1C8',
-  } as Record<string, string>,
-
-  // per-room floor materials (pattern families) — tuned to stay legible
-  // from fit-view down to max zoom (wood planks / carpet stipple / tile grid)
-  materials: {
-    wood: 'rgba(120, 84, 48, 0.17)',
-    woodEdge: 'rgba(120, 84, 48, 0.26)',
-    carpet: 'rgba(110, 78, 52, 0.13)',
-    tile: 'rgba(120, 100, 70, 0.15)',
+  // Exterior landscaping & courtyard
+  exterior: {
+    bg: '#201F2B',
+    cobble: '#3B3733',
+    cobbleAlt: '#44403B',
+    cobbleJoint: '#262422',
+    curb: '#6E645A',
+    curbShadow: '#1A1816',
+    stairTop: '#D8C9B0',
+    stairSide: '#A6957C',
+    stairBorder: '#4A3B2C',
+    treeDark: '#1E3E1A',
+    treeMid: '#306424',
+    treeLight: '#52963A',
+    treeHighlight: '#74BC4E',
+    treeBorder: '#12260F',
+    trunk: '#503826',
+    trunkShadow: '#322318',
   },
 
-  // walls — two-face extrusion (light from NW)
-  wallTop: '#F0E4CF',
-  wallSide: '#C7B49B',
-  wallLine: 'rgba(74, 56, 38, 0.50)',
-  wallShadow: 'rgba(60, 40, 20, 0.16)',
+  // Foundation & Corridor Floors
+  floorBase: '#42352B',
+  corridor: '#78685A',
+  corridorJoint: '#5E5146',
+  aoTop: 'rgba(24, 18, 12, 0.35)', // Inset ambient shadow where floor meets walls
 
-  // furniture symbol tokens
+  // Reference A Authentic Room Floor Tones
+  rooms: {
+    home_workspace: '#966D47', // Warm honey oak planks
+    brain_chamber:  '#281738', // Deep high-tech violet dais
+    showcase:        '#926943', // Warm parquet oak
+    agent_space:     '#9E754E', // Studio warm planking
+    command_hub:     '#665B54', // Slate command tiles
+    office_floor:    '#966D47', // Office parquet
+    knowledge_hub:   '#865E3A', // Rich library dark oak
+    meeting_room:    '#7E5634', // Boardroom executive parquet
+    ai_club:         '#604642', // Cozy lounge dark wood
+    reception:       '#9E846A', // Sandstone foyer tile
+  } as Record<string, string>,
+
+  // Per-room floor material patterns
+  materials: {
+    wood: 'rgba(54, 34, 18, 0.38)',
+    woodEdge: 'rgba(54, 34, 18, 0.52)',
+    carpet: 'rgba(40, 24, 20, 0.32)',
+    tile: 'rgba(48, 38, 30, 0.42)',
+  },
+
+  // Two-face extruded walls (sunlight from NW)
+  walls: {
+    top: '#B8A38B',
+    side: '#6B5746',
+    line: '#33261D',
+    shadow: 'rgba(16, 12, 8, 0.55)',
+    pillarTop: '#C8B49C',
+  },
+
+  // Furniture symbol tokens (if needed for fallback)
   fur: {
     wood: '#D8C4A4',
     woodFace: '#B49B78',
@@ -60,22 +86,32 @@ export const P2 = {
     ink: 'rgba(62, 46, 32, 0.60)',
   },
 
-  // CEO brain rotunda
+  // CEO Brain rotunda energy platform
   brain: {
-    dais: '#F2ECF7',
-    daisRing: 'rgba(124, 58, 237, 0.20)',
-    glow: 'rgba(167, 95, 255, 0.30)',
+    dais: '#3B2158',
+    daisRing: 'rgba(192, 132, 252, 0.55)',
+    glow: 'rgba(216, 180, 254, 0.45)',
+    spokes: 'rgba(168, 85, 247, 0.35)',
+    core: '#A855F7',
   },
 
-  // live layers (JS-side — used by OfficeScene)
+  // High-Resolution Room Plaques (Reference A Style)
+  plaque: {
+    bg: '#1C1815',
+    border: '#D4AF37',
+    title: '#FBD042',
+    subtitle: '#C7BBAA',
+  },
+
+  // Live layers
   label: {
-    bg: 0xFDFBF7,
-    bgAlpha: 0.94,
-    border: 0xD8C6B0,
-    borderAlpha: 0.85,
-    fg: '#2E2218',
-    sub: '#8C6848',
-    accent: 0xb96d3d,
+    bg: 0x1C1815,
+    bgAlpha: 0.95,
+    border: 0xD4AF37,
+    borderAlpha: 1.0,
+    fg: '#FBD042',
+    sub: '#C7BBAA',
+    accent: 0xD4AF37,
   },
   egress: 0xe2542c,
 } as const;

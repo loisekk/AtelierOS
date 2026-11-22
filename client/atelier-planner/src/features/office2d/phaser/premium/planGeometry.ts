@@ -1,44 +1,33 @@
-/** ── Plan geometry (v2 sheet) ──────────────────────────────────────────
- *  Derives the architectural plan the premium painter draws — wall runs,
- *  doorway gaps and the CEO rotunda — from SpatialConfig (the 3D's spatial
- *  truth), NOT from hand-drawn rectangles:
+/** ── Plan geometry (Reference A Reconstruction) ──────────────────────────
+ *  Derives the architectural plan for the AtelierOS 2D reference-accurate office:
+ *    · 3-column architectural partition matching AtelierOS Pixel 2d.png
+ *    · circular CEO Brain rotunda centered at (0.0, -12.86)
+ *    · west and east longitudinal corridors (x in [-8.4, -6.4] and [6.4, 8.4])
+ *    · 10 rooms with authentic proportions and beveled southern corners
+ *    · grand entrance stairs extending south from Reception
+ *    · doorway openings into the corridor spine
  *
- *    · envelope walls  = BOUNDS
- *    · interior walls  = shared boundaries between adjacent ROOM_ZONES
- *                        (facing edges within 0.6 u merge into one wall —
- *                        the 0.5 u corridor gaps collapse to the midline)
- *    · rotunda         = circle at BRAIN_ANCHOR (GLB-measured), which also
- *                        PUNCHES OPENINGS through any wall it crosses
- *                        (the x=−10 run splits around the chamber mouth)
- *    · doorways        = WAYPOINTS *_door anchors projected onto their
- *                        nearest wall + the reception gate on the east
- *                        envelope (aligned with EGRESS_POINTS[3])
- *
- *  Pure data, deterministic, memoized (SpatialConfig is immutable). When a
- *  real-GLB PlanExtractor (probeFloorPlan) lands later it can replace this
- *  module's body — the painter only consumes the WallSeg[] shape.
- *
- *  NEW FILE — office2d/phaser/premium/planGeometry.ts */
+ *  Pure data, deterministic, memoized. */
 
-import { BOUNDS, ROOM_ZONES, WAYPOINTS, BRAIN_ANCHOR } from '../../../canvas/architecture/SpatialConfig';
-import type { RoomZone } from '../../../canvas/architecture/SpatialConfig';
+export interface RoomZone {
+  id: string;
+  label: string;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
 
 export interface DoorGap {
-  /** Position of the door centre ALONG the wall run (world units). */
   at: number;
-  /** Half-width of the opening (world units). */
   half: number;
 }
 
 export interface WallSeg {
-  /** Run direction: 'x' = E–W (fixed z), 'z' = N–S (fixed x). */
   axis: 'x' | 'z';
-  /** The fixed coordinate (z when axis='x', x when axis='z'). */
   at: number;
-  /** Run extent [from…to] along the running axis. */
   from: number;
   to: number;
-  /** Wall thickness (envelope thicker than interior). */
   t: number;
   doors: DoorGap[];
 }
@@ -48,127 +37,116 @@ export interface PlanGeometry {
   walls: WallSeg[];
 }
 
-/** GLB-measured rotunda (SpatialConfig chord/dais fits; OfficeScene parity). */
-export const ROTUNDA = { cx: BRAIN_ANCHOR.x, cz: BRAIN_ANCHOR.z, rOuter: 6.1, rDais: 4.7 };
+export const BOUNDS_2D = {
+  minX: -22.7,
+  maxX: 22.7,
+  minZ: -19.4,
+  maxZ: 19.4,
+} as const;
 
-const EPS = 0.6;          // facing-edge tolerance → corridor gaps merge
-const MIN_OVERLAP = 2;    // walls need ≥ 2 u of shared run
-const ENV_T = 0.42;       // envelope wall thickness
-const INT_T = 0.3;        // interior wall thickness
-const DOOR_HALF = 0.85;   // standard door opening half-width
-const ROT_CLEAR = 0.6;    // extra clearance carved around the rotunda
+export const ROTUNDA_2D = {
+  cx: 0.0,
+  cz: -12.86,
+  rOuter: 6.28,
+  rDais: 4.85,
+  rCore: 2.28,
+};
 
-interface RawSeg { axis: 'x' | 'z'; at: number; from: number; to: number; env: boolean }
+// 10 reference rooms strictly aligned with AtelierOS Pixel 2d.png
+export const ROOM_ZONES_2D: RoomZone[] = [
+  // West Column (Left)
+  { id: 'home_workspace', label: 'Home Workspace',     minX: -22.7, maxX: -8.4, minZ: -19.4, maxZ: -7.0 },
+  { id: 'agent_space',    label: 'Agent Space',        minX: -22.7, maxX: -8.4, minZ: -6.6,  maxZ: 4.4 },
+  { id: 'knowledge_hub',  label: 'Knowledge Hub',      minX: -22.7, maxX: -8.4, minZ: 4.6,   maxZ: 19.4 },
+
+  // Center Column
+  { id: 'brain_chamber',  label: 'CEO Brain Core',     minX: -6.4,  maxX: 6.4,  minZ: -19.4, maxZ: -6.6 },
+  { id: 'command_hub',    label: 'Command Hub',        minX: -6.4,  maxX: 6.4,  minZ: -6.6,  maxZ: 2.7 },
+  { id: 'meeting_room',   label: 'Meeting Room',       minX: -6.4,  maxX: 6.4,  minZ: 3.0,   maxZ: 12.1 },
+  { id: 'reception',      label: 'Reception',          minX: -6.4,  maxX: 6.4,  minZ: 12.3,  maxZ: 19.4 },
+
+  // East Column (Right)
+  { id: 'showcase',       label: 'Workspace Showcase', minX: 8.4,   maxX: 22.7, minZ: -19.4, maxZ: -7.0 },
+  { id: 'office_floor',   label: 'Office Floor',       minX: 8.4,   maxX: 22.7, minZ: -6.6,  maxZ: 4.4 },
+  { id: 'ai_club',        label: 'AI Club Lounge',     minX: 8.4,   maxX: 22.7, minZ: 4.6,   maxZ: 19.4 },
+];
+
+// Preserved for 3D backwards compatibility
+export const ROTUNDA = { cx: ROTUNDA_2D.cx, cz: ROTUNDA_2D.cz, rOuter: ROTUNDA_2D.rOuter, rDais: ROTUNDA_2D.rDais };
+
+const ENV_T = 0.44;       // envelope outer wall thickness
+const INT_T = 0.32;       // interior dividing wall thickness
+const DOOR_HALF = 1.0;    // standard door opening half-width (2.0 u wide clear)
 
 let cached: PlanGeometry | null = null;
 
 export function computePlanGeometry(): PlanGeometry {
   if (cached) return cached;
 
-  const raw: RawSeg[] = [
-    { axis: 'x', at: BOUNDS.minZ, from: BOUNDS.minX, to: BOUNDS.maxX, env: true },
-    { axis: 'x', at: BOUNDS.maxZ, from: BOUNDS.minX, to: BOUNDS.maxX, env: true },
-    { axis: 'z', at: BOUNDS.minX, from: BOUNDS.minZ, to: BOUNDS.maxZ, env: true },
-    { axis: 'z', at: BOUNDS.maxX, from: BOUNDS.minZ, to: BOUNDS.maxZ, env: true },
+  const walls: WallSeg[] = [
+    // ── Exterior Envelope Walls ──────────────────────────────────
+    // North outer wall (split around rotunda crown)
+    { axis: 'x', at: BOUNDS_2D.minZ, from: BOUNDS_2D.minX, to: -6.4, t: ENV_T, doors: [] },
+    { axis: 'x', at: BOUNDS_2D.minZ, from: 6.4, to: BOUNDS_2D.maxX, t: ENV_T, doors: [] },
+
+    // South outer wall (with reception gate at center)
+    { axis: 'x', at: BOUNDS_2D.maxZ, from: BOUNDS_2D.minX, to: -2.0, t: ENV_T, doors: [] },
+    { axis: 'x', at: BOUNDS_2D.maxZ, from: 2.0, to: BOUNDS_2D.maxX, t: ENV_T, doors: [] },
+
+    // West outer wall
+    { axis: 'z', at: BOUNDS_2D.minX, from: BOUNDS_2D.minZ, to: BOUNDS_2D.maxZ - 4.3, t: ENV_T, doors: [] },
+
+    // East outer wall
+    { axis: 'z', at: BOUNDS_2D.maxX, from: BOUNDS_2D.minZ, to: BOUNDS_2D.maxZ - 4.3, t: ENV_T, doors: [] },
+
+    // ── West Wing Longitudinal Corridor (x = -8.4 & x = -6.4) ───
+    {
+      axis: 'z', at: -8.4, from: BOUNDS_2D.minZ, to: BOUNDS_2D.maxZ, t: INT_T,
+      doors: [
+        { at: -13.2, half: DOOR_HALF }, // Home Workspace door
+        { at: -1.1,  half: DOOR_HALF }, // Agent Space door
+        { at: 12.0,  half: DOOR_HALF }, // Knowledge Hub door
+      ]
+    },
+    {
+      axis: 'z', at: -6.4, from: -6.6, to: BOUNDS_2D.maxZ, t: INT_T,
+      doors: []
+    },
+
+    // ── East Wing Longitudinal Corridor (x = 6.4 & x = 8.4) ─────
+    {
+      axis: 'z', at: 6.4, from: -6.6, to: BOUNDS_2D.maxZ, t: INT_T,
+      doors: []
+    },
+    {
+      axis: 'z', at: 8.4, from: BOUNDS_2D.minZ, to: BOUNDS_2D.maxZ, t: INT_T,
+      doors: [
+        { at: -13.2, half: DOOR_HALF }, // Showcase door
+        { at: -1.1,  half: DOOR_HALF }, // Office Floor door
+        { at: 12.0,  half: DOOR_HALF }, // AI Club door
+      ]
+    },
+
+    // ── Horizontal Dividing Walls ────────────────────────────────
+    // West wing dividers
+    { axis: 'x', at: -6.8, from: BOUNDS_2D.minX, to: -8.4, t: INT_T, doors: [] }, // Home vs Agent Space
+    { axis: 'x', at: 4.5,  from: BOUNDS_2D.minX, to: -8.4, t: INT_T, doors: [] }, // Agent vs Knowledge Hub
+
+    // East wing dividers
+    { axis: 'x', at: -6.8, from: 8.4, to: BOUNDS_2D.maxX, t: INT_T, doors: [] }, // Showcase vs Office Floor
+    { axis: 'x', at: 4.5,  from: 8.4, to: BOUNDS_2D.maxX, t: INT_T, doors: [] }, // Office Floor vs AI Club
+
+    // Central column dividers
+    {
+      axis: 'x', at: 2.85, from: -6.4, to: 6.4, t: INT_T,
+      doors: [{ at: 0.0, half: 1.2 }] // Command Hub -> Meeting Room
+    },
+    {
+      axis: 'x', at: 12.2, from: -6.4, to: 6.4, t: INT_T,
+      doors: [{ at: 0.0, half: 1.2 }] // Meeting Room -> Reception
+    },
   ];
 
-  // ── interior walls: every adjacent zone pair's facing edges ──
-  for (let i = 0; i < ROOM_ZONES.length; i++) {
-    for (let j = i + 1; j < ROOM_ZONES.length; j++) {
-      const A = ROOM_ZONES[i]!, B = ROOM_ZONES[j]!;
-      const xOverlap = Math.min(A.maxX, B.maxX) - Math.max(A.minX, B.minX);
-      const zOverlap = Math.min(A.maxZ, B.maxZ) - Math.max(A.minZ, B.minZ);
-      // vertical boundary (wall running N–S) — A's east edge faces B's west edge
-      if (Math.abs(A.maxX - B.minX) <= EPS && zOverlap >= MIN_OVERLAP) {
-        raw.push({ axis: 'z', at: (A.maxX + B.minX) / 2, from: Math.max(A.minZ, B.minZ), to: Math.min(A.maxZ, B.maxZ), env: false });
-      } else if (Math.abs(B.maxX - A.minX) <= EPS && zOverlap >= MIN_OVERLAP) {
-        raw.push({ axis: 'z', at: (B.maxX + A.minX) / 2, from: Math.max(A.minZ, B.minZ), to: Math.min(A.maxZ, B.maxZ), env: false });
-      }
-      // horizontal boundary (wall running E–W)
-      if (Math.abs(A.maxZ - B.minZ) <= EPS && xOverlap >= MIN_OVERLAP) {
-        raw.push({ axis: 'x', at: (A.maxZ + B.minZ) / 2, from: Math.max(A.minX, B.minX), to: Math.min(A.maxX, B.maxX), env: false });
-      } else if (Math.abs(B.maxZ - A.minZ) <= EPS && xOverlap >= MIN_OVERLAP) {
-        raw.push({ axis: 'x', at: (B.maxZ + A.minZ) / 2, from: Math.max(A.minX, B.minX), to: Math.min(A.maxX, B.maxX), env: false });
-      }
-    }
-  }
-
-  // ── merge runs that share a line (same axis + at) ──
-  const byLine = new Map<string, { axis: 'x' | 'z'; at: number; env: boolean; runs: [number, number][] }>();
-  for (const s of raw) {
-    const key = `${s.axis}:${s.at.toFixed(2)}`;
-    const entry = byLine.get(key) ?? { axis: s.axis, at: s.at, env: s.env, runs: [] };
-    entry.env = entry.env || s.env;
-    entry.runs.push([s.from, s.to]);
-    byLine.set(key, entry);
-  }
-
-  const walls: WallSeg[] = [];
-  for (const line of byLine.values()) {
-    line.runs.sort((a, b) => a[0] - b[0]);
-    const merged: [number, number][] = [];
-    for (const run of line.runs) {
-      const last = merged[merged.length - 1];
-      if (last && run[0] - last[1] <= EPS) last[1] = Math.max(last[1], run[1]);
-      else merged.push([run[0], run[1]]);
-    }
-    for (const [from, to] of merged) {
-      for (const part of splitByRotunda(line.axis, line.at, from, to)) {
-        walls.push({ axis: line.axis, at: line.at, from: part[0], to: part[1], t: line.env ? ENV_T : INT_T, doors: [] });
-      }
-    }
-  }
-
-  carveDoors(walls);
-  walls.sort((a, b) => (a.axis === b.axis ? a.at - b.at : a.axis < b.axis ? -1 : 1));
-
-  cached = { rooms: ROOM_ZONES, walls };
+  cached = { rooms: ROOM_ZONES_2D, walls };
   return cached;
-}
-
-/** Remove the chord the rotunda punches through a wall run — the chamber
- *  mouth (x=−10, z −6.3…5.7) becomes an open connection, matching the 3D.
- *  Wall ends land exactly ON the ring circle (no overlap, no gap). */
-function splitByRotunda(axis: 'x' | 'z', at: number, from: number, to: number): [number, number][] {
-  const d = axis === 'x' ? Math.abs(ROTUNDA.cz - at) : Math.abs(ROTUNDA.cx - at);
-  if (d >= ROTUNDA.rOuter + ROT_CLEAR) return [[from, to]];
-  const half = Math.sqrt(Math.max(0, ROTUNDA.rOuter * ROTUNDA.rOuter - d * d)) + 0.05;
-  const c = axis === 'x' ? ROTUNDA.cx : ROTUNDA.cz;
-  const a = c - half, b = c + half;
-  const out: [number, number][] = [];
-  if (from < a) out.push([from, Math.min(to, a)]);
-  if (to > b) out.push([Math.max(from, b), to]);
-  return out.filter(([f, t]) => t - f >= 0.8); // no slivers
-}
-
-/** Carve doorways: every WAYPOINTS *_door anchor projects onto its nearest
- *  wall (≤ 3 u away). ceo_door intentionally finds none — the rotunda
- *  mouth IS the brain chamber entrance. The reception gate is carved on the
- *  east envelope at z=−3 (EGRESS_POINTS[3] alignment). */
-function carveDoors(walls: WallSeg[]): void {
-  const doors = Object.entries(WAYPOINTS)
-    .filter(([k]) => k.endsWith('_door'))
-    .map(([, v]) => ({ x: v[0], z: v[2] }));
-
-  for (const d of doors) {
-    let best: WallSeg | null = null;
-    let bestDist = Infinity;
-    let proj = 0;
-    for (const w of walls) {
-      const along = w.axis === 'x' ? d.x : d.z;
-      const clamped = Math.max(w.from, Math.min(w.to, along));
-      const dx = w.axis === 'x' ? d.x - clamped : d.x - w.at;
-      const dz = w.axis === 'x' ? d.z - w.at : d.z - clamped;
-      const dist = Math.hypot(dx, dz);
-      if (dist < bestDist) { bestDist = dist; best = w; proj = clamped; }
-    }
-    if (best && bestDist <= 3) {
-      const lo = best.from + DOOR_HALF + 0.35;
-      const hi = best.to - DOOR_HALF - 0.35;
-      if (hi > lo) best.doors.push({ at: Math.max(lo, Math.min(hi, proj)), half: DOOR_HALF });
-    }
-  }
-
-  const east = walls.find(w => w.axis === 'z' && w.at === BOUNDS.maxX);
-  if (east) east.doors.push({ at: -3, half: 1.1 }); // reception gate (double door)
 }

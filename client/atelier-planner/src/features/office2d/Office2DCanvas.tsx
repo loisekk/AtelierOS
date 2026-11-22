@@ -75,7 +75,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({ engineRef, items, sele
         game = new Phaser.Game({
           type: Phaser.AUTO,
           parent,
-          backgroundColor: '#F1E7D8',
+          backgroundColor: '#201F2B',
           scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
           render: { antialias: true },
           scene: [scene],
@@ -101,7 +101,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({ engineRef, items, sele
   }, [items, selectedId, labelsVisible, zonesVisible, brainActive, fireActive, mode]);
 
   return (
-    <div className="office2d-root" style={{ backgroundColor: '#F1E7D8' }}>
+    <div className="office2d-root" style={{ backgroundColor: '#201F2B' }}>
       {mode === 'fallback' ? (
         <Office2DCanvasFallback
           engineRef={engineRef} items={items} selectedId={selectedId}

@@ -1,4 +1,4 @@
-import { ROOM_ZONES } from '../../canvas/architecture/SpatialConfig';
+import { ROOM_ZONES_2D } from '../phaser/premium/planGeometry';
 import type { Camera2D } from './Camera2D';
 import type { Agent2D, Office2DFrame } from '../types';
 
@@ -39,7 +39,7 @@ export function hitTestWorldPoint(
   if (bestWs) return { kind: 'workstation', id: bestWs.id, label: bestWs.label };
 
   // ── 3. room — the zone containing the world point ──
-  const zone = ROOM_ZONES.find(z =>
+  const zone = ROOM_ZONES_2D.find(z =>
     wx >= z.minX && wx <= z.maxX && wz >= z.minZ && wz <= z.maxZ);
   if (zone) return { kind: 'room', id: zone.id, label: zone.label };
 
