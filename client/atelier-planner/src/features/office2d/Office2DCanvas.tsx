@@ -45,7 +45,6 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({ engineRef, items, sele
   const sceneRef = useRef<OfficeScene | null>(null);
   const [mode, setMode] = useState<'loading' | 'phaser' | 'fallback'>('loading');
   const [tooltip, setTooltip] = useState<Tooltip | null>(null);
-  const pixelArtMode = true;
 
   const onSelectRef = useRef(onSelect);
   useEffect(() => { onSelectRef.current = onSelect; }, [onSelect]);
@@ -76,7 +75,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({ engineRef, items, sele
         game = new Phaser.Game({
           type: Phaser.AUTO,
           parent,
-          backgroundColor: '#141110',
+          backgroundColor: '#F1E7D8',
           scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
           render: { antialias: true },
           scene: [scene],
@@ -96,13 +95,13 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({ engineRef, items, sele
   // App state → scene (no re-init; the game loop picks it up next frame).
   useEffect(() => {
     const state: Office2DAppState = {
-      items, selectedId, labelsVisible, zonesVisible, brainActive, fireActive, pixelArtMode,
+      items, selectedId, labelsVisible, zonesVisible, brainActive, fireActive,
     };
     sceneRef.current?.setAppState(state);
-  }, [items, selectedId, labelsVisible, zonesVisible, brainActive, fireActive, pixelArtMode, mode]);
+  }, [items, selectedId, labelsVisible, zonesVisible, brainActive, fireActive, mode]);
 
   return (
-    <div className="office2d-root" style={{ backgroundColor: '#141110' }}>
+    <div className="office2d-root" style={{ backgroundColor: '#F1E7D8' }}>
       {mode === 'fallback' ? (
         <Office2DCanvasFallback
           engineRef={engineRef} items={items} selectedId={selectedId}

@@ -437,62 +437,43 @@ function App() {
       </div>
 
         <div className="stage-hud-layer">
-          {viewMode === '2d' ? (
-            <div className="hud-pixel-bottom">
-              <button className="pixel-hud-btn" title="Walk Mode" onClick={() => handleView('office')}>
-                <i className="fa-solid fa-person-walking text-[11px]"></i>
-                <span>Walk</span>
-              </button>
-              <button className="pixel-hud-btn" title="Fly Mode" onClick={() => handleView('top')}>
-                <i className="fa-solid fa-paper-plane text-[11px]"></i>
-                <span>Fly</span>
-              </button>
-              <button className="pixel-hud-btn" title="Focus View" onClick={() => handleView('office')}>
-                <i className="fa-solid fa-crosshairs text-[11px]"></i>
-                <span>Focus</span>
-              </button>
-              <button className={`pixel-hud-btn ${zonesVisible ? 'active' : ''}`} title="Toggle Zones" onClick={toggleZones}>
-                <i className="fa-solid fa-layer-group text-[11px]"></i>
-                <span>Zones</span>
-              </button>
-              <button className={`pixel-hud-btn ${labelsVisible ? 'active' : ''}`} title="Toggle Labels" onClick={toggleLabels}>
-                <i className="fa-solid fa-tags text-[11px]"></i>
-                <span>Labels</span>
-              </button>
+          <div className="hud hud-tr">
+            <div className="flex items-center gap-4 text-[10.5px]">
+              <div className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full" style={{ background: 'var(--success)' }}></span>
+                <span className="font-mono" style={{ color: 'var(--charcoal)' }}>System Health: 100%</span>
+              </div>
+              <div className="font-mono" style={{ color: 'var(--charcoal-3)' }}>{employees.length} Agents</div>
             </div>
-          ) : (
-            <>
-              <div className="hud hud-tr">
-                <div className="flex items-center gap-4 text-[10.5px]">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full" style={{ background: 'var(--success)' }}></span>
-                    <span className="font-mono" style={{ color: 'var(--charcoal)' }}>System Health: 100%</span>
-                  </div>
-                  <div className="font-mono" style={{ color: 'var(--charcoal-3)' }}>{employees.length} Agents</div>
-                </div>
-              </div>
+          </div>
 
-              <div className="hud hud-bc">
-                <div className="flex items-center gap-3 text-[10.5px]">
-                  <button className="btn btn-icon" title="Walk Mode" onClick={() => handleView('office')}><i className="fa-solid fa-person-walking text-[10px]"></i></button>
-                  <button className="btn btn-icon" title="Fly Mode" onClick={() => handleView('top')}><i className="fa-solid fa-paper-plane text-[10px]"></i></button>
-                  <button className="btn btn-icon" title="Focus Agent" onClick={() => handleView('office')}><i className="fa-solid fa-crosshairs text-[10px]"></i></button>
-                  
-                  <button className="btn btn-accent" title="Gather Team for Meeting" onClick={handleStartMeeting}>
-                    <i className="fa-solid fa-users-medical text-[10px]"></i> Start Standup
-                  </button>
+          <div className="hud hud-bc">
+            <div className="flex items-center gap-3 text-[10.5px]">
+              <button className="btn btn-icon" title="Walk Mode" onClick={() => handleView('office')}><i className="fa-solid fa-person-walking text-[10px]"></i></button>
+              <button className="btn btn-icon" title="Fly Mode" onClick={() => handleView('top')}><i className="fa-solid fa-paper-plane text-[10px]"></i></button>
+              <button className="btn btn-icon" title="Focus Agent" onClick={() => handleView('office')}><i className="fa-solid fa-crosshairs text-[10px]"></i></button>
+              <button className={`btn ${zonesVisible ? 'btn-accent' : 'btn-icon'}`} title="Toggle Zones" onClick={toggleZones}>
+                <i className="fa-solid fa-layer-group text-[10px]"></i>
+              </button>
+              <button className={`btn ${labelsVisible ? 'btn-accent' : 'btn-icon'}`} title="Toggle Labels" onClick={toggleLabels}>
+                <i className="fa-solid fa-tags text-[10px]"></i>
+              </button>
+              
+              <div className="w-px h-4" style={{ background: 'var(--line)' }}></div>
 
-                  <div className="w-px h-4" style={{ background: 'var(--line)' }}></div>
-                  <span className="font-mono" style={{ color: 'var(--charcoal)' }}>{seats} Seats</span>
-                  <span className="w-px h-3" style={{ background: 'var(--line)' }}></span>
-                  <span className="flex items-center gap-1.5 font-mono">
-                    <span className="w-1.5 h-1.5 rounded-full" style={{ background: isConnected ? 'var(--success)' : 'var(--danger)' }}></span>
-                    <span style={{ color: isConnected ? 'var(--success)' : 'var(--danger)' }}>{isConnected ? 'Cognitive Engine Online' : 'Engine Offline'}</span>
-                  </span>
-                </div>
-              </div>
-            </>
-          )}
+              <button className="btn btn-accent" title="Gather Team for Meeting" onClick={handleStartMeeting}>
+                <i className="fa-solid fa-users-medical text-[10px]"></i> Start Standup
+              </button>
+
+              <div className="w-px h-4" style={{ background: 'var(--line)' }}></div>
+              <span className="font-mono" style={{ color: 'var(--charcoal)' }}>{seats} Seats</span>
+              <span className="w-px h-3" style={{ background: 'var(--line)' }}></span>
+              <span className="flex items-center gap-1.5 font-mono">
+                <span className="w-1.5 h-1.5 rounded-full" style={{ background: isConnected ? 'var(--success)' : 'var(--danger)' }}></span>
+                <span style={{ color: isConnected ? 'var(--success)' : 'var(--danger)' }}>{isConnected ? 'Cognitive Engine Online' : 'Engine Offline'}</span>
+              </span>
+            </div>
+          </div>
 
           {selectedItem && (
             <div className="hud hud-bl">

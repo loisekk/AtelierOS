@@ -56,7 +56,6 @@ export class OfficeScene extends Phaser.Scene {
     pixelArtMode: false,
   };
   private planImage: Phaser.GameObjects.Image | null = null;
-  private pixelWorldImage: Phaser.GameObjects.Image | null = null;
   private hybridFurnitureLayer: Phaser.GameObjects.Container | null = null;
   private brainPixelSprite: Phaser.GameObjects.Sprite | null = null;
   private neonClubSign: Phaser.GameObjects.Image | null = null;
@@ -89,11 +88,7 @@ export class OfficeScene extends Phaser.Scene {
   }
 
   preload(): void {
-    // 1. Architecture base & overview
-    this.load.image('pixel_building_overview', '/assets/pixel-world/architecture/building_overview.png');
-    this.load.image('pixel_building_base', '/assets/pixel-world/architecture/building_base.png');
-
-    // 2. Room layers & UI plaques
+    // 1. Room layers & UI plaques
     const rooms = [
       'home_workspace', 'brain_chamber', 'showcase',
       'agent_space', 'command_hub', 'office_floor',
@@ -140,16 +135,6 @@ export class OfficeScene extends Phaser.Scene {
     this.buildLabels();
     this.rebake(false);           // bakes this.state (possibly pre-filled by setAppState)
 
-    if (this.textures.exists('pixel_building_overview')) {
-      this.pixelWorldImage = this.add.image(-0.4, 1.2, 'pixel_building_overview')
-        .setDisplaySize(73.58, 40.27)
-        .setDepth(1)
-        .setVisible(this.state.pixelArtMode ?? false);
-      if (this.state.pixelArtMode) {
-        this.planImage?.setVisible(false);
-      }
-    }
-
     // Handcrafted LimeZu Hybrid Furniture Layer
     this.hybridFurnitureLayer = this.add.container(0, 0).setDepth(3);
     const addFurn = (key: string, x: number, z: number, w: number, h: number) => {
@@ -179,7 +164,7 @@ export class OfficeScene extends Phaser.Scene {
     // Meeting Room
     addFurn('limezu_conf_table', 6.0, 0.0, 4.2, 2.0);
 
-    this.hybridFurnitureLayer.setVisible(this.state.pixelArtMode ?? false);
+    this.hybridFurnitureLayer.setVisible(true);
 
     if (this.textures.exists('ai_club_neon')) {
       this.neonClubSign = this.add.image(11.75, -12.25, 'ai_club_neon')
@@ -191,7 +176,7 @@ export class OfficeScene extends Phaser.Scene {
     this.created = true;
 
     const cam = this.cameras.main;
-    cam.setBackgroundColor(this.state.pixelArtMode ? 0x141110 : P2D.paper);
+    cam.setBackgroundColor(P2D.paper);
     if (persist.zoom > 0) {
       cam.zoom = Phaser.Math.Clamp(persist.zoom, ZOOM_MIN, ZOOM_MAX);
       cam.centerOn(persist.x, persist.z);
@@ -292,18 +277,10 @@ export class OfficeScene extends Phaser.Scene {
   public setAppState(next: Office2DAppState): void {
     const sig = bakeSigOf(next.items);
     this.state = next;
-    if (next.pixelArtMode !== undefined) {
-      if (this.pixelWorldImage) {
-        this.cameras.main?.setBackgroundColor(next.pixelArtMode ? 0x141110 : P2D.paper);
-        this.pixelWorldImage.setVisible(next.pixelArtMode);
-        this.planImage?.setVisible(!next.pixelArtMode);
-      }
-      this.hybridFurnitureLayer?.setVisible(next.pixelArtMode);
-    }
     if (!this.created) return;
     if (sig !== this.bakeSig) this.rebake(true);
     this.drawZones();
-    this.labelLayer?.setVisible(!this.state.pixelArtMode && next.labelsVisible);
+    this.labelLayer?.setVisible(next.labelsVisible);
   }
 
   // ── static sheet ─────────────────────────────────────────────────────
@@ -322,9 +299,7 @@ export class OfficeScene extends Phaser.Scene {
       this.planImage = this.add.image(0, 0, key)
         .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h).setDepth(1);
     }
-    if (this.state.pixelArtMode) {
-      this.planImage.setVisible(false);
-    }
+    this.planImage.setVisible(true);
     this.planKey = key;
   }
 
@@ -333,12 +308,12 @@ export class OfficeScene extends Phaser.Scene {
     this.labelLayer = this.add.container(0, 0).setDepth(8);
     const mk = (name: string, cx: number, cz: number, room: RoomZone | null): void => {
       const bg = this.add.graphics();
-      const nameT = this.add.text(0, -6, name, {
-        fontFamily: 'Archivo, sans-serif', fontSize: '13px', fontStyle: 'bold',
+      const nameT = this.add.text(0, -5, name, {
+        fontFamily: 'Archivo, sans-serif', fontSize: '11px', fontStyle: 'bold',
         color: P2.label.fg, resolution: 2,
       }).setOrigin(0.5, 1);
       const subT = this.add.text(0, -2, '', {
-        fontFamily: 'Archivo, sans-serif', fontSize: '9px', color: P2.label.sub,
+        fontFamily: 'Archivo, sans-serif', fontSize: '8px', color: P2.label.sub,
         resolution: 2,
       }).setOrigin(0.5, 0);
       const pill = this.add.container(cx, cz, [bg, nameT, subT]);
@@ -370,13 +345,13 @@ export class OfficeScene extends Phaser.Scene {
       }
       if (force || p.sub.text !== sub) {
         p.sub.setText(sub);
-        const w = Math.max(p.name.width, p.sub.width) + 22;
-        const h = p.name.height + p.sub.height + 13;
+        const w = Math.max(p.name.width, p.sub.width) + 14;
+        const h = p.name.height + p.sub.height + 6;
         p.bg.clear();
         p.bg.fillStyle(P2.label.bg, P2.label.bgAlpha);
-        p.bg.fillRoundedRect(-w / 2, -h / 2 - 5, w, h + 10, 7);
+        p.bg.fillRoundedRect(-w / 2, -h / 2 - 3, w, h + 6, 4);
         p.bg.fillStyle(P2.label.accent, 1);
-        p.bg.fillRoundedRect(-w / 2 + 7, -h / 2 - 1, 2.5, h + 2, 1.2);
+        p.bg.fillRoundedRect(-w / 2 + 5, -h / 2 - 1, 2, h + 2, 1);
       }
     }
   }
@@ -494,10 +469,14 @@ export class OfficeScene extends Phaser.Scene {
     const agents = this.deps.getAgents();
 
     if (cam.width !== this.lastCamW || cam.height !== this.lastCamH) {
-      const cx = cam.scrollX + this.lastCamW / 2;
-      const cy = cam.scrollY + this.lastCamH / 2;
-      cam.scrollX = cx - cam.width / 2;
-      cam.scrollY = cy - cam.height / 2;
+      if (persist.zoom === 0) {
+        this.fitCamera();
+      } else {
+        const cx = cam.scrollX + this.lastCamW / 2;
+        const cy = cam.scrollY + this.lastCamH / 2;
+        cam.scrollX = cx - cam.width / 2;
+        cam.scrollY = cy - cam.height / 2;
+      }
       this.lastCamW = cam.width;
       this.lastCamH = cam.height;
     }
@@ -601,18 +580,14 @@ export class OfficeScene extends Phaser.Scene {
     // Fire egress
     if (this.state.fireActive) this.drawEgress(t);
 
-    // Label pills: In pixel art mode, room banners are already handcrafted onto the floor textures
+    // Label pills
     if (this.labelLayer) {
-      if (this.state.pixelArtMode) {
-        this.labelLayer.setVisible(false);
-      } else {
-        const la = Phaser.Math.Clamp((zoom - 3.2) / 1.8, 0, 1);
-        this.labelLayer.setVisible(this.state.labelsVisible && la > 0.02);
-        this.labelLayer.setAlpha(la);
-        for (const child of this.labelLayer.list) {
-          if (child instanceof Phaser.GameObjects.Container) {
-            child.setScale(1 / zoom);
-          }
+      const la = Phaser.Math.Clamp((zoom - 3.2) / 1.8, 0, 1);
+      this.labelLayer.setVisible(this.state.labelsVisible && la > 0.02);
+      this.labelLayer.setAlpha(la);
+      for (const child of this.labelLayer.list) {
+        if (child instanceof Phaser.GameObjects.Container) {
+          child.setScale((1 / zoom) * 0.38);
         }
       }
     }
@@ -635,17 +610,11 @@ export class OfficeScene extends Phaser.Scene {
 
   private fitCamera(): void {
     const cam = this.cameras.main;
-    if (this.state.pixelArtMode) {
-      // In pixel art mode, center diorama (-0.4, 1.2) comfortably between floating sidebars
-      const availW = Math.max(340, cam.width - 560);
-      const availH = Math.max(340, cam.height - 84);
-      const targetZoom = Math.min(availW / 45, availH / 30);
-      cam.zoom = Phaser.Math.Clamp(targetZoom, ZOOM_MIN, ZOOM_MAX);
-      cam.centerOn(-0.4, 1.2);
-    } else {
-      cam.zoom = Math.min(cam.width / PLAN_WORLD.w, cam.height / PLAN_WORLD.h) * 0.92;
-      cam.centerOn(0, 0);
-    }
+    const availW = Math.max(360, cam.width - 620);
+    const availH = Math.max(300, cam.height - 90);
+    const targetZoom = Math.min(availW / 48, availH / 34);
+    cam.zoom = Phaser.Math.Clamp(targetZoom, ZOOM_MIN, ZOOM_MAX);
+    cam.centerOn(0, 0);
   }
 
   private persistCamera(): void {
