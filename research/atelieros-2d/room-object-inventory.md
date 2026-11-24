@@ -1,236 +1,221 @@
-# AtelierOS Reference Object Inventory & Room Breakdown
-**Version:** 3.0.0  
-**Source Target:** `reference_central_viewport.png` (sRGB)  
-**Total Cataloged Objects:** 130 across 10 rooms  
+# AtelierOS Stage C Reference Object Inventory & Room Breakdown
 
----
+**Target Authority:** `AtelierOS Pixel 2d-v1.png` (`1522x1033`)  
+**Total Interior Objects:** 177 across 10 rooms (`58` distinct interior asset sprites) + Full Outdoor Campus  
 
-## Room: Home Workspace (CEO Personal Overview)
-- **Bounds:** $X \in [-22.7, -8.4]$, $Z \in [-19.4, -7.0]$
-- **Floor Color:** `#C8946E`
-- **Object Count:** 15 individual objects
+## Home Workspace (`home_workspace`) — 20 objects
+| ID | Name | Asset | Pos `(X, Z)` | Size `(W x H)` | Role |
+| :--- | :--- | :--- | :---: | :---: | :--- |
+| `hw_media_wall` | Built-in Oak Media Cabinetry | `v1_hw_media_wall` | `(-14.8, -19.2)` | `7.6x1.3` | `wall_art` |
+| `hw_trophy_hutch` | NE Trophy Display Hutch | `prop_cabinet_credenza` | `(-9.7, -18.5)` | `1.5x1.8` | `storage` |
+| `hw_shelf_nw_v` | West Wall Library Stack | `prop_bookshelf_dark_tall` | `(-21.4, -17.2)` | `1.5x2.4` | `storage` |
+| `hw_sofa_west` | West Reading Sofa | `v1_sofa_blue_v` | `(-20.85, -13.9)` | `1.4x2.4` | `rest` |
+| `hw_shelf_sw` | SW Archive Bookshelf | `prop_bookshelf_scrolls` | `(-21.2, -10.3)` | `1.8x2.4` | `storage` |
+| `hw_shelf_e1` | East Wall Hutch Top | `prop_bookshelf_dark_tall` | `(-9.5, -15.4)` | `1.4x2.2` | `storage` |
+| `hw_shelf_e2` | East Wall Hutch Mid | `prop_bookshelf_scrolls` | `(-9.5, -12.3)` | `1.4x2.2` | `storage` |
+| `hw_shelf_e3` | East Wall Credenza Low | `prop_filing_cabinet_low` | `(-9.5, -9.4)` | `1.3x1.4` | `storage` |
+| `hw_ceo_desk` | CEO Executive Oak Desk | `v1_ceo_exec_desk` | `(-15.3, -15.65)` | `5.8x2.1` | `workstation:ceo` |
+| `hw_ceo_chair` | CEO High-Back Chair | `chair_office_down` | `(-15.35, -16.85)` | `1.1x1.2` | `seating` |
+| `hw_ceo_stool_1` | Visitor Stool Left | `v1_dark_stool` | `(-15.7, -14.2)` | `0.75x0.75` | `seating` |
+| `hw_ceo_stool_2` | Visitor Stool Right | `v1_dark_stool` | `(-14.1, -14.2)` | `0.75x0.75` | `seating` |
+| `hw_team_desk` | Studio Assistant Desk | `v1_hw_team_desk` | `(-14.9, -12.1)` | `3.5x1.45` | `workstation` |
+| `hw_team_worker` | Studio Assistant Seated | `v1_worker_npc_b` | `(-14.8, -12.85)` | `1.0x1.3` | `npc` |
+| `hw_sofa_south` | South Velvet Lounge Sofa | `v1_sofa_blue` | `(-16.7, -9.2)` | `2.5x1.4` | `rest` |
+| `hw_sleeping_cat` | Sleeping Ginger Cat | `v1_ginger_cat` | `(-13.1, -9.3)` | `1.2x0.85` | `companion` |
+| `hw_plant_nw1` | NW Corner Ficus | `v1_potted_ficus` | `(-20.2, -18.5)` | `1.25x1.65` | `decor` |
+| `hw_plant_desk` | Desk Corner Plant | `v1_potted_bush` | `(-17.4, -16.4)` | `1.1x1.35` | `decor` |
+| `hw_plant_e1` | East Corner Tree Mid | `v1_potted_ficus` | `(-10.2, -13.0)` | `1.15x1.55` | `decor` |
+| `hw_plant_e2` | East Corner Tree South | `v1_potted_ficus` | `(-10.0, -10.2)` | `1.15x1.5` | `decor` |
 
-| ID | Name | Category | Asset ID | Pos $(X, Z)$ | Size $(W \times H)$ | Role / Interaction |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `hw_desk_ceo` | Executive Mahogany Desk | `furniture` | `limezu_executive_mahogany_desk` | $(-15.55, -14.2)$ | $3.4 \times 2.0$ | workstation:ceo |
-| `hw_monitor_ceo` | Cyber Dual Monitor | `technology` | `prop_pc_monitor_lit` | $(-15.55, -15.1)$ | $1.6 \times 1.2$ | telemetry |
-| `hw_chair_ceo` | Swivel Chair Facing North | `seating` | `prop_chair_swivel_north` | $(-15.55, -12.8)$ | $0.9 \times 0.9$ | seating |
-| `hw_lamp_ceo` | Banker's Green Desk Lamp | `lighting` | `prop_desk_lamp_green` | $(-17.0, -14.6)$ | $0.8 \times 0.8$ | decor |
-| `hw_desk_asst` | Assistant Workstation Desk | `furniture` | `desk_team` | $(-11.5, -14.2)$ | $3.0 \times 2.0$ | workstation |
-| `hw_monitor_asst` | Assistant Monitor Display | `technology` | `prop_pc_monitor_lit` | $(-11.5, -15.1)$ | $1.4 \times 1.0$ | telemetry |
-| `hw_chair_asst` | Assistant Swivel Chair | `seating` | `prop_chair_swivel_north` | $(-11.5, -12.8)$ | $0.9 \times 0.9$ | seating |
-| `hw_bookshelf_oak` | Archival Oak Bookshelf | `storage` | `prop_bookshelf_dark_tall` | $(-21.0, -18.0)$ | $2.0 \times 2.8$ | storage |
-| `hw_bookshelf_scrolls` | Scroll Library Shelf | `storage` | `prop_bookshelf_scrolls` | $(-10.5, -18.0)$ | $2.0 \times 2.8$ | storage |
-| `hw_filing_cabinet` | Tall Metal Filing Cabinet | `storage` | `prop_filing_cabinet_tall` | $(-21.2, -13.5)$ | $1.2 \times 2.0$ | storage |
-| `hw_couch_blue` | Blue Velvet Lounge Sofa | `seating` | `sofa_couch_blue` | $(-15.55, -8.4)$ | $3.0 \times 1.6$ | rest |
-| `hw_table_coffee` | Lounge Coffee Table | `furniture` | `prop_table_cafe_round` | $(-15.55, -9.6)$ | $2.0 \times 1.2$ | rest |
-| `hw_sleeping_cat` | Office Ginger Cat Sleeping | `decor` | `cat_sleeping` | $(-12.0, -9.0)$ | $1.2 \times 0.9$ | companion |
-| `hw_plant_monstera` | Potted Monstera Planter | `plants` | `prop_plant_monstera_large` | $(-21.2, -8.4)$ | $1.4 \times 1.8$ | decor |
-| `hw_plant_fern` | Terracotta Fern Pot | `plants` | `prop_plant_terracotta_fern` | $(-21.2, -18.0)$ | $1.2 \times 1.4$ | decor |
+## CEO Brain Core (`brain_chamber`) — 16 objects
+| ID | Name | Asset | Pos `(X, Z)` | Size `(W x H)` | Role |
+| :--- | :--- | :--- | :---: | :---: | :--- |
+| `brain_core_hd` | Prominent Pixel-Art CEO Brain | `ceo_brain_large` | `(-0.05, -13.6)` | `4.8x4.5` | `centerpiece` |
+| `brain_north_arc` | Curved North Console Arc | `v1_brain_north_arc` | `(-0.05, -17.0)` | `9.4x3.7` | `wall_art` |
+| `brain_front_console` | Operator Foreground Cockpit | `v1_brain_front_console` | `(-0.05, -9.5)` | `4.7x1.9` | `workstation:controller` |
+| `brain_op_chair` | Operator High-Back Chair | `chair_office_up` | `(-0.05, -8.75)` | `1.05x1.15` | `seating` |
+| `brain_console_w` | West Rim Terminal | `v1_brain_side_console` | `(-5.45, -13.6)` | `1.35x1.55` | `telemetry` |
+| `brain_console_e` | East Rim Terminal | `v1_brain_side_console` | `(5.35, -13.6)` | `1.35x1.55` | `telemetry` |
+| `brain_beacon_nw` | Amber Pylon SW | `v1_brain_beacon` | `(-4.6, -10.2)` | `1.2x1.35` | `telemetry` |
+| `brain_beacon_ne` | Amber Pylon SE | `v1_brain_beacon` | `(4.5, -10.2)` | `1.2x1.35` | `telemetry` |
+| `brain_term_sw` | SW Floor Console | `v1_brain_side_console` | `(-3.45, -8.85)` | `1.25x1.4` | `telemetry` |
+| `brain_term_se` | SE Floor Console | `v1_brain_side_console` | `(3.35, -8.85)` | `1.25x1.4` | `telemetry` |
+| `brain_spandrel_nw` | Spandrel Ficus NW | `v1_potted_ficus` | `(-6.75, -18.9)` | `1.25x1.6` | `decor` |
+| `brain_spandrel_ne` | Spandrel Ficus NE | `v1_potted_ficus` | `(6.65, -18.9)` | `1.25x1.6` | `decor` |
+| `brain_spandrel_sw` | Spandrel Ficus SW | `v1_potted_ficus` | `(-6.75, -8.0)` | `1.25x1.6` | `decor` |
+| `brain_spandrel_se` | Spandrel Ficus SE | `v1_potted_ficus` | `(6.65, -8.0)` | `1.25x1.6` | `decor` |
+| `brain_inner_palm_w` | Inner Arc Tree West | `v1_potted_bush` | `(-4.65, -15.4)` | `1.15x1.45` | `decor` |
+| `brain_inner_palm_e` | Inner Arc Tree East | `v1_potted_bush` | `(4.55, -15.4)` | `1.15x1.45` | `decor` |
 
----
+## Workspace Showcase (`showcase`) — 27 objects
+| ID | Name | Asset | Pos `(X, Z)` | Size `(W x H)` | Role |
+| :--- | :--- | :--- | :---: | :---: | :--- |
+| `sc_media_wall` | Showcase North Media Cabinetry | `v1_hw_media_wall` | `(15.2, -19.25)` | `8.6x1.2` | `wall_art` |
+| `sc_blueprint_wall` | 3-Pane Blueprint Screen | `v1_showcase_blueprint_wall` | `(13.7, -17.85)` | `5.3x1.4` | `wall_art` |
+| `sc_chart_wall` | Analytics Bar Wall Screen | `v1_showcase_chart_wall` | `(18.6, -17.85)` | `2.2x1.2` | `wall_art` |
+| `sc_pinboard_e` | East Roadmap Pinboard | `v1_showcase_pinboard` | `(22.8, -17.1)` | `1.8x2.4` | `wall_art` |
+| `sc_frame_e` | East Gallery Painting | `v1_showcase_chart_wall` | `(22.9, -13.9)` | `1.6x1.8` | `wall_art` |
+| `sc_bookshelf_e` | East Demo Archive Shelf | `prop_bookshelf_dark_tall` | `(23.6, -11.4)` | `1.2x2.2` | `storage` |
+| `sc_table_main` | Main Showcase Demo Bench | `v1_showcase_table_long` | `(15.6, -14.7)` | `7.2x1.85` | `workstation` |
+| `sc_worker_top1` | Showcase Presenter West | `v1_worker_npc_a` | `(13.0, -15.65)` | `1.0x1.3` | `npc` |
+| `sc_worker_top2` | Showcase Presenter East | `v1_worker_npc_b` | `(16.0, -15.65)` | `1.0x1.3` | `npc` |
+| `sc_chair_b1` | Showcase Chair NE1 | `chair_office_down` | `(14.3, -15.75)` | `0.9x1.0` | `seating` |
+| `sc_chair_b2` | Showcase Chair NE2 | `chair_office_down` | `(17.3, -15.75)` | `0.9x1.0` | `seating` |
+| `sc_stool_s1` | Demo Stool 1 | `v1_dark_stool` | `(12.6, -13.5)` | `0.7x0.7` | `seating` |
+| `sc_stool_s2` | Demo Stool 2 | `v1_dark_stool` | `(14.4, -13.5)` | `0.7x0.7` | `seating` |
+| `sc_stool_s3` | Demo Stool 3 | `v1_dark_stool` | `(16.2, -13.5)` | `0.7x0.7` | `seating` |
+| `sc_stool_s4` | Demo Stool 4 | `v1_dark_stool` | `(18.0, -13.5)` | `0.7x0.7` | `seating` |
+| `sc_table_sec` | South Collaboration Table | `v1_showcase_table_sec` | `(13.8, -11.3)` | `4.3x1.3` | `workstation` |
+| `sc_worker_low1` | South Reviewer 1 | `v1_worker_npc_a` | `(12.6, -12.15)` | `0.95x1.25` | `npc` |
+| `sc_worker_low2` | South Reviewer 2 | `v1_worker_npc_b` | `(15.0, -12.15)` | `0.95x1.25` | `npc` |
+| `sc_stool_low1` | South Stool 1 | `v1_dark_stool` | `(12.6, -10.1)` | `0.7x0.7` | `seating` |
+| `sc_stool_low2` | South Stool 2 | `v1_dark_stool` | `(13.8, -10.1)` | `0.7x0.7` | `seating` |
+| `sc_stool_low3` | South Stool 3 | `v1_dark_stool` | `(15.0, -10.1)` | `0.7x0.7` | `seating` |
+| `sc_exhibit_se` | SE Project Exhibit Kiosk | `v1_hw_team_desk` | `(20.9, -10.3)` | `2.9x1.4` | `storage` |
+| `sc_ficus_nw` | Ficus NW | `v1_potted_ficus` | `(9.4, -18.7)` | `1.2x1.6` | `decor` |
+| `sc_ficus_ne` | Ficus NE | `v1_potted_ficus` | `(22.8, -19.0)` | `1.2x1.6` | `decor` |
+| `sc_ficus_w` | Ficus West Wall | `v1_potted_ficus` | `(9.1, -15.8)` | `1.15x1.5` | `decor` |
+| `sc_ficus_se` | Ficus East | `v1_potted_ficus` | `(22.0, -12.6)` | `1.15x1.5` | `decor` |
+| `sc_ficus_door` | Ficus South | `v1_potted_ficus` | `(18.4, -9.4)` | `1.15x1.5` | `decor` |
 
-## Room: CEO Brain Core (3D Brain & Command Center)
-- **Bounds:** $X \in [-6.4, 6.4]$, $Z \in [-19.4, -7.0]$
-- **Floor Color:** `#2E1C44`
-- **Object Count:** 11 individual objects
+## Agent Space (`agent_space`) — 17 objects
+| ID | Name | Asset | Pos `(X, Z)` | Size `(W x H)` | Role |
+| :--- | :--- | :--- | :---: | :---: | :--- |
+| `as_printer_nw` | NW Print Station | `prop_filing_cabinet_low` | `(-19.3, -6.35)` | `1.4x1.25` | `storage` |
+| `as_server_ne` | NE Server Rack Console | `limezu_server_rack_dual` | `(-9.9, -5.9)` | `1.8x1.8` | `infrastructure` |
+| `as_shelf_w1` | West Storage Unit Upper | `prop_bookshelf_dark_tall` | `(-21.5, -3.2)` | `1.1x2.4` | `storage` |
+| `as_shelf_w2` | West Storage Unit Lower | `prop_bookshelf_scrolls` | `(-21.5, 0.4)` | `1.1x2.2` | `storage` |
+| `as_desk_nw` | Engineering AI Workstation | `v1_hw_team_desk` | `(-16.1, -4.0)` | `3.4x1.5` | `workstation:engineering` |
+| `as_pod_ne` | NE Circular AI Pod | `v1_agent_round_pod` | `(-11.7, -3.4)` | `2.3x2.1` | `workstation` |
+| `as_bot_ne` | AI Bot NE | `v1_ai_bot_npc` | `(-11.7, -4.35)` | `1.1x1.4` | `npc` |
+| `as_pod_e_mid` | East Mid Circular Pod | `v1_agent_round_pod` | `(-9.5, -0.5)` | `2.3x2.1` | `workstation` |
+| `as_bot_emid` | AI Bot East Mid | `v1_ai_bot_npc` | `(-9.5, -1.45)` | `1.1x1.4` | `npc` |
+| `as_pod_sw` | SW Design AI Pod | `v1_agent_round_pod` | `(-17.8, 1.0)` | `2.3x2.1` | `workstation:design` |
+| `as_bot_sw` | AI Bot SW | `v1_ai_bot_npc` | `(-17.8, 0.05)` | `1.1x1.4` | `npc` |
+| `as_pod_center_holo` | Center Holo AI Pod | `v1_agent_holo_pod` | `(-14.2, 0.25)` | `2.4x2.7` | `workstation` |
+| `as_desk_se` | QA Pair Station SE | `v1_hw_team_desk` | `(-10.3, 1.85)` | `3.1x1.5` | `workstation:qa` |
+| `as_bot_se_w` | AI Bot SE Companion | `v1_ai_bot_npc` | `(-11.0, 1.0)` | `1.05x1.35` | `npc` |
+| `as_plant_nw` | Ficus NW | `v1_potted_ficus` | `(-21.2, -6.5)` | `1.15x1.55` | `decor` |
+| `as_plant_ne` | Ficus NE | `v1_potted_ficus` | `(-8.9, -6.5)` | `1.15x1.55` | `decor` |
+| `as_plant_sw` | Ficus SW | `v1_potted_ficus` | `(-21.1, 2.6)` | `1.2x1.55` | `decor` |
 
-| ID | Name | Category | Asset ID | Pos $(X, Z)$ | Size $(W \times H)$ | Role / Interaction |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `brain_core_hd` | Prominent Pixel-Art CEO Brain | `centerpiece` | `ceo_brain_large` | $(0.0, -13.2)$ | $4.6 \times 3.6$ | centerpiece |
-| `brain_wall_consoles` | Curved Wall Telemetry Displays | `technology` | `rotunda_wall_consoles` | $(0.0, -17.2)$ | $4.8 \times 1.2$ | telemetry |
-| `brain_operator_desk` | Operator Command Console | `furniture` | `desk_curved_command` | $(0.0, -8.8)$ | $4.2 \times 2.2$ | workstation:controller |
-| `brain_operator_chair` | Operator High-Back Chair | `seating` | `prop_chair_swivel_north` | $(0.0, -7.8)$ | $0.9 \times 0.9$ | seating |
-| `brain_operator_monitor` | Operator Primary Monitor | `technology` | `prop_pc_monitor_lit` | $(0.0, -9.6)$ | $1.6 \times 1.2$ | telemetry |
-| `brain_server_rack_w` | Primary Server Rack West | `technology` | `limezu_server_rack_dual` | $(-4.6, -13.0)$ | $2.0 \times 2.8$ | infrastructure |
-| `brain_server_rack_e` | Primary Server Rack East | `technology` | `limezu_server_rack_dual` | $(4.6, -13.0)$ | $2.0 \times 2.8$ | infrastructure |
-| `brain_ficus_w` | Ficus Planter West | `plants` | `plant_ficus_pot` | $(-4.6, -8.8)$ | $1.2 \times 1.6$ | decor |
-| `brain_ficus_e` | Ficus Planter East | `plants` | `plant_ficus_pot` | $(4.6, -8.8)$ | $1.2 \times 1.6$ | decor |
-| `brain_floor_beacon_w` | Telemetry Beacon West | `technology` | `prop_server_rack_small` | $(-2.8, -15.5)$ | $1.2 \times 1.6$ | telemetry |
-| `brain_floor_beacon_e` | Telemetry Beacon East | `technology` | `prop_server_rack_small` | $(2.8, -15.5)$ | $1.2 \times 1.6$ | telemetry |
+## Command Hub (`command_hub`) — 11 objects
+| ID | Name | Asset | Pos `(X, Z)` | Size `(W x H)` | Role |
+| :--- | :--- | :--- | :---: | :---: | :--- |
+| `ch_wall_consoles` | Panoramic Curved Command Wall | `v1_command_curved_wall` | `(-0.05, -3.75)` | `7.4x3.0` | `telemetry` |
+| `ch_speaker_nw` | Comms Array NW | `v1_command_speaker_tower` | `(-4.05, -4.2)` | `1.1x1.55` | `infrastructure` |
+| `ch_speaker_ne` | Comms Array NE | `v1_command_speaker_tower` | `(3.95, -4.2)` | `1.1x1.55` | `infrastructure` |
+| `ch_dispatch_desk` | Dispatch Operator Table | `v1_command_dispatch_desk` | `(-0.05, -1.1)` | `4.3x1.75` | `workstation:operations` |
+| `ch_stool_s` | Front Operator Stool | `v1_dark_stool` | `(-0.05, -0.15)` | `0.75x0.75` | `seating` |
+| `ch_stool_w` | Wing Seat West | `v1_dark_stool` | `(-2.2, -1.15)` | `0.7x0.7` | `seating` |
+| `ch_stool_e` | Wing Seat East | `v1_dark_stool` | `(2.1, -1.15)` | `0.7x0.7` | `seating` |
+| `ch_rack_w` | Dispatch Side Terminal West | `v1_brain_side_console` | `(-4.3, 0.15)` | `1.15x1.4` | `infrastructure` |
+| `ch_rack_e` | Dispatch Side Terminal East | `v1_brain_side_console` | `(4.2, 0.15)` | `1.15x1.4` | `infrastructure` |
+| `ch_palm_w` | Command Plant West | `v1_potted_ficus` | `(-4.4, -2.65)` | `1.2x1.6` | `decor` |
+| `ch_palm_e` | Command Plant East | `v1_potted_ficus` | `(4.3, -2.65)` | `1.2x1.6` | `decor` |
 
----
+## Office Floor (`office_floor`) — 25 objects
+| ID | Name | Asset | Pos `(X, Z)` | Size `(W x H)` | Role |
+| :--- | :--- | :--- | :---: | :---: | :--- |
+| `of_chart_ne` | Quarterly Target Chart | `v1_framed_chart` | `(21.0, -6.2)` | `1.2x1.35` | `wall_art` |
+| `of_desk_nw` | Office Workstation NW | `v1_office_workstation_oak` | `(10.2, -4.2)` | `3.4x1.55` | `workstation` |
+| `of_desk_nc` | Office Workstation NC | `v1_office_workstation_oak` | `(15.0, -4.2)` | `3.4x1.55` | `workstation` |
+| `of_desk_ne` | Marketing Lead Workstation NE | `v1_office_workstation_oak` | `(19.8, -4.2)` | `3.4x1.55` | `workstation:marketing` |
+| `of_desk_sw` | Office Workstation SW | `v1_office_workstation_oak` | `(10.2, -0.35)` | `3.4x1.55` | `workstation` |
+| `of_desk_sc` | Office Workstation SC | `v1_office_workstation_oak` | `(15.0, -0.35)` | `3.4x1.55` | `workstation` |
+| `of_desk_se` | Office Workstation SE | `v1_office_workstation_oak` | `(19.8, -0.35)` | `3.4x1.55` | `workstation` |
+| `of_npc_nw` | Team Member NW | `v1_worker_npc_a` | `(10.0, -5.05)` | `1.0x1.3` | `npc` |
+| `of_npc_nc` | Team Member NC | `v1_worker_npc_b` | `(15.2, -5.05)` | `1.0x1.3` | `npc` |
+| `of_npc_ne` | Team Member NE | `v1_worker_npc_a` | `(19.6, -5.05)` | `1.0x1.3` | `npc` |
+| `of_npc_sw` | Team Member SW | `v1_worker_npc_a` | `(10.0, -1.2)` | `1.0x1.3` | `npc` |
+| `of_npc_sw_bot` | AI Co-Pilot SW | `v1_ai_bot_npc` | `(11.2, -1.2)` | `0.95x1.25` | `npc` |
+| `of_npc_sc` | Team Member SC | `v1_worker_npc_a` | `(14.9, -1.2)` | `1.0x1.3` | `npc` |
+| `of_npc_se` | Team Member SE | `v1_worker_npc_b` | `(19.8, -1.2)` | `1.0x1.3` | `npc` |
+| `of_stool_1` | Desk Stool NW | `v1_dark_stool` | `(10.2, -3.1)` | `0.7x0.7` | `seating` |
+| `of_stool_2` | Desk Stool NC | `v1_dark_stool` | `(15.0, -3.1)` | `0.7x0.7` | `seating` |
+| `of_stool_3` | Desk Stool NE | `v1_dark_stool` | `(19.8, -3.1)` | `0.7x0.7` | `seating` |
+| `of_stool_4` | Desk Stool SW | `v1_dark_stool` | `(10.2, 0.75)` | `0.7x0.7` | `seating` |
+| `of_stool_5` | Desk Stool SC | `v1_dark_stool` | `(15.0, 0.75)` | `0.7x0.7` | `seating` |
+| `of_stool_6` | Desk Stool SE | `v1_dark_stool` | `(19.8, 0.75)` | `0.7x0.7` | `seating` |
+| `of_water_cooler` | East Wall Water Dispenser | `prop_water_cooler_dispenser` | `(23.4, -4.4)` | `0.9x1.65` | `amenity` |
+| `of_ficus_nw` | Ficus NW | `v1_potted_ficus` | `(8.8, -6.35)` | `1.2x1.6` | `decor` |
+| `of_ficus_ne` | Ficus NE | `v1_potted_ficus` | `(23.4, -6.35)` | `1.2x1.6` | `decor` |
+| `of_ficus_e` | Ficus East | `v1_potted_ficus` | `(23.4, -1.5)` | `1.2x1.6` | `decor` |
+| `of_ficus_se` | Planter SE | `v1_potted_bush` | `(23.4, 1.5)` | `1.2x1.4` | `decor` |
 
-## Room: Workspace Showcase (Atelier Projects Overview)
-- **Bounds:** $X \in [8.4, 22.7]$, $Z \in [-19.4, -7.0]$
-- **Floor Color:** `#BA8058`
-- **Object Count:** 17 individual objects
+## Knowledge Hub (`knowledge_hub`) — 17 objects
+| ID | Name | Asset | Pos `(X, Z)` | Size `(W x H)` | Role |
+| :--- | :--- | :--- | :---: | :---: | :--- |
+| `kh_globe_shelf` | Corner Globe Bookshelf | `v1_knowledge_globe_shelf` | `(-20.9, 7.8)` | `2.0x3.6` | `storage` |
+| `kh_shelf_n1` | North Library Bookshelf | `prop_bookshelf_dark_tall` | `(-17.7, 6.65)` | `1.8x2.3` | `storage` |
+| `kh_archive_screen` | Memory Query Console | `v1_showcase_chart_wall` | `(-14.8, 6.65)` | `2.0x1.4` | `telemetry` |
+| `kh_shelf_n2` | NE Archive Media Tower | `v1_vertical_arcade_wall` | `(-12.6, 6.8)` | `1.25x2.3` | `storage` |
+| `kh_study_table` | Round Study Table | `v1_knowledge_study_table` | `(-18.2, 11.4)` | `2.2x2.2` | `workstation:research` |
+| `kh_study_carrel` | Center Reading Carrel | `v1_brain_side_console` | `(-14.3, 11.4)` | `1.45x1.9` | `storage` |
+| `kh_bar_counter` | Long East Study Counter | `v1_knowledge_bar_counter` | `(-10.15, 12.6)` | `1.4x6.2` | `storage` |
+| `kh_stool_1` | Counter Stool 1 | `v1_bar_stool` | `(-11.3, 10.2)` | `0.75x0.75` | `seating` |
+| `kh_stool_2` | Counter Stool 2 | `v1_bar_stool` | `(-11.3, 12.0)` | `0.75x0.75` | `seating` |
+| `kh_stool_3` | Counter Stool 3 | `v1_bar_stool` | `(-11.3, 13.8)` | `0.75x0.75` | `seating` |
+| `kh_stool_4` | Counter Stool 4 | `v1_bar_stool` | `(-11.3, 15.6)` | `0.75x0.75` | `seating` |
+| `kh_armchair_mauve` | Mauve Reading Chair | `v1_sofa_mauve` | `(-16.6, 14.3)` | `1.6x1.3` | `rest` |
+| `kh_companion_npc` | Research Reader | `v1_worker_npc_b` | `(-15.3, 13.5)` | `0.95x1.25` | `npc` |
+| `kh_south_term` | South Catalog Terminal | `v1_hw_team_desk` | `(-15.5, 16.25)` | `2.2x1.15` | `telemetry` |
+| `kh_chamfer_hedge` | SW Chamfer Window Plants | `v1_knowledge_hedge` | `(-20.5, 14.3)` | `2.8x2.2` | `decor` |
+| `kh_plant_nw` | Ficus West Mid | `v1_potted_ficus` | `(-21.2, 10.6)` | `1.15x1.5` | `decor` |
+| `kh_plant_ne` | Ficus East | `v1_potted_ficus` | `(-10.8, 7.6)` | `1.2x1.55` | `decor` |
 
-| ID | Name | Category | Asset ID | Pos $(X, Z)$ | Size $(W \times H)$ | Role / Interaction |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `sc_wall_screen_w` | Project Telemetry Display West | `technology` | `strategy_wall_screen` | $(12.5, -18.4)$ | $3.2 \times 1.6$ | telemetry |
-| `sc_wall_screen_e` | Project Telemetry Display East | `technology` | `strategy_wall_screen` | $(18.5, -18.4)$ | $3.2 \times 1.6$ | telemetry |
-| `sc_table_main` | Main Collaboration Long Bench | `furniture` | `limezu_conference_table_long` | $(15.55, -14.2)$ | $5.4 \times 2.0$ | workstation |
-| `sc_laptop_1` | Demonstration Laptop 1 | `technology` | `prop_laptop_silver` | $(13.5, -15.0)$ | $1.0 \times 0.8$ | telemetry |
-| `sc_laptop_2` | Demonstration Laptop 2 | `technology` | `prop_laptop_dark` | $(15.55, -15.0)$ | $1.0 \times 0.8$ | telemetry |
-| `sc_laptop_3` | Demonstration Monitor 3 | `technology` | `prop_pc_monitor_lit` | $(17.6, -15.0)$ | $1.2 \times 1.0$ | telemetry |
-| `sc_chair_1` | Showcase Chair 1 | `seating` | `prop_chair_swivel_north` | $(13.5, -12.8)$ | $0.9 \times 0.9$ | seating |
-| `sc_chair_2` | Showcase Chair 2 | `seating` | `prop_chair_swivel_north` | $(15.55, -12.8)$ | $0.9 \times 0.9$ | seating |
-| `sc_chair_3` | Showcase Chair 3 | `seating` | `prop_chair_swivel_north` | $(17.6, -12.8)$ | $0.9 \times 0.9$ | seating |
-| `sc_table_sec` | Secondary Showcase Table | `furniture` | `desk_team` | $(15.55, -9.2)$ | $4.2 \times 1.8$ | workstation |
-| `sc_chair_sec1` | Secondary Showcase Chair 1 | `seating` | `prop_chair_swivel_north` | $(14.2, -7.8)$ | $0.9 \times 0.9$ | seating |
-| `sc_chair_sec2` | Secondary Showcase Chair 2 | `seating` | `prop_chair_swivel_north` | $(16.8, -7.8)$ | $0.9 \times 0.9$ | seating |
-| `sc_corkboard_pinned` | Pinned Notes Showcase Corkboard | `decor` | `prop_corkboard_pinned` | $(21.5, -15.0)$ | $1.6 \times 2.0$ | decor |
-| `sc_whiteboard` | Project Roadmap Whiteboard | `decor` | `prop_whiteboard_sprint` | $(21.5, -10.5)$ | $1.6 \times 2.0$ | decor |
-| `sc_credenza` | Executive Project Credenza | `storage` | `prop_cabinet_credenza` | $(21.2, -7.8)$ | $1.8 \times 1.6$ | storage |
-| `sc_ficus_nw` | Ficus Planter NW | `plants` | `plant_ficus_pot` | $(9.8, -18.0)$ | $1.2 \times 1.6$ | decor |
-| `sc_ficus_ne` | Ficus Planter NE | `plants` | `plant_ficus_pot` | $(21.2, -18.0)$ | $1.2 \times 1.6$ | decor |
+## Meeting Room (`meeting_room`) — 17 objects
+| ID | Name | Asset | Pos `(X, Z)` | Size `(W x H)` | Role |
+| :--- | :--- | :--- | :---: | :---: | :--- |
+| `mr_strategy_screen` | Strategy Chart Wall Display | `v1_meeting_screen` | `(-0.05, 5.05)` | `2.9x1.35` | `telemetry` |
+| `mr_conf_table` | Honey Oak Boardroom Table | `v1_meeting_table` | `(-0.05, 7.45)` | `4.3x2.1` | `meeting` |
+| `mr_npc_lead` | Strategy Attendee | `v1_worker_npc_a` | `(-1.35, 7.05)` | `0.95x1.25` | `npc` |
+| `mr_chair_n1` | Boardroom Chair N1 | `chair_office_down` | `(-1.35, 6.2)` | `0.85x0.9` | `seating` |
+| `mr_chair_n2` | Boardroom Chair N2 | `chair_office_down` | `(1.25, 6.2)` | `0.85x0.9` | `seating` |
+| `mr_chair_s1` | Boardroom Seat S1 | `v1_dark_stool` | `(-1.45, 8.7)` | `0.75x0.75` | `seating` |
+| `mr_chair_s2` | Boardroom Seat S2 | `v1_dark_stool` | `(-0.05, 8.7)` | `0.75x0.75` | `seating` |
+| `mr_chair_s3` | Boardroom Seat S3 | `v1_dark_stool` | `(1.35, 8.7)` | `0.75x0.75` | `seating` |
+| `mr_chair_w` | Boardroom Seat West | `chair_office_right` | `(-2.55, 7.45)` | `0.85x0.9` | `seating` |
+| `mr_chair_e` | Boardroom Seat East | `chair_office_left` | `(2.45, 7.45)` | `0.85x0.9` | `seating` |
+| `mr_panel_w` | Side Telemetry Panel W | `v1_meeting_side_panel` | `(-4.4, 7.25)` | `1.0x1.65` | `telemetry` |
+| `mr_panel_e` | Side Telemetry Panel E | `v1_meeting_side_panel` | `(4.3, 7.25)` | `1.0x1.65` | `telemetry` |
+| `mr_ficus_nw` | Corner Ficus NW | `v1_potted_ficus` | `(-4.35, 3.55)` | `1.15x1.5` | `decor` |
+| `mr_ficus_ne` | Corner Ficus NE | `v1_potted_ficus` | `(4.25, 3.55)` | `1.15x1.5` | `decor` |
+| `mr_ficus_mw` | Mid Wall Ficus W | `v1_potted_ficus` | `(-4.35, 5.55)` | `1.1x1.45` | `decor` |
+| `mr_ficus_sw` | Corner Ficus SW | `v1_potted_ficus` | `(-4.35, 10.55)` | `1.15x1.5` | `decor` |
+| `mr_ficus_se` | Corner Ficus SE | `v1_potted_ficus` | `(4.25, 10.55)` | `1.15x1.5` | `decor` |
 
----
+## AI Club Lounge (`ai_club`) — 19 objects
+| ID | Name | Asset | Pos `(X, Z)` | Size `(W x H)` | Role |
+| :--- | :--- | :--- | :---: | :---: | :--- |
+| `ac_neon_sign` | AI CLUB Purple Neon Sign | `ai_club_neon` | `(20.6, 6.8)` | `3.4x3.4` | `branding` |
+| `ac_water_cooler` | Club Water Cooler | `prop_water_cooler_dispenser` | `(9.1, 6.75)` | `0.9x1.65` | `amenity` |
+| `ac_fridge_nw` | Beverage Vending Locker | `prop_vending_snack` | `(11.4, 6.75)` | `1.8x1.8` | `amenity` |
+| `ac_vending_n` | Snack Dispenser Rack | `v1_vending_rack` | `(14.1, 6.7)` | `2.3x1.7` | `amenity` |
+| `ac_bookshelf_n` | Club Boardgame Shelf | `prop_bookshelf_dark_tall` | `(16.6, 6.65)` | `1.75x2.1` | `storage` |
+| `ac_game_table` | Violet Holo Game Pod | `v1_ai_club_game_table` | `(13.7, 10.4)` | `2.8x2.35` | `recreation` |
+| `ac_dj_counter` | Blue Lounge DJ Counter | `v1_ai_club_dj_counter` | `(19.7, 9.9)` | `2.95x2.05` | `recreation` |
+| `ac_arcade_col` | East Wall Illuminated Arcade | `v1_vertical_arcade_wall` | `(23.0, 11.5)` | `1.15x4.4` | `recreation` |
+| `ac_west_arcade` | West Club Display Shelf | `v1_vertical_arcade_wall` | `(9.3, 12.1)` | `1.1x4.1` | `storage` |
+| `ac_pool_table` | Championship Billiards Table | `v1_pool_table` | `(15.1, 14.8)` | `3.8x1.9` | `recreation` |
+| `ac_npc_bot` | AI Club Bot Host | `v1_ai_bot_npc` | `(16.6, 9.6)` | `1.0x1.3` | `npc` |
+| `ac_npc_w` | Club Guest West | `v1_worker_npc_b` | `(12.2, 13.3)` | `0.95x1.25` | `npc` |
+| `ac_npc_player` | Billiards Player | `v1_worker_npc_a` | `(15.1, 13.9)` | `0.95x1.25` | `npc` |
+| `ac_bench_c` | Lounge Divider Booth 1 | `v1_knowledge_bar_counter` | `(17.8, 12.6)` | `0.95x2.2` | `seating` |
+| `ac_bench_e` | Lounge Divider Booth 2 | `v1_knowledge_bar_counter` | `(19.7, 13.5)` | `0.95x2.0` | `seating` |
+| `ac_plant_nw` | Club Ficus NW | `v1_potted_ficus` | `(9.1, 4.5)` | `1.15x1.5` | `decor` |
+| `ac_plant_mid1` | Club Plant Center | `v1_potted_bush` | `(18.0, 8.4)` | `1.15x1.35` | `decor` |
+| `ac_plant_mid2` | Club Ficus NE | `v1_potted_ficus` | `(22.8, 4.7)` | `1.15x1.5` | `decor` |
+| `ac_plant_se` | Club Plant SE | `v1_potted_bush` | `(19.3, 15.6)` | `1.1x1.35` | `decor` |
 
-## Room: Agent Space (Your AI Employees)
-- **Bounds:** $X \in [-22.7, -8.4]$, $Z \in [-6.6, 4.4]$
-- **Floor Color:** `#BE865E`
-- **Object Count:** 16 individual objects
-
-| ID | Name | Category | Asset ID | Pos $(X, Z)$ | Size $(W \times H)$ | Role / Interaction |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `as_pod_nw` | Circular Pod NW (Engineering) | `furniture` | `desk_circular_pod` | $(-18.0, -3.5)$ | $3.2 \times 3.2$ | workstation:engineering |
-| `as_chair_nw` | Engineering Swivel Chair | `seating` | `prop_chair_swivel_north` | $(-18.0, -1.8)$ | $0.9 \times 0.9$ | seating |
-| `as_terminal_nw` | Engineering Cyber Terminal | `technology` | `prop_pc_monitor_lit` | $(-18.0, -4.2)$ | $1.2 \times 1.0$ | telemetry |
-| `as_pod_ne` | Circular Pod NE (QA) | `furniture` | `desk_circular_pod` | $(-13.0, -3.5)$ | $3.2 \times 3.2$ | workstation:qa |
-| `as_chair_ne` | QA Swivel Chair | `seating` | `prop_chair_swivel_north` | $(-13.0, -1.8)$ | $0.9 \times 0.9$ | seating |
-| `as_terminal_ne` | QA Cyber Terminal | `technology` | `prop_pc_monitor_lit` | $(-13.0, -4.2)$ | $1.2 \times 1.0$ | telemetry |
-| `as_pod_sw` | Circular Pod SW (Design) | `furniture` | `desk_circular_pod` | $(-18.0, 1.5)$ | $3.2 \times 3.2$ | workstation:design |
-| `as_chair_sw` | Design Swivel Chair | `seating` | `prop_chair_swivel_north` | $(-18.0, 3.2)$ | $0.9 \times 0.9$ | seating |
-| `as_terminal_sw` | Design Cyber Terminal | `technology` | `prop_pc_monitor_lit` | $(-18.0, 0.8)$ | $1.2 \times 1.0$ | telemetry |
-| `as_pod_se` | Circular Pod SE (Operations Aux) | `furniture` | `desk_circular_pod` | $(-13.0, 1.5)$ | $3.2 \times 3.2$ | workstation |
-| `as_chair_se` | Operations Aux Chair | `seating` | `prop_chair_swivel_north` | $(-13.0, 3.2)$ | $0.9 \times 0.9$ | seating |
-| `as_terminal_se` | Operations Aux Terminal | `technology` | `prop_pc_monitor_lit` | $(-13.0, 0.8)$ | $1.2 \times 1.0$ | telemetry |
-| `as_server_north` | Dual Blade Server Racks North | `technology` | `limezu_server_rack_dual` | $(-15.55, -5.8)$ | $2.8 \times 2.4$ | infrastructure |
-| `as_filing_west` | Tech Documentation Filing Bank | `storage` | `prop_filing_cabinet_tall` | $(-21.2, -1.0)$ | $1.2 \times 2.4$ | storage |
-| `as_plant_sw` | Monstera Plant SW | `plants` | `prop_plant_monstera_large` | $(-21.2, 3.2)$ | $1.4 \times 1.8$ | decor |
-| `as_beacon_center` | Center Divider Succulent | `plants` | `prop_plant_desk_succulent` | $(-15.55, -1.0)$ | $0.8 \times 0.8$ | decor |
-
----
-
-## Room: Command Hub (Dispatch, Monitor, Control)
-- **Bounds:** $X \in [-6.4, 6.4]$, $Z \in [-6.6, 2.7]$
-- **Floor Color:** `#B88258`
-- **Object Count:** 10 individual objects
-
-| ID | Name | Category | Asset ID | Pos $(X, Z)$ | Size $(W \times H)$ | Role / Interaction |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `ch_wall_screens` | Curved Command Telemetry Array | `technology` | `strategy_wall_screen` | $(0.0, -4.6)$ | $4.8 \times 1.6$ | telemetry |
-| `ch_console_main` | Curved Dispatch Console | `furniture` | `desk_curved_command` | $(0.0, -1.8)$ | $4.4 \times 2.2$ | workstation:operations |
-| `ch_chair_operator` | Dispatch Operator High-Back Chair | `seating` | `prop_chair_swivel_north` | $(0.0, -0.8)$ | $0.9 \times 0.9$ | seating |
-| `ch_monitor_main` | Dispatch Primary Telemetry Screen | `technology` | `prop_pc_monitor_lit` | $(0.0, -2.6)$ | $1.6 \times 1.2$ | telemetry |
-| `ch_stool_w` | Side Dispatch Stool West | `seating` | `prop_chair_guest_wood` | $(-1.6, -1.8)$ | $0.8 \times 0.8$ | seating |
-| `ch_stool_e` | Side Dispatch Stool East | `seating` | `prop_chair_guest_wood` | $(1.6, -1.8)$ | $0.8 \times 0.8$ | seating |
-| `ch_rack_w` | Auxiliary Tech Rack West | `technology` | `prop_server_rack_small` | $(-4.8, -2.5)$ | $1.6 \times 2.4$ | infrastructure |
-| `ch_rack_e` | Auxiliary Tech Rack East | `technology` | `prop_server_rack_small` | $(4.8, -2.5)$ | $1.6 \times 2.4$ | infrastructure |
-| `ch_ficus_w` | Entrance Ficus Planter West | `plants` | `plant_ficus_pot` | $(-4.8, 1.5)$ | $1.2 \times 1.6$ | decor |
-| `ch_ficus_e` | Entrance Ficus Planter East | `plants` | `plant_ficus_pot` | $(4.8, 1.5)$ | $1.2 \times 1.6$ | decor |
-
----
-
-## Room: Office Floor (Co-Workers & Teams)
-- **Bounds:** $X \in [8.4, 22.7]$, $Z \in [-6.6, 4.4]$
-- **Floor Color:** `#C28C64`
-- **Object Count:** 17 individual objects
-
-| ID | Name | Category | Asset ID | Pos $(X, Z)$ | Size $(W \times H)$ | Role / Interaction |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `of_desk_nw` | Team Workstation NW | `furniture` | `desk_team` | $(12.5, -3.5)$ | $3.2 \times 2.0$ | workstation |
-| `of_monitor_nw` | Dual Monitor NW | `technology` | `prop_pc_monitor_lit` | $(12.5, -4.3)$ | $1.4 \times 1.0$ | telemetry |
-| `of_chair_nw` | Swivel Chair NW | `seating` | `prop_chair_swivel_north` | $(12.5, -2.2)$ | $0.9 \times 0.9$ | seating |
-| `of_desk_ne` | Team Workstation NE (Marketing) | `furniture` | `desk_team` | $(18.5, -3.5)$ | $3.2 \times 2.0$ | workstation:marketing |
-| `of_monitor_ne` | Dual Monitor NE | `technology` | `prop_pc_monitor_lit` | $(18.5, -4.3)$ | $1.4 \times 1.0$ | telemetry |
-| `of_chair_ne` | Swivel Chair NE | `seating` | `prop_chair_swivel_north` | $(18.5, -2.2)$ | $0.9 \times 0.9$ | seating |
-| `of_desk_sw` | Team Workstation SW | `furniture` | `desk_team` | $(12.5, 1.5)$ | $3.2 \times 2.0$ | workstation |
-| `of_monitor_sw` | Dual Monitor SW | `technology` | `prop_pc_monitor_lit` | $(12.5, 0.7)$ | $1.4 \times 1.0$ | telemetry |
-| `of_chair_sw` | Swivel Chair SW | `seating` | `prop_chair_swivel_north` | $(12.5, 2.8)$ | $0.9 \times 0.9$ | seating |
-| `of_desk_se` | Team Workstation SE | `furniture` | `desk_team` | $(18.5, 1.5)$ | $3.2 \times 2.0$ | workstation |
-| `of_monitor_se` | Dual Monitor SE | `technology` | `prop_pc_monitor_lit` | $(18.5, 0.7)$ | $1.4 \times 1.0$ | telemetry |
-| `of_chair_se` | Swivel Chair SE | `seating` | `prop_chair_swivel_north` | $(18.5, 2.8)$ | $0.9 \times 0.9$ | seating |
-| `of_whiteboard` | Sprint Whiteboard Stand | `decor` | `prop_whiteboard_sprint` | $(21.2, -4.2)$ | $1.4 \times 2.0$ | decor |
-| `of_corkboard` | Pinned Notes Corkboard | `decor` | `prop_corkboard_pinned` | $(21.2, -1.0)$ | $1.4 \times 1.8$ | decor |
-| `of_water_cooler` | Mineral Water Cooler Dispenser | `amenity` | `prop_water_cooler_dispenser` | $(21.2, 1.5)$ | $1.0 \times 1.8$ | amenity |
-| `of_ficus_nw` | Ficus Planter NW | `plants` | `plant_ficus_pot` | $(9.8, -5.2)$ | $1.2 \times 1.6$ | decor |
-| `of_ficus_se` | Ficus Planter SE | `plants` | `plant_ficus_pot` | $(21.2, 3.2)$ | $1.2 \times 1.6$ | decor |
-
----
-
-## Room: Knowledge Hub (Company Memory & Docs)
-- **Bounds:** $X \in [-22.7, -8.4]$, $Z \in [4.6, 19.4]$
-- **Floor Color:** `#B67E54`
-- **Object Count:** 12 individual objects
-
-| ID | Name | Category | Asset ID | Pos $(X, Z)$ | Size $(W \times H)$ | Role / Interaction |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `kh_shelf_oak_1` | Archival Oak Bookshelf 1 | `storage` | `prop_bookshelf_dark_tall` | $(-21.0, 6.2)$ | $2.0 \times 2.8$ | storage |
-| `kh_shelf_scrolls` | Ancient Scrolls Shelf | `storage` | `prop_bookshelf_scrolls` | $(-18.0, 6.2)$ | $2.0 \times 2.8$ | storage |
-| `kh_shelf_oak_2` | Archival Oak Bookshelf 2 | `storage` | `prop_bookshelf_dark_tall` | $(-15.0, 6.2)$ | $2.0 \times 2.8$ | storage |
-| `kh_shelf_east_1` | Corridor Archival Shelf 1 | `storage` | `prop_bookshelf_dark_tall` | $(-10.0, 10.0)$ | $1.8 \times 2.8$ | storage |
-| `kh_shelf_east_2` | Corridor Archival Shelf 2 | `storage` | `prop_bookshelf_dark_tall` | $(-10.0, 14.0)$ | $1.8 \times 2.8$ | storage |
-| `kh_table_study` | Circular Study Table | `furniture` | `desk_circular_pod` | $(-15.55, 11.8)$ | $3.4 \times 3.4$ | workstation:research |
-| `kh_chair_study_n` | Research Study Chair North | `seating` | `prop_chair_swivel_north` | $(-15.55, 9.8)$ | $0.9 \times 0.9$ | seating |
-| `kh_chair_study_s` | Research Study Chair South | `seating` | `prop_chair_swivel_north` | $(-15.55, 13.8)$ | $0.9 \times 0.9$ | seating |
-| `kh_globe_pedestal` | Brass Terrestrial World Globe | `decor` | `library_globe_pedestal` | $(-20.5, 11.0)$ | $1.0 \times 1.5$ | decor |
-| `kh_couch_reading` | Velvet Reading Lounge Sofa | `seating` | `sofa_couch_blue` | $(-13.5, 17.2)$ | $3.0 \times 1.6$ | rest |
-| `kh_lamp_table` | Reading Side Table with Lamp | `lighting` | `prop_desk_lamp_green` | $(-11.0, 17.2)$ | $1.2 \times 1.2$ | decor |
-| `kh_plant_corner` | Library Monstera Planter | `plants` | `prop_plant_monstera_large` | $(-19.5, 16.8)$ | $1.4 \times 1.8$ | decor |
-
----
-
-## Room: Meeting Room (Team Meetings & Strategy)
-- **Bounds:** $X \in [-6.4, 6.4]$, $Z \in [3.0, 12.1]$
-- **Floor Color:** `#C08860`
-- **Object Count:** 12 individual objects
-
-| ID | Name | Category | Asset ID | Pos $(X, Z)$ | Size $(W \times H)$ | Role / Interaction |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `mr_conf_table` | Long Boardroom Walnut Table | `furniture` | `limezu_conference_table_long` | $(0.0, 7.6)$ | $5.4 \times 2.2$ | meeting |
-| `mr_strategy_screen` | Strategy Wall Telemetry Display | `technology` | `strategy_wall_screen` | $(0.0, 4.2)$ | $3.2 \times 1.6$ | telemetry |
-| `mr_chair_n1` | Boardroom Chair North 1 | `seating` | `prop_chair_swivel_south` | $(-1.6, 6.2)$ | $0.8 \times 0.8$ | seating |
-| `mr_chair_n2` | Boardroom Chair North 2 | `seating` | `prop_chair_swivel_south` | $(0.0, 6.2)$ | $0.8 \times 0.8$ | seating |
-| `mr_chair_n3` | Boardroom Chair North 3 | `seating` | `prop_chair_swivel_south` | $(1.6, 6.2)$ | $0.8 \times 0.8$ | seating |
-| `mr_chair_s1` | Boardroom Chair South 1 | `seating` | `prop_chair_swivel_north` | $(-1.6, 9.0)$ | $0.8 \times 0.8$ | seating |
-| `mr_chair_s2` | Boardroom Chair South 2 | `seating` | `prop_chair_swivel_north` | $(0.0, 9.0)$ | $0.8 \times 0.8$ | seating |
-| `mr_chair_s3` | Boardroom Chair South 3 | `seating` | `prop_chair_swivel_north` | $(1.6, 9.0)$ | $0.8 \times 0.8$ | seating |
-| `mr_chair_w` | Boardroom Chair West End | `seating` | `prop_chair_swivel_east` | $(-2.9, 7.6)$ | $0.8 \times 0.8$ | seating |
-| `mr_chair_e` | Boardroom Chair East End | `seating` | `prop_chair_swivel_west` | $(2.9, 7.6)$ | $0.8 \times 0.8$ | seating |
-| `mr_ficus_w` | Ficus Planter West | `plants` | `plant_ficus_pot` | $(-4.8, 7.6)$ | $1.2 \times 1.6$ | decor |
-| `mr_ficus_e` | Ficus Planter East | `plants` | `plant_ficus_pot` | $(4.8, 7.6)$ | $1.2 \times 1.6$ | decor |
-
----
-
-## Room: AI Club Lounge (Break, Chat & Social)
-- **Bounds:** $X \in [8.4, 22.7]$, $Z \in [4.6, 19.4]$
-- **Floor Color:** `#684848`
-- **Object Count:** 11 individual objects
-
-| ID | Name | Category | Asset ID | Pos $(X, Z)$ | Size $(W \times H)$ | Role / Interaction |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `ac_espresso_bar` | Full Espresso Coffee Bar Counter | `amenity` | `limezu_espresso_coffee_bar` | $(12.0, 7.0)$ | $3.4 \times 2.2$ | amenity |
-| `ac_espresso_machine` | Espresso Drip Machine | `amenity` | `prop_coffee_maker_station` | $(11.2, 6.2)$ | $1.2 \times 1.2$ | amenity |
-| `ac_bar_stool_1` | Coffee Bar Stool 1 | `seating` | `prop_chair_guest_wood` | $(11.0, 8.5)$ | $0.8 \times 0.8$ | seating |
-| `ac_bar_stool_2` | Coffee Bar Stool 2 | `seating` | `prop_chair_guest_wood` | $(13.0, 8.5)$ | $0.8 \times 0.8$ | seating |
-| `ac_pool_table` | Regulation Billiards Pool Table | `recreation` | `pool_table_billiards` | $(15.55, 12.0)$ | $4.4 \times 2.2$ | recreation |
-| `ac_arcade_machine` | Vintage Arcade Machine | `recreation` | `arcade_cabinet` | $(21.2, 11.8)$ | $1.4 \times 1.8$ | recreation |
-| `ac_neon_sign` | Glowing Purple AI Club Neon Sign | `lighting` | `ai_club_neon` | $(19.5, 7.0)$ | $2.4 \times 2.4$ | branding |
-| `ac_sofa_lounge` | Plush Velvet Lounge Sofa | `seating` | `sofa_couch_blue` | $(15.55, 16.8)$ | $3.2 \times 1.6$ | rest |
-| `ac_table_coffee` | Lounge Round Table | `furniture` | `prop_table_cafe_round` | $(15.55, 15.2)$ | $2.0 \times 1.2$ | rest |
-| `ac_bookshelf_games` | Lounge Game & Book Rack | `storage` | `prop_bookshelf_dark_tall` | $(10.0, 13.5)$ | $1.8 \times 2.6$ | storage |
-| `ac_monstera_pot` | Lounge Monstera Planter | `plants` | `prop_plant_monstera_large` | $(18.0, 17.5)$ | $1.4 \times 1.8$ | decor |
-
----
-
-## Room: Reception (Welcome to AtelierOS)
-- **Bounds:** $X \in [-6.4, 6.4]$, $Z \in [12.3, 19.4]$
-- **Floor Color:** `#DECBB1`
-- **Object Count:** 9 individual objects
-
-| ID | Name | Category | Asset ID | Pos $(X, Z)$ | Size $(W \times H)$ | Role / Interaction |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `rec_desk_arc` | Semicircular Greeting Counter | `furniture` | `reception_counter` | $(0.0, 16.2)$ | $4.8 \times 2.4$ | workstation:receptionist |
-| `rec_terminal` | Concierge Computer Terminal | `technology` | `prop_pc_monitor_lit` | $(0.0, 15.4)$ | $1.4 \times 1.0$ | telemetry |
-| `rec_chair` | Concierge Swivel Chair | `seating` | `prop_chair_swivel_north` | $(0.0, 17.2)$ | $0.9 \times 0.9$ | seating |
-| `rec_floor_medallion` | Bronze Inlaid Star Medallion | `decor` | `reception_floor_medallion` | $(0.0, 16.5)$ | $3.2 \times 3.2$ | floor_art |
-| `rec_urn_planter_w` | Entrance Stone Urn West | `plants` | `plant_ficus_pot` | $(-4.8, 18.2)$ | $1.2 \times 1.6$ | decor |
-| `rec_urn_planter_e` | Entrance Stone Urn East | `plants` | `plant_ficus_pot` | $(4.8, 18.2)$ | $1.2 \times 1.6$ | decor |
-| `rec_bench_w` | Visitor Waiting Bench West | `seating` | `prop_cabinet_credenza` | $(-4.8, 14.0)$ | $2.0 \times 1.2$ | seating |
-| `rec_bench_e` | Visitor Waiting Bench East | `seating` | `prop_cabinet_credenza` | $(4.8, 14.0)$ | $2.0 \times 1.2$ | seating |
-| `rec_directory_pedestal` | Guest Directory Stand | `decor` | `prop_plant_desk_succulent` | $(-2.5, 14.2)$ | $0.8 \times 0.8$ | decor |
-
----
+## Reception (`reception`) — 8 objects
+| ID | Name | Asset | Pos `(X, Z)` | Size `(W x H)` | Role |
+| :--- | :--- | :--- | :---: | :---: | :--- |
+| `rec_back_wall` | Reception Gallery & Boxwoods | `v1_reception_back_wall` | `(-0.05, 13.9)` | `3.6x1.1` | `wall_art` |
+| `rec_desk_arc` | Crescent Greeting Counter | `v1_reception_crescent` | `(-0.05, 15.95)` | `5.5x2.7` | `workstation:receptionist` |
+| `rec_chair` | Concierge Swivel Chair | `chair_office_down` | `(-0.05, 15.1)` | `0.85x0.9` | `seating` |
+| `rec_floor_medallion` | Atelier Shield Emblem (Floor) | `reception_floor_medallion` | `(-0.05, 17.85)` | `2.4x2.0` | `floor_art` |
+| `rec_urn_planter_w` | Entrance Ficus West | `v1_potted_ficus` | `(-4.2, 14.1)` | `1.2x1.65` | `decor` |
+| `rec_urn_planter_e` | Entrance Ficus East | `v1_potted_ficus` | `(4.1, 14.1)` | `1.2x1.65` | `decor` |
+| `rec_shrub_sw` | Step Planter West | `v1_potted_bush` | `(-4.2, 17.8)` | `1.1x1.4` | `decor` |
+| `rec_shrub_se` | Step Planter East | `v1_potted_bush` | `(4.1, 17.8)` | `1.1x1.4` | `decor` |

@@ -1,995 +1,1515 @@
 {
-  "version": "3.0.0",
+  "version": "4.0.0",
   "metadata": {
-    "title": "AtelierOS 2D Master Asset Catalog",
-    "description": "Comprehensive individual asset catalog mined from Munder Difflin and custom pixel artwork",
-    "total_assets": 54,
-    "categories": [
-      "architecture",
-      "furniture",
-      "technology",
-      "seating",
-      "storage",
-      "amenity",
-      "plants",
-      "decor",
-      "lighting",
-      "recreation",
-      "centerpiece"
-    ]
+    "total_assets": 137
   },
   "assets": [
     {
-      "id": "prop_pc_monitor_lit",
-      "name": "Lit Desktop PC Monitor",
-      "category": "technology",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 240,
-        "y": 352,
-        "w": 32,
-        "h": 32
-      },
-      "dimensions": {
-        "width": 32,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_pc_monitor_lit.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_pc_monitor_dark",
-      "name": "Off Desktop PC Monitor",
-      "category": "technology",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 208,
-        "y": 352,
-        "w": 32,
-        "h": 32
-      },
-      "dimensions": {
-        "width": 32,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_pc_monitor_dark.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_laptop_silver",
-      "name": "Silver Workstation Laptop",
-      "category": "technology",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 16,
-        "y": 288,
-        "w": 16,
-        "h": 16
-      },
-      "dimensions": {
-        "width": 16,
-        "height": 16
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_laptop_silver.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_laptop_dark",
-      "name": "Dark Obsidian Laptop",
-      "category": "technology",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 32,
-        "y": 288,
-        "w": 16,
-        "h": 16
-      },
-      "dimensions": {
-        "width": 16,
-        "height": 16
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_laptop_dark.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_telephone_desk",
-      "name": "Executive Desk Phone",
-      "category": "technology",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 64,
-        "y": 288,
-        "w": 16,
-        "h": 16
-      },
-      "dimensions": {
-        "width": 16,
-        "height": 16
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_telephone_desk.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_server_rack_small",
-      "name": "Compact Blade Server Rack",
-      "category": "technology",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 0,
-        "y": 256,
-        "w": 32,
-        "h": 48
-      },
-      "dimensions": {
-        "width": 32,
-        "height": 48
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_server_rack_small.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_chair_swivel_north",
-      "name": "Swivel Chair Facing North",
-      "category": "seating",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 96,
-        "y": 128,
-        "w": 16,
-        "h": 16
-      },
-      "dimensions": {
-        "width": 16,
-        "height": 16
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_chair_swivel_north.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_chair_swivel_south",
-      "name": "Swivel Chair Facing South",
-      "category": "seating",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 112,
-        "y": 128,
-        "w": 16,
-        "h": 16
-      },
-      "dimensions": {
-        "width": 16,
-        "height": 16
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_chair_swivel_south.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_chair_swivel_west",
-      "name": "Swivel Chair Facing West",
-      "category": "seating",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 128,
-        "y": 128,
-        "w": 16,
-        "h": 16
-      },
-      "dimensions": {
-        "width": 16,
-        "height": 16
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_chair_swivel_west.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_chair_swivel_east",
-      "name": "Swivel Chair Facing East",
-      "category": "seating",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 144,
-        "y": 128,
-        "w": 16,
-        "h": 16
-      },
-      "dimensions": {
-        "width": 16,
-        "height": 16
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_chair_swivel_east.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_chair_guest_wood",
-      "name": "Wooden Guest Stool",
-      "category": "seating",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 48,
-        "y": 160,
-        "w": 16,
-        "h": 16
-      },
-      "dimensions": {
-        "width": 16,
-        "height": 16
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_chair_guest_wood.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_chair_lounge_blue",
-      "name": "Plush Blue Armchair",
-      "category": "seating",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 0,
-        "y": 224,
-        "w": 32,
-        "h": 32
-      },
-      "dimensions": {
-        "width": 32,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_chair_lounge_blue.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_filing_cabinet_tall",
-      "name": "Tall Metal Filing Cabinet",
-      "category": "storage",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 64,
-        "y": 256,
-        "w": 16,
-        "h": 32
-      },
-      "dimensions": {
-        "width": 16,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_filing_cabinet_tall.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_filing_cabinet_low",
-      "name": "Low Oak Filing Drawers",
-      "category": "storage",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 80,
-        "y": 272,
-        "w": 16,
-        "h": 16
-      },
-      "dimensions": {
-        "width": 16,
-        "height": 16
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_filing_cabinet_low.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_bookshelf_dark_tall",
-      "name": "Dark Walnut Archival Shelf",
-      "category": "storage",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 128,
-        "y": 0,
-        "w": 32,
-        "h": 48
-      },
-      "dimensions": {
-        "width": 32,
-        "height": 48
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_bookshelf_dark_tall.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_bookshelf_scrolls",
-      "name": "Scrolls & Tomes Shelf",
-      "category": "storage",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 160,
-        "y": 0,
-        "w": 32,
-        "h": 48
-      },
-      "dimensions": {
-        "width": 32,
-        "height": 48
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_bookshelf_scrolls.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_cabinet_credenza",
-      "name": "Executive Credenza Buffet",
-      "category": "storage",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 0,
-        "y": 416,
-        "w": 48,
-        "h": 32
-      },
-      "dimensions": {
-        "width": 48,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_cabinet_credenza.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_water_cooler_dispenser",
-      "name": "Mineral Water Cooler",
-      "category": "amenity",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 112,
-        "y": 288,
-        "w": 16,
-        "h": 32
-      },
-      "dimensions": {
-        "width": 16,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_water_cooler_dispenser.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_coffee_maker_station",
-      "name": "Espresso Drip Station",
-      "category": "amenity",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 80,
-        "y": 288,
-        "w": 16,
-        "h": 16
-      },
-      "dimensions": {
-        "width": 16,
-        "height": 16
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_coffee_maker_station.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_whiteboard_sprint",
-      "name": "Sprint Whiteboard Stand",
-      "category": "decor",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 32,
-        "y": 192,
-        "w": 32,
-        "h": 32
-      },
-      "dimensions": {
-        "width": 32,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_whiteboard_sprint.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_corkboard_pinned",
-      "name": "Pinned Notes Corkboard",
-      "category": "decor",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 64,
-        "y": 192,
-        "w": 32,
-        "h": 32
-      },
-      "dimensions": {
-        "width": 32,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_corkboard_pinned.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_wall_clock_analog",
-      "name": "Round Wall Clock",
-      "category": "decor",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 192,
-        "y": 288,
-        "w": 16,
-        "h": 16
-      },
-      "dimensions": {
-        "width": 16,
-        "height": 16
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_wall_clock_analog.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_desk_lamp_green",
-      "name": "Banker's Desk Lamp",
-      "category": "lighting",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 48,
-        "y": 288,
-        "w": 16,
-        "h": 16
-      },
-      "dimensions": {
-        "width": 16,
-        "height": 16
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_desk_lamp_green.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_trash_bin_paper",
-      "name": "Stainless Waste Basket",
-      "category": "decor",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 96,
-        "y": 288,
-        "w": 16,
-        "h": 16
-      },
-      "dimensions": {
-        "width": 16,
-        "height": 16
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_trash_bin_paper.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_coffee_mug_tray",
-      "name": "Ceramic Coffee Mug Tray",
-      "category": "amenity",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 128,
-        "y": 288,
-        "w": 16,
-        "h": 16
-      },
-      "dimensions": {
-        "width": 16,
-        "height": 16
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_coffee_mug_tray.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_plant_monstera_large",
-      "name": "Large Potted Monstera",
-      "category": "plants",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 0,
-        "y": 512,
-        "w": 32,
-        "h": 32
-      },
-      "dimensions": {
-        "width": 32,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_plant_monstera_large.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_plant_ficus_tall",
-      "name": "Tall Standing Ficus Tree",
-      "category": "plants",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 32,
-        "y": 512,
-        "w": 32,
-        "h": 48
-      },
-      "dimensions": {
-        "width": 32,
-        "height": 48
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_plant_ficus_tall.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_plant_desk_succulent",
-      "name": "Desktop Succulent Pot",
-      "category": "plants",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 64,
-        "y": 528,
-        "w": 16,
-        "h": 16
-      },
-      "dimensions": {
-        "width": 16,
-        "height": 16
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_plant_desk_succulent.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_plant_terracotta_fern",
-      "name": "Terracotta Fern Pot",
-      "category": "plants",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 80,
-        "y": 528,
-        "w": 16,
-        "h": 16
-      },
-      "dimensions": {
-        "width": 16,
-        "height": 16
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_plant_terracotta_fern.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_desk_office_wood",
-      "name": "Standard Oak Office Desk",
-      "category": "furniture",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 0,
-        "y": 96,
-        "w": 32,
-        "h": 32
-      },
-      "dimensions": {
-        "width": 32,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_desk_office_wood.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_table_cafe_round",
-      "name": "Round Cafe Meeting Table",
-      "category": "furniture",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 96,
-        "y": 416,
-        "w": 32,
-        "h": 32
-      },
-      "dimensions": {
-        "width": 32,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_table_cafe_round.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "prop_table_conference_end",
-      "name": "Walnut Boardroom Table End",
-      "category": "furniture",
-      "source": "munder-difflin-limezu",
-      "rect": {
-        "x": 128,
-        "y": 416,
-        "w": 32,
-        "h": 32
-      },
-      "dimensions": {
-        "width": 32,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/extracted/prop_table_conference_end.png",
-      "license": "LimeZu Complete Version License / MIT derivative"
-    },
-    {
-      "id": "ceo_brain_large",
-      "name": "Prominent CEO Brain Centerpiece",
-      "category": "centerpiece",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 114,
-        "h": 90
-      },
-      "dimensions": {
-        "width": 114,
-        "height": 90
-      },
-      "path": "assets/pixel-world/furniture/ceo_brain_large.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
-    },
-    {
-      "id": "limezu_executive_mahogany_desk",
-      "name": "Executive Mahogany Desk with Blotter",
-      "category": "furniture",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 48,
-        "h": 32
-      },
-      "dimensions": {
-        "width": 48,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/limezu_executive_mahogany_desk.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
-    },
-    {
-      "id": "limezu_conference_table_long",
-      "name": "Walnut Boardroom Table with Speakerphone",
-      "category": "furniture",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 64,
-        "h": 32
-      },
-      "dimensions": {
-        "width": 64,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/limezu_conference_table_long.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
-    },
-    {
-      "id": "desk_circular_pod",
-      "name": "Round Collaboration Pod with 4 Workstations",
-      "category": "furniture",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 48,
-        "h": 48
-      },
-      "dimensions": {
-        "width": 48,
-        "height": 48
-      },
-      "path": "assets/pixel-world/furniture/desk_circular_pod.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
-    },
-    {
-      "id": "desk_team",
-      "name": "Oak Team Workstation Desk",
-      "category": "furniture",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 48,
-        "h": 32
-      },
-      "dimensions": {
-        "width": 48,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/desk_team.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
-    },
-    {
-      "id": "desk_curved_command",
-      "name": "Curved Command Dispatch Console",
-      "category": "furniture",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 56,
-        "h": 32
-      },
-      "dimensions": {
-        "width": 56,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/desk_curved_command.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
-    },
-    {
-      "id": "reception_counter",
-      "name": "Semicircular Concierge Greeting Counter",
-      "category": "furniture",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 64,
-        "h": 32
-      },
-      "dimensions": {
-        "width": 64,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/reception_counter.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
-    },
-    {
-      "id": "pool_table_billiards",
-      "name": "Regulation Billiards Pool Table",
-      "category": "recreation",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 64,
-        "h": 32
-      },
-      "dimensions": {
-        "width": 64,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/pool_table_billiards.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
-    },
-    {
       "id": "arcade_cabinet",
-      "name": "Vintage Retro Arcade Cabinet",
-      "category": "recreation",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 16,
-        "h": 32
-      },
+      "name": "Arcade Cabinet",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
       "dimensions": {
-        "width": 16,
-        "height": 32
+        "width": 22,
+        "height": 36
       },
-      "path": "assets/pixel-world/furniture/arcade_cabinet.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
+      "path": "assets/pixel-world/furniture/arcade_cabinet.png"
     },
     {
-      "id": "ai_club_neon",
-      "name": "Glowing Purple AI Club Neon Sign",
-      "category": "lighting",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 32,
-        "h": 32
-      },
+      "id": "bookshelf_tall",
+      "name": "Bookshelf Tall",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
       "dimensions": {
         "width": 32,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/ai_club_neon.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
-    },
-    {
-      "id": "strategy_wall_screen",
-      "name": "Widescreen Telemetry Strategy Display",
-      "category": "technology",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 48,
-        "h": 32
-      },
-      "dimensions": {
-        "width": 48,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/strategy_wall_screen.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
-    },
-    {
-      "id": "rotunda_wall_consoles",
-      "name": "Curved Wall Telemetry Monitors",
-      "category": "technology",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 96,
-        "h": 20
-      },
-      "dimensions": {
-        "width": 96,
-        "height": 20
-      },
-      "path": "assets/pixel-world/furniture/rotunda_wall_consoles.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
-    },
-    {
-      "id": "reception_floor_medallion",
-      "name": "Bronze Inlaid Star Medallion",
-      "category": "decor",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 48,
-        "h": 48
-      },
-      "dimensions": {
-        "width": 48,
         "height": 48
       },
-      "path": "assets/pixel-world/furniture/reception_floor_medallion.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
-    },
-    {
-      "id": "library_globe_pedestal",
-      "name": "Brass Terrestrial World Globe",
-      "category": "decor",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 16,
-        "h": 24
-      },
-      "dimensions": {
-        "width": 16,
-        "height": 24
-      },
-      "path": "assets/pixel-world/furniture/library_globe_pedestal.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
+      "path": "assets/pixel-world/furniture/bookshelf_tall.png"
     },
     {
       "id": "cat_sleeping",
-      "name": "Office Ginger Cat Sleeping",
-      "category": "decor",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 16,
-        "h": 16
-      },
+      "name": "Cat Sleeping",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
       "dimensions": {
-        "width": 16,
-        "height": 16
+        "width": 18,
+        "height": 14
       },
-      "path": "assets/pixel-world/furniture/cat_sleeping.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
+      "path": "assets/pixel-world/furniture/cat_sleeping.png"
     },
     {
-      "id": "water_cooler",
-      "name": "Mineral Water Cooler Dispenser",
-      "category": "amenity",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 16,
-        "h": 32
-      },
-      "dimensions": {
-        "width": 16,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/water_cooler.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
-    },
-    {
-      "id": "whiteboard_corkboard",
-      "name": "Corkboard & Whiteboard Display",
-      "category": "decor",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 48,
-        "h": 32
-      },
-      "dimensions": {
-        "width": 48,
-        "height": 32
-      },
-      "path": "assets/pixel-world/furniture/whiteboard_corkboard.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
-    },
-    {
-      "id": "sofa_couch_blue",
-      "name": "Plush Blue Velvet Lounge Sofa",
-      "category": "seating",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 48,
-        "h": 24
-      },
-      "dimensions": {
-        "width": 48,
-        "height": 24
-      },
-      "path": "assets/pixel-world/furniture/sofa_couch_blue.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
-    },
-    {
-      "id": "plant_ficus_pot",
-      "name": "Ornamental Potted Ficus Tree",
-      "category": "plants",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 16,
-        "h": 24
-      },
-      "dimensions": {
-        "width": 16,
-        "height": 24
-      },
-      "path": "assets/pixel-world/furniture/plant_ficus_pot.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
-    },
-    {
-      "id": "limezu_monstera_plant",
-      "name": "Lounge Monstera Planter",
-      "category": "plants",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 20,
-        "h": 24
-      },
+      "id": "chair_office_down",
+      "name": "Chair Office Down",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
       "dimensions": {
         "width": 20,
         "height": 24
       },
-      "path": "assets/pixel-world/furniture/limezu_monstera_plant.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
+      "path": "assets/pixel-world/furniture/chair_office_down.png"
     },
     {
-      "id": "limezu_server_rack_dual",
-      "name": "Dual Infrastructure Server Racks",
-      "category": "technology",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 32,
-        "h": 40
-      },
+      "id": "chair_office_left",
+      "name": "Chair Office Left",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
       "dimensions": {
-        "width": 32,
+        "width": 20,
+        "height": 24
+      },
+      "path": "assets/pixel-world/furniture/chair_office_left.png"
+    },
+    {
+      "id": "chair_office_right",
+      "name": "Chair Office Right",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 20,
+        "height": 24
+      },
+      "path": "assets/pixel-world/furniture/chair_office_right.png"
+    },
+    {
+      "id": "chair_office_up",
+      "name": "Chair Office Up",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 20,
+        "height": 24
+      },
+      "path": "assets/pixel-world/furniture/chair_office_up.png"
+    },
+    {
+      "id": "computer_dual_monitor",
+      "name": "Computer Dual Monitor",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 28,
+        "height": 20
+      },
+      "path": "assets/pixel-world/furniture/computer_dual_monitor.png"
+    },
+    {
+      "id": "desk_circular_pod",
+      "name": "Desk Circular Pod",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 48,
+        "height": 48
+      },
+      "path": "assets/pixel-world/furniture/desk_circular_pod.png"
+    },
+    {
+      "id": "desk_curved_command",
+      "name": "Desk Curved Command",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 80,
         "height": 40
       },
-      "path": "assets/pixel-world/furniture/limezu_server_rack_dual.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
+      "path": "assets/pixel-world/furniture/desk_curved_command.png"
     },
     {
-      "id": "limezu_espresso_coffee_bar",
-      "name": "Full Espresso Coffee Bar Counter",
-      "category": "amenity",
-      "source": "atelier-custom-art",
-      "rect": {
-        "x": 0,
-        "y": 0,
-        "w": 48,
-        "h": 32
+      "id": "desk_executive",
+      "name": "Desk Executive",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 48,
+        "height": 28
       },
+      "path": "assets/pixel-world/furniture/desk_executive.png"
+    },
+    {
+      "id": "desk_team",
+      "name": "Desk Team",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
       "dimensions": {
         "width": 48,
         "height": 32
       },
-      "path": "assets/pixel-world/furniture/limezu_espresso_coffee_bar.png",
-      "license": "AtelierOS Proprietary / CC-BY-4.0"
+      "path": "assets/pixel-world/furniture/desk_team.png"
+    },
+    {
+      "id": "library_globe_pedestal",
+      "name": "Library Globe Pedestal",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/library_globe_pedestal.png"
+    },
+    {
+      "id": "limezu_bookshelf_oak_tall",
+      "name": "Limezu Bookshelf Oak Tall",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 32,
+        "height": 48
+      },
+      "path": "assets/pixel-world/furniture/limezu_bookshelf_oak_tall.png"
+    },
+    {
+      "id": "limezu_bookshelf_scrolls",
+      "name": "Limezu Bookshelf Scrolls",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 32,
+        "height": 48
+      },
+      "path": "assets/pixel-world/furniture/limezu_bookshelf_scrolls.png"
+    },
+    {
+      "id": "limezu_conference_table_long",
+      "name": "Limezu Conference Table Long",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 48,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/limezu_conference_table_long.png"
+    },
+    {
+      "id": "limezu_cyber_dual_monitor",
+      "name": "Limezu Cyber Dual Monitor",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 32,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/limezu_cyber_dual_monitor.png"
+    },
+    {
+      "id": "limezu_espresso_coffee_bar",
+      "name": "Limezu Espresso Coffee Bar",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 32,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/limezu_espresso_coffee_bar.png"
+    },
+    {
+      "id": "limezu_executive_mahogany_desk",
+      "name": "Limezu Executive Mahogany Desk",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 48,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/limezu_executive_mahogany_desk.png"
+    },
+    {
+      "id": "limezu_potted_monstera_plant",
+      "name": "Limezu Potted Monstera Plant",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 24,
+        "height": 48
+      },
+      "path": "assets/pixel-world/furniture/limezu_potted_monstera_plant.png"
+    },
+    {
+      "id": "limezu_server_rack_dual",
+      "name": "Limezu Server Rack Dual",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 32,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/limezu_server_rack_dual.png"
+    },
+    {
+      "id": "plant_ficus_pot",
+      "name": "Plant Ficus Pot",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 18,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/plant_ficus_pot.png"
+    },
+    {
+      "id": "pool_table_billiards",
+      "name": "Pool Table Billiards",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 64,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/pool_table_billiards.png"
+    },
+    {
+      "id": "prop_bookshelf_dark_tall",
+      "name": "Prop Bookshelf Dark Tall",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 32,
+        "height": 48
+      },
+      "path": "assets/pixel-world/furniture/prop_bookshelf_dark_tall.png"
+    },
+    {
+      "id": "prop_bookshelf_scrolls",
+      "name": "Prop Bookshelf Scrolls",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 32,
+        "height": 48
+      },
+      "path": "assets/pixel-world/furniture/prop_bookshelf_scrolls.png"
+    },
+    {
+      "id": "prop_cabinet_credenza",
+      "name": "Prop Cabinet Credenza",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 32,
+        "height": 48
+      },
+      "path": "assets/pixel-world/furniture/prop_cabinet_credenza.png"
+    },
+    {
+      "id": "prop_chair_guest_wood",
+      "name": "Prop Chair Guest Wood",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 16
+      },
+      "path": "assets/pixel-world/furniture/prop_chair_guest_wood.png"
+    },
+    {
+      "id": "prop_chair_lounge_blue",
+      "name": "Prop Chair Lounge Blue",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 16
+      },
+      "path": "assets/pixel-world/furniture/prop_chair_lounge_blue.png"
+    },
+    {
+      "id": "prop_chair_swivel_east",
+      "name": "Prop Chair Swivel East",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 16
+      },
+      "path": "assets/pixel-world/furniture/prop_chair_swivel_east.png"
+    },
+    {
+      "id": "prop_chair_swivel_north",
+      "name": "Prop Chair Swivel North",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 16
+      },
+      "path": "assets/pixel-world/furniture/prop_chair_swivel_north.png"
+    },
+    {
+      "id": "prop_chair_swivel_south",
+      "name": "Prop Chair Swivel South",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 16
+      },
+      "path": "assets/pixel-world/furniture/prop_chair_swivel_south.png"
+    },
+    {
+      "id": "prop_chair_swivel_west",
+      "name": "Prop Chair Swivel West",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 16
+      },
+      "path": "assets/pixel-world/furniture/prop_chair_swivel_west.png"
+    },
+    {
+      "id": "prop_coffee_maker_station",
+      "name": "Prop Coffee Maker Station",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/prop_coffee_maker_station.png"
+    },
+    {
+      "id": "prop_coffee_mug_tray",
+      "name": "Prop Coffee Mug Tray",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 16
+      },
+      "path": "assets/pixel-world/furniture/prop_coffee_mug_tray.png"
+    },
+    {
+      "id": "prop_corkboard_pinned",
+      "name": "Prop Corkboard Pinned",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 32,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/prop_corkboard_pinned.png"
+    },
+    {
+      "id": "prop_desk_lamp_green",
+      "name": "Prop Desk Lamp Green",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 16
+      },
+      "path": "assets/pixel-world/furniture/prop_desk_lamp_green.png"
+    },
+    {
+      "id": "prop_desk_office_wood",
+      "name": "Prop Desk Office Wood",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 48,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/prop_desk_office_wood.png"
+    },
+    {
+      "id": "prop_filing_cabinet_low",
+      "name": "Prop Filing Cabinet Low",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 32,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/prop_filing_cabinet_low.png"
+    },
+    {
+      "id": "prop_filing_cabinet_tall",
+      "name": "Prop Filing Cabinet Tall",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/prop_filing_cabinet_tall.png"
+    },
+    {
+      "id": "prop_laptop_dark",
+      "name": "Prop Laptop Dark",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/prop_laptop_dark.png"
+    },
+    {
+      "id": "prop_laptop_silver",
+      "name": "Prop Laptop Silver",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/prop_laptop_silver.png"
+    },
+    {
+      "id": "prop_pc_monitor_dark",
+      "name": "Prop Pc Monitor Dark",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/prop_pc_monitor_dark.png"
+    },
+    {
+      "id": "prop_pc_monitor_lit",
+      "name": "Prop Pc Monitor Lit",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/prop_pc_monitor_lit.png"
+    },
+    {
+      "id": "prop_plant_desk_succulent",
+      "name": "Prop Plant Desk Succulent",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 16
+      },
+      "path": "assets/pixel-world/furniture/prop_plant_desk_succulent.png"
+    },
+    {
+      "id": "prop_plant_ficus_tall",
+      "name": "Prop Plant Ficus Tall",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 26,
+        "height": 48
+      },
+      "path": "assets/pixel-world/furniture/prop_plant_ficus_tall.png"
+    },
+    {
+      "id": "prop_plant_monstera_large",
+      "name": "Prop Plant Monstera Large",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 24,
+        "height": 48
+      },
+      "path": "assets/pixel-world/furniture/prop_plant_monstera_large.png"
+    },
+    {
+      "id": "prop_plant_terracotta_fern",
+      "name": "Prop Plant Terracotta Fern",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/prop_plant_terracotta_fern.png"
+    },
+    {
+      "id": "prop_server_rack_small",
+      "name": "Prop Server Rack Small",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/prop_server_rack_small.png"
+    },
+    {
+      "id": "prop_table_cafe_round",
+      "name": "Prop Table Cafe Round",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 36,
+        "height": 24
+      },
+      "path": "assets/pixel-world/furniture/prop_table_cafe_round.png"
+    },
+    {
+      "id": "prop_table_conference_end",
+      "name": "Prop Table Conference End",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 32,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/prop_table_conference_end.png"
+    },
+    {
+      "id": "prop_telephone_desk",
+      "name": "Prop Telephone Desk",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 16
+      },
+      "path": "assets/pixel-world/furniture/prop_telephone_desk.png"
+    },
+    {
+      "id": "prop_trash_bin_paper",
+      "name": "Prop Trash Bin Paper",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 16
+      },
+      "path": "assets/pixel-world/furniture/prop_trash_bin_paper.png"
+    },
+    {
+      "id": "prop_vending_snack",
+      "name": "Prop Vending Snack",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 32,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/prop_vending_snack.png"
+    },
+    {
+      "id": "prop_wall_clock_analog",
+      "name": "Prop Wall Clock Analog",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 16
+      },
+      "path": "assets/pixel-world/furniture/prop_wall_clock_analog.png"
+    },
+    {
+      "id": "prop_wall_world_map",
+      "name": "Prop Wall World Map",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 32,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/prop_wall_world_map.png"
+    },
+    {
+      "id": "prop_water_cooler_dispenser",
+      "name": "Prop Water Cooler Dispenser",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/prop_water_cooler_dispenser.png"
+    },
+    {
+      "id": "prop_whiteboard_sprint",
+      "name": "Prop Whiteboard Sprint",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 32,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/prop_whiteboard_sprint.png"
+    },
+    {
+      "id": "reception_counter",
+      "name": "Reception Counter",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 64,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/reception_counter.png"
+    },
+    {
+      "id": "reception_floor_medallion",
+      "name": "Reception Floor Medallion",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 48,
+        "height": 48
+      },
+      "path": "assets/pixel-world/furniture/reception_floor_medallion.png"
+    },
+    {
+      "id": "rotunda_wall_consoles",
+      "name": "Rotunda Wall Consoles",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 96,
+        "height": 20
+      },
+      "path": "assets/pixel-world/furniture/rotunda_wall_consoles.png"
+    },
+    {
+      "id": "sofa_couch_blue",
+      "name": "Sofa Couch Blue",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 44,
+        "height": 24
+      },
+      "path": "assets/pixel-world/furniture/sofa_couch_blue.png"
+    },
+    {
+      "id": "strategy_wall_screen",
+      "name": "Strategy Wall Screen",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 48,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/strategy_wall_screen.png"
+    },
+    {
+      "id": "table_conference",
+      "name": "Table Conference",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 64,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/table_conference.png"
+    },
+    {
+      "id": "v1_agent_holo_pod",
+      "name": "V1 Agent Holo Pod",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 46,
+        "height": 54
+      },
+      "path": "assets/pixel-world/furniture/v1_agent_holo_pod.png"
+    },
+    {
+      "id": "v1_agent_round_pod",
+      "name": "V1 Agent Round Pod",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 46,
+        "height": 42
+      },
+      "path": "assets/pixel-world/furniture/v1_agent_round_pod.png"
+    },
+    {
+      "id": "v1_ai_bot_npc",
+      "name": "V1 Ai Bot Npc",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 22,
+        "height": 28
+      },
+      "path": "assets/pixel-world/furniture/v1_ai_bot_npc.png"
+    },
+    {
+      "id": "v1_ai_club_dj_counter",
+      "name": "V1 Ai Club Dj Counter",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 60,
+        "height": 42
+      },
+      "path": "assets/pixel-world/furniture/v1_ai_club_dj_counter.png"
+    },
+    {
+      "id": "v1_ai_club_game_table",
+      "name": "V1 Ai Club Game Table",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 56,
+        "height": 48
+      },
+      "path": "assets/pixel-world/furniture/v1_ai_club_game_table.png"
+    },
+    {
+      "id": "v1_ai_club_neon",
+      "name": "V1 Ai Club Neon",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 72,
+        "height": 72
+      },
+      "path": "assets/pixel-world/furniture/v1_ai_club_neon.png"
+    },
+    {
+      "id": "v1_bar_stool",
+      "name": "V1 Bar Stool",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 16,
+        "height": 16
+      },
+      "path": "assets/pixel-world/furniture/v1_bar_stool.png"
+    },
+    {
+      "id": "v1_brain_beacon",
+      "name": "V1 Brain Beacon",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 26,
+        "height": 28
+      },
+      "path": "assets/pixel-world/furniture/v1_brain_beacon.png"
+    },
+    {
+      "id": "v1_brain_front_console",
+      "name": "V1 Brain Front Console",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 94,
+        "height": 38
+      },
+      "path": "assets/pixel-world/furniture/v1_brain_front_console.png"
+    },
+    {
+      "id": "v1_brain_holo",
+      "name": "V1 Brain Holo",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 96,
+        "height": 92
+      },
+      "path": "assets/pixel-world/furniture/v1_brain_holo.png"
+    },
+    {
+      "id": "v1_brain_north_arc",
+      "name": "V1 Brain North Arc",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 192,
+        "height": 76
+      },
+      "path": "assets/pixel-world/furniture/v1_brain_north_arc.png"
+    },
+    {
+      "id": "v1_brain_side_console",
+      "name": "V1 Brain Side Console",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 28,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/v1_brain_side_console.png"
+    },
+    {
+      "id": "v1_ceo_exec_desk",
+      "name": "V1 Ceo Exec Desk",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 108,
+        "height": 36
+      },
+      "path": "assets/pixel-world/furniture/v1_ceo_exec_desk.png"
+    },
+    {
+      "id": "v1_command_curved_wall",
+      "name": "V1 Command Curved Wall",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 140,
+        "height": 56
+      },
+      "path": "assets/pixel-world/furniture/v1_command_curved_wall.png"
+    },
+    {
+      "id": "v1_command_dispatch_desk",
+      "name": "V1 Command Dispatch Desk",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 76,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/v1_command_dispatch_desk.png"
+    },
+    {
+      "id": "v1_command_speaker_tower",
+      "name": "V1 Command Speaker Tower",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 22,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/v1_command_speaker_tower.png"
+    },
+    {
+      "id": "v1_dark_stool",
+      "name": "V1 Dark Stool",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 16,
+        "height": 16
+      },
+      "path": "assets/pixel-world/furniture/v1_dark_stool.png"
+    },
+    {
+      "id": "v1_framed_chart",
+      "name": "V1 Framed Chart",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 24,
+        "height": 28
+      },
+      "path": "assets/pixel-world/furniture/v1_framed_chart.png"
+    },
+    {
+      "id": "v1_ginger_cat",
+      "name": "V1 Ginger Cat",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 24,
+        "height": 16
+      },
+      "path": "assets/pixel-world/furniture/v1_ginger_cat.png"
+    },
+    {
+      "id": "v1_hw_media_wall",
+      "name": "V1 Hw Media Wall",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 150,
+        "height": 24
+      },
+      "path": "assets/pixel-world/furniture/v1_hw_media_wall.png"
+    },
+    {
+      "id": "v1_hw_team_desk",
+      "name": "V1 Hw Team Desk",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 70,
+        "height": 28
+      },
+      "path": "assets/pixel-world/furniture/v1_hw_team_desk.png"
+    },
+    {
+      "id": "v1_knowledge_bar_counter",
+      "name": "V1 Knowledge Bar Counter",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 28,
+        "height": 124
+      },
+      "path": "assets/pixel-world/furniture/v1_knowledge_bar_counter.png"
+    },
+    {
+      "id": "v1_knowledge_globe_shelf",
+      "name": "V1 Knowledge Globe Shelf",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 40,
+        "height": 74
+      },
+      "path": "assets/pixel-world/furniture/v1_knowledge_globe_shelf.png"
+    },
+    {
+      "id": "v1_knowledge_hedge",
+      "name": "V1 Knowledge Hedge",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 58,
+        "height": 46
+      },
+      "path": "assets/pixel-world/furniture/v1_knowledge_hedge.png"
+    },
+    {
+      "id": "v1_knowledge_study_table",
+      "name": "V1 Knowledge Study Table",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 44,
+        "height": 44
+      },
+      "path": "assets/pixel-world/furniture/v1_knowledge_study_table.png"
+    },
+    {
+      "id": "v1_meeting_screen",
+      "name": "V1 Meeting Screen",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 58,
+        "height": 28
+      },
+      "path": "assets/pixel-world/furniture/v1_meeting_screen.png"
+    },
+    {
+      "id": "v1_meeting_side_panel",
+      "name": "V1 Meeting Side Panel",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 20,
+        "height": 34
+      },
+      "path": "assets/pixel-world/furniture/v1_meeting_side_panel.png"
+    },
+    {
+      "id": "v1_meeting_table",
+      "name": "V1 Meeting Table",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 86,
+        "height": 42
+      },
+      "path": "assets/pixel-world/furniture/v1_meeting_table.png"
+    },
+    {
+      "id": "v1_office_workstation_oak",
+      "name": "V1 Office Workstation Oak",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 68,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/v1_office_workstation_oak.png"
+    },
+    {
+      "id": "v1_pool_table",
+      "name": "V1 Pool Table",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 78,
+        "height": 40
+      },
+      "path": "assets/pixel-world/furniture/v1_pool_table.png"
+    },
+    {
+      "id": "v1_potted_bush",
+      "name": "V1 Potted Bush",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 22,
+        "height": 28
+      },
+      "path": "assets/pixel-world/furniture/v1_potted_bush.png"
+    },
+    {
+      "id": "v1_potted_ficus",
+      "name": "V1 Potted Ficus",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 26,
+        "height": 36
+      },
+      "path": "assets/pixel-world/furniture/v1_potted_ficus.png"
+    },
+    {
+      "id": "v1_reception_back_wall",
+      "name": "V1 Reception Back Wall",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 72,
+        "height": 22
+      },
+      "path": "assets/pixel-world/furniture/v1_reception_back_wall.png"
+    },
+    {
+      "id": "v1_reception_crescent",
+      "name": "V1 Reception Crescent",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 96,
+        "height": 48
+      },
+      "path": "assets/pixel-world/furniture/v1_reception_crescent.png"
+    },
+    {
+      "id": "v1_showcase_blueprint_wall",
+      "name": "V1 Showcase Blueprint Wall",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 106,
+        "height": 28
+      },
+      "path": "assets/pixel-world/furniture/v1_showcase_blueprint_wall.png"
+    },
+    {
+      "id": "v1_showcase_chart_wall",
+      "name": "V1 Showcase Chart Wall",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 44,
+        "height": 24
+      },
+      "path": "assets/pixel-world/furniture/v1_showcase_chart_wall.png"
+    },
+    {
+      "id": "v1_showcase_pinboard",
+      "name": "V1 Showcase Pinboard",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 36,
+        "height": 48
+      },
+      "path": "assets/pixel-world/furniture/v1_showcase_pinboard.png"
+    },
+    {
+      "id": "v1_showcase_table_long",
+      "name": "V1 Showcase Table Long",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 134,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/v1_showcase_table_long.png"
+    },
+    {
+      "id": "v1_showcase_table_sec",
+      "name": "V1 Showcase Table Sec",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 86,
+        "height": 26
+      },
+      "path": "assets/pixel-world/furniture/v1_showcase_table_sec.png"
+    },
+    {
+      "id": "v1_sofa_blue",
+      "name": "V1 Sofa Blue",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 50,
+        "height": 28
+      },
+      "path": "assets/pixel-world/furniture/v1_sofa_blue.png"
+    },
+    {
+      "id": "v1_sofa_blue_v",
+      "name": "V1 Sofa Blue V",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 28,
+        "height": 48
+      },
+      "path": "assets/pixel-world/furniture/v1_sofa_blue_v.png"
+    },
+    {
+      "id": "v1_sofa_mauve",
+      "name": "V1 Sofa Mauve",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 32,
+        "height": 26
+      },
+      "path": "assets/pixel-world/furniture/v1_sofa_mauve.png"
+    },
+    {
+      "id": "v1_vending_rack",
+      "name": "V1 Vending Rack",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 48,
+        "height": 36
+      },
+      "path": "assets/pixel-world/furniture/v1_vending_rack.png"
+    },
+    {
+      "id": "v1_vertical_arcade_wall",
+      "name": "V1 Vertical Arcade Wall",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 22,
+        "height": 92
+      },
+      "path": "assets/pixel-world/furniture/v1_vertical_arcade_wall.png"
+    },
+    {
+      "id": "v1_worker_npc_a",
+      "name": "V1 Worker Npc A",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 20,
+        "height": 26
+      },
+      "path": "assets/pixel-world/furniture/v1_worker_npc_a.png"
+    },
+    {
+      "id": "v1_worker_npc_b",
+      "name": "V1 Worker Npc B",
+      "category": "hero_v1",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 20,
+        "height": 26
+      },
+      "path": "assets/pixel-world/furniture/v1_worker_npc_b.png"
+    },
+    {
+      "id": "water_cooler",
+      "name": "Water Cooler",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 16,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/water_cooler.png"
+    },
+    {
+      "id": "whiteboard_corkboard",
+      "name": "Whiteboard Corkboard",
+      "category": "furniture",
+      "source": "munder-difflin-limezu-verified",
+      "dimensions": {
+        "width": 48,
+        "height": 32
+      },
+      "path": "assets/pixel-world/furniture/whiteboard_corkboard.png"
+    },
+    {
+      "id": "bridge_wooden",
+      "name": "Bridge Wooden",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 164,
+        "height": 78
+      },
+      "path": "assets/pixel-world/campus/bridge_wooden.png"
+    },
+    {
+      "id": "bush_cluster",
+      "name": "Bush Cluster",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 38,
+        "height": 28
+      },
+      "path": "assets/pixel-world/campus/bush_cluster.png"
+    },
+    {
+      "id": "campus_boulder",
+      "name": "Campus Boulder",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 36,
+        "height": 28
+      },
+      "path": "assets/pixel-world/campus/campus_boulder.png"
+    },
+    {
+      "id": "flower_hedge_strip",
+      "name": "Flower Hedge Strip",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 96,
+        "height": 34
+      },
+      "path": "assets/pixel-world/campus/flower_hedge_strip.png"
+    },
+    {
+      "id": "flowerbed_planter",
+      "name": "Flowerbed Planter",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 132,
+        "height": 38
+      },
+      "path": "assets/pixel-world/campus/flowerbed_planter.png"
+    },
+    {
+      "id": "lamp_glow",
+      "name": "Lamp Glow",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 48,
+        "height": 48
+      },
+      "path": "assets/pixel-world/campus/lamp_glow.png"
+    },
+    {
+      "id": "lamp_post_amber",
+      "name": "Lamp Post Amber",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 18,
+        "height": 46
+      },
+      "path": "assets/pixel-world/campus/lamp_post_amber.png"
+    },
+    {
+      "id": "lamp_post_white",
+      "name": "Lamp Post White",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 18,
+        "height": 46
+      },
+      "path": "assets/pixel-world/campus/lamp_post_white.png"
+    },
+    {
+      "id": "north_trellis_arch",
+      "name": "North Trellis Arch",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 84,
+        "height": 44
+      },
+      "path": "assets/pixel-world/campus/north_trellis_arch.png"
+    },
+    {
+      "id": "outdoor_tileset",
+      "name": "Outdoor Tileset",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 544,
+        "height": 272
+      },
+      "path": "assets/pixel-world/campus/outdoor_tileset.png"
+    },
+    {
+      "id": "park_bench_h",
+      "name": "Park Bench H",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 42,
+        "height": 22
+      },
+      "path": "assets/pixel-world/campus/park_bench_h.png"
+    },
+    {
+      "id": "park_bench_v",
+      "name": "Park Bench V",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 22,
+        "height": 46
+      },
+      "path": "assets/pixel-world/campus/park_bench_v.png"
+    },
+    {
+      "id": "pond_lilies_koi",
+      "name": "Pond Lilies Koi",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 220,
+        "height": 380
+      },
+      "path": "assets/pixel-world/campus/pond_lilies_koi.png"
+    },
+    {
+      "id": "pond_water",
+      "name": "Pond Water",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 220,
+        "height": 380
+      },
+      "path": "assets/pixel-world/campus/pond_water.png"
+    },
+    {
+      "id": "shrub_small",
+      "name": "Shrub Small",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 24,
+        "height": 20
+      },
+      "path": "assets/pixel-world/campus/shrub_small.png"
+    },
+    {
+      "id": "tree_oak_lg_canopy",
+      "name": "Tree Oak Lg Canopy",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 104,
+        "height": 84
+      },
+      "path": "assets/pixel-world/campus/tree_oak_lg_canopy.png"
+    },
+    {
+      "id": "tree_oak_lg_trunk",
+      "name": "Tree Oak Lg Trunk",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 72,
+        "height": 48
+      },
+      "path": "assets/pixel-world/campus/tree_oak_lg_trunk.png"
+    },
+    {
+      "id": "tree_oak_md_canopy",
+      "name": "Tree Oak Md Canopy",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 66,
+        "height": 56
+      },
+      "path": "assets/pixel-world/campus/tree_oak_md_canopy.png"
+    },
+    {
+      "id": "tree_oak_md_trunk",
+      "name": "Tree Oak Md Trunk",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 44,
+        "height": 34
+      },
+      "path": "assets/pixel-world/campus/tree_oak_md_trunk.png"
+    },
+    {
+      "id": "tree_oak_sm_canopy",
+      "name": "Tree Oak Sm Canopy",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 40,
+        "height": 36
+      },
+      "path": "assets/pixel-world/campus/tree_oak_sm_canopy.png"
+    },
+    {
+      "id": "tree_oak_sm_trunk",
+      "name": "Tree Oak Sm Trunk",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 26,
+        "height": 22
+      },
+      "path": "assets/pixel-world/campus/tree_oak_sm_trunk.png"
+    },
+    {
+      "id": "west_info_kiosk",
+      "name": "West Info Kiosk",
+      "category": "campus_exterior",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 60,
+        "height": 64
+      },
+      "path": "assets/pixel-world/campus/west_info_kiosk.png"
+    },
+    {
+      "id": "ai_club_neon",
+      "name": "Ai Club Neon",
+      "category": "effects",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 72,
+        "height": 72
+      },
+      "path": "assets/pixel-world/effects/ai_club_neon.png"
+    },
+    {
+      "id": "ceo_brain_large",
+      "name": "Ceo Brain Large",
+      "category": "effects",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 96,
+        "height": 92
+      },
+      "path": "assets/pixel-world/effects/ceo_brain_large.png"
+    },
+    {
+      "id": "ceo_brain_pulse_sheet",
+      "name": "Ceo Brain Pulse Sheet",
+      "category": "effects",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 512,
+        "height": 64
+      },
+      "path": "assets/pixel-world/effects/ceo_brain_pulse_sheet.png"
+    },
+    {
+      "id": "monitor_telemetry_sheet",
+      "name": "Monitor Telemetry Sheet",
+      "category": "effects",
+      "source": "atelieros-stage-c-v1",
+      "dimensions": {
+        "width": 96,
+        "height": 16
+      },
+      "path": "assets/pixel-world/effects/monitor_telemetry_sheet.png"
     }
   ]
 }

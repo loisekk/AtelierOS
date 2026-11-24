@@ -57,12 +57,11 @@ export function paintExteriorAndFoundation(
   const W = Math.round(world.w * ppu);
   const H = Math.round(world.h * ppu);
 
-  ctx.fillStyle = '#2B3624';
-  ctx.fillRect(0, 0, W, H);
+  // Leave canvas transparent so Phaser TilemapLayer & outdoor campus sprites render cleanly underneath
+  ctx.clearRect(0, 0, W, H);
 
   ctx.save();
   ctx.setTransform(ppu, 0, 0, ppu, -world.minX * ppu, -world.minZ * ppu);
-  paintExteriorCourtyard(ctx);
   drawFoundationSlab(
     ctx,
     BOUNDS_2D.minX,
@@ -198,34 +197,5 @@ export function paintPremiumPlan(
   paintArchitectureOverlay(ctx, ppu, world);
 }
 
-// ── Exterior Cobblestone Courtyard Walkway Ring (Stage C extends full campus) ──
-function paintExteriorCourtyard(ctx: CanvasRenderingContext2D): void {
-  const minX = -26.5;
-  const maxX = 29.0;
-  const minZ = -22.2;
-  const maxZ = 23.6;
-
-  ctx.fillStyle = '#6A6562';
-  ctx.fillRect(minX, minZ, maxX - minX, maxZ - minZ);
-
-  // Subtle stone walkway joint lines at 2.2u spacing
-  ctx.strokeStyle = '#4B4643';
-  ctx.lineWidth = 0.04;
-  ctx.beginPath();
-  for (let x = minX; x <= maxX; x += 2.2) {
-    ctx.moveTo(x, minZ); ctx.lineTo(x, maxZ);
-  }
-  for (let z = minZ; z <= maxZ; z += 2.2) {
-    ctx.moveTo(minX, z); ctx.lineTo(maxX, z);
-  }
-  ctx.stroke();
-
-  // Sandstone south plaza apron outside Main Entrance
-  ctx.fillStyle = '#C9A889';
-  ctx.fillRect(-3.6, 20.5, 7.2, 7.35);
-
-  ctx.strokeStyle = '#46413E';
-  ctx.lineWidth = 0.16;
-  ctx.strokeRect(minX, minZ, maxX - minX, maxZ - minZ);
-}
+// Ground surface outside building is rendered via Phaser TilemapLayer in OfficeScene.ts (Stage C).
 

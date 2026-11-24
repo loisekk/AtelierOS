@@ -1,2872 +1,2087 @@
 {
-  "version": "3.0.0",
-  "metadata": {
-    "title": "AtelierOS Reference Object Inventory",
-    "source": "reference_central_viewport.png",
-    "world_unit_scale_pixels": 14,
-    "total_rooms": 10,
-    "total_objects": 130
-  },
-  "rooms": {
-    "home_workspace": {
-      "title": "Home Workspace (CEO Personal Overview)",
+  "version": "4.0.0",
+  "target": "AtelierOS Pixel 2d-v1.png",
+  "totalObjects": 177,
+  "rooms": [
+    {
+      "id": "home_workspace",
+      "name": "Home Workspace",
       "bounds": {
-        "x1": -22.7,
-        "z1": -19.4,
-        "x2": -8.4,
-        "z2": -7.0
+        "minX": -22.35,
+        "maxX": -8.35,
+        "minZ": -20.45,
+        "maxZ": -7.75
       },
-      "floor": "#C8946E",
-      "object_count": 15,
+      "objectCount": 20,
       "objects": [
         {
-          "id": "hw_desk_ceo",
-          "name": "Executive Mahogany Desk",
-          "category": "furniture",
-          "asset_id": "limezu_executive_mahogany_desk",
-          "world_pos": {
-            "x": -15.55,
-            "z": -14.2
-          },
-          "world_size": {
-            "w": 3.4,
-            "h": 2.0
-          },
-          "rotation": 0,
+          "id": "hw_media_wall",
+          "asset": "v1_hw_media_wall",
+          "name": "Built-in Oak Media Cabinetry",
+          "x": -14.8,
+          "z": -19.2,
+          "width": 7.6,
+          "height": 1.3,
+          "depth": 2,
+          "role": "wall_art"
+        },
+        {
+          "id": "hw_trophy_hutch",
+          "asset": "prop_cabinet_credenza",
+          "name": "NE Trophy Display Hutch",
+          "x": -9.7,
+          "z": -18.5,
+          "width": 1.5,
+          "height": 1.8,
+          "depth": 2,
+          "role": "storage"
+        },
+        {
+          "id": "hw_shelf_nw_v",
+          "asset": "prop_bookshelf_dark_tall",
+          "name": "West Wall Library Stack",
+          "x": -21.4,
+          "z": -17.2,
+          "width": 1.5,
+          "height": 2.4,
+          "depth": 2,
+          "role": "storage"
+        },
+        {
+          "id": "hw_sofa_west",
+          "asset": "v1_sofa_blue_v",
+          "name": "West Reading Sofa",
+          "x": -20.85,
+          "z": -13.9,
+          "width": 1.4,
+          "height": 2.4,
+          "depth": 2,
+          "role": "rest"
+        },
+        {
+          "id": "hw_shelf_sw",
+          "asset": "prop_bookshelf_scrolls",
+          "name": "SW Archive Bookshelf",
+          "x": -21.2,
+          "z": -10.3,
+          "width": 1.8,
+          "height": 2.4,
+          "depth": 2,
+          "role": "storage"
+        },
+        {
+          "id": "hw_shelf_e1",
+          "asset": "prop_bookshelf_dark_tall",
+          "name": "East Wall Hutch Top",
+          "x": -9.5,
+          "z": -15.4,
+          "width": 1.4,
+          "height": 2.2,
+          "depth": 2,
+          "role": "storage"
+        },
+        {
+          "id": "hw_shelf_e2",
+          "asset": "prop_bookshelf_scrolls",
+          "name": "East Wall Hutch Mid",
+          "x": -9.5,
+          "z": -12.3,
+          "width": 1.4,
+          "height": 2.2,
+          "depth": 2,
+          "role": "storage"
+        },
+        {
+          "id": "hw_shelf_e3",
+          "asset": "prop_filing_cabinet_low",
+          "name": "East Wall Credenza Low",
+          "x": -9.5,
+          "z": -9.4,
+          "width": 1.3,
+          "height": 1.4,
+          "depth": 2,
+          "role": "storage"
+        },
+        {
+          "id": "hw_ceo_desk",
+          "asset": "v1_ceo_exec_desk",
+          "name": "CEO Executive Oak Desk",
+          "x": -15.3,
+          "z": -15.65,
+          "width": 5.8,
+          "height": 2.1,
           "depth": 3,
-          "role": "workstation:ceo",
-          "ref_pixel_coords": {
-            "x": 138,
-            "y": 129
-          }
+          "role": "workstation:ceo"
         },
         {
-          "id": "hw_monitor_ceo",
-          "name": "Cyber Dual Monitor",
-          "category": "technology",
-          "asset_id": "prop_pc_monitor_lit",
-          "world_pos": {
-            "x": -15.55,
-            "z": -15.1
-          },
-          "world_size": {
-            "w": 1.6,
-            "h": 1.2
-          },
-          "rotation": 0,
+          "id": "hw_ceo_chair",
+          "asset": "chair_office_down",
+          "name": "CEO High-Back Chair",
+          "x": -15.35,
+          "z": -16.85,
+          "width": 1.1,
+          "height": 1.2,
+          "depth": 2,
+          "role": "seating"
+        },
+        {
+          "id": "hw_ceo_stool_1",
+          "asset": "v1_dark_stool",
+          "name": "Visitor Stool Left",
+          "x": -15.7,
+          "z": -14.2,
+          "width": 0.75,
+          "height": 0.75,
           "depth": 4,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 138,
-            "y": 116
-          }
+          "role": "seating"
         },
         {
-          "id": "hw_chair_ceo",
-          "name": "Swivel Chair Facing North",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": -15.55,
-            "z": -12.8
-          },
-          "world_size": {
-            "w": 0.9,
-            "h": 0.9
-          },
-          "rotation": 0,
+          "id": "hw_ceo_stool_2",
+          "asset": "v1_dark_stool",
+          "name": "Visitor Stool Right",
+          "x": -14.1,
+          "z": -14.2,
+          "width": 0.75,
+          "height": 0.75,
           "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 138,
-            "y": 148
-          }
+          "role": "seating"
         },
         {
-          "id": "hw_lamp_ceo",
-          "name": "Banker's Green Desk Lamp",
-          "category": "lighting",
-          "asset_id": "prop_desk_lamp_green",
-          "world_pos": {
-            "x": -17.0,
-            "z": -14.6
-          },
-          "world_size": {
-            "w": 0.8,
-            "h": 0.8
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 118,
-            "y": 123
-          }
-        },
-        {
-          "id": "hw_desk_asst",
-          "name": "Assistant Workstation Desk",
-          "category": "furniture",
-          "asset_id": "desk_team",
-          "world_pos": {
-            "x": -11.5,
-            "z": -14.2
-          },
-          "world_size": {
-            "w": 3.0,
-            "h": 2.0
-          },
-          "rotation": 0,
+          "id": "hw_team_desk",
+          "asset": "v1_hw_team_desk",
+          "name": "Studio Assistant Desk",
+          "x": -14.9,
+          "z": -12.1,
+          "width": 3.5,
+          "height": 1.45,
           "depth": 3,
-          "role": "workstation",
-          "ref_pixel_coords": {
-            "x": 195,
-            "y": 129
-          }
+          "role": "workstation"
         },
         {
-          "id": "hw_monitor_asst",
-          "name": "Assistant Monitor Display",
-          "category": "technology",
-          "asset_id": "prop_pc_monitor_lit",
-          "world_pos": {
-            "x": -11.5,
-            "z": -15.1
-          },
-          "world_size": {
-            "w": 1.4,
-            "h": 1.0
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 195,
-            "y": 116
-          }
+          "id": "hw_team_worker",
+          "asset": "v1_worker_npc_b",
+          "name": "Studio Assistant Seated",
+          "x": -14.8,
+          "z": -12.85,
+          "width": 1.0,
+          "height": 1.3,
+          "depth": 3,
+          "role": "npc"
         },
         {
-          "id": "hw_chair_asst",
-          "name": "Assistant Swivel Chair",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": -11.5,
-            "z": -12.8
-          },
-          "world_size": {
-            "w": 0.9,
-            "h": 0.9
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 195,
-            "y": 148
-          }
-        },
-        {
-          "id": "hw_bookshelf_oak",
-          "name": "Archival Oak Bookshelf",
-          "category": "storage",
-          "asset_id": "prop_bookshelf_dark_tall",
-          "world_pos": {
-            "x": -21.0,
-            "z": -18.0
-          },
-          "world_size": {
-            "w": 2.0,
-            "h": 2.8
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "storage",
-          "ref_pixel_coords": {
-            "x": 62,
-            "y": 76
-          }
-        },
-        {
-          "id": "hw_bookshelf_scrolls",
-          "name": "Scroll Library Shelf",
-          "category": "storage",
-          "asset_id": "prop_bookshelf_scrolls",
-          "world_pos": {
-            "x": -10.5,
-            "z": -18.0
-          },
-          "world_size": {
-            "w": 2.0,
-            "h": 2.8
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "storage",
-          "ref_pixel_coords": {
-            "x": 209,
-            "y": 76
-          }
-        },
-        {
-          "id": "hw_filing_cabinet",
-          "name": "Tall Metal Filing Cabinet",
-          "category": "storage",
-          "asset_id": "prop_filing_cabinet_tall",
-          "world_pos": {
-            "x": -21.2,
-            "z": -13.5
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 2.0
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "storage",
-          "ref_pixel_coords": {
-            "x": 59,
-            "y": 139
-          }
-        },
-        {
-          "id": "hw_couch_blue",
-          "name": "Blue Velvet Lounge Sofa",
-          "category": "seating",
-          "asset_id": "sofa_couch_blue",
-          "world_pos": {
-            "x": -15.55,
-            "z": -8.4
-          },
-          "world_size": {
-            "w": 3.0,
-            "h": 1.6
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "rest",
-          "ref_pixel_coords": {
-            "x": 138,
-            "y": 210
-          }
-        },
-        {
-          "id": "hw_table_coffee",
-          "name": "Lounge Coffee Table",
-          "category": "furniture",
-          "asset_id": "prop_table_cafe_round",
-          "world_pos": {
-            "x": -15.55,
-            "z": -9.6
-          },
-          "world_size": {
-            "w": 2.0,
-            "h": 1.2
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "rest",
-          "ref_pixel_coords": {
-            "x": 138,
-            "y": 193
-          }
+          "id": "hw_sofa_south",
+          "asset": "v1_sofa_blue",
+          "name": "South Velvet Lounge Sofa",
+          "x": -16.7,
+          "z": -9.2,
+          "width": 2.5,
+          "height": 1.4,
+          "depth": 3,
+          "role": "rest"
         },
         {
           "id": "hw_sleeping_cat",
-          "name": "Office Ginger Cat Sleeping",
-          "category": "decor",
-          "asset_id": "cat_sleeping",
-          "world_pos": {
-            "x": -12.0,
-            "z": -9.0
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 0.9
-          },
-          "rotation": 0,
+          "asset": "v1_ginger_cat",
+          "name": "Sleeping Ginger Cat",
+          "x": -13.1,
+          "z": -9.3,
+          "width": 1.2,
+          "height": 0.85,
           "depth": 3,
-          "role": "companion",
-          "ref_pixel_coords": {
-            "x": 188,
-            "y": 202
-          }
+          "role": "companion"
         },
         {
-          "id": "hw_plant_monstera",
-          "name": "Potted Monstera Planter",
-          "category": "plants",
-          "asset_id": "prop_plant_monstera_large",
-          "world_pos": {
-            "x": -21.2,
-            "z": -8.4
-          },
-          "world_size": {
-            "w": 1.4,
-            "h": 1.8
-          },
-          "rotation": 0,
+          "id": "hw_plant_nw1",
+          "asset": "v1_potted_ficus",
+          "name": "NW Corner Ficus",
+          "x": -20.2,
+          "z": -18.5,
+          "width": 1.25,
+          "height": 1.65,
           "depth": 3,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 59,
-            "y": 210
-          }
+          "role": "decor"
         },
         {
-          "id": "hw_plant_fern",
-          "name": "Terracotta Fern Pot",
-          "category": "plants",
-          "asset_id": "prop_plant_terracotta_fern",
-          "world_pos": {
-            "x": -21.2,
-            "z": -18.0
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.4
-          },
-          "rotation": 0,
-          "depth": 3,
+          "id": "hw_plant_desk",
+          "asset": "v1_potted_bush",
+          "name": "Desk Corner Plant",
+          "x": -17.4,
+          "z": -16.4,
+          "width": 1.1,
+          "height": 1.35,
+          "depth": 4,
           "role": "decor",
-          "ref_pixel_coords": {
-            "x": 59,
-            "y": 76
-          }
+          "mountZ": -14.8
+        },
+        {
+          "id": "hw_plant_e1",
+          "asset": "v1_potted_ficus",
+          "name": "East Corner Tree Mid",
+          "x": -10.2,
+          "z": -13.0,
+          "width": 1.15,
+          "height": 1.55,
+          "depth": 3,
+          "role": "decor"
+        },
+        {
+          "id": "hw_plant_e2",
+          "asset": "v1_potted_ficus",
+          "name": "East Corner Tree South",
+          "x": -10.0,
+          "z": -10.2,
+          "width": 1.15,
+          "height": 1.5,
+          "depth": 3,
+          "role": "decor"
         }
       ]
     },
-    "brain_chamber": {
-      "title": "CEO Brain Core (3D Brain & Command Center)",
+    {
+      "id": "brain_chamber",
+      "name": "CEO Brain Core",
       "bounds": {
-        "x1": -6.4,
-        "z1": -19.4,
-        "x2": 6.4,
-        "z2": -7.0
+        "minX": -8.35,
+        "maxX": 8.2,
+        "minZ": -20.45,
+        "maxZ": -6.48
       },
-      "floor": "#2E1C44",
-      "object_count": 11,
+      "objectCount": 16,
       "objects": [
         {
           "id": "brain_core_hd",
+          "asset": "ceo_brain_large",
           "name": "Prominent Pixel-Art CEO Brain",
-          "category": "centerpiece",
-          "asset_id": "ceo_brain_large",
-          "world_pos": {
-            "x": 0.0,
-            "z": -13.2
-          },
-          "world_size": {
-            "w": 4.6,
-            "h": 3.6
-          },
-          "rotation": 0,
+          "x": -0.05,
+          "z": -13.6,
+          "width": 4.8,
+          "height": 4.5,
           "depth": 5,
           "role": "centerpiece",
-          "ref_pixel_coords": {
-            "x": 356,
-            "y": 143
-          }
+          "isHologram": true
         },
         {
-          "id": "brain_wall_consoles",
-          "name": "Curved Wall Telemetry Displays",
-          "category": "technology",
-          "asset_id": "rotunda_wall_consoles",
-          "world_pos": {
-            "x": 0.0,
-            "z": -17.2
-          },
-          "world_size": {
-            "w": 4.8,
-            "h": 1.2
-          },
-          "rotation": 0,
+          "id": "brain_north_arc",
+          "asset": "v1_brain_north_arc",
+          "name": "Curved North Console Arc",
+          "x": -0.05,
+          "z": -17.0,
+          "width": 9.4,
+          "height": 3.7,
           "depth": 2,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 356,
-            "y": 87
-          }
+          "role": "wall_art"
         },
         {
-          "id": "brain_operator_desk",
-          "name": "Operator Command Console",
-          "category": "furniture",
-          "asset_id": "desk_curved_command",
-          "world_pos": {
-            "x": 0.0,
-            "z": -8.8
-          },
-          "world_size": {
-            "w": 4.2,
-            "h": 2.2
-          },
-          "rotation": 0,
-          "depth": 3,
-          "role": "workstation:controller",
-          "ref_pixel_coords": {
-            "x": 356,
-            "y": 204
-          }
+          "id": "brain_front_console",
+          "asset": "v1_brain_front_console",
+          "name": "Operator Foreground Cockpit",
+          "x": -0.05,
+          "z": -9.5,
+          "width": 4.7,
+          "height": 1.9,
+          "depth": 4,
+          "role": "workstation:controller"
         },
         {
-          "id": "brain_operator_chair",
+          "id": "brain_op_chair",
+          "asset": "chair_office_up",
           "name": "Operator High-Back Chair",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": 0.0,
-            "z": -7.8
-          },
-          "world_size": {
-            "w": 0.9,
-            "h": 0.9
-          },
-          "rotation": 0,
+          "x": -0.05,
+          "z": -8.75,
+          "width": 1.05,
+          "height": 1.15,
           "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 356,
-            "y": 218
-          }
+          "role": "seating"
         },
         {
-          "id": "brain_operator_monitor",
-          "name": "Operator Primary Monitor",
-          "category": "technology",
-          "asset_id": "prop_pc_monitor_lit",
-          "world_pos": {
-            "x": 0.0,
-            "z": -9.6
-          },
-          "world_size": {
-            "w": 1.6,
-            "h": 1.2
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 356,
-            "y": 193
-          }
-        },
-        {
-          "id": "brain_server_rack_w",
-          "name": "Primary Server Rack West",
-          "category": "technology",
-          "asset_id": "limezu_server_rack_dual",
-          "world_pos": {
-            "x": -4.6,
-            "z": -13.0
-          },
-          "world_size": {
-            "w": 2.0,
-            "h": 2.8
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "infrastructure",
-          "ref_pixel_coords": {
-            "x": 291,
-            "y": 146
-          }
-        },
-        {
-          "id": "brain_server_rack_e",
-          "name": "Primary Server Rack East",
-          "category": "technology",
-          "asset_id": "limezu_server_rack_dual",
-          "world_pos": {
-            "x": 4.6,
-            "z": -13.0
-          },
-          "world_size": {
-            "w": 2.0,
-            "h": 2.8
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "infrastructure",
-          "ref_pixel_coords": {
-            "x": 420,
-            "y": 146
-          }
-        },
-        {
-          "id": "brain_ficus_w",
-          "name": "Ficus Planter West",
-          "category": "plants",
-          "asset_id": "plant_ficus_pot",
-          "world_pos": {
-            "x": -4.6,
-            "z": -8.8
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.6
-          },
-          "rotation": 0,
+          "id": "brain_console_w",
+          "asset": "v1_brain_side_console",
+          "name": "West Rim Terminal",
+          "x": -5.45,
+          "z": -13.6,
+          "width": 1.35,
+          "height": 1.55,
           "depth": 3,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 291,
-            "y": 204
-          }
+          "role": "telemetry"
         },
         {
-          "id": "brain_ficus_e",
-          "name": "Ficus Planter East",
-          "category": "plants",
-          "asset_id": "plant_ficus_pot",
-          "world_pos": {
-            "x": 4.6,
-            "z": -8.8
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.6
-          },
-          "rotation": 0,
+          "id": "brain_console_e",
+          "asset": "v1_brain_side_console",
+          "name": "East Rim Terminal",
+          "x": 5.35,
+          "z": -13.6,
+          "width": 1.35,
+          "height": 1.55,
           "depth": 3,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 420,
-            "y": 204
-          }
+          "role": "telemetry"
         },
         {
-          "id": "brain_floor_beacon_w",
-          "name": "Telemetry Beacon West",
-          "category": "technology",
-          "asset_id": "prop_server_rack_small",
-          "world_pos": {
-            "x": -2.8,
-            "z": -15.5
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.6
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 316,
-            "y": 111
-          }
+          "id": "brain_beacon_nw",
+          "asset": "v1_brain_beacon",
+          "name": "Amber Pylon SW",
+          "x": -4.6,
+          "z": -10.2,
+          "width": 1.2,
+          "height": 1.35,
+          "depth": 3,
+          "role": "telemetry"
         },
         {
-          "id": "brain_floor_beacon_e",
-          "name": "Telemetry Beacon East",
-          "category": "technology",
-          "asset_id": "prop_server_rack_small",
-          "world_pos": {
-            "x": 2.8,
-            "z": -15.5
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.6
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 395,
-            "y": 111
-          }
+          "id": "brain_beacon_ne",
+          "asset": "v1_brain_beacon",
+          "name": "Amber Pylon SE",
+          "x": 4.5,
+          "z": -10.2,
+          "width": 1.2,
+          "height": 1.35,
+          "depth": 3,
+          "role": "telemetry"
+        },
+        {
+          "id": "brain_term_sw",
+          "asset": "v1_brain_side_console",
+          "name": "SW Floor Console",
+          "x": -3.45,
+          "z": -8.85,
+          "width": 1.25,
+          "height": 1.4,
+          "depth": 3,
+          "role": "telemetry"
+        },
+        {
+          "id": "brain_term_se",
+          "asset": "v1_brain_side_console",
+          "name": "SE Floor Console",
+          "x": 3.35,
+          "z": -8.85,
+          "width": 1.25,
+          "height": 1.4,
+          "depth": 3,
+          "role": "telemetry"
+        },
+        {
+          "id": "brain_spandrel_nw",
+          "asset": "v1_potted_ficus",
+          "name": "Spandrel Ficus NW",
+          "x": -6.75,
+          "z": -18.9,
+          "width": 1.25,
+          "height": 1.6,
+          "depth": 3,
+          "role": "decor"
+        },
+        {
+          "id": "brain_spandrel_ne",
+          "asset": "v1_potted_ficus",
+          "name": "Spandrel Ficus NE",
+          "x": 6.65,
+          "z": -18.9,
+          "width": 1.25,
+          "height": 1.6,
+          "depth": 3,
+          "role": "decor"
+        },
+        {
+          "id": "brain_spandrel_sw",
+          "asset": "v1_potted_ficus",
+          "name": "Spandrel Ficus SW",
+          "x": -6.75,
+          "z": -8.0,
+          "width": 1.25,
+          "height": 1.6,
+          "depth": 3,
+          "role": "decor"
+        },
+        {
+          "id": "brain_spandrel_se",
+          "asset": "v1_potted_ficus",
+          "name": "Spandrel Ficus SE",
+          "x": 6.65,
+          "z": -8.0,
+          "width": 1.25,
+          "height": 1.6,
+          "depth": 3,
+          "role": "decor"
+        },
+        {
+          "id": "brain_inner_palm_w",
+          "asset": "v1_potted_bush",
+          "name": "Inner Arc Tree West",
+          "x": -4.65,
+          "z": -15.4,
+          "width": 1.15,
+          "height": 1.45,
+          "depth": 3,
+          "role": "decor"
+        },
+        {
+          "id": "brain_inner_palm_e",
+          "asset": "v1_potted_bush",
+          "name": "Inner Arc Tree East",
+          "x": 4.55,
+          "z": -15.4,
+          "width": 1.15,
+          "height": 1.45,
+          "depth": 3,
+          "role": "decor"
         }
       ]
     },
-    "showcase": {
-      "title": "Workspace Showcase (Atelier Projects Overview)",
+    {
+      "id": "showcase",
+      "name": "Workspace Showcase",
       "bounds": {
-        "x1": 8.4,
-        "z1": -19.4,
-        "x2": 22.7,
-        "z2": -7.0
+        "minX": 8.2,
+        "maxX": 24.55,
+        "minZ": -20.45,
+        "maxZ": -7.42
       },
-      "floor": "#BA8058",
-      "object_count": 17,
+      "objectCount": 27,
       "objects": [
         {
-          "id": "sc_wall_screen_w",
-          "name": "Project Telemetry Display West",
-          "category": "technology",
-          "asset_id": "strategy_wall_screen",
-          "world_pos": {
-            "x": 12.5,
-            "z": -18.4
-          },
-          "world_size": {
-            "w": 3.2,
-            "h": 1.6
-          },
-          "rotation": 0,
+          "id": "sc_media_wall",
+          "asset": "v1_hw_media_wall",
+          "name": "Showcase North Media Cabinetry",
+          "x": 15.2,
+          "z": -19.25,
+          "width": 8.6,
+          "height": 1.2,
           "depth": 2,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 531,
-            "y": 70
-          }
+          "role": "wall_art"
         },
         {
-          "id": "sc_wall_screen_e",
-          "name": "Project Telemetry Display East",
-          "category": "technology",
-          "asset_id": "strategy_wall_screen",
-          "world_pos": {
-            "x": 18.5,
-            "z": -18.4
-          },
-          "world_size": {
-            "w": 3.2,
-            "h": 1.6
-          },
-          "rotation": 0,
+          "id": "sc_blueprint_wall",
+          "asset": "v1_showcase_blueprint_wall",
+          "name": "3-Pane Blueprint Screen",
+          "x": 13.7,
+          "z": -17.85,
+          "width": 5.3,
+          "height": 1.4,
           "depth": 2,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 615,
-            "y": 70
-          }
+          "role": "wall_art"
+        },
+        {
+          "id": "sc_chart_wall",
+          "asset": "v1_showcase_chart_wall",
+          "name": "Analytics Bar Wall Screen",
+          "x": 18.6,
+          "z": -17.85,
+          "width": 2.2,
+          "height": 1.2,
+          "depth": 2,
+          "role": "wall_art"
+        },
+        {
+          "id": "sc_pinboard_e",
+          "asset": "v1_showcase_pinboard",
+          "name": "East Roadmap Pinboard",
+          "x": 22.8,
+          "z": -17.1,
+          "width": 1.8,
+          "height": 2.4,
+          "depth": 2,
+          "role": "wall_art"
+        },
+        {
+          "id": "sc_frame_e",
+          "asset": "v1_showcase_chart_wall",
+          "name": "East Gallery Painting",
+          "x": 22.9,
+          "z": -13.9,
+          "width": 1.6,
+          "height": 1.8,
+          "depth": 2,
+          "role": "wall_art"
+        },
+        {
+          "id": "sc_bookshelf_e",
+          "asset": "prop_bookshelf_dark_tall",
+          "name": "East Demo Archive Shelf",
+          "x": 23.6,
+          "z": -11.4,
+          "width": 1.2,
+          "height": 2.2,
+          "depth": 2,
+          "role": "storage"
         },
         {
           "id": "sc_table_main",
-          "name": "Main Collaboration Long Bench",
-          "category": "furniture",
-          "asset_id": "limezu_conference_table_long",
-          "world_pos": {
-            "x": 15.55,
-            "z": -14.2
-          },
-          "world_size": {
-            "w": 5.4,
-            "h": 2.0
-          },
-          "rotation": 0,
+          "asset": "v1_showcase_table_long",
+          "name": "Main Showcase Demo Bench",
+          "x": 15.6,
+          "z": -14.7,
+          "width": 7.2,
+          "height": 1.85,
           "depth": 3,
-          "role": "workstation",
-          "ref_pixel_coords": {
-            "x": 573,
-            "y": 129
-          }
+          "role": "workstation"
         },
         {
-          "id": "sc_laptop_1",
-          "name": "Demonstration Laptop 1",
-          "category": "technology",
-          "asset_id": "prop_laptop_silver",
-          "world_pos": {
-            "x": 13.5,
-            "z": -15.0
-          },
-          "world_size": {
-            "w": 1.0,
-            "h": 0.8
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 545,
-            "y": 118
-          }
+          "id": "sc_worker_top1",
+          "asset": "v1_worker_npc_a",
+          "name": "Showcase Presenter West",
+          "x": 13.0,
+          "z": -15.65,
+          "width": 1.0,
+          "height": 1.3,
+          "depth": 3,
+          "role": "npc"
         },
         {
-          "id": "sc_laptop_2",
-          "name": "Demonstration Laptop 2",
-          "category": "technology",
-          "asset_id": "prop_laptop_dark",
-          "world_pos": {
-            "x": 15.55,
-            "z": -15.0
-          },
-          "world_size": {
-            "w": 1.0,
-            "h": 0.8
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 573,
-            "y": 118
-          }
+          "id": "sc_worker_top2",
+          "asset": "v1_worker_npc_b",
+          "name": "Showcase Presenter East",
+          "x": 16.0,
+          "z": -15.65,
+          "width": 1.0,
+          "height": 1.3,
+          "depth": 3,
+          "role": "npc"
         },
         {
-          "id": "sc_laptop_3",
-          "name": "Demonstration Monitor 3",
-          "category": "technology",
-          "asset_id": "prop_pc_monitor_lit",
-          "world_pos": {
-            "x": 17.6,
-            "z": -15.0
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.0
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 602,
-            "y": 118
-          }
+          "id": "sc_chair_b1",
+          "asset": "chair_office_down",
+          "name": "Showcase Chair NE1",
+          "x": 14.3,
+          "z": -15.75,
+          "width": 0.9,
+          "height": 1.0,
+          "depth": 2,
+          "role": "seating"
         },
         {
-          "id": "sc_chair_1",
-          "name": "Showcase Chair 1",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": 13.5,
-            "z": -12.8
-          },
-          "world_size": {
-            "w": 0.9,
-            "h": 0.9
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 545,
-            "y": 148
-          }
+          "id": "sc_chair_b2",
+          "asset": "chair_office_down",
+          "name": "Showcase Chair NE2",
+          "x": 17.3,
+          "z": -15.75,
+          "width": 0.9,
+          "height": 1.0,
+          "depth": 2,
+          "role": "seating"
         },
         {
-          "id": "sc_chair_2",
-          "name": "Showcase Chair 2",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": 15.55,
-            "z": -12.8
-          },
-          "world_size": {
-            "w": 0.9,
-            "h": 0.9
-          },
-          "rotation": 0,
+          "id": "sc_stool_s1",
+          "asset": "v1_dark_stool",
+          "name": "Demo Stool 1",
+          "x": 12.6,
+          "z": -13.5,
+          "width": 0.7,
+          "height": 0.7,
           "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 573,
-            "y": 148
-          }
+          "role": "seating"
         },
         {
-          "id": "sc_chair_3",
-          "name": "Showcase Chair 3",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": 17.6,
-            "z": -12.8
-          },
-          "world_size": {
-            "w": 0.9,
-            "h": 0.9
-          },
-          "rotation": 0,
+          "id": "sc_stool_s2",
+          "asset": "v1_dark_stool",
+          "name": "Demo Stool 2",
+          "x": 14.4,
+          "z": -13.5,
+          "width": 0.7,
+          "height": 0.7,
           "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 602,
-            "y": 148
-          }
+          "role": "seating"
+        },
+        {
+          "id": "sc_stool_s3",
+          "asset": "v1_dark_stool",
+          "name": "Demo Stool 3",
+          "x": 16.2,
+          "z": -13.5,
+          "width": 0.7,
+          "height": 0.7,
+          "depth": 4,
+          "role": "seating"
+        },
+        {
+          "id": "sc_stool_s4",
+          "asset": "v1_dark_stool",
+          "name": "Demo Stool 4",
+          "x": 18.0,
+          "z": -13.5,
+          "width": 0.7,
+          "height": 0.7,
+          "depth": 4,
+          "role": "seating"
         },
         {
           "id": "sc_table_sec",
-          "name": "Secondary Showcase Table",
-          "category": "furniture",
-          "asset_id": "desk_team",
-          "world_pos": {
-            "x": 15.55,
-            "z": -9.2
-          },
-          "world_size": {
-            "w": 4.2,
-            "h": 1.8
-          },
-          "rotation": 0,
+          "asset": "v1_showcase_table_sec",
+          "name": "South Collaboration Table",
+          "x": 13.8,
+          "z": -11.3,
+          "width": 4.3,
+          "height": 1.3,
           "depth": 3,
-          "role": "workstation",
-          "ref_pixel_coords": {
-            "x": 573,
-            "y": 199
-          }
+          "role": "workstation"
         },
         {
-          "id": "sc_chair_sec1",
-          "name": "Secondary Showcase Chair 1",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": 14.2,
-            "z": -7.8
-          },
-          "world_size": {
-            "w": 0.9,
-            "h": 0.9
-          },
-          "rotation": 0,
+          "id": "sc_worker_low1",
+          "asset": "v1_worker_npc_a",
+          "name": "South Reviewer 1",
+          "x": 12.6,
+          "z": -12.15,
+          "width": 0.95,
+          "height": 1.25,
+          "depth": 3,
+          "role": "npc"
+        },
+        {
+          "id": "sc_worker_low2",
+          "asset": "v1_worker_npc_b",
+          "name": "South Reviewer 2",
+          "x": 15.0,
+          "z": -12.15,
+          "width": 0.95,
+          "height": 1.25,
+          "depth": 3,
+          "role": "npc"
+        },
+        {
+          "id": "sc_stool_low1",
+          "asset": "v1_dark_stool",
+          "name": "South Stool 1",
+          "x": 12.6,
+          "z": -10.1,
+          "width": 0.7,
+          "height": 0.7,
           "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 554,
-            "y": 218
-          }
+          "role": "seating"
         },
         {
-          "id": "sc_chair_sec2",
-          "name": "Secondary Showcase Chair 2",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": 16.8,
-            "z": -7.8
-          },
-          "world_size": {
-            "w": 0.9,
-            "h": 0.9
-          },
-          "rotation": 0,
+          "id": "sc_stool_low2",
+          "asset": "v1_dark_stool",
+          "name": "South Stool 2",
+          "x": 13.8,
+          "z": -10.1,
+          "width": 0.7,
+          "height": 0.7,
           "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 591,
-            "y": 218
-          }
+          "role": "seating"
         },
         {
-          "id": "sc_corkboard_pinned",
-          "name": "Pinned Notes Showcase Corkboard",
-          "category": "decor",
-          "asset_id": "prop_corkboard_pinned",
-          "world_pos": {
-            "x": 21.5,
-            "z": -15.0
-          },
-          "world_size": {
-            "w": 1.6,
-            "h": 2.0
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 657,
-            "y": 118
-          }
+          "id": "sc_stool_low3",
+          "asset": "v1_dark_stool",
+          "name": "South Stool 3",
+          "x": 15.0,
+          "z": -10.1,
+          "width": 0.7,
+          "height": 0.7,
+          "depth": 4,
+          "role": "seating"
         },
         {
-          "id": "sc_whiteboard",
-          "name": "Project Roadmap Whiteboard",
-          "category": "decor",
-          "asset_id": "prop_whiteboard_sprint",
-          "world_pos": {
-            "x": 21.5,
-            "z": -10.5
-          },
-          "world_size": {
-            "w": 1.6,
-            "h": 2.0
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 657,
-            "y": 181
-          }
-        },
-        {
-          "id": "sc_credenza",
-          "name": "Executive Project Credenza",
-          "category": "storage",
-          "asset_id": "prop_cabinet_credenza",
-          "world_pos": {
-            "x": 21.2,
-            "z": -7.8
-          },
-          "world_size": {
-            "w": 1.8,
-            "h": 1.6
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "storage",
-          "ref_pixel_coords": {
-            "x": 652,
-            "y": 218
-          }
+          "id": "sc_exhibit_se",
+          "asset": "v1_hw_team_desk",
+          "name": "SE Project Exhibit Kiosk",
+          "x": 20.9,
+          "z": -10.3,
+          "width": 2.9,
+          "height": 1.4,
+          "depth": 3,
+          "role": "storage"
         },
         {
           "id": "sc_ficus_nw",
-          "name": "Ficus Planter NW",
-          "category": "plants",
-          "asset_id": "plant_ficus_pot",
-          "world_pos": {
-            "x": 9.8,
-            "z": -18.0
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.6
-          },
-          "rotation": 0,
+          "asset": "v1_potted_ficus",
+          "name": "Ficus NW",
+          "x": 9.4,
+          "z": -18.7,
+          "width": 1.2,
+          "height": 1.6,
           "depth": 3,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 493,
-            "y": 76
-          }
+          "role": "decor"
         },
         {
           "id": "sc_ficus_ne",
-          "name": "Ficus Planter NE",
-          "category": "plants",
-          "asset_id": "plant_ficus_pot",
-          "world_pos": {
-            "x": 21.2,
-            "z": -18.0
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.6
-          },
-          "rotation": 0,
+          "asset": "v1_potted_ficus",
+          "name": "Ficus NE",
+          "x": 22.8,
+          "z": -19.0,
+          "width": 1.2,
+          "height": 1.6,
           "depth": 3,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 652,
-            "y": 76
-          }
+          "role": "decor"
+        },
+        {
+          "id": "sc_ficus_w",
+          "asset": "v1_potted_ficus",
+          "name": "Ficus West Wall",
+          "x": 9.1,
+          "z": -15.8,
+          "width": 1.15,
+          "height": 1.5,
+          "depth": 3,
+          "role": "decor"
+        },
+        {
+          "id": "sc_ficus_se",
+          "asset": "v1_potted_ficus",
+          "name": "Ficus East",
+          "x": 22.0,
+          "z": -12.6,
+          "width": 1.15,
+          "height": 1.5,
+          "depth": 3,
+          "role": "decor"
+        },
+        {
+          "id": "sc_ficus_door",
+          "asset": "v1_potted_ficus",
+          "name": "Ficus South",
+          "x": 18.4,
+          "z": -9.4,
+          "width": 1.15,
+          "height": 1.5,
+          "depth": 3,
+          "role": "decor"
         }
       ]
     },
-    "agent_space": {
-      "title": "Agent Space (Your AI Employees)",
+    {
+      "id": "agent_space",
+      "name": "Agent Space",
       "bounds": {
-        "x1": -22.7,
-        "z1": -6.6,
-        "x2": -8.4,
-        "z2": 4.4
+        "minX": -22.35,
+        "maxX": -7.75,
+        "minZ": -7.75,
+        "maxZ": 4.3
       },
-      "floor": "#BE865E",
-      "object_count": 16,
+      "objectCount": 17,
       "objects": [
         {
-          "id": "as_pod_nw",
-          "name": "Circular Pod NW (Engineering)",
-          "category": "furniture",
-          "asset_id": "desk_circular_pod",
-          "world_pos": {
-            "x": -18.0,
-            "z": -3.5
-          },
-          "world_size": {
-            "w": 3.2,
-            "h": 3.2
-          },
-          "rotation": 0,
+          "id": "as_printer_nw",
+          "asset": "prop_filing_cabinet_low",
+          "name": "NW Print Station",
+          "x": -19.3,
+          "z": -6.35,
+          "width": 1.4,
+          "height": 1.25,
+          "depth": 2,
+          "role": "storage"
+        },
+        {
+          "id": "as_server_ne",
+          "asset": "limezu_server_rack_dual",
+          "name": "NE Server Rack Console",
+          "x": -9.9,
+          "z": -5.9,
+          "width": 1.8,
+          "height": 1.8,
+          "depth": 2,
+          "role": "infrastructure"
+        },
+        {
+          "id": "as_shelf_w1",
+          "asset": "prop_bookshelf_dark_tall",
+          "name": "West Storage Unit Upper",
+          "x": -21.5,
+          "z": -3.2,
+          "width": 1.1,
+          "height": 2.4,
+          "depth": 2,
+          "role": "storage"
+        },
+        {
+          "id": "as_shelf_w2",
+          "asset": "prop_bookshelf_scrolls",
+          "name": "West Storage Unit Lower",
+          "x": -21.5,
+          "z": 0.4,
+          "width": 1.1,
+          "height": 2.2,
+          "depth": 2,
+          "role": "storage"
+        },
+        {
+          "id": "as_desk_nw",
+          "asset": "v1_hw_team_desk",
+          "name": "Engineering AI Workstation",
+          "x": -16.1,
+          "z": -4.0,
+          "width": 3.4,
+          "height": 1.5,
           "depth": 3,
-          "role": "workstation:engineering",
-          "ref_pixel_coords": {
-            "x": 104,
-            "y": 279
-          }
-        },
-        {
-          "id": "as_chair_nw",
-          "name": "Engineering Swivel Chair",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": -18.0,
-            "z": -1.8
-          },
-          "world_size": {
-            "w": 0.9,
-            "h": 0.9
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 104,
-            "y": 302
-          }
-        },
-        {
-          "id": "as_terminal_nw",
-          "name": "Engineering Cyber Terminal",
-          "category": "technology",
-          "asset_id": "prop_pc_monitor_lit",
-          "world_pos": {
-            "x": -18.0,
-            "z": -4.2
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.0
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 104,
-            "y": 269
-          }
+          "role": "workstation:engineering"
         },
         {
           "id": "as_pod_ne",
-          "name": "Circular Pod NE (QA)",
-          "category": "furniture",
-          "asset_id": "desk_circular_pod",
-          "world_pos": {
-            "x": -13.0,
-            "z": -3.5
-          },
-          "world_size": {
-            "w": 3.2,
-            "h": 3.2
-          },
-          "rotation": 0,
+          "asset": "v1_agent_round_pod",
+          "name": "NE Circular AI Pod",
+          "x": -11.7,
+          "z": -3.4,
+          "width": 2.3,
+          "height": 2.1,
           "depth": 3,
-          "role": "workstation:qa",
-          "ref_pixel_coords": {
-            "x": 174,
-            "y": 279
-          }
+          "role": "workstation"
         },
         {
-          "id": "as_chair_ne",
-          "name": "QA Swivel Chair",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": -13.0,
-            "z": -1.8
-          },
-          "world_size": {
-            "w": 0.9,
-            "h": 0.9
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 174,
-            "y": 302
-          }
+          "id": "as_bot_ne",
+          "asset": "v1_ai_bot_npc",
+          "name": "AI Bot NE",
+          "x": -11.7,
+          "z": -4.35,
+          "width": 1.1,
+          "height": 1.4,
+          "depth": 3,
+          "role": "npc"
         },
         {
-          "id": "as_terminal_ne",
-          "name": "QA Cyber Terminal",
-          "category": "technology",
-          "asset_id": "prop_pc_monitor_lit",
-          "world_pos": {
-            "x": -13.0,
-            "z": -4.2
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.0
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 174,
-            "y": 269
-          }
+          "id": "as_pod_e_mid",
+          "asset": "v1_agent_round_pod",
+          "name": "East Mid Circular Pod",
+          "x": -9.5,
+          "z": -0.5,
+          "width": 2.3,
+          "height": 2.1,
+          "depth": 3,
+          "role": "workstation"
+        },
+        {
+          "id": "as_bot_emid",
+          "asset": "v1_ai_bot_npc",
+          "name": "AI Bot East Mid",
+          "x": -9.5,
+          "z": -1.45,
+          "width": 1.1,
+          "height": 1.4,
+          "depth": 3,
+          "role": "npc"
         },
         {
           "id": "as_pod_sw",
-          "name": "Circular Pod SW (Design)",
-          "category": "furniture",
-          "asset_id": "desk_circular_pod",
-          "world_pos": {
-            "x": -18.0,
-            "z": 1.5
-          },
-          "world_size": {
-            "w": 3.2,
-            "h": 3.2
-          },
-          "rotation": 0,
+          "asset": "v1_agent_round_pod",
+          "name": "SW Design AI Pod",
+          "x": -17.8,
+          "z": 1.0,
+          "width": 2.3,
+          "height": 2.1,
           "depth": 3,
-          "role": "workstation:design",
-          "ref_pixel_coords": {
-            "x": 104,
-            "y": 349
-          }
+          "role": "workstation:design"
         },
         {
-          "id": "as_chair_sw",
-          "name": "Design Swivel Chair",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": -18.0,
-            "z": 3.2
-          },
-          "world_size": {
-            "w": 0.9,
-            "h": 0.9
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 104,
-            "y": 372
-          }
-        },
-        {
-          "id": "as_terminal_sw",
-          "name": "Design Cyber Terminal",
-          "category": "technology",
-          "asset_id": "prop_pc_monitor_lit",
-          "world_pos": {
-            "x": -18.0,
-            "z": 0.8
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.0
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 104,
-            "y": 339
-          }
-        },
-        {
-          "id": "as_pod_se",
-          "name": "Circular Pod SE (Operations Aux)",
-          "category": "furniture",
-          "asset_id": "desk_circular_pod",
-          "world_pos": {
-            "x": -13.0,
-            "z": 1.5
-          },
-          "world_size": {
-            "w": 3.2,
-            "h": 3.2
-          },
-          "rotation": 0,
+          "id": "as_bot_sw",
+          "asset": "v1_ai_bot_npc",
+          "name": "AI Bot SW",
+          "x": -17.8,
+          "z": 0.05,
+          "width": 1.1,
+          "height": 1.4,
           "depth": 3,
-          "role": "workstation",
-          "ref_pixel_coords": {
-            "x": 174,
-            "y": 349
-          }
+          "role": "npc"
         },
         {
-          "id": "as_chair_se",
-          "name": "Operations Aux Chair",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": -13.0,
-            "z": 3.2
-          },
-          "world_size": {
-            "w": 0.9,
-            "h": 0.9
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 174,
-            "y": 372
-          }
+          "id": "as_pod_center_holo",
+          "asset": "v1_agent_holo_pod",
+          "name": "Center Holo AI Pod",
+          "x": -14.2,
+          "z": 0.25,
+          "width": 2.4,
+          "height": 2.7,
+          "depth": 3,
+          "role": "workstation"
         },
         {
-          "id": "as_terminal_se",
-          "name": "Operations Aux Terminal",
-          "category": "technology",
-          "asset_id": "prop_pc_monitor_lit",
-          "world_pos": {
-            "x": -13.0,
-            "z": 0.8
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.0
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 174,
-            "y": 339
-          }
+          "id": "as_desk_se",
+          "asset": "v1_hw_team_desk",
+          "name": "QA Pair Station SE",
+          "x": -10.3,
+          "z": 1.85,
+          "width": 3.1,
+          "height": 1.5,
+          "depth": 3,
+          "role": "workstation:qa"
         },
         {
-          "id": "as_server_north",
-          "name": "Dual Blade Server Racks North",
-          "category": "technology",
-          "asset_id": "limezu_server_rack_dual",
-          "world_pos": {
-            "x": -15.55,
-            "z": -5.8
-          },
-          "world_size": {
-            "w": 2.8,
-            "h": 2.4
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "infrastructure",
-          "ref_pixel_coords": {
-            "x": 138,
-            "y": 246
-          }
+          "id": "as_bot_se_w",
+          "asset": "v1_ai_bot_npc",
+          "name": "AI Bot SE Companion",
+          "x": -11.0,
+          "z": 1.0,
+          "width": 1.05,
+          "height": 1.35,
+          "depth": 3,
+          "role": "npc"
         },
         {
-          "id": "as_filing_west",
-          "name": "Tech Documentation Filing Bank",
-          "category": "storage",
-          "asset_id": "prop_filing_cabinet_tall",
-          "world_pos": {
-            "x": -21.2,
-            "z": -1.0
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 2.4
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "storage",
-          "ref_pixel_coords": {
-            "x": 59,
-            "y": 314
-          }
+          "id": "as_plant_nw",
+          "asset": "v1_potted_ficus",
+          "name": "Ficus NW",
+          "x": -21.2,
+          "z": -6.5,
+          "width": 1.15,
+          "height": 1.55,
+          "depth": 3,
+          "role": "decor"
+        },
+        {
+          "id": "as_plant_ne",
+          "asset": "v1_potted_ficus",
+          "name": "Ficus NE",
+          "x": -8.9,
+          "z": -6.5,
+          "width": 1.15,
+          "height": 1.55,
+          "depth": 3,
+          "role": "decor"
         },
         {
           "id": "as_plant_sw",
-          "name": "Monstera Plant SW",
-          "category": "plants",
-          "asset_id": "prop_plant_monstera_large",
-          "world_pos": {
-            "x": -21.2,
-            "z": 3.2
-          },
-          "world_size": {
-            "w": 1.4,
-            "h": 1.8
-          },
-          "rotation": 0,
+          "asset": "v1_potted_ficus",
+          "name": "Ficus SW",
+          "x": -21.1,
+          "z": 2.6,
+          "width": 1.2,
+          "height": 1.55,
           "depth": 3,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 59,
-            "y": 372
-          }
-        },
-        {
-          "id": "as_beacon_center",
-          "name": "Center Divider Succulent",
-          "category": "plants",
-          "asset_id": "prop_plant_desk_succulent",
-          "world_pos": {
-            "x": -15.55,
-            "z": -1.0
-          },
-          "world_size": {
-            "w": 0.8,
-            "h": 0.8
-          },
-          "rotation": 0,
-          "depth": 3,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 138,
-            "y": 314
-          }
+          "role": "decor"
         }
       ]
     },
-    "command_hub": {
-      "title": "Command Hub (Dispatch, Monitor, Control)",
+    {
+      "id": "command_hub",
+      "name": "Command Hub",
       "bounds": {
-        "x1": -6.4,
-        "z1": -6.6,
-        "x2": 6.4,
-        "z2": 2.7
+        "minX": -5.35,
+        "maxX": 5.35,
+        "minZ": -6.48,
+        "maxZ": 2.45
       },
-      "floor": "#B88258",
-      "object_count": 10,
+      "objectCount": 11,
       "objects": [
         {
-          "id": "ch_wall_screens",
-          "name": "Curved Command Telemetry Array",
-          "category": "technology",
-          "asset_id": "strategy_wall_screen",
-          "world_pos": {
-            "x": 0.0,
-            "z": -4.6
-          },
-          "world_size": {
-            "w": 4.8,
-            "h": 1.6
-          },
-          "rotation": 0,
+          "id": "ch_wall_consoles",
+          "asset": "v1_command_curved_wall",
+          "name": "Panoramic Curved Command Wall",
+          "x": -0.05,
+          "z": -3.75,
+          "width": 7.4,
+          "height": 3.0,
           "depth": 2,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 356,
-            "y": 263
-          }
+          "role": "telemetry"
         },
         {
-          "id": "ch_console_main",
-          "name": "Curved Dispatch Console",
-          "category": "furniture",
-          "asset_id": "desk_curved_command",
-          "world_pos": {
-            "x": 0.0,
-            "z": -1.8
-          },
-          "world_size": {
-            "w": 4.4,
-            "h": 2.2
-          },
-          "rotation": 0,
+          "id": "ch_speaker_nw",
+          "asset": "v1_command_speaker_tower",
+          "name": "Comms Array NW",
+          "x": -4.05,
+          "z": -4.2,
+          "width": 1.1,
+          "height": 1.55,
+          "depth": 2,
+          "role": "infrastructure"
+        },
+        {
+          "id": "ch_speaker_ne",
+          "asset": "v1_command_speaker_tower",
+          "name": "Comms Array NE",
+          "x": 3.95,
+          "z": -4.2,
+          "width": 1.1,
+          "height": 1.55,
+          "depth": 2,
+          "role": "infrastructure"
+        },
+        {
+          "id": "ch_dispatch_desk",
+          "asset": "v1_command_dispatch_desk",
+          "name": "Dispatch Operator Table",
+          "x": -0.05,
+          "z": -1.1,
+          "width": 4.3,
+          "height": 1.75,
           "depth": 3,
-          "role": "workstation:operations",
-          "ref_pixel_coords": {
-            "x": 356,
-            "y": 302
-          }
+          "role": "workstation:operations"
         },
         {
-          "id": "ch_chair_operator",
-          "name": "Dispatch Operator High-Back Chair",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": 0.0,
-            "z": -0.8
-          },
-          "world_size": {
-            "w": 0.9,
-            "h": 0.9
-          },
-          "rotation": 0,
+          "id": "ch_stool_s",
+          "asset": "v1_dark_stool",
+          "name": "Front Operator Stool",
+          "x": -0.05,
+          "z": -0.15,
+          "width": 0.75,
+          "height": 0.75,
           "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 356,
-            "y": 316
-          }
-        },
-        {
-          "id": "ch_monitor_main",
-          "name": "Dispatch Primary Telemetry Screen",
-          "category": "technology",
-          "asset_id": "prop_pc_monitor_lit",
-          "world_pos": {
-            "x": 0.0,
-            "z": -2.6
-          },
-          "world_size": {
-            "w": 1.6,
-            "h": 1.2
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 356,
-            "y": 291
-          }
+          "role": "seating"
         },
         {
           "id": "ch_stool_w",
-          "name": "Side Dispatch Stool West",
-          "category": "seating",
-          "asset_id": "prop_chair_guest_wood",
-          "world_pos": {
-            "x": -1.6,
-            "z": -1.8
-          },
-          "world_size": {
-            "w": 0.8,
-            "h": 0.8
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 333,
-            "y": 302
-          }
+          "asset": "v1_dark_stool",
+          "name": "Wing Seat West",
+          "x": -2.2,
+          "z": -1.15,
+          "width": 0.7,
+          "height": 0.7,
+          "depth": 3,
+          "role": "seating"
         },
         {
           "id": "ch_stool_e",
-          "name": "Side Dispatch Stool East",
-          "category": "seating",
-          "asset_id": "prop_chair_guest_wood",
-          "world_pos": {
-            "x": 1.6,
-            "z": -1.8
-          },
-          "world_size": {
-            "w": 0.8,
-            "h": 0.8
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 378,
-            "y": 302
-          }
+          "asset": "v1_dark_stool",
+          "name": "Wing Seat East",
+          "x": 2.1,
+          "z": -1.15,
+          "width": 0.7,
+          "height": 0.7,
+          "depth": 3,
+          "role": "seating"
         },
         {
           "id": "ch_rack_w",
-          "name": "Auxiliary Tech Rack West",
-          "category": "technology",
-          "asset_id": "prop_server_rack_small",
-          "world_pos": {
-            "x": -4.8,
-            "z": -2.5
-          },
-          "world_size": {
-            "w": 1.6,
-            "h": 2.4
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "infrastructure",
-          "ref_pixel_coords": {
-            "x": 288,
-            "y": 293
-          }
+          "asset": "v1_brain_side_console",
+          "name": "Dispatch Side Terminal West",
+          "x": -4.3,
+          "z": 0.15,
+          "width": 1.15,
+          "height": 1.4,
+          "depth": 3,
+          "role": "infrastructure"
         },
         {
           "id": "ch_rack_e",
-          "name": "Auxiliary Tech Rack East",
-          "category": "technology",
-          "asset_id": "prop_server_rack_small",
-          "world_pos": {
-            "x": 4.8,
-            "z": -2.5
-          },
-          "world_size": {
-            "w": 1.6,
-            "h": 2.4
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "infrastructure",
-          "ref_pixel_coords": {
-            "x": 423,
-            "y": 293
-          }
+          "asset": "v1_brain_side_console",
+          "name": "Dispatch Side Terminal East",
+          "x": 4.2,
+          "z": 0.15,
+          "width": 1.15,
+          "height": 1.4,
+          "depth": 3,
+          "role": "infrastructure"
         },
         {
-          "id": "ch_ficus_w",
-          "name": "Entrance Ficus Planter West",
-          "category": "plants",
-          "asset_id": "plant_ficus_pot",
-          "world_pos": {
-            "x": -4.8,
-            "z": 1.5
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.6
-          },
-          "rotation": 0,
+          "id": "ch_palm_w",
+          "asset": "v1_potted_ficus",
+          "name": "Command Plant West",
+          "x": -4.4,
+          "z": -2.65,
+          "width": 1.2,
+          "height": 1.6,
           "depth": 3,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 288,
-            "y": 349
-          }
+          "role": "decor"
         },
         {
-          "id": "ch_ficus_e",
-          "name": "Entrance Ficus Planter East",
-          "category": "plants",
-          "asset_id": "plant_ficus_pot",
-          "world_pos": {
-            "x": 4.8,
-            "z": 1.5
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.6
-          },
-          "rotation": 0,
+          "id": "ch_palm_e",
+          "asset": "v1_potted_ficus",
+          "name": "Command Plant East",
+          "x": 4.3,
+          "z": -2.65,
+          "width": 1.2,
+          "height": 1.6,
           "depth": 3,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 423,
-            "y": 349
-          }
+          "role": "decor"
         }
       ]
     },
-    "office_floor": {
-      "title": "Office Floor (Co-Workers & Teams)",
+    {
+      "id": "office_floor",
+      "name": "Office Floor",
       "bounds": {
-        "x1": 8.4,
-        "z1": -6.6,
-        "x2": 22.7,
-        "z2": 4.4
+        "minX": 7.85,
+        "maxX": 24.55,
+        "minZ": -7.42,
+        "maxZ": 3.62
       },
-      "floor": "#C28C64",
-      "object_count": 17,
+      "objectCount": 25,
       "objects": [
         {
+          "id": "of_chart_ne",
+          "asset": "v1_framed_chart",
+          "name": "Quarterly Target Chart",
+          "x": 21.0,
+          "z": -6.2,
+          "width": 1.2,
+          "height": 1.35,
+          "depth": 2,
+          "role": "wall_art"
+        },
+        {
           "id": "of_desk_nw",
-          "name": "Team Workstation NW",
-          "category": "furniture",
-          "asset_id": "desk_team",
-          "world_pos": {
-            "x": 12.5,
-            "z": -3.5
-          },
-          "world_size": {
-            "w": 3.2,
-            "h": 2.0
-          },
-          "rotation": 0,
+          "asset": "v1_office_workstation_oak",
+          "name": "Office Workstation NW",
+          "x": 10.2,
+          "z": -4.2,
+          "width": 3.4,
+          "height": 1.55,
           "depth": 3,
-          "role": "workstation",
-          "ref_pixel_coords": {
-            "x": 531,
-            "y": 279
-          }
+          "role": "workstation"
         },
         {
-          "id": "of_monitor_nw",
-          "name": "Dual Monitor NW",
-          "category": "technology",
-          "asset_id": "prop_pc_monitor_lit",
-          "world_pos": {
-            "x": 12.5,
-            "z": -4.3
-          },
-          "world_size": {
-            "w": 1.4,
-            "h": 1.0
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 531,
-            "y": 267
-          }
-        },
-        {
-          "id": "of_chair_nw",
-          "name": "Swivel Chair NW",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": 12.5,
-            "z": -2.2
-          },
-          "world_size": {
-            "w": 0.9,
-            "h": 0.9
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 531,
-            "y": 297
-          }
+          "id": "of_desk_nc",
+          "asset": "v1_office_workstation_oak",
+          "name": "Office Workstation NC",
+          "x": 15.0,
+          "z": -4.2,
+          "width": 3.4,
+          "height": 1.55,
+          "depth": 3,
+          "role": "workstation"
         },
         {
           "id": "of_desk_ne",
-          "name": "Team Workstation NE (Marketing)",
-          "category": "furniture",
-          "asset_id": "desk_team",
-          "world_pos": {
-            "x": 18.5,
-            "z": -3.5
-          },
-          "world_size": {
-            "w": 3.2,
-            "h": 2.0
-          },
-          "rotation": 0,
+          "asset": "v1_office_workstation_oak",
+          "name": "Marketing Lead Workstation NE",
+          "x": 19.8,
+          "z": -4.2,
+          "width": 3.4,
+          "height": 1.55,
           "depth": 3,
-          "role": "workstation:marketing",
-          "ref_pixel_coords": {
-            "x": 615,
-            "y": 279
-          }
-        },
-        {
-          "id": "of_monitor_ne",
-          "name": "Dual Monitor NE",
-          "category": "technology",
-          "asset_id": "prop_pc_monitor_lit",
-          "world_pos": {
-            "x": 18.5,
-            "z": -4.3
-          },
-          "world_size": {
-            "w": 1.4,
-            "h": 1.0
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 615,
-            "y": 267
-          }
-        },
-        {
-          "id": "of_chair_ne",
-          "name": "Swivel Chair NE",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": 18.5,
-            "z": -2.2
-          },
-          "world_size": {
-            "w": 0.9,
-            "h": 0.9
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 615,
-            "y": 297
-          }
+          "role": "workstation:marketing"
         },
         {
           "id": "of_desk_sw",
-          "name": "Team Workstation SW",
-          "category": "furniture",
-          "asset_id": "desk_team",
-          "world_pos": {
-            "x": 12.5,
-            "z": 1.5
-          },
-          "world_size": {
-            "w": 3.2,
-            "h": 2.0
-          },
-          "rotation": 0,
+          "asset": "v1_office_workstation_oak",
+          "name": "Office Workstation SW",
+          "x": 10.2,
+          "z": -0.35,
+          "width": 3.4,
+          "height": 1.55,
           "depth": 3,
-          "role": "workstation",
-          "ref_pixel_coords": {
-            "x": 531,
-            "y": 349
-          }
+          "role": "workstation"
         },
         {
-          "id": "of_monitor_sw",
-          "name": "Dual Monitor SW",
-          "category": "technology",
-          "asset_id": "prop_pc_monitor_lit",
-          "world_pos": {
-            "x": 12.5,
-            "z": 0.7
-          },
-          "world_size": {
-            "w": 1.4,
-            "h": 1.0
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 531,
-            "y": 337
-          }
-        },
-        {
-          "id": "of_chair_sw",
-          "name": "Swivel Chair SW",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": 12.5,
-            "z": 2.8
-          },
-          "world_size": {
-            "w": 0.9,
-            "h": 0.9
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 531,
-            "y": 367
-          }
+          "id": "of_desk_sc",
+          "asset": "v1_office_workstation_oak",
+          "name": "Office Workstation SC",
+          "x": 15.0,
+          "z": -0.35,
+          "width": 3.4,
+          "height": 1.55,
+          "depth": 3,
+          "role": "workstation"
         },
         {
           "id": "of_desk_se",
-          "name": "Team Workstation SE",
-          "category": "furniture",
-          "asset_id": "desk_team",
-          "world_pos": {
-            "x": 18.5,
-            "z": 1.5
-          },
-          "world_size": {
-            "w": 3.2,
-            "h": 2.0
-          },
-          "rotation": 0,
+          "asset": "v1_office_workstation_oak",
+          "name": "Office Workstation SE",
+          "x": 19.8,
+          "z": -0.35,
+          "width": 3.4,
+          "height": 1.55,
           "depth": 3,
-          "role": "workstation",
-          "ref_pixel_coords": {
-            "x": 615,
-            "y": 349
-          }
+          "role": "workstation"
         },
         {
-          "id": "of_monitor_se",
-          "name": "Dual Monitor SE",
-          "category": "technology",
-          "asset_id": "prop_pc_monitor_lit",
-          "world_pos": {
-            "x": 18.5,
-            "z": 0.7
-          },
-          "world_size": {
-            "w": 1.4,
-            "h": 1.0
-          },
-          "rotation": 0,
+          "id": "of_npc_nw",
+          "asset": "v1_worker_npc_a",
+          "name": "Team Member NW",
+          "x": 10.0,
+          "z": -5.05,
+          "width": 1.0,
+          "height": 1.3,
+          "depth": 3,
+          "role": "npc"
+        },
+        {
+          "id": "of_npc_nc",
+          "asset": "v1_worker_npc_b",
+          "name": "Team Member NC",
+          "x": 15.2,
+          "z": -5.05,
+          "width": 1.0,
+          "height": 1.3,
+          "depth": 3,
+          "role": "npc"
+        },
+        {
+          "id": "of_npc_ne",
+          "asset": "v1_worker_npc_a",
+          "name": "Team Member NE",
+          "x": 19.6,
+          "z": -5.05,
+          "width": 1.0,
+          "height": 1.3,
+          "depth": 3,
+          "role": "npc"
+        },
+        {
+          "id": "of_npc_sw",
+          "asset": "v1_worker_npc_a",
+          "name": "Team Member SW",
+          "x": 10.0,
+          "z": -1.2,
+          "width": 1.0,
+          "height": 1.3,
+          "depth": 3,
+          "role": "npc"
+        },
+        {
+          "id": "of_npc_sw_bot",
+          "asset": "v1_ai_bot_npc",
+          "name": "AI Co-Pilot SW",
+          "x": 11.2,
+          "z": -1.2,
+          "width": 0.95,
+          "height": 1.25,
+          "depth": 3,
+          "role": "npc"
+        },
+        {
+          "id": "of_npc_sc",
+          "asset": "v1_worker_npc_a",
+          "name": "Team Member SC",
+          "x": 14.9,
+          "z": -1.2,
+          "width": 1.0,
+          "height": 1.3,
+          "depth": 3,
+          "role": "npc"
+        },
+        {
+          "id": "of_npc_se",
+          "asset": "v1_worker_npc_b",
+          "name": "Team Member SE",
+          "x": 19.8,
+          "z": -1.2,
+          "width": 1.0,
+          "height": 1.3,
+          "depth": 3,
+          "role": "npc"
+        },
+        {
+          "id": "of_stool_1",
+          "asset": "v1_dark_stool",
+          "name": "Desk Stool NW",
+          "x": 10.2,
+          "z": -3.1,
+          "width": 0.7,
+          "height": 0.7,
           "depth": 4,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 615,
-            "y": 337
-          }
+          "role": "seating"
         },
         {
-          "id": "of_chair_se",
-          "name": "Swivel Chair SE",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": 18.5,
-            "z": 2.8
-          },
-          "world_size": {
-            "w": 0.9,
-            "h": 0.9
-          },
-          "rotation": 0,
+          "id": "of_stool_2",
+          "asset": "v1_dark_stool",
+          "name": "Desk Stool NC",
+          "x": 15.0,
+          "z": -3.1,
+          "width": 0.7,
+          "height": 0.7,
           "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 615,
-            "y": 367
-          }
+          "role": "seating"
         },
         {
-          "id": "of_whiteboard",
-          "name": "Sprint Whiteboard Stand",
-          "category": "decor",
-          "asset_id": "prop_whiteboard_sprint",
-          "world_pos": {
-            "x": 21.2,
-            "z": -4.2
-          },
-          "world_size": {
-            "w": 1.4,
-            "h": 2.0
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 652,
-            "y": 269
-          }
+          "id": "of_stool_3",
+          "asset": "v1_dark_stool",
+          "name": "Desk Stool NE",
+          "x": 19.8,
+          "z": -3.1,
+          "width": 0.7,
+          "height": 0.7,
+          "depth": 4,
+          "role": "seating"
         },
         {
-          "id": "of_corkboard",
-          "name": "Pinned Notes Corkboard",
-          "category": "decor",
-          "asset_id": "prop_corkboard_pinned",
-          "world_pos": {
-            "x": 21.2,
-            "z": -1.0
-          },
-          "world_size": {
-            "w": 1.4,
-            "h": 1.8
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 652,
-            "y": 314
-          }
+          "id": "of_stool_4",
+          "asset": "v1_dark_stool",
+          "name": "Desk Stool SW",
+          "x": 10.2,
+          "z": 0.75,
+          "width": 0.7,
+          "height": 0.7,
+          "depth": 4,
+          "role": "seating"
+        },
+        {
+          "id": "of_stool_5",
+          "asset": "v1_dark_stool",
+          "name": "Desk Stool SC",
+          "x": 15.0,
+          "z": 0.75,
+          "width": 0.7,
+          "height": 0.7,
+          "depth": 4,
+          "role": "seating"
+        },
+        {
+          "id": "of_stool_6",
+          "asset": "v1_dark_stool",
+          "name": "Desk Stool SE",
+          "x": 19.8,
+          "z": 0.75,
+          "width": 0.7,
+          "height": 0.7,
+          "depth": 4,
+          "role": "seating"
         },
         {
           "id": "of_water_cooler",
-          "name": "Mineral Water Cooler Dispenser",
-          "category": "amenity",
-          "asset_id": "prop_water_cooler_dispenser",
-          "world_pos": {
-            "x": 21.2,
-            "z": 1.5
-          },
-          "world_size": {
-            "w": 1.0,
-            "h": 1.8
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "amenity",
-          "ref_pixel_coords": {
-            "x": 652,
-            "y": 349
-          }
+          "asset": "prop_water_cooler_dispenser",
+          "name": "East Wall Water Dispenser",
+          "x": 23.4,
+          "z": -4.4,
+          "width": 0.9,
+          "height": 1.65,
+          "depth": 3,
+          "role": "amenity"
         },
         {
           "id": "of_ficus_nw",
-          "name": "Ficus Planter NW",
-          "category": "plants",
-          "asset_id": "plant_ficus_pot",
-          "world_pos": {
-            "x": 9.8,
-            "z": -5.2
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.6
-          },
-          "rotation": 0,
+          "asset": "v1_potted_ficus",
+          "name": "Ficus NW",
+          "x": 8.8,
+          "z": -6.35,
+          "width": 1.2,
+          "height": 1.6,
           "depth": 3,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 493,
-            "y": 255
-          }
+          "role": "decor"
+        },
+        {
+          "id": "of_ficus_ne",
+          "asset": "v1_potted_ficus",
+          "name": "Ficus NE",
+          "x": 23.4,
+          "z": -6.35,
+          "width": 1.2,
+          "height": 1.6,
+          "depth": 3,
+          "role": "decor"
+        },
+        {
+          "id": "of_ficus_e",
+          "asset": "v1_potted_ficus",
+          "name": "Ficus East",
+          "x": 23.4,
+          "z": -1.5,
+          "width": 1.2,
+          "height": 1.6,
+          "depth": 3,
+          "role": "decor"
         },
         {
           "id": "of_ficus_se",
-          "name": "Ficus Planter SE",
-          "category": "plants",
-          "asset_id": "plant_ficus_pot",
-          "world_pos": {
-            "x": 21.2,
-            "z": 3.2
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.6
-          },
-          "rotation": 0,
+          "asset": "v1_potted_bush",
+          "name": "Planter SE",
+          "x": 23.4,
+          "z": 1.5,
+          "width": 1.2,
+          "height": 1.4,
           "depth": 3,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 652,
-            "y": 372
-          }
+          "role": "decor"
         }
       ]
     },
-    "knowledge_hub": {
-      "title": "Knowledge Hub (Company Memory & Docs)",
+    {
+      "id": "knowledge_hub",
+      "name": "Knowledge Hub",
       "bounds": {
-        "x1": -22.7,
-        "z1": 4.6,
-        "x2": -8.4,
-        "z2": 19.4
+        "minX": -22.35,
+        "maxX": -8.35,
+        "minZ": 4.3,
+        "maxZ": 17.2
       },
-      "floor": "#B67E54",
-      "object_count": 12,
+      "objectCount": 17,
       "objects": [
         {
-          "id": "kh_shelf_oak_1",
-          "name": "Archival Oak Bookshelf 1",
-          "category": "storage",
-          "asset_id": "prop_bookshelf_dark_tall",
-          "world_pos": {
-            "x": -21.0,
-            "z": 6.2
-          },
-          "world_size": {
-            "w": 2.0,
-            "h": 2.8
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "storage",
-          "ref_pixel_coords": {
-            "x": 62,
-            "y": 414
-          }
-        },
-        {
-          "id": "kh_shelf_scrolls",
-          "name": "Ancient Scrolls Shelf",
-          "category": "storage",
-          "asset_id": "prop_bookshelf_scrolls",
-          "world_pos": {
-            "x": -18.0,
-            "z": 6.2
-          },
-          "world_size": {
-            "w": 2.0,
-            "h": 2.8
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "storage",
-          "ref_pixel_coords": {
-            "x": 104,
-            "y": 414
-          }
-        },
-        {
-          "id": "kh_shelf_oak_2",
-          "name": "Archival Oak Bookshelf 2",
-          "category": "storage",
-          "asset_id": "prop_bookshelf_dark_tall",
-          "world_pos": {
-            "x": -15.0,
-            "z": 6.2
-          },
-          "world_size": {
-            "w": 2.0,
-            "h": 2.8
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "storage",
-          "ref_pixel_coords": {
-            "x": 146,
-            "y": 414
-          }
-        },
-        {
-          "id": "kh_shelf_east_1",
-          "name": "Corridor Archival Shelf 1",
-          "category": "storage",
-          "asset_id": "prop_bookshelf_dark_tall",
-          "world_pos": {
-            "x": -10.0,
-            "z": 10.0
-          },
-          "world_size": {
-            "w": 1.8,
-            "h": 2.8
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "storage",
-          "ref_pixel_coords": {
-            "x": 216,
-            "y": 468
-          }
-        },
-        {
-          "id": "kh_shelf_east_2",
-          "name": "Corridor Archival Shelf 2",
-          "category": "storage",
-          "asset_id": "prop_bookshelf_dark_tall",
-          "world_pos": {
-            "x": -10.0,
-            "z": 14.0
-          },
-          "world_size": {
-            "w": 1.8,
-            "h": 2.8
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "storage",
-          "ref_pixel_coords": {
-            "x": 216,
-            "y": 524
-          }
-        },
-        {
-          "id": "kh_table_study",
-          "name": "Circular Study Table",
-          "category": "furniture",
-          "asset_id": "desk_circular_pod",
-          "world_pos": {
-            "x": -15.55,
-            "z": 11.8
-          },
-          "world_size": {
-            "w": 3.4,
-            "h": 3.4
-          },
-          "rotation": 0,
+          "id": "kh_globe_shelf",
+          "asset": "v1_knowledge_globe_shelf",
+          "name": "Corner Globe Bookshelf",
+          "x": -20.9,
+          "z": 7.8,
+          "width": 2.0,
+          "height": 3.6,
           "depth": 3,
-          "role": "workstation:research",
-          "ref_pixel_coords": {
-            "x": 138,
-            "y": 493
-          }
+          "role": "storage"
         },
         {
-          "id": "kh_chair_study_n",
-          "name": "Research Study Chair North",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": -15.55,
-            "z": 9.8
-          },
-          "world_size": {
-            "w": 0.9,
-            "h": 0.9
-          },
-          "rotation": 0,
+          "id": "kh_shelf_n1",
+          "asset": "prop_bookshelf_dark_tall",
+          "name": "North Library Bookshelf",
+          "x": -17.7,
+          "z": 6.65,
+          "width": 1.8,
+          "height": 2.3,
+          "depth": 2,
+          "role": "storage"
+        },
+        {
+          "id": "kh_archive_screen",
+          "asset": "v1_showcase_chart_wall",
+          "name": "Memory Query Console",
+          "x": -14.8,
+          "z": 6.65,
+          "width": 2.0,
+          "height": 1.4,
+          "depth": 2,
+          "role": "telemetry"
+        },
+        {
+          "id": "kh_shelf_n2",
+          "asset": "v1_vertical_arcade_wall",
+          "name": "NE Archive Media Tower",
+          "x": -12.6,
+          "z": 6.8,
+          "width": 1.25,
+          "height": 2.3,
+          "depth": 2,
+          "role": "storage"
+        },
+        {
+          "id": "kh_study_table",
+          "asset": "v1_knowledge_study_table",
+          "name": "Round Study Table",
+          "x": -18.2,
+          "z": 11.4,
+          "width": 2.2,
+          "height": 2.2,
+          "depth": 3,
+          "role": "workstation:research"
+        },
+        {
+          "id": "kh_study_carrel",
+          "asset": "v1_brain_side_console",
+          "name": "Center Reading Carrel",
+          "x": -14.3,
+          "z": 11.4,
+          "width": 1.45,
+          "height": 1.9,
+          "depth": 3,
+          "role": "storage"
+        },
+        {
+          "id": "kh_bar_counter",
+          "asset": "v1_knowledge_bar_counter",
+          "name": "Long East Study Counter",
+          "x": -10.15,
+          "z": 12.6,
+          "width": 1.4,
+          "height": 6.2,
+          "depth": 3,
+          "role": "storage"
+        },
+        {
+          "id": "kh_stool_1",
+          "asset": "v1_bar_stool",
+          "name": "Counter Stool 1",
+          "x": -11.3,
+          "z": 10.2,
+          "width": 0.75,
+          "height": 0.75,
           "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 138,
-            "y": 465
-          }
+          "role": "seating"
         },
         {
-          "id": "kh_chair_study_s",
-          "name": "Research Study Chair South",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": -15.55,
-            "z": 13.8
-          },
-          "world_size": {
-            "w": 0.9,
-            "h": 0.9
-          },
-          "rotation": 0,
+          "id": "kh_stool_2",
+          "asset": "v1_bar_stool",
+          "name": "Counter Stool 2",
+          "x": -11.3,
+          "z": 12.0,
+          "width": 0.75,
+          "height": 0.75,
           "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 138,
-            "y": 521
-          }
+          "role": "seating"
         },
         {
-          "id": "kh_globe_pedestal",
-          "name": "Brass Terrestrial World Globe",
-          "category": "decor",
-          "asset_id": "library_globe_pedestal",
-          "world_pos": {
-            "x": -20.5,
-            "z": 11.0
-          },
-          "world_size": {
-            "w": 1.0,
-            "h": 1.5
-          },
-          "rotation": 0,
+          "id": "kh_stool_3",
+          "asset": "v1_bar_stool",
+          "name": "Counter Stool 3",
+          "x": -11.3,
+          "z": 13.8,
+          "width": 0.75,
+          "height": 0.75,
+          "depth": 4,
+          "role": "seating"
+        },
+        {
+          "id": "kh_stool_4",
+          "asset": "v1_bar_stool",
+          "name": "Counter Stool 4",
+          "x": -11.3,
+          "z": 15.6,
+          "width": 0.75,
+          "height": 0.75,
+          "depth": 4,
+          "role": "seating"
+        },
+        {
+          "id": "kh_armchair_mauve",
+          "asset": "v1_sofa_mauve",
+          "name": "Mauve Reading Chair",
+          "x": -16.6,
+          "z": 14.3,
+          "width": 1.6,
+          "height": 1.3,
           "depth": 3,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 69,
-            "y": 482
-          }
+          "role": "rest"
         },
         {
-          "id": "kh_couch_reading",
-          "name": "Velvet Reading Lounge Sofa",
-          "category": "seating",
-          "asset_id": "sofa_couch_blue",
-          "world_pos": {
-            "x": -13.5,
-            "z": 17.2
-          },
-          "world_size": {
-            "w": 3.0,
-            "h": 1.6
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "rest",
-          "ref_pixel_coords": {
-            "x": 167,
-            "y": 568
-          }
-        },
-        {
-          "id": "kh_lamp_table",
-          "name": "Reading Side Table with Lamp",
-          "category": "lighting",
-          "asset_id": "prop_desk_lamp_green",
-          "world_pos": {
-            "x": -11.0,
-            "z": 17.2
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.2
-          },
-          "rotation": 0,
+          "id": "kh_companion_npc",
+          "asset": "v1_worker_npc_b",
+          "name": "Research Reader",
+          "x": -15.3,
+          "z": 13.5,
+          "width": 0.95,
+          "height": 1.25,
           "depth": 3,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 202,
-            "y": 568
-          }
+          "role": "npc"
         },
         {
-          "id": "kh_plant_corner",
-          "name": "Library Monstera Planter",
-          "category": "plants",
-          "asset_id": "prop_plant_monstera_large",
-          "world_pos": {
-            "x": -19.5,
-            "z": 16.8
-          },
-          "world_size": {
-            "w": 1.4,
-            "h": 1.8
-          },
-          "rotation": 0,
+          "id": "kh_south_term",
+          "asset": "v1_hw_team_desk",
+          "name": "South Catalog Terminal",
+          "x": -15.5,
+          "z": 16.25,
+          "width": 2.2,
+          "height": 1.15,
           "depth": 3,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 83,
-            "y": 563
-          }
+          "role": "telemetry"
+        },
+        {
+          "id": "kh_chamfer_hedge",
+          "asset": "v1_knowledge_hedge",
+          "name": "SW Chamfer Window Plants",
+          "x": -20.5,
+          "z": 14.3,
+          "width": 2.8,
+          "height": 2.2,
+          "depth": 3,
+          "role": "decor"
+        },
+        {
+          "id": "kh_plant_nw",
+          "asset": "v1_potted_ficus",
+          "name": "Ficus West Mid",
+          "x": -21.2,
+          "z": 10.6,
+          "width": 1.15,
+          "height": 1.5,
+          "depth": 3,
+          "role": "decor"
+        },
+        {
+          "id": "kh_plant_ne",
+          "asset": "v1_potted_ficus",
+          "name": "Ficus East",
+          "x": -10.8,
+          "z": 7.6,
+          "width": 1.2,
+          "height": 1.55,
+          "depth": 3,
+          "role": "decor"
         }
       ]
     },
-    "meeting_room": {
-      "title": "Meeting Room (Team Meetings & Strategy)",
+    {
+      "id": "meeting_room",
+      "name": "Meeting Room",
       "bounds": {
-        "x1": -6.4,
-        "z1": 3.0,
-        "x2": 6.4,
-        "z2": 12.1
+        "minX": -5.35,
+        "maxX": 5.35,
+        "minZ": 2.45,
+        "maxZ": 11.65
       },
-      "floor": "#C08860",
-      "object_count": 12,
+      "objectCount": 17,
       "objects": [
-        {
-          "id": "mr_conf_table",
-          "name": "Long Boardroom Walnut Table",
-          "category": "furniture",
-          "asset_id": "limezu_conference_table_long",
-          "world_pos": {
-            "x": 0.0,
-            "z": 7.6
-          },
-          "world_size": {
-            "w": 5.4,
-            "h": 2.2
-          },
-          "rotation": 0,
-          "depth": 3,
-          "role": "meeting",
-          "ref_pixel_coords": {
-            "x": 356,
-            "y": 434
-          }
-        },
         {
           "id": "mr_strategy_screen",
-          "name": "Strategy Wall Telemetry Display",
-          "category": "technology",
-          "asset_id": "strategy_wall_screen",
-          "world_pos": {
-            "x": 0.0,
-            "z": 4.2
-          },
-          "world_size": {
-            "w": 3.2,
-            "h": 1.6
-          },
-          "rotation": 0,
+          "asset": "v1_meeting_screen",
+          "name": "Strategy Chart Wall Display",
+          "x": -0.05,
+          "z": 5.05,
+          "width": 2.9,
+          "height": 1.35,
           "depth": 2,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 356,
-            "y": 386
-          }
+          "role": "telemetry"
+        },
+        {
+          "id": "mr_conf_table",
+          "asset": "v1_meeting_table",
+          "name": "Honey Oak Boardroom Table",
+          "x": -0.05,
+          "z": 7.45,
+          "width": 4.3,
+          "height": 2.1,
+          "depth": 3,
+          "role": "meeting"
+        },
+        {
+          "id": "mr_npc_lead",
+          "asset": "v1_worker_npc_a",
+          "name": "Strategy Attendee",
+          "x": -1.35,
+          "z": 7.05,
+          "width": 0.95,
+          "height": 1.25,
+          "depth": 3,
+          "role": "npc"
         },
         {
           "id": "mr_chair_n1",
-          "name": "Boardroom Chair North 1",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_south",
-          "world_pos": {
-            "x": -1.6,
-            "z": 6.2
-          },
-          "world_size": {
-            "w": 0.8,
-            "h": 0.8
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 333,
-            "y": 414
-          }
+          "asset": "chair_office_down",
+          "name": "Boardroom Chair N1",
+          "x": -1.35,
+          "z": 6.2,
+          "width": 0.85,
+          "height": 0.9,
+          "depth": 2,
+          "role": "seating"
         },
         {
           "id": "mr_chair_n2",
-          "name": "Boardroom Chair North 2",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_south",
-          "world_pos": {
-            "x": 0.0,
-            "z": 6.2
-          },
-          "world_size": {
-            "w": 0.8,
-            "h": 0.8
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 356,
-            "y": 414
-          }
-        },
-        {
-          "id": "mr_chair_n3",
-          "name": "Boardroom Chair North 3",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_south",
-          "world_pos": {
-            "x": 1.6,
-            "z": 6.2
-          },
-          "world_size": {
-            "w": 0.8,
-            "h": 0.8
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 378,
-            "y": 414
-          }
+          "asset": "chair_office_down",
+          "name": "Boardroom Chair N2",
+          "x": 1.25,
+          "z": 6.2,
+          "width": 0.85,
+          "height": 0.9,
+          "depth": 2,
+          "role": "seating"
         },
         {
           "id": "mr_chair_s1",
-          "name": "Boardroom Chair South 1",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": -1.6,
-            "z": 9.0
-          },
-          "world_size": {
-            "w": 0.8,
-            "h": 0.8
-          },
-          "rotation": 0,
+          "asset": "v1_dark_stool",
+          "name": "Boardroom Seat S1",
+          "x": -1.45,
+          "z": 8.7,
+          "width": 0.75,
+          "height": 0.75,
           "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 333,
-            "y": 454
-          }
+          "role": "seating"
         },
         {
           "id": "mr_chair_s2",
-          "name": "Boardroom Chair South 2",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": 0.0,
-            "z": 9.0
-          },
-          "world_size": {
-            "w": 0.8,
-            "h": 0.8
-          },
-          "rotation": 0,
+          "asset": "v1_dark_stool",
+          "name": "Boardroom Seat S2",
+          "x": -0.05,
+          "z": 8.7,
+          "width": 0.75,
+          "height": 0.75,
           "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 356,
-            "y": 454
-          }
+          "role": "seating"
         },
         {
           "id": "mr_chair_s3",
-          "name": "Boardroom Chair South 3",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": 1.6,
-            "z": 9.0
-          },
-          "world_size": {
-            "w": 0.8,
-            "h": 0.8
-          },
-          "rotation": 0,
+          "asset": "v1_dark_stool",
+          "name": "Boardroom Seat S3",
+          "x": 1.35,
+          "z": 8.7,
+          "width": 0.75,
+          "height": 0.75,
           "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 378,
-            "y": 454
-          }
+          "role": "seating"
         },
         {
           "id": "mr_chair_w",
-          "name": "Boardroom Chair West End",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_east",
-          "world_pos": {
-            "x": -2.9,
-            "z": 7.6
-          },
-          "world_size": {
-            "w": 0.8,
-            "h": 0.8
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 315,
-            "y": 434
-          }
+          "asset": "chair_office_right",
+          "name": "Boardroom Seat West",
+          "x": -2.55,
+          "z": 7.45,
+          "width": 0.85,
+          "height": 0.9,
+          "depth": 3,
+          "role": "seating"
         },
         {
           "id": "mr_chair_e",
-          "name": "Boardroom Chair East End",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_west",
-          "world_pos": {
-            "x": 2.9,
-            "z": 7.6
-          },
-          "world_size": {
-            "w": 0.8,
-            "h": 0.8
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 396,
-            "y": 434
-          }
+          "asset": "chair_office_left",
+          "name": "Boardroom Seat East",
+          "x": 2.45,
+          "z": 7.45,
+          "width": 0.85,
+          "height": 0.9,
+          "depth": 3,
+          "role": "seating"
         },
         {
-          "id": "mr_ficus_w",
-          "name": "Ficus Planter West",
-          "category": "plants",
-          "asset_id": "plant_ficus_pot",
-          "world_pos": {
-            "x": -4.8,
-            "z": 7.6
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.6
-          },
-          "rotation": 0,
-          "depth": 3,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 288,
-            "y": 434
-          }
+          "id": "mr_panel_w",
+          "asset": "v1_meeting_side_panel",
+          "name": "Side Telemetry Panel W",
+          "x": -4.4,
+          "z": 7.25,
+          "width": 1.0,
+          "height": 1.65,
+          "depth": 2,
+          "role": "telemetry"
         },
         {
-          "id": "mr_ficus_e",
-          "name": "Ficus Planter East",
-          "category": "plants",
-          "asset_id": "plant_ficus_pot",
-          "world_pos": {
-            "x": 4.8,
-            "z": 7.6
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.6
-          },
-          "rotation": 0,
+          "id": "mr_panel_e",
+          "asset": "v1_meeting_side_panel",
+          "name": "Side Telemetry Panel E",
+          "x": 4.3,
+          "z": 7.25,
+          "width": 1.0,
+          "height": 1.65,
+          "depth": 2,
+          "role": "telemetry"
+        },
+        {
+          "id": "mr_ficus_nw",
+          "asset": "v1_potted_ficus",
+          "name": "Corner Ficus NW",
+          "x": -4.35,
+          "z": 3.55,
+          "width": 1.15,
+          "height": 1.5,
           "depth": 3,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 423,
-            "y": 434
-          }
+          "role": "decor"
+        },
+        {
+          "id": "mr_ficus_ne",
+          "asset": "v1_potted_ficus",
+          "name": "Corner Ficus NE",
+          "x": 4.25,
+          "z": 3.55,
+          "width": 1.15,
+          "height": 1.5,
+          "depth": 3,
+          "role": "decor"
+        },
+        {
+          "id": "mr_ficus_mw",
+          "asset": "v1_potted_ficus",
+          "name": "Mid Wall Ficus W",
+          "x": -4.35,
+          "z": 5.55,
+          "width": 1.1,
+          "height": 1.45,
+          "depth": 3,
+          "role": "decor"
+        },
+        {
+          "id": "mr_ficus_sw",
+          "asset": "v1_potted_ficus",
+          "name": "Corner Ficus SW",
+          "x": -4.35,
+          "z": 10.55,
+          "width": 1.15,
+          "height": 1.5,
+          "depth": 3,
+          "role": "decor"
+        },
+        {
+          "id": "mr_ficus_se",
+          "asset": "v1_potted_ficus",
+          "name": "Corner Ficus SE",
+          "x": 4.25,
+          "z": 10.55,
+          "width": 1.15,
+          "height": 1.5,
+          "depth": 3,
+          "role": "decor"
         }
       ]
     },
-    "ai_club": {
-      "title": "AI Club Lounge (Break, Chat & Social)",
+    {
+      "id": "ai_club",
+      "name": "AI Club Lounge",
       "bounds": {
-        "x1": 8.4,
-        "z1": 4.6,
-        "x2": 22.7,
-        "z2": 19.4
+        "minX": 8.2,
+        "maxX": 24.55,
+        "minZ": 3.62,
+        "maxZ": 17.2
       },
-      "floor": "#684848",
-      "object_count": 11,
+      "objectCount": 19,
       "objects": [
         {
-          "id": "ac_espresso_bar",
-          "name": "Full Espresso Coffee Bar Counter",
-          "category": "amenity",
-          "asset_id": "limezu_espresso_coffee_bar",
-          "world_pos": {
-            "x": 12.0,
-            "z": 7.0
-          },
-          "world_size": {
-            "w": 3.4,
-            "h": 2.2
-          },
-          "rotation": 0,
+          "id": "ac_neon_sign",
+          "asset": "ai_club_neon",
+          "name": "AI CLUB Purple Neon Sign",
+          "x": 20.6,
+          "z": 6.8,
+          "width": 3.4,
+          "height": 3.4,
+          "depth": 2,
+          "role": "branding",
+          "isNeon": true
+        },
+        {
+          "id": "ac_water_cooler",
+          "asset": "prop_water_cooler_dispenser",
+          "name": "Club Water Cooler",
+          "x": 9.1,
+          "z": 6.75,
+          "width": 0.9,
+          "height": 1.65,
           "depth": 3,
-          "role": "amenity",
-          "ref_pixel_coords": {
-            "x": 524,
-            "y": 426
-          }
+          "role": "amenity"
         },
         {
-          "id": "ac_espresso_machine",
-          "name": "Espresso Drip Machine",
-          "category": "amenity",
-          "asset_id": "prop_coffee_maker_station",
-          "world_pos": {
-            "x": 11.2,
-            "z": 6.2
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.2
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "amenity",
-          "ref_pixel_coords": {
-            "x": 512,
-            "y": 414
-          }
+          "id": "ac_fridge_nw",
+          "asset": "prop_vending_snack",
+          "name": "Beverage Vending Locker",
+          "x": 11.4,
+          "z": 6.75,
+          "width": 1.8,
+          "height": 1.8,
+          "depth": 2,
+          "role": "amenity"
         },
         {
-          "id": "ac_bar_stool_1",
-          "name": "Coffee Bar Stool 1",
-          "category": "seating",
-          "asset_id": "prop_chair_guest_wood",
-          "world_pos": {
-            "x": 11.0,
-            "z": 8.5
-          },
-          "world_size": {
-            "w": 0.8,
-            "h": 0.8
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 510,
-            "y": 447
-          }
+          "id": "ac_vending_n",
+          "asset": "v1_vending_rack",
+          "name": "Snack Dispenser Rack",
+          "x": 14.1,
+          "z": 6.7,
+          "width": 2.3,
+          "height": 1.7,
+          "depth": 2,
+          "role": "amenity"
         },
         {
-          "id": "ac_bar_stool_2",
-          "name": "Coffee Bar Stool 2",
-          "category": "seating",
-          "asset_id": "prop_chair_guest_wood",
-          "world_pos": {
-            "x": 13.0,
-            "z": 8.5
-          },
-          "world_size": {
-            "w": 0.8,
-            "h": 0.8
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 538,
-            "y": 447
-          }
+          "id": "ac_bookshelf_n",
+          "asset": "prop_bookshelf_dark_tall",
+          "name": "Club Boardgame Shelf",
+          "x": 16.6,
+          "z": 6.65,
+          "width": 1.75,
+          "height": 2.1,
+          "depth": 2,
+          "role": "storage"
+        },
+        {
+          "id": "ac_game_table",
+          "asset": "v1_ai_club_game_table",
+          "name": "Violet Holo Game Pod",
+          "x": 13.7,
+          "z": 10.4,
+          "width": 2.8,
+          "height": 2.35,
+          "depth": 3,
+          "role": "recreation"
+        },
+        {
+          "id": "ac_dj_counter",
+          "asset": "v1_ai_club_dj_counter",
+          "name": "Blue Lounge DJ Counter",
+          "x": 19.7,
+          "z": 9.9,
+          "width": 2.95,
+          "height": 2.05,
+          "depth": 3,
+          "role": "recreation"
+        },
+        {
+          "id": "ac_arcade_col",
+          "asset": "v1_vertical_arcade_wall",
+          "name": "East Wall Illuminated Arcade",
+          "x": 23.0,
+          "z": 11.5,
+          "width": 1.15,
+          "height": 4.4,
+          "depth": 2,
+          "role": "recreation"
+        },
+        {
+          "id": "ac_west_arcade",
+          "asset": "v1_vertical_arcade_wall",
+          "name": "West Club Display Shelf",
+          "x": 9.3,
+          "z": 12.1,
+          "width": 1.1,
+          "height": 4.1,
+          "depth": 2,
+          "role": "storage"
         },
         {
           "id": "ac_pool_table",
-          "name": "Regulation Billiards Pool Table",
-          "category": "recreation",
-          "asset_id": "pool_table_billiards",
-          "world_pos": {
-            "x": 15.55,
-            "z": 12.0
-          },
-          "world_size": {
-            "w": 4.4,
-            "h": 2.2
-          },
-          "rotation": 0,
+          "asset": "v1_pool_table",
+          "name": "Championship Billiards Table",
+          "x": 15.1,
+          "z": 14.8,
+          "width": 3.8,
+          "height": 1.9,
           "depth": 3,
-          "role": "recreation",
-          "ref_pixel_coords": {
-            "x": 573,
-            "y": 496
-          }
+          "role": "recreation"
         },
         {
-          "id": "ac_arcade_machine",
-          "name": "Vintage Arcade Machine",
-          "category": "recreation",
-          "asset_id": "arcade_cabinet",
-          "world_pos": {
-            "x": 21.2,
-            "z": 11.8
-          },
-          "world_size": {
-            "w": 1.4,
-            "h": 1.8
-          },
-          "rotation": 0,
+          "id": "ac_npc_bot",
+          "asset": "v1_ai_bot_npc",
+          "name": "AI Club Bot Host",
+          "x": 16.6,
+          "z": 9.6,
+          "width": 1.0,
+          "height": 1.3,
           "depth": 3,
-          "role": "recreation",
-          "ref_pixel_coords": {
-            "x": 652,
-            "y": 493
-          }
+          "role": "npc"
         },
         {
-          "id": "ac_neon_sign",
-          "name": "Glowing Purple AI Club Neon Sign",
-          "category": "lighting",
-          "asset_id": "ai_club_neon",
-          "world_pos": {
-            "x": 19.5,
-            "z": 7.0
-          },
-          "world_size": {
-            "w": 2.4,
-            "h": 2.4
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "branding",
-          "ref_pixel_coords": {
-            "x": 629,
-            "y": 426
-          }
-        },
-        {
-          "id": "ac_sofa_lounge",
-          "name": "Plush Velvet Lounge Sofa",
-          "category": "seating",
-          "asset_id": "sofa_couch_blue",
-          "world_pos": {
-            "x": 15.55,
-            "z": 16.8
-          },
-          "world_size": {
-            "w": 3.2,
-            "h": 1.6
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "rest",
-          "ref_pixel_coords": {
-            "x": 573,
-            "y": 563
-          }
-        },
-        {
-          "id": "ac_table_coffee",
-          "name": "Lounge Round Table",
-          "category": "furniture",
-          "asset_id": "prop_table_cafe_round",
-          "world_pos": {
-            "x": 15.55,
-            "z": 15.2
-          },
-          "world_size": {
-            "w": 2.0,
-            "h": 1.2
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "rest",
-          "ref_pixel_coords": {
-            "x": 573,
-            "y": 540
-          }
-        },
-        {
-          "id": "ac_bookshelf_games",
-          "name": "Lounge Game & Book Rack",
-          "category": "storage",
-          "asset_id": "prop_bookshelf_dark_tall",
-          "world_pos": {
-            "x": 10.0,
-            "z": 13.5
-          },
-          "world_size": {
-            "w": 1.8,
-            "h": 2.6
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "storage",
-          "ref_pixel_coords": {
-            "x": 496,
-            "y": 517
-          }
-        },
-        {
-          "id": "ac_monstera_pot",
-          "name": "Lounge Monstera Planter",
-          "category": "plants",
-          "asset_id": "prop_plant_monstera_large",
-          "world_pos": {
-            "x": 18.0,
-            "z": 17.5
-          },
-          "world_size": {
-            "w": 1.4,
-            "h": 1.8
-          },
-          "rotation": 0,
+          "id": "ac_npc_w",
+          "asset": "v1_worker_npc_b",
+          "name": "Club Guest West",
+          "x": 12.2,
+          "z": 13.3,
+          "width": 0.95,
+          "height": 1.25,
           "depth": 3,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 608,
-            "y": 573
-          }
+          "role": "npc"
+        },
+        {
+          "id": "ac_npc_player",
+          "asset": "v1_worker_npc_a",
+          "name": "Billiards Player",
+          "x": 15.1,
+          "z": 13.9,
+          "width": 0.95,
+          "height": 1.25,
+          "depth": 3,
+          "role": "npc"
+        },
+        {
+          "id": "ac_bench_c",
+          "asset": "v1_knowledge_bar_counter",
+          "name": "Lounge Divider Booth 1",
+          "x": 17.8,
+          "z": 12.6,
+          "width": 0.95,
+          "height": 2.2,
+          "depth": 3,
+          "role": "seating"
+        },
+        {
+          "id": "ac_bench_e",
+          "asset": "v1_knowledge_bar_counter",
+          "name": "Lounge Divider Booth 2",
+          "x": 19.7,
+          "z": 13.5,
+          "width": 0.95,
+          "height": 2.0,
+          "depth": 3,
+          "role": "seating"
+        },
+        {
+          "id": "ac_plant_nw",
+          "asset": "v1_potted_ficus",
+          "name": "Club Ficus NW",
+          "x": 9.1,
+          "z": 4.5,
+          "width": 1.15,
+          "height": 1.5,
+          "depth": 3,
+          "role": "decor"
+        },
+        {
+          "id": "ac_plant_mid1",
+          "asset": "v1_potted_bush",
+          "name": "Club Plant Center",
+          "x": 18.0,
+          "z": 8.4,
+          "width": 1.15,
+          "height": 1.35,
+          "depth": 3,
+          "role": "decor"
+        },
+        {
+          "id": "ac_plant_mid2",
+          "asset": "v1_potted_ficus",
+          "name": "Club Ficus NE",
+          "x": 22.8,
+          "z": 4.7,
+          "width": 1.15,
+          "height": 1.5,
+          "depth": 3,
+          "role": "decor"
+        },
+        {
+          "id": "ac_plant_se",
+          "asset": "v1_potted_bush",
+          "name": "Club Plant SE",
+          "x": 19.3,
+          "z": 15.6,
+          "width": 1.1,
+          "height": 1.35,
+          "depth": 3,
+          "role": "decor"
         }
       ]
     },
-    "reception": {
-      "title": "Reception (Welcome to AtelierOS)",
+    {
+      "id": "reception",
+      "name": "Reception",
       "bounds": {
-        "x1": -6.4,
-        "z1": 12.3,
-        "x2": 6.4,
-        "z2": 19.4
+        "minX": -6.5,
+        "maxX": 6.45,
+        "minZ": 11.6,
+        "maxZ": 20.55
       },
-      "floor": "#DECBB1",
-      "object_count": 9,
+      "objectCount": 8,
       "objects": [
         {
-          "id": "rec_desk_arc",
-          "name": "Semicircular Greeting Counter",
-          "category": "furniture",
-          "asset_id": "reception_counter",
-          "world_pos": {
-            "x": 0.0,
-            "z": 16.2
-          },
-          "world_size": {
-            "w": 4.8,
-            "h": 2.4
-          },
-          "rotation": 0,
-          "depth": 3,
-          "role": "workstation:receptionist",
-          "ref_pixel_coords": {
-            "x": 356,
-            "y": 554
-          }
+          "id": "rec_back_wall",
+          "asset": "v1_reception_back_wall",
+          "name": "Reception Gallery & Boxwoods",
+          "x": -0.05,
+          "z": 13.9,
+          "width": 3.6,
+          "height": 1.1,
+          "depth": 2,
+          "role": "wall_art"
         },
         {
-          "id": "rec_terminal",
-          "name": "Concierge Computer Terminal",
-          "category": "technology",
-          "asset_id": "prop_pc_monitor_lit",
-          "world_pos": {
-            "x": 0.0,
-            "z": 15.4
-          },
-          "world_size": {
-            "w": 1.4,
-            "h": 1.0
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "telemetry",
-          "ref_pixel_coords": {
-            "x": 356,
-            "y": 543
-          }
+          "id": "rec_desk_arc",
+          "asset": "v1_reception_crescent",
+          "name": "Crescent Greeting Counter",
+          "x": -0.05,
+          "z": 15.95,
+          "width": 5.5,
+          "height": 2.7,
+          "depth": 3,
+          "role": "workstation:receptionist"
         },
         {
           "id": "rec_chair",
+          "asset": "chair_office_down",
           "name": "Concierge Swivel Chair",
-          "category": "seating",
-          "asset_id": "prop_chair_swivel_north",
-          "world_pos": {
-            "x": 0.0,
-            "z": 17.2
-          },
-          "world_size": {
-            "w": 0.9,
-            "h": 0.9
-          },
-          "rotation": 0,
-          "depth": 4,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 356,
-            "y": 568
-          }
+          "x": -0.05,
+          "z": 15.1,
+          "width": 0.85,
+          "height": 0.9,
+          "depth": 2,
+          "role": "seating"
         },
         {
           "id": "rec_floor_medallion",
-          "name": "Bronze Inlaid Star Medallion",
-          "category": "decor",
-          "asset_id": "reception_floor_medallion",
-          "world_pos": {
-            "x": 0.0,
-            "z": 16.5
-          },
-          "world_size": {
-            "w": 3.2,
-            "h": 3.2
-          },
-          "rotation": 0,
+          "asset": "reception_floor_medallion",
+          "name": "Atelier Shield Emblem (Floor)",
+          "x": -0.05,
+          "z": 17.85,
+          "width": 2.4,
+          "height": 2.0,
           "depth": 1,
-          "role": "floor_art",
-          "ref_pixel_coords": {
-            "x": 356,
-            "y": 559
-          }
+          "role": "floor_art"
         },
         {
           "id": "rec_urn_planter_w",
-          "name": "Entrance Stone Urn West",
-          "category": "plants",
-          "asset_id": "plant_ficus_pot",
-          "world_pos": {
-            "x": -4.8,
-            "z": 18.2
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.6
-          },
-          "rotation": 0,
+          "asset": "v1_potted_ficus",
+          "name": "Entrance Ficus West",
+          "x": -4.2,
+          "z": 14.1,
+          "width": 1.2,
+          "height": 1.65,
           "depth": 3,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 288,
-            "y": 582
-          }
+          "role": "decor"
         },
         {
           "id": "rec_urn_planter_e",
-          "name": "Entrance Stone Urn East",
-          "category": "plants",
-          "asset_id": "plant_ficus_pot",
-          "world_pos": {
-            "x": 4.8,
-            "z": 18.2
-          },
-          "world_size": {
-            "w": 1.2,
-            "h": 1.6
-          },
-          "rotation": 0,
+          "asset": "v1_potted_ficus",
+          "name": "Entrance Ficus East",
+          "x": 4.1,
+          "z": 14.1,
+          "width": 1.2,
+          "height": 1.65,
           "depth": 3,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 423,
-            "y": 582
-          }
+          "role": "decor"
         },
         {
-          "id": "rec_bench_w",
-          "name": "Visitor Waiting Bench West",
-          "category": "seating",
-          "asset_id": "prop_cabinet_credenza",
-          "world_pos": {
-            "x": -4.8,
-            "z": 14.0
-          },
-          "world_size": {
-            "w": 2.0,
-            "h": 1.2
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 288,
-            "y": 524
-          }
-        },
-        {
-          "id": "rec_bench_e",
-          "name": "Visitor Waiting Bench East",
-          "category": "seating",
-          "asset_id": "prop_cabinet_credenza",
-          "world_pos": {
-            "x": 4.8,
-            "z": 14.0
-          },
-          "world_size": {
-            "w": 2.0,
-            "h": 1.2
-          },
-          "rotation": 0,
-          "depth": 2,
-          "role": "seating",
-          "ref_pixel_coords": {
-            "x": 423,
-            "y": 524
-          }
-        },
-        {
-          "id": "rec_directory_pedestal",
-          "name": "Guest Directory Stand",
-          "category": "decor",
-          "asset_id": "prop_plant_desk_succulent",
-          "world_pos": {
-            "x": -2.5,
-            "z": 14.2
-          },
-          "world_size": {
-            "w": 0.8,
-            "h": 0.8
-          },
-          "rotation": 0,
+          "id": "rec_shrub_sw",
+          "asset": "v1_potted_bush",
+          "name": "Step Planter West",
+          "x": -4.2,
+          "z": 17.8,
+          "width": 1.1,
+          "height": 1.4,
           "depth": 3,
-          "role": "decor",
-          "ref_pixel_coords": {
-            "x": 321,
-            "y": 526
-          }
+          "role": "decor"
+        },
+        {
+          "id": "rec_shrub_se",
+          "asset": "v1_potted_bush",
+          "name": "Step Planter East",
+          "x": 4.1,
+          "z": 17.8,
+          "width": 1.1,
+          "height": 1.4,
+          "depth": 3,
+          "role": "decor"
         }
       ]
     }
-  }
+  ]
 }
