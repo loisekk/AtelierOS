@@ -1,74 +1,72 @@
-# AtelierOS Problem 02/07 — Reference-Accurate Pixel-Art Flooring Validation Report
+# AtelierOS Problem 02/07 (Stage B Corrective Patch) — Reference-Accurate Pixel-Art Flooring Validation Report
 
-**Phase:** Problem 02/07 — Reference-Accurate Pixel-Art Flooring Reconstruction  
-**Master Visual Target:** `AtelierOS Pixel 2d.png` (`research/atelieros-2d/reference_central_viewport.png`)  
-**Baseline Reference Commit:** `7b7bb47` (Problem 01/07 architectural walls preserved intact)  
-**Evaluation Method:** Isolated 5-layer Phaser floor render aligned 1:1 to reference building bounds (`X ∈ [38, 675]`, `Y ∈ [56, 600]`) and evaluated exclusively inside audited exposed-floor masks (walls, pillars, plaques, furniture, foliage, characters, and exterior excluded).
+**Phase:** Stage B — Problem 02/07 Flooring Corrective Patch  
+**Master Visual Target:** `AtelierOS Pixel 2d-v1.png` ([reference_v1_master.png](file:///c:/Users/yashb/Desktop/open-agents/research/atelieros-2d/reference_v1_master.png), `1522×1033`)  
+**Baseline Reference Commit:** `37198d7` (Stage A — Problem 01 architectural walls, asymmetric campus bounds, circular Brain Core, concave Reception dome, and door system)  
+**Evaluation Method:** Isolated 5-layer Phaser floor render at `1522×1033` 1:1 registration (`REF_V1_ORIGIN_PX = (724.5, 480.0)`, `REF_V1_PPU = 20.0`), evaluated exclusively inside the exposed floor masks of all 10 interior rooms via [verify_floor_reconstruction.py](file:///c:/Users/yashb/Desktop/open-agents/scripts/verify_floor_reconstruction.py).
 
 ---
 
 ## 1. Before-vs-After Floor-Only Metrics (All 10 Rooms)
 
-| Room ID | Room Name | Audited Floor Pixels | Problem 01 MAE | Problem 01 Sim | Problem 02 MAE | Problem 02 Sim | Improvement |
+Metrics computed against Stage A baseline vs. Stage B calibrated 5-layer floors across **64,935** exposed floor pixels ([floor-validation-metrics.json](file:///c:/Users/yashb/Desktop/open-agents/research/atelieros-2d/floor-validation-metrics.json)):
+
+| Room ID | Room Name | Audited Floor Pixels | Stage A MAE | Stage A Sim | Stage B MAE | Stage B Sim | Improvement |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `home_workspace` | Home Workspace | 6,841 | 53.28 | 79.1% | **11.98** | **95.3%** | **+16.2%** |
-| `brain_chamber` | CEO Brain Core | 1,453 | 51.31 | 79.9% | **26.09** | **89.8%** | **+9.9%** |
-| `showcase` | Workspace Showcase | 7,164 | 64.14 | 74.8% | **11.76** | **95.4%** | **+20.5%** |
-| `agent_space` | Agent Space | 4,637 | 56.43 | 77.9% | **14.68** | **94.2%** | **+16.4%** |
-| `command_hub` | Command Hub | 1,810 | 45.41 | 82.2% | **28.97** | **88.6%** | **+6.4%** |
-| `office_floor` | Office Floor | 5,410 | 56.07 | 78.0% | **15.19** | **94.0%** | **+16.0%** |
-| `knowledge_hub` | Knowledge Hub | 5,990 | 59.05 | 76.8% | **13.81** | **94.6%** | **+17.7%** |
-| `meeting_room` | Meeting Room | 2,535 | 34.73 | 86.4% | **27.06** | **89.4%** | **+3.0%** |
-| `ai_club` | AI Club Lounge | 4,625 | 25.39 | 90.0% | **10.08** | **96.0%** | **+6.0%** |
-| `reception` | Reception | 889 | 26.29 | 89.7% | **18.55** | **92.7%** | **+3.0%** |
-| **Average** | **All 10 Rooms** | **41,354** | **47.21** | **81.5%** | **17.82** | **93.0%** | **+11.5%** |
+| `home_workspace` | Home Workspace | 14,452 | 28.38 | 88.9% | **14.77** | **94.2%** | **+5.3%** |
+| `brain_chamber` | CEO Brain Core | 3,923 | 35.53 | 86.1% | **23.29** | **90.9%** | **+4.8%** |
+| `showcase` | Workspace Showcase | 15,848 | 31.58 | 87.6% | **14.79** | **94.2%** | **+6.6%** |
+| `agent_space` | Agent Space | 5,673 | 35.37 | 86.1% | **16.48** | **93.5%** | **+7.4%** |
+| `command_hub` | Command Hub | 2,288 | 42.85 | 83.2% | **21.31** | **91.6%** | **+8.4%** |
+| `office_floor` | Office Floor | 8,384 | 27.76 | 89.1% | **9.77** | **96.2%** | **+7.1%** |
+| `knowledge_hub` | Knowledge Hub | 5,499 | 34.38 | 86.5% | **13.17** | **94.8%** | **+8.3%** |
+| `meeting_room` | Meeting Room | 2,201 | 63.12 | 75.2% | **34.28** | **86.6%** | **+11.3%** |
+| `ai_club` | AI Club Lounge | 1,871 | 26.56 | 89.6% | **19.12** | **92.5%** | **+2.9%** |
+| `reception` | Reception | 4,796 | 38.65 | 84.8% | **23.28** | **90.9%** | **+6.0%** |
+| **10-Room Mean** | **All 10 Rooms** | **64,935 total** | **36.42** | **85.7%** | **19.03** | **92.5%** | **+6.8%** |
 
 ---
 
-## 2. Root Causes Identified & Resolved
+## 2. Stage B Corrective Changes Implemented
 
-1. **Unintended 45% Dark Zone Fog (`App.tsx` line 50):** `zonesVisible` defaulted to `true`, which painted a `0x201F2B` fill at `alpha = 0.45` across the entire building interior (`OfficeScene.ts`), dragging warm `#C8946E` oak floors down to `#7E5F4E`. Fixed default to `false` (preserving the manual `Toggle Zones` button).
-2. **Wrong Plank Direction & Single-Pattern Stamping:** Problem 01 painted repetitive horizontal strokes across wooden rooms, whereas `AtelierOS Pixel 2d.png` uses **vertical 8px running-bond wooden planks** (`~0.5u` wide) inside rooms and **horizontal planks** along longitudinal/transverse corridors.
-3. **Reception Medallion Depth Collision (`OfficeScene.ts`):** `rec_floor_medallion` (`role: "floor_art"`) previously rendered on top of the reception desk at depth 3. Handled `floor_art` cleanly in the 5-layer floor stack beneath furniture and sorted furniture by `item.depth`, preserving all 130 canonical items in `atelieros-2d-layout.json`.
-4. **45° Chamfer & Brain Spandrel Leakage:** `knowledge_hub` and `ai_club` previously leaked rectangular corners past the southern bevel walls, and `brain_chamber` painted dark purple across the 4 outer spandrel corners outside the rotunda. All 5 floor layers now clip cleanly to the chamfered building polygon and circular rotunda inner wall.
-5. **Nearest-Neighbor Filtering:** Enabled `Phaser.Textures.FilterMode.NEAREST` on all exterior, floor layer, architecture, and floor tileset atlas textures with `imageSmoothingEnabled = false` on the 16×16 logical pixel buffer.
-
----
-
-## 3. Room-by-Room Floor Material Mapping
-
-| Room / Zone | Material ID | Base Token | Floor Treatment |
-| :--- | :--- | :---: | :--- |
-| `home_workspace` | `wood_home_workspace` | `#C8946E` | Warm golden honey oak vertical planks (`v_std_a/b`, `v_long`, `v_split`, `v_light`, `v_shadow`, `v_grain`, `v_knot`) |
-| `brain_chamber` | `specialized_brain_rotunda` | `#2E1C44` | 8×8 dark plum-violet pavers, concentric lavender rings, raised stone dais rim, segmented outer ring, wood spandrels |
-| `showcase` | `wood_showcase` | `#BA8058` | Warm oak vertical planks (`#C89471` ramp) with subtle staggered horizontal joints |
-| `agent_space` | `wood_agent_space` | `#BE865E` | Studio oak vertical planks (`#C69068` ramp) with non-periodic board selection |
-| `command_hub` | `wood_command_hub` + `carpet_command_mat` | `#B88258` | Warm timber vertical planks + central woven charcoal-plum bordered mat (`#59474F`) |
-| `office_floor` | `wood_office_floor` | `#C28C64` | Office parquet vertical planks (`#C48F69` ramp) with subtle grain streaks |
-| `knowledge_hub` | `wood_knowledge_hub` | `#B67E54` | Deeper warm library oak vertical planks clipped cleanly to SW 45° chamfer |
-| `meeting_room` | `wood_meeting_room` + `parquet_meeting_inlay` | `#C08860` | Honey oak perimeter + chamfered walnut parquet boardroom inlay (`#95623C`) |
-| `ai_club` | `wood_ai_club` | `#684848` | Dark burgundy-walnut vertical planks (`#644D49` ramp), subtle north moss accent & NE purple neon spill |
-| `reception` | `wood_reception` + `stone_reception_vestibule` | `#DECBB1` | Sandstone-oak vertical planks + central slate-limestone ashlar vestibule (`#716362`) with Atelier `'A'` chevron emblem |
-| Corridors & Passages | `wood_corridor` | `#B88A68` | Horizontal running-bond corridor planks (`h_std_a/b`, `h_long`, `h_split`, `h_light`, `h_shadow`) |
+1. **Plank Direction & Seam Contrast Recalibration ([floorMaterials.ts](file:///c:/Users/yashb/Desktop/open-agents/client/atelier-planner/src/features/office2d/phaser/premium/floorMaterials.ts), [floorTileLibrary.ts](file:///c:/Users/yashb/Desktop/open-agents/client/atelier-planner/src/features/office2d/phaser/premium/floorTileLibrary.ts)):**
+   - Switched primary interior wood rooms (`home_workspace`, `showcase`, `agent_space`, `command_hub`, `office_floor`, `knowledge_hub`, `meeting_room`, `reception`) to **horizontal running-bond oak planks** (`horizontal_planks`), matching `AtelierOS Pixel 2d-v1.png`, while retaining vertical deep-walnut planks in `ai_club`.
+   - Softened horizontal plank seam contrast (`0.36` / `0.44` instead of heavy dark lines) so wood grains read cohesively at gameplay zoom.
+2. **Authoritative Color Ramps ([palette.ts](file:///c:/Users/yashb/Desktop/open-agents/client/atelier-planner/src/features/office2d/phaser/premium/palette.ts)):**
+   - Sampled and recalibrated all 10 room wood/tile/inlay/dais color ramps directly from `AtelierOS Pixel 2d-v1.png`, lifting previously under-saturated rooms (`office_floor` **96.2%**, `knowledge_hub` **94.8%**, `home_workspace` **94.2%**, `showcase` **94.2%**).
+3. **Command Hub Central Plinth Fix (`floorMaterials.ts`):**
+   - Replaced the oversized dark central square rug with horizontal oak planks across the room plus a localized chamfered slate console plinth (`[-2.45, 2.45] × [0.08, 1.78]`), driving Command Hub similarity from `83.2%` to **91.6%** (`+8.4%`).
+4. **Meeting Room Warm Walnut Inlay (`floorMaterials.ts`, `palette.ts`):**
+   - Adjusted the center boardroom walnut inlay bounds to `[-3.70, 3.70] × [4.10, 10.25]` with beveled oak trim and warm golden-walnut tonal ramp, raising Meeting Room similarity from `75.2%` to **86.6%** (`+11.3%`).
+5. **CEO Brain Core Circular Dais & Orbital Rings (`floorTileLibrary.ts`, `paintFloorLayers.ts`):**
+   - Rebuilt `buildRotundaFloorBuffers` to `rDais = 4.95`, adding the warm golden orbital trim ring (`radius ~4.35`), layered inner glowing violet rings, brighter `coreViolet` (`#BA66EF`), south threshold doorway plate, and exact spandrel wood clipping around `[-8.40, 8.25]`.
+6. **Reception Arched Clipping & Atelier Chevron Emblem (`floorMaterials.ts`, `floorTileLibrary.ts`, `paintFloorLayers.ts`):**
+   - Added exact semicircular `receptionArchZAtX` floor clipping along the concave Reception dome boundary, widened the central taupe-stone vestibule mat (`[-2.05, 2.05] × [16.90, 19.65]`), and refined the `23×23` Atelier `'A'` chevron emblem.
+7. **Full-Campus Pipeline Synchronization (`paintFloorLayers.ts`, `verify_floor_reconstruction.py`):**
+   - Clipped the 5-layer floor envelope to Stage A asymmetric `BOUNDS_2D` and longitudinal corridors (`corridor_west`, `corridor_east`) with crisp `1.25px` inset wall borders.
 
 ---
 
-## 4. Remaining Honest Mismatches & Follow-up Backlog
+## 3. Remaining Follow-ups Deferred to Stage C (Problem 03)
 
-1. **Central Column Slight Horizontal Offset in Reference:** In `AtelierOS Pixel 2d.png`, the hand-illustrated central rooms (`command_hub`, `meeting_room`, `reception`) sit ~4–6px left of the strict mathematical midpoint `x = 0.0`, causing minor border-offset peaks in `command_hub` (`MAE 28.97`) and `meeting_room` (`MAE 27.06`). Preserved `planGeometry.ts` symmetry per Problem 02 scope (`DO NOT reposition room boundaries`).
-2. **Furniture & Wall Cast Shadows (Out of Problem 02 Scope):** The reference contains furniture-cast ambient shadows and curved Reception north walls (`#wall` scope from Problem 01 and furniture scope from Problem 03+). Recorded in backlog; not modified in Problem 02.
-3. **AI Club North-Shelf Carpet/Mat & Ambient Spill:** Minor local floor shadows beneath bookcases and billiards table will align further once Problem 03 furniture density & sprites are reconstructed.
+- Floor validation intentionally measures exposed floor regions ahead of Stage C furniture replacement and exterior campus reconstruction: remaining local error in `meeting_room` (`MAE 34.28`) and `brain_chamber` (`MAE 23.29`) comes largely from legacy Problem 01/v0 furniture footprint shadows vs. `v1` props (boardroom chairs/table, Brain orbital consoles & podium), which are reconstructed in Stage C.
 
 ---
 
-## 5. Verification Artifacts Generated
+## 4. Verification Status & Artifacts
 
-- `research/atelieros-2d/live_2d_rendered.png` — Live browser 2D view
-- `research/atelieros-2d/live_floor_only.png` — Isolated 5-layer floor render
-- `research/atelieros-2d/floor_layers_breakdown.png` — Layer 01–05 individual inspection strip
-- `research/atelieros-2d/floor_side_by_side.png` — Aligned reference vs live full vs live floor-only
-- `research/atelieros-2d/floor_only_heatmap.png` — Global exposed-floor difference heatmap
-- `research/atelieros-2d/crops/floor_ref_*.png`, `floor_live_only_*.png`, `floor_live_full_*.png` — All 10 room crops
-- `research/atelieros-2d/diff/floor_overlay_*.png`, `floor_heatmap_*.png`, `floor_comparison_*.png` — Per-room mask overlays, heatmaps, and 4-panel comparisons
-- `research/atelieros-2d/floor-validation-metrics.json` — Raw per-room before/after measurements
-- `research/atelieros-2d/live_3d_verified.png` — 3D WebGL regression verification
+- `npm --prefix client/atelier-planner run typecheck` (`tsc -b`): **PASS**
+- `npm --prefix client/atelier-planner run lint` (`eslint .`): **PASS**
+- `npm --prefix client/atelier-planner run build` (`vite build`): **PASS**
+- `python scripts/validate-2d-layout.py`: **PASS** (10 rooms, 130 canonical entries, 0 errors)
+- `python scripts/verify_floor_reconstruction.py`: **PASS** (`92.5%` mean similarity across `64,935` exposed pixels)
+- `python scripts/verify_3d.py`: **PASS** (`Canvas count: 2`, `Page errors: 0 []`)
+
+Generated artifacts:
+- [floor_side_by_side.png](file:///c:/Users/yashb/Desktop/open-agents/research/atelieros-2d/floor_side_by_side.png)
+- [floor_only_heatmap.png](file:///c:/Users/yashb/Desktop/open-agents/research/atelieros-2d/floor_only_heatmap.png)
+- [floor_layers_breakdown.png](file:///c:/Users/yashb/Desktop/open-agents/research/atelieros-2d/floor_layers_breakdown.png)
+- [live_floor_only.png](file:///c:/Users/yashb/Desktop/open-agents/research/atelieros-2d/live_floor_only.png)
+- [live_aligned_to_reference.png](file:///c:/Users/yashb/Desktop/open-agents/research/atelieros-2d/live_aligned_to_reference.png)
+- [live_3d_verified.png](file:///c:/Users/yashb/Desktop/open-agents/research/atelieros-2d/live_3d_verified.png)
+- Per-room crops & heatmaps under `research/atelieros-2d/crops/floor_*.png` and `research/atelieros-2d/diff/floor_*.png`.

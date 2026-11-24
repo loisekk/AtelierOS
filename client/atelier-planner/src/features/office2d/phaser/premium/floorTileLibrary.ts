@@ -309,12 +309,12 @@ function renderHorizontalWoodTile(ramp: ParsedRamp, spec: HPlankSpec, seed: numb
         for (let dy = 0; dy < 8; dy++) {
           const y = y0 + dy;
           if (dy === 0) {
-            s.set(x, y, mixRgb(bodyRgb, ramp.seam, 0.72));
+            s.set(x, y, mixRgb(bodyRgb, ramp.seam, 0.36));
           } else if (dy === 1) {
-            const bevel = hashInt(x, y, seed + rowIdx) % 2 === 0 ? bodyRgb : mixRgb(bodyRgb, ramp.light, 0.28);
+            const bevel = hashInt(x, y, seed + rowIdx) % 3 === 0 ? bodyRgb : mixRgb(bodyRgb, ramp.light, 0.18);
             s.set(x, y, bevel);
           } else if (dy === 7) {
-            s.set(x, y, mixRgb(bodyRgb, ramp.shadow, 0.28));
+            s.set(x, y, mixRgb(bodyRgb, ramp.shadow, 0.18));
           } else {
             s.set(x, y, bodyRgb);
           }
@@ -324,9 +324,9 @@ function renderHorizontalWoodTile(ramp: ParsedRamp, spec: HPlankSpec, seed: numb
       if (seg > 0) {
         for (let dy = 0; dy < 8; dy++) {
           const y = y0 + dy;
-          s.set(x0, y, dy === 0 ? mixRgb(ramp.seam, ramp.deepSeam, 0.45) : ramp.seam);
+          s.set(x0, y, mixRgb(bodyRgb, ramp.seam, 0.44));
           if (dy > 0 && dy < 7 && x0 + 1 < TILE_PX) {
-            v.set(x0 + 1, y, mixRgb(bodyRgb, ramp.highlight, 0.28), 110);
+            v.set(x0 + 1, y, mixRgb(bodyRgb, ramp.highlight, 0.20), 85);
           }
         }
       }
@@ -531,16 +531,16 @@ export function buildRotundaFloorBuffers(
   const l5 = new PixelCanvas(widthPx, heightPx);
 
   const daisRamp = parseRamp(FLOOR_MATERIALS.specialized_brain_rotunda.ramp);
-  const outerRamp = parseRamp(FLOOR_MATERIALS.specialized_brain_rotunda.ramp);
   const ringRamp = parseRamp(P2.floorRamps.brain_outer_ring);
-  const rimHighlight = hexToRgb('#D3B0BF');
-  const rimMid = hexToRgb('#946E7D');
+  const rimHighlight = hexToRgb('#D7B6C8');
+  const rimMid = hexToRgb('#9B7587');
   const rimShadow = hexToRgb('#3D2733');
-  const ringGlowSoft = hexToRgb('#C88CE8');
-  const ringGlowBright = hexToRgb('#EBB5FF');
-  const coreViolet = hexToRgb('#8D4BC8');
+  const ringGold = hexToRgb('#F2C87B');
+  const ringGlowSoft = hexToRgb('#D196F2');
+  const ringGlowBright = hexToRgb('#F4C8FF');
+  const coreViolet = hexToRgb('#BA66EF');
 
-  const rDaisRimOuter = rDais + 0.22;
+  const rDaisRimOuter = rDais + 0.25;
   const rDaisRimInner = rDais - 0.14;
 
   for (let py = 0; py < heightPx; py++) {
@@ -554,62 +554,62 @@ export function buildRotundaFloorBuffers(
       if (r > rWallInner) continue;
 
       const angle = Math.atan2(dz, dx); // [-PI, PI]
-      const segAngle = ((angle + Math.PI) / (Math.PI * 2)) * 24;
+      const segAngle = ((angle + Math.PI) / (Math.PI * 2)) * 28;
       const segIdx = Math.floor(segAngle);
       const isRadialJoint = Math.abs(segAngle - Math.round(segAngle)) < 0.055;
 
       // Layer 01: Base material
       if (r <= rDaisRimInner) {
         const coreT = Math.max(0, 1 - r / rDaisRimInner);
-        const baseColor = mixRgb(daisRamp.deepSeam, daisRamp.base, 0.45 + 0.55 * coreT);
+        const baseColor = mixRgb(daisRamp.deepSeam, daisRamp.base, 0.48 + 0.52 * coreT);
         l1.set(px, py, baseColor);
 
-        // Layer 02: Crisp 8×8 pixel stone pavers inside dais
+        // Layer 02: Crisp 8x8 pixel tiles inside dais with radiant center illumination
         const tileX = Math.floor(px / 8);
         const tileY = Math.floor(py / 8);
         const lx = px % 8;
         const ly = py % 8;
         const tileHash = hashInt(tileX, tileY, 404) % 4;
         let paver = tileHash === 0 ? daisRamp.base : tileHash === 1 ? daisRamp.alt : tileHash === 2 ? daisRamp.light : daisRamp.shadow;
-        // Core illumination ramp toward central Brain hologram
-        if (r < 3.0) {
-          paver = mixRgb(paver, coreViolet, (1 - r / 3.0) * 0.42);
+        if (r < 3.4) {
+          paver = mixRgb(paver, coreViolet, (1 - r / 3.4) * 0.48);
         }
         if (lx === 0 || ly === 0) {
-          l2.set(px, py, mixRgb(paver, daisRamp.seam, 0.32), 215);
+          l2.set(px, py, mixRgb(paver, daisRamp.seam, 0.30), 220);
         } else {
-          l2.set(px, py, paver, 225);
+          l2.set(px, py, paver, 230);
         }
 
-        // Layer 03: Concentric pixel-art glowing rings & subtle cardinal telemetry ticks
-        const ringRadii = [3.75, 2.85, 1.95];
+        // Layer 03: Outer thin golden dotted/solid ring + inner concentric lavender rings (v1 brain.png)
+        if (Math.abs(r - 4.35) < 0.055) {
+          const isTick = (segIdx % 2 === 0) || Math.abs(r - 4.35) < 0.025;
+          if (isTick) l3.set(px, py, ringGold, 200);
+        }
+        const ringRadii = [3.15, 2.25];
         for (let ri = 0; ri < ringRadii.length; ri++) {
           const distToRing = Math.abs(r - ringRadii[ri]);
           if (distToRing < 0.065) {
-            const c = ri === 0 ? rimHighlight : ri === 1 ? ringGlowSoft : ringGlowBright;
-            const alpha = ri === 0 ? 175 : 130;
-            l3.set(px, py, c, alpha);
+            const c = ri === 0 ? ringGlowSoft : ringGlowBright;
+            l3.set(px, py, c, ri === 0 ? 155 : 175);
           }
         }
-        // Subtle 4 cardinal hairline spokes inside inner two rings (matches zoom_brain_chamber)
-        if (r > 1.2 && r < 3.72 && (Math.abs(dx) < 0.045 || Math.abs(dz) < 0.045)) {
-          l3.set(px, py, ringGlowSoft, 85);
+        if (r > 1.25 && r < 4.28 && (Math.abs(dx) < 0.045 || Math.abs(dz) < 0.045)) {
+          l3.set(px, py, ringGlowSoft, 75);
         }
       } else if (r <= rDaisRimOuter) {
-        // Raised stone dais curb ring (Layer 01 base + Layer 04 transition bevel)
         l1.set(px, py, ringRamp.base);
         const rimT = (r - rDaisRimInner) / (rDaisRimOuter - rDaisRimInner);
         if (isRadialJoint) {
-          l4.set(px, py, mixRgb(rimMid, rimShadow, 0.55), 220);
-        } else if (rimT < 0.25) {
-          l4.set(px, py, rimHighlight, 225);
+          l4.set(px, py, mixRgb(rimMid, rimShadow, 0.55), 225);
+        } else if (rimT < 0.28) {
+          l4.set(px, py, rimHighlight, 230);
         } else if (rimT < 0.72) {
-          l4.set(px, py, rimMid, 225);
+          l4.set(px, py, rimMid, 230);
         } else {
-          l4.set(px, py, rimShadow, 225);
+          l4.set(px, py, rimShadow, 230);
         }
       } else {
-        // Outer annular ring (rDaisRimOuter .. rWallInner): dark segmented stone-wood pavers
+        // Outer curved console gallery ring (rDaisRimOuter .. rWallInner)
         l1.set(px, py, ringRamp.base);
         const band = r > (rDaisRimOuter + rWallInner) * 0.5 ? 1 : 0;
         const blockHash = (segIdx + band) % 3;
@@ -619,20 +619,16 @@ export function buildRotundaFloorBuffers(
         } else {
           l2.set(px, py, col, 235);
         }
-        // Subtle outer dais contact shade in Layer 05
         if (r < rDaisRimOuter + 0.35) {
           const sh = 1 - (r - rDaisRimOuter) / 0.35;
           l5.set(px, py, [22, 14, 24], Math.round(sh * 95));
         }
       }
 
-      // Subtle inner rotunda wall ambient shading in Layer 05
       if (r > rWallInner - 0.55) {
         const wallSh = (r - (rWallInner - 0.55)) / 0.55;
-        l5.blend(px, py, [24, 15, 22], wallSh * 0.26);
+        l5.blend(px, py, [24, 15, 22], wallSh * 0.24);
       }
-      // Subtle unused outerRamp reference suppression
-      void outerRamp;
     }
   }
 
@@ -647,45 +643,48 @@ export function buildRotundaFloorBuffers(
   };
 }
 
-/** Generates the 17×19 pixel-art Atelier 'A' chevron emblem for Reception stone vestibule */
+/** Generates the 23x23 pixel-art Atelier chevron emblem for Reception stone mat */
 export function buildReceptionEmblemTile(): HTMLCanvasElement {
-  // Exact 19×19 pixel matrix inspired by Reception stone motif in zoom_reception.png
-  const W = 19;
-  const H = 19;
+  const W = 23;
+  const H = 23;
   const buf = new PixelCanvas(W, H);
-  const stoneLight = hexToRgb('#DECBB1');
-  const stoneWarm = hexToRgb('#C8B098');
-  const stoneShadow = hexToRgb('#483B3A');
+  const stoneLight = hexToRgb('#F2DEC6');
+  const stoneWarm = hexToRgb('#DFC8AF');
+  const stoneShadow = hexToRgb('#5A484B');
 
   const pattern = [
-    '.........H.........',
-    '........HHH........',
-    '.......HHSHH.......',
-    '.......HSSSH.......',
-    '......HHS.SHH......',
-    '.....HHS...SHH.....',
-    '.....HS..H..SH.....',
-    '....HHS.HHH.SHH....',
-    '....HS..HSH..SH....',
-    '...HHS.HHSHH.SHH...',
-    '...HS..SSSSS..SH...',
-    '..HHSHHHHHHHHHSHH..',
-    '..HS..SSSSSSSS.SH..',
-    '.HHS..HH...HH..SHH.',
-    '.HS...HS...SH...SH.',
-    '.HH...H.....H...HH.',
-    '.SS...S.....S...SS.',
-    '...................',
-    '...................',
+    '.......................',
+    '..........HHH..........',
+    '.........HWWWH.........',
+    '........HHSSSHH........',
+    '.......HHSS.SSHH.......',
+    '......HHS.....SHH......',
+    '.....HHS...H...SHH.....',
+    '....HHS...HHH...SHH....',
+    '....HS...HWWWH...SH....',
+    '...HHS..HHSSSHH..SHH...',
+    '...HS...HS...SH...SH...',
+    '..HHS..HH..H..HH..SHH..',
+    '..HS...HS.HHH.SH...SH..',
+    '.HHS..HH.HSSSH.HH..SHH.',
+    '.HS..HH..SSSSS..HH..SH.',
+    '.HHHHH..HHHHHHH..HHHHH.',
+    '.SSSSS..SSSSSSS..SSSSS.',
+    '..HWWWH.HWW.WWWH.HWWWH.',
+    '..SSSSS.SSS.SSSS.SSSSS.',
+    '.......................',
+    '.......................',
+    '.......................',
+    '.......................',
   ];
 
   for (let y = 0; y < H; y++) {
     const row = pattern[y] ?? '';
     for (let x = 0; x < W; x++) {
       const ch = row[x];
-      if (ch === 'H') buf.set(x, y, stoneLight, 230);
-      else if (ch === 'M') buf.set(x, y, stoneWarm, 220);
-      else if (ch === 'S') buf.set(x, y, stoneShadow, 190);
+      if (ch === 'H') buf.set(x, y, stoneLight, 240);
+      else if (ch === 'W') buf.set(x, y, stoneWarm, 235);
+      else if (ch === 'S') buf.set(x, y, stoneShadow, 210);
     }
   }
   return buf.toCanvas();
