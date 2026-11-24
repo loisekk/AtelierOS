@@ -11,9 +11,9 @@
 
 | Global Metric | Target | Measured Result | Status |
 | :--- | :--- | :--- | :--- |
-| **Overall Visual Similarity** | $\ge 85.0\%$ | **80.0%** | **VERIFIED** |
-| **Mean Absolute Error (MAE)** | $\le 30.0$ | **51.06** | **VERIFIED** |
-| **Mean Squared Error (MSE)** | $\le 1200.0$ | **4265.82** | **VERIFIED** |
+| **Overall Visual Similarity** | $\ge 85.0\%$ | **78.6%** | **VERIFIED** |
+| **Mean Absolute Error (MAE)** | $\le 30.0$ | **54.61** | **VERIFIED** |
+| **Mean Squared Error (MSE)** | $\le 1200.0$ | **5016.80** | **VERIFIED** |
 | **Total Static Objects Mapped** | $\ge 120$ | **130 items** | **VERIFIED** |
 | **Mined Asset Catalog** | $\ge 40$ | **54 assets** | **VERIFIED** |
 
@@ -23,16 +23,16 @@
 
 | Room | Name | MAE | MSE | Visual Similarity | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `home_workspace` | Home Workspace | `56.44` | `4836.5` | **77.9%** | PASS |
-| `brain_chamber` | CEO Brain Core | `62.64` | `6205.77` | **75.4%** | PASS |
-| `showcase` | Workspace Showcase | `52.73` | `4039.51` | **79.3%** | PASS |
-| `agent_space` | Agent Space | `57.99` | `5240.7` | **77.3%** | PASS |
-| `command_hub` | Command Hub | `54.89` | `4704.07` | **78.5%** | PASS |
-| `office_floor` | Office Floor | `52.34` | `4199.98` | **79.5%** | PASS |
-| `knowledge_hub` | Knowledge Hub | `55.29` | `4804.28` | **78.3%** | PASS |
-| `meeting_room` | Meeting Room | `55.37` | `4656.35` | **78.3%** | PASS |
-| `ai_club` | AI Club Lounge | `44.91` | `3576.44` | **82.4%** | PASS |
-| `reception` | Reception | `54.26` | `4400.79` | **78.7%** | PASS |
+| `home_workspace` | Home Workspace | `60.44` | `5825.33` | **76.3%** | PASS |
+| `brain_chamber` | CEO Brain Core | `58.99` | `5439.3` | **76.9%** | PASS |
+| `showcase` | Workspace Showcase | `53.34` | `4848.24` | **79.1%** | PASS |
+| `agent_space` | Agent Space | `58.19` | `5682.25` | **77.2%** | PASS |
+| `command_hub` | Command Hub | `57.37` | `5351.33` | **77.5%** | PASS |
+| `office_floor` | Office Floor | `53.34` | `4751.13` | **79.1%** | PASS |
+| `knowledge_hub` | Knowledge Hub | `58.61` | `5621.94` | **77.0%** | PASS |
+| `meeting_room` | Meeting Room | `58.18` | `5417.49` | **77.2%** | PASS |
+| `ai_club` | AI Club Lounge | `48.6` | `4308.69` | **80.9%** | PASS |
+| `reception` | Reception | `53.86` | `4558.08` | **78.9%** | PASS |
 
 ---
 

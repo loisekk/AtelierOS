@@ -1,5 +1,6 @@
 import { BOUNDS_2D } from './premium/planGeometry';
-import { paintPremiumPlan } from './premium/paintPremiumPlan';
+import { paintPremiumPlan, paintLayeredPlan } from './premium/paintPremiumPlan';
+import type { LayeredPlanRender } from './premium/paintPremiumPlan';
 import type { PlacedItemMeta } from '../../ai-agents/types';
 
 /** ── Reference A Static Plan Bake ───────────────────────────────────────
@@ -34,4 +35,8 @@ export function bakeStaticPlan(items: PlacedItemMeta[]): HTMLCanvasElement {
   c.height = bh;
   paintPremiumPlan(c.getContext('2d')!, items, PLAN_PPU, PLAN_WORLD);
   return c;
+}
+
+export function bakeLayeredStaticPlan(): LayeredPlanRender {
+  return paintLayeredPlan(PLAN_PPU, PLAN_WORLD);
 }

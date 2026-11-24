@@ -2,7 +2,9 @@ import Phaser from 'phaser';
 import { ROOM_ZONES_2D, BOUNDS_2D, ROTUNDA_2D } from './premium/planGeometry';
 import { hitTestWorldPoint } from '../renderer/hitTest';
 import type { HitTarget } from '../renderer/hitTest';
-import { bakeStaticPlan, PLAN_WORLD } from './bakeStaticPlan';
+import { bakeLayeredStaticPlan, PLAN_WORLD } from './bakeStaticPlan';
+import { floorTileLibrary } from './premium/floorTileLibrary';
+import type { FloorLayerId } from './premium/paintFloorLayers';
 import { AgentSprite } from './AgentSprite';
 import { persist } from './persist';
 import type { Agent2D } from '../types';
@@ -40,6 +42,8 @@ interface FurnitureItemDef {
   width: number;
   height: number;
   rotation?: number;
+  depth?: number;
+  role?: string;
   isWorkstation?: boolean;
   workstationRole?: string;
   isHologram?: boolean;
@@ -57,12 +61,14 @@ export class OfficeScene extends Phaser.Scene {
     fireActive: false,
     pixelArtMode: true,
   };
-  private planImage: Phaser.GameObjects.Image | null = null;
+  private exteriorImage: Phaser.GameObjects.Image | null = null;
+  private floorLayerImages = new Map<FloorLayerId, Phaser.GameObjects.Image>();
+  private architectureImage: Phaser.GameObjects.Image | null = null;
   private hybridFurnitureLayer: Phaser.GameObjects.Container | null = null;
   private plaqueLayer: Phaser.GameObjects.Container | null = null;
   private brainPixelSprite: Phaser.GameObjects.Sprite | null = null;
   private neonClubSign: Phaser.GameObjects.Image | null = null;
-  private planKey = '';
+  private bakedKeys: string[] = [];
   private bakeSeq = 0;
   private created = false;
   private zoneFx!: Phaser.GameObjects.Graphics;
@@ -278,23 +284,85 @@ export class OfficeScene extends Phaser.Scene {
     this.plaqueLayer?.setVisible(next.labelsVisible);
   }
 
-  // ── static sheet ─────────────────────────────────────────────────────
-  private rebake(replace: boolean): void {
-    const canvas = bakeStaticPlan(this.state.items);
-    const key = `office-plan-${++this.bakeSeq}`;
+  // ── layered floor + architecture bake (Problem 01 + Problem 02) ────────
+  private registerNearestCanvasTexture(key: string, canvas: HTMLCanvasElement): void {
     this.textures.addCanvas(key, canvas);
-    if (this.planImage && replace) {
-      const old = this.planKey;
-      this.planImage.setTexture(key).setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h);
-      if (old && this.textures.exists(old)) this.textures.remove(old);
-    } else if (this.planImage) {
-      this.planImage.setTexture(key).setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h);
-    } else {
-      this.planImage = this.add.image(0, 0, key)
-        .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h).setDepth(1);
+    const tex = this.textures.get(key);
+    if (tex) tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
+  }
+
+  private rebake(replace: boolean): void {
+    const seq = ++this.bakeSeq;
+    const oldKeys = replace ? [...this.bakedKeys] : [];
+    const nextKeys: string[] = [];
+
+    if (!this.textures.exists('floor_tileset_16x16')) {
+      this.registerNearestCanvasTexture('floor_tileset_16x16', floorTileLibrary.createFloorTilesetAtlas());
     }
-    this.planImage.setVisible(true);
-    this.planKey = key;
+
+    const layered = bakeLayeredStaticPlan();
+
+    const extKey = `office-exterior-${seq}`;
+    this.registerNearestCanvasTexture(extKey, layered.exteriorCanvas);
+    nextKeys.push(extKey);
+    if (this.exteriorImage) {
+      this.exteriorImage.setTexture(extKey).setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h);
+    } else {
+      this.exteriorImage = this.add.image(0, 0, extKey)
+        .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h)
+        .setDepth(0.05);
+    }
+
+    for (const fl of layered.floorLayers) {
+      const flKey = `office-${fl.id}-${seq}`;
+      this.registerNearestCanvasTexture(flKey, fl.canvas);
+      nextKeys.push(flKey);
+      const existing = this.floorLayerImages.get(fl.id);
+      if (existing) {
+        existing.setTexture(flKey).setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h);
+      } else {
+        const img = this.add.image(0, 0, flKey)
+          .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h)
+          .setDepth(fl.depth);
+        this.floorLayerImages.set(fl.id, img);
+      }
+    }
+
+    const archKey = `office-arch-${seq}`;
+    this.registerNearestCanvasTexture(archKey, layered.architectureCanvas);
+    nextKeys.push(archKey);
+    if (this.architectureImage) {
+      this.architectureImage.setTexture(archKey).setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h);
+    } else {
+      this.architectureImage = this.add.image(0, 0, archKey)
+        .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h)
+        .setDepth(1.0);
+    }
+
+    this.bakedKeys = nextKeys;
+    for (const old of oldKeys) {
+      if (old && this.textures.exists(old)) this.textures.remove(old);
+    }
+  }
+
+  public getFloorLayerIds(): FloorLayerId[] {
+    return Array.from(this.floorLayerImages.keys());
+  }
+
+  public setFloorLayerVisible(id: FloorLayerId, visible: boolean): void {
+    this.floorLayerImages.get(id)?.setVisible(visible);
+  }
+
+  public setArchitectureVisible(visible: boolean): void {
+    this.architectureImage?.setVisible(visible);
+  }
+
+  public setFurnitureVisible(visible: boolean): void {
+    this.hybridFurnitureLayer?.setVisible(visible);
+    this.neonClubSign?.setVisible(visible);
+    this.brainPixelSprite?.setVisible(visible);
+    this.brainGlow?.setVisible(visible);
+    for (const d of this.brainDots) d.setVisible(visible && this.state.brainActive);
   }
 
   // ── Handcrafted Hybrid Furniture Layer ────────────────────────────────
@@ -432,8 +500,9 @@ export class OfficeScene extends Phaser.Scene {
       ];
     }
 
-    for (const item of itemsToPlace) {
-      if (item.isHologram || item.isNeon) continue;
+    const sortedItems = [...itemsToPlace].sort((a, b) => (a.depth ?? 3) - (b.depth ?? 3));
+    for (const item of sortedItems) {
+      if (item.isHologram || item.isNeon || item.role === 'floor_art') continue;
       addFurn(item.asset, item.x, item.z, item.width, item.height);
     }
 

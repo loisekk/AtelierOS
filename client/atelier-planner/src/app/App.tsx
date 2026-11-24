@@ -47,7 +47,7 @@ function App() {
   // displays the SAME live office. Nothing resets on switch, by construction.
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [labelsVisible, setLabelsVisible] = useState(true);
-  const [zonesVisible, setZonesVisible] = useState(true);
+  const [zonesVisible, setZonesVisible] = useState(false);
   const toggleZones = useCallback(() => setZonesVisible(prev => !prev), []);
   const toggleLabels = useCallback(() => {
     setLabelsVisible(prev => {

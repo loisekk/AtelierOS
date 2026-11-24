@@ -1,0 +1,122 @@
+[
+  {
+    "id": "home_workspace",
+    "name": "Home Workspace",
+    "floor_pixels": 6841,
+    "before_mae": 53.28,
+    "before_rmse": 58.57,
+    "before_sim": 79.1,
+    "after_mae": 11.98,
+    "after_rmse": 15.31,
+    "after_sim": 95.3,
+    "delta_sim": 16.2
+  },
+  {
+    "id": "brain_chamber",
+    "name": "CEO Brain Core",
+    "floor_pixels": 1453,
+    "before_mae": 51.31,
+    "before_rmse": 58.87,
+    "before_sim": 79.9,
+    "after_mae": 26.09,
+    "after_rmse": 34.43,
+    "after_sim": 89.8,
+    "delta_sim": 9.9
+  },
+  {
+    "id": "showcase",
+    "name": "Workspace Showcase",
+    "floor_pixels": 7164,
+    "before_mae": 64.14,
+    "before_rmse": 67.41,
+    "before_sim": 74.8,
+    "after_mae": 11.76,
+    "after_rmse": 15.16,
+    "after_sim": 95.4,
+    "delta_sim": 20.5
+  },
+  {
+    "id": "agent_space",
+    "name": "Agent Space",
+    "floor_pixels": 4637,
+    "before_mae": 56.43,
+    "before_rmse": 63.65,
+    "before_sim": 77.9,
+    "after_mae": 14.68,
+    "after_rmse": 18.59,
+    "after_sim": 94.2,
+    "delta_sim": 16.4
+  },
+  {
+    "id": "command_hub",
+    "name": "Command Hub",
+    "floor_pixels": 1810,
+    "before_mae": 45.41,
+    "before_rmse": 52.11,
+    "before_sim": 82.2,
+    "after_mae": 28.97,
+    "after_rmse": 41.25,
+    "after_sim": 88.6,
+    "delta_sim": 6.4
+  },
+  {
+    "id": "office_floor",
+    "name": "Office Floor",
+    "floor_pixels": 5410,
+    "before_mae": 56.07,
+    "before_rmse": 61.71,
+    "before_sim": 78.0,
+    "after_mae": 15.19,
+    "after_rmse": 18.76,
+    "after_sim": 94.0,
+    "delta_sim": 16.0
+  },
+  {
+    "id": "knowledge_hub",
+    "name": "Knowledge Hub",
+    "floor_pixels": 5990,
+    "before_mae": 59.05,
+    "before_rmse": 65.0,
+    "before_sim": 76.8,
+    "after_mae": 13.81,
+    "after_rmse": 17.32,
+    "after_sim": 94.6,
+    "delta_sim": 17.7
+  },
+  {
+    "id": "meeting_room",
+    "name": "Meeting Room",
+    "floor_pixels": 2535,
+    "before_mae": 34.73,
+    "before_rmse": 42.74,
+    "before_sim": 86.4,
+    "after_mae": 27.06,
+    "after_rmse": 35.33,
+    "after_sim": 89.4,
+    "delta_sim": 3.0
+  },
+  {
+    "id": "ai_club",
+    "name": "AI Club Lounge",
+    "floor_pixels": 4625,
+    "before_mae": 25.39,
+    "before_rmse": 29.87,
+    "before_sim": 90.0,
+    "after_mae": 10.08,
+    "after_rmse": 13.13,
+    "after_sim": 96.0,
+    "delta_sim": 6.0
+  },
+  {
+    "id": "reception",
+    "name": "Reception",
+    "floor_pixels": 889,
+    "before_mae": 26.29,
+    "before_rmse": 37.93,
+    "before_sim": 89.7,
+    "after_mae": 18.55,
+    "after_rmse": 24.23,
+    "after_sim": 92.7,
+    "delta_sim": 3.0
+  }
+]

@@ -1,7 +1,7 @@
 # AtelierOS 2D Asset Attribution & Licensing Documentation
 
-**Version:** 3.0.0  
-**Phase:** Phase 3 Reference-Driven Pixel-Level Object Reconstruction  
+**Version:** 3.1.0  
+**Phase:** Problem 02/07 — Reference-Accurate Pixel-Art Flooring Reconstruction  
 **Date:** 2026-11-24  
 
 ---
@@ -86,3 +86,5 @@ Specialized signature elements designed specifically for AtelierOS to faithfully
   - `ai_club_neon.png` — 32×32 glowing purple neon sign.
   - `library_globe_pedestal.png` — 16×24 brass terrestrial world globe.
   - `cat_sleeping.png` — 16×16 sleeping ginger office cat.
+  - `floorTileLibrary.ts` (`floor_tileset_16x16`) — Reusable 16×16 pixel-art wood plank, horizontal corridor plank, ashlar stone paver, woven mat, walnut parquet, and specialized Brain Core dais / Reception Atelier `'A'` chevron emblem tiles.
+  - `floorMaterials.ts` & `paintFloorLayers.ts` — Canonical 10-room floor material registry and 5-layer nearest-neighbor floor composition pipeline.

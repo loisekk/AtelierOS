@@ -15,7 +15,6 @@
 import type { PlacedItemMeta } from '../../../ai-agents/types';
 import { P2 } from './palette';
 import { computePlanGeometry, ROTUNDA_2D, BOUNDS_2D } from './planGeometry';
-import type { RoomZone } from './planGeometry';
 import {
   drawWallSegment,
   drawStructuralPillar,
@@ -25,96 +24,110 @@ import {
   drawFoundationSlab,
   WALL_HEIGHT,
 } from './architecturalComponents';
+import { buildFloorLayers, compositeFloorLayersToContext } from './paintFloorLayers';
+import type { FloorLayerCanvas } from './paintFloorLayers';
 
 const TAU = Math.PI * 2;
 
 export interface PlanWorldRect { minX: number; minZ: number; w: number; h: number }
 
-/** Deterministic seeded random generator */
-function seedFrom(s: string): () => number {
-  let h = 1779033703 ^ s.length;
-  for (let i = 0; i < s.length; i++) {
-    h = Math.imul(h ^ s.charCodeAt(i), 3432918353);
-    h = (h << 13) | (h >>> 19);
-  }
-  return () => {
-    h = Math.imul(h ^ (h >>> 16), 2246822507);
-    h = Math.imul(h ^ (h >>> 13), 3266489909);
-    return ((h ^= h >>> 16) >>> 0) / 4294967296;
-  };
+export interface LayeredPlanRender {
+  exteriorCanvas: HTMLCanvasElement;
+  floorLayers: FloorLayerCanvas[];
+  architectureCanvas: HTMLCanvasElement;
 }
 
-const MATERIAL: Record<string, 'wood' | 'carpet' | 'tile' | 'none'> = {
-  home_workspace: 'wood', showcase: 'wood', office_floor: 'wood', agent_space: 'wood',
-  knowledge_hub: 'wood', meeting_room: 'wood', command_hub: 'tile', reception: 'tile',
-  ai_club: 'carpet', brain_chamber: 'none',
-};
+// ════════════════════════════════════════════════════════════════════
+// 6-LAYER ARCHITECTURAL + 5-LAYER FLOOR ASSEMBLY
+// ════════════════════════════════════════════════════════════════════
 
-// ════════════════════════════════════════════════════════════════════
-// ════════════════════════════════════════════════════════════════════
-// 6-LAYER ARCHITECTURAL ASSEMBLY (Reference A Reconstruction)
-// ════════════════════════════════════════════════════════════════════
-export function paintPremiumPlan(
+export function paintExteriorAndFoundation(
   ctx: CanvasRenderingContext2D,
-  _items: PlacedItemMeta[], // Unused: 3D procedural furniture disabled in 2D
   ppu: number,
   world: PlanWorldRect,
 ): void {
-  const plan = computePlanGeometry();
   const W = Math.round(world.w * ppu);
   const H = Math.round(world.h * ppu);
 
-  // ── 0. Canvas Background (#201F2B) ───────────────────────────────────
   ctx.fillStyle = P2.paper;
   ctx.fillRect(0, 0, W, H);
 
-  // ── Enter World Space ──────────────────────────────────────────────
   ctx.save();
   ctx.setTransform(ppu, 0, 0, ppu, -world.minX * ppu, -world.minZ * ppu);
-
-  // ── LAYER 01: Ground Foundation, Courtyard, Stairs & Trees ──────────
   paintExteriorCourtyard(ctx);
   paintGrandEntranceStairs(ctx);
   paintExteriorTrees(ctx);
   drawFoundationSlab(ctx, BOUNDS_2D.minX, BOUNDS_2D.maxX, BOUNDS_2D.minZ, BOUNDS_2D.maxZ, 4.3);
+  ctx.restore();
+}
 
-  // ── LAYER 02: Floor Boundaries, Corridors, Room Floors & Dais ───────
-  paintCorridors(ctx);
-  for (const room of plan.rooms) {
-    paintRoomFloor(ctx, room);
-  }
-  paintRotundaFloor(ctx);
-  paintReceptionMedallion(ctx);
+export function paintArchitectureOverlay(
+  ctx: CanvasRenderingContext2D,
+  ppu: number,
+  world: PlanWorldRect,
+): void {
+  const plan = computePlanGeometry();
 
-  // ── LAYER 03: Doorway Threshold Floor Plates (Level with floor) ─────
+  ctx.save();
+  ctx.setTransform(ppu, 0, 0, ppu, -world.minX * ppu, -world.minZ * ppu);
+
+  // ── LAYER 03 (Arch): Doorway Threshold Floor Plates ─────────────────
   for (const w of plan.walls) {
     for (const d of w.doors) {
       drawDoorwayThreshold(ctx, d, w);
     }
   }
 
-  // ── LAYER 04 & 05: Wall Structures, Bevels, Rotunda & Detailing ─────
-  // Sort wall segments north-to-south for correct vertical occlusion and contact shadows
+  // ── LAYER 04 & 05 (Arch): Wall Structures, Bevels & Rotunda ─────────
   const sortedWalls = [...plan.walls].sort((a, b) => a.at - b.at);
   for (const w of sortedWalls) {
     drawWallSegment(ctx, w, WALL_HEIGHT);
   }
 
-  // 45-degree beveled southern corners
   drawBeveledCornerWall(ctx, BOUNDS_2D.minX, BOUNDS_2D.maxZ - 4.3, BOUNDS_2D.minX + 4.3, BOUNDS_2D.maxZ, 0.44, WALL_HEIGHT);
   drawBeveledCornerWall(ctx, BOUNDS_2D.maxX, BOUNDS_2D.maxZ - 4.3, BOUNDS_2D.maxX - 4.3, BOUNDS_2D.maxZ, 0.44, WALL_HEIGHT);
-
-  // Circular rotunda wall structure
   drawRotundaWall(ctx, ROTUNDA_2D.cx, ROTUNDA_2D.cz, ROTUNDA_2D.rOuter, 0.46, WALL_HEIGHT);
 
-  // ── LAYER 06: Structural Columns, Piers & Foreground Architecture ───
-  // Sort pillars north-to-south for consistent isometric overlap
+  // ── LAYER 06 (Arch): Structural Columns & Piers ─────────────────────
   const sortedPillars = [...plan.pillars].sort((a, b) => a.z - b.z);
   for (const pillar of sortedPillars) {
     drawStructuralPillar(ctx, pillar, WALL_HEIGHT);
   }
 
-  ctx.restore(); // Back to screen space
+  ctx.restore();
+}
+
+export function paintLayeredPlan(
+  ppu: number,
+  world: PlanWorldRect,
+): LayeredPlanRender {
+  const W = Math.round(world.w * ppu);
+  const H = Math.round(world.h * ppu);
+
+  const exteriorCanvas = document.createElement('canvas');
+  exteriorCanvas.width = W;
+  exteriorCanvas.height = H;
+  paintExteriorAndFoundation(exteriorCanvas.getContext('2d')!, ppu, world);
+
+  const floorLayers = buildFloorLayers(ppu, world);
+
+  const architectureCanvas = document.createElement('canvas');
+  architectureCanvas.width = W;
+  architectureCanvas.height = H;
+  paintArchitectureOverlay(architectureCanvas.getContext('2d')!, ppu, world);
+
+  return { exteriorCanvas, floorLayers, architectureCanvas };
+}
+
+export function paintPremiumPlan(
+  ctx: CanvasRenderingContext2D,
+  _items: PlacedItemMeta[], // Unused: 3D procedural furniture disabled in 2D
+  ppu: number,
+  world: PlanWorldRect,
+): void {
+  paintExteriorAndFoundation(ctx, ppu, world);
+  compositeFloorLayersToContext(ctx, ppu, world);
+  paintArchitectureOverlay(ctx, ppu, world);
 }
 
 // ── Exterior Cobblestone Courtyard ───────────────────────────────────
@@ -344,177 +357,5 @@ function drawOrnamentalPlanter(ctx: CanvasRenderingContext2D, x: number, z: numb
   ctx.beginPath(); ctx.arc(x, z - 0.3, 0.45, 0, TAU); ctx.fill();
   ctx.fillStyle = P2.exterior.treeLight;
   ctx.beginPath(); ctx.arc(x - 0.1, z - 0.4, 0.3, 0, TAU); ctx.fill();
-}
-
-// ── Corridors ────────────────────────────────────────────────────────
-function paintCorridors(ctx: CanvasRenderingContext2D): void {
-  // West Longitudinal Corridor (x = -8.4 to -6.4)
-  ctx.fillStyle = P2.corridor;
-  ctx.fillRect(-8.4, BOUNDS_2D.minZ, 2.0, BOUNDS_2D.maxZ - BOUNDS_2D.minZ);
-
-  // East Longitudinal Corridor (x = 6.4 to 8.4)
-  ctx.fillRect(6.4, BOUNDS_2D.minZ, 2.0, BOUNDS_2D.maxZ - BOUNDS_2D.minZ);
-
-  // Central Transverse Passages
-  ctx.fillRect(-6.4, 2.2, 12.8, 1.2);   // Command Hub <-> Meeting Room
-  ctx.fillRect(-6.4, 11.6, 12.8, 1.2);  // Meeting Room <-> Reception
-
-  // Corridor Tile Joint Lines
-  ctx.strokeStyle = P2.corridorJoint;
-  ctx.lineWidth = 0.03;
-  ctx.beginPath();
-  for (let z = BOUNDS_2D.minZ; z <= BOUNDS_2D.maxZ; z += 1.2) {
-    ctx.moveTo(-8.4, z); ctx.lineTo(-6.4, z);
-    ctx.moveTo(6.4, z);  ctx.lineTo(8.4, z);
-  }
-  ctx.stroke();
-}
-
-// ── Room Floors with Authentic Materials ─────────────────────────────
-function paintRoomFloor(ctx: CanvasRenderingContext2D, room: RoomZone): void {
-  const w = room.maxX - room.minX;
-  const h = room.maxZ - room.minZ;
-  ctx.fillStyle = P2.rooms[room.id] ?? P2.floorBase;
-  ctx.fillRect(room.minX, room.minZ, w, h);
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(room.minX, room.minZ, w, h);
-  ctx.clip();
-
-  const mat = MATERIAL[room.id] ?? 'wood';
-  const rnd = seedFrom(room.id);
-
-  if (mat === 'wood') {
-    // Horizontal wood planks
-    const plankH = 0.44;
-    ctx.strokeStyle = P2.materials.wood;
-    ctx.lineWidth = 0.022;
-    ctx.beginPath();
-    for (let z = room.minZ + plankH; z < room.maxZ; z += plankH) {
-      ctx.moveTo(room.minX, z); ctx.lineTo(room.maxX, z);
-    }
-    ctx.stroke();
-
-    // Subtle golden grain highlight
-    ctx.strokeStyle = 'rgba(255, 245, 225, 0.14)';
-    ctx.lineWidth = 0.014;
-    ctx.beginPath();
-    for (let z = room.minZ + plankH + 0.04; z < room.maxZ; z += plankH) {
-      ctx.moveTo(room.minX, z); ctx.lineTo(room.maxX, z);
-    }
-    ctx.stroke();
-
-    // Staggered vertical plank joints
-    ctx.strokeStyle = P2.materials.woodEdge;
-    ctx.lineWidth = 0.018;
-    ctx.beginPath();
-    let row = 0;
-    for (let z = room.minZ; z < room.maxZ; z += plankH, row++) {
-      const offset = room.minX + ((row * 0.73) % 1.6);
-      for (let x = offset; x < room.maxX; x += 1.6) {
-        ctx.moveTo(x, z); ctx.lineTo(x, z + plankH);
-      }
-    }
-    ctx.stroke();
-  } else if (mat === 'carpet') {
-    // Soft stippled cozy club lounge pattern
-    ctx.fillStyle = P2.materials.carpet;
-    for (let z = room.minZ + 0.2; z < room.maxZ; z += 0.35) {
-      for (let x = room.minX + 0.2; x < room.maxX; x += 0.35) {
-        ctx.beginPath();
-        ctx.arc(x + (rnd() - 0.5) * 0.16, z + (rnd() - 0.5) * 0.16, 0.038, 0, TAU);
-        ctx.fill();
-      }
-    }
-  } else if (mat === 'tile') {
-    // Elegant grid tiles for Command Hub & Reception
-    const tileSize = 0.72;
-    ctx.strokeStyle = P2.materials.tile;
-    ctx.lineWidth = 0.02;
-    ctx.beginPath();
-    for (let x = room.minX + tileSize; x < room.maxX; x += tileSize) {
-      ctx.moveTo(x, room.minZ); ctx.lineTo(x, room.maxZ);
-    }
-    for (let z = room.minZ + tileSize; z < room.maxZ; z += tileSize) {
-      ctx.moveTo(room.minX, z); ctx.lineTo(room.maxX, z);
-    }
-    ctx.stroke();
-  }
-
-  // Inset Ambient Shadow along Top & Left Walls
-  let ao = ctx.createLinearGradient(0, room.minZ, 0, room.minZ + 0.75);
-  ao.addColorStop(0, P2.aoTop);
-  ao.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = ao;
-  ctx.fillRect(room.minX, room.minZ, w, 0.75);
-
-  ao = ctx.createLinearGradient(room.minX, 0, room.minX + 0.55, 0);
-  ao.addColorStop(0, P2.aoTop);
-  ao.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = ao;
-  ctx.fillRect(room.minX, room.minZ, 0.55, h);
-
-  ctx.restore();
-}
-
-// ── High-Tech Violet CEO Brain Rotunda ───────────────────────────────
-function paintRotundaFloor(ctx: CanvasRenderingContext2D): void {
-  const { cx, cz, rDais } = ROTUNDA_2D;
-
-  // Cosmic dark violet dais base
-  const g = ctx.createRadialGradient(cx, cz, 0.5, cx, cz, rDais);
-  g.addColorStop(0, P2.brain.dais);
-  g.addColorStop(1, P2.rooms.brain_chamber);
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(cx, cz, rDais, 0, TAU);
-  ctx.fill();
-
-  // Concentric neon purple energy rings
-  ctx.strokeStyle = P2.brain.daisRing;
-  ctx.lineWidth = 0.045;
-  for (const r of [1.4, 2.5, 3.6, 4.6]) {
-    ctx.beginPath();
-    ctx.arc(cx, cz, r, 0, TAU);
-    ctx.stroke();
-  }
-
-  // 8 Radial Energy Spokes
-  ctx.strokeStyle = P2.brain.spokes;
-  ctx.lineWidth = 0.035;
-  for (let a = 0; a < 8; a++) {
-    const angle = (a * Math.PI) / 4;
-    ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(angle) * 1.4, cz + Math.sin(angle) * 1.4);
-    ctx.lineTo(cx + Math.cos(angle) * 4.6, cz + Math.sin(angle) * 4.6);
-    ctx.stroke();
-  }
-
-  // Central glowing purple core under hologram
-  const coreGlow = ctx.createRadialGradient(cx, cz, 0.2, cx, cz, 2.4);
-  coreGlow.addColorStop(0, P2.brain.glow);
-  coreGlow.addColorStop(1, 'rgba(168, 85, 247, 0)');
-  ctx.fillStyle = coreGlow;
-  ctx.beginPath();
-  ctx.arc(cx, cz, 2.4, 0, TAU);
-  ctx.fill();
-}
-
-// ── Reception Foyer Floor Medallion ──────────────────────────────────
-function paintReceptionMedallion(ctx: CanvasRenderingContext2D): void {
-  const cx = 0.0;
-  const cz = 16.5;
-
-  ctx.strokeStyle = 'rgba(74, 52, 36, 0.35)';
-  ctx.lineWidth = 0.04;
-  ctx.beginPath();
-  ctx.arc(cx, cz, 2.8, 0, TAU);
-  ctx.stroke();
-
-  ctx.fillStyle = 'rgba(216, 190, 160, 0.25)';
-  ctx.beginPath();
-  ctx.arc(cx, cz, 2.0, 0, TAU);
-  ctx.fill();
 }
 
