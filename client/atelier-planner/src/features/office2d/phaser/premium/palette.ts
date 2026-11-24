@@ -63,13 +63,43 @@ export const P2 = {
     tile: 'rgba(78, 58, 44, 0.35)',
   },
 
-  // Two-face extruded walls (sunlight from NW)
+  // Two-face extruded walls & modular architecture (Reference sampled values)
   walls: {
-    top: '#DECBB1',
-    side: '#6B4D36',
+    // Coping sandstone top
+    top: '#EDCCAB',
+    topHighlight: '#F6E2CD',
+    topShadow: '#423223',
+    topJoint: '#5A4535',
+
+    // Vertical elevation face
+    side: '#705A4D',
+    sideDark: '#5E4C3E',
+    sideHighlight: '#8A6E5C',
+    mortar: '#402E24',
+    baseboard: '#36261C',
+
+    // Contours & outlines
     line: '#2A1D15',
+    lineInner: '#402E24',
+
+    // Shadows
     shadow: 'rgba(16, 12, 8, 0.55)',
-    pillarTop: '#E5D6C0',
+    shadowSoft: 'rgba(16, 12, 8, 0.30)',
+    ao: 'rgba(24, 18, 12, 0.40)',
+
+    // Structural Pillars
+    pillarTop: '#F6D9BB',
+    pillarCapHighlight: '#FBF1E6',
+    pillarCapShadow: '#6E513D',
+    pillarShaft: '#705A4D',
+    pillarShaftLight: '#856B5A',
+    pillarShaftDark: '#503D32',
+    pillarPlinth: '#3A2A1E',
+
+    // Doorway frames & thresholds
+    threshold: '#DECBB1',
+    thresholdDark: '#B8A48B',
+    thresholdJoint: '#8C755E',
   },
 
   // Furniture symbol tokens (if needed for fallback)

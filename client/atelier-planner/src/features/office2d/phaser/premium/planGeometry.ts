@@ -23,6 +23,13 @@ export interface DoorGap {
   half: number;
 }
 
+export interface PillarDef {
+  x: number;
+  z: number;
+  size: number;
+  type?: 'corner' | 'junction' | 'door_jamb' | 'rotunda';
+}
+
 export interface WallSeg {
   axis: 'x' | 'z';
   at: number;
@@ -35,6 +42,7 @@ export interface WallSeg {
 export interface PlanGeometry {
   rooms: RoomZone[];
   walls: WallSeg[];
+  pillars: PillarDef[];
 }
 
 export const BOUNDS_2D = {
@@ -147,6 +155,74 @@ export function computePlanGeometry(): PlanGeometry {
     },
   ];
 
-  cached = { rooms: ROOM_ZONES_2D, walls };
+  cached = { rooms: ROOM_ZONES_2D, walls, pillars: STRUCTURAL_PILLARS_2D };
   return cached;
 }
+
+export const STRUCTURAL_PILLARS_2D: PillarDef[] = [
+  // ── Exterior Envelope Corners & Bevel Junctions ───────────────────
+  { x: BOUNDS_2D.minX, z: BOUNDS_2D.minZ, size: 0.58, type: 'corner' }, // NW outer
+  { x: BOUNDS_2D.maxX, z: BOUNDS_2D.minZ, size: 0.58, type: 'corner' }, // NE outer
+  { x: BOUNDS_2D.minX, z: -6.8, size: 0.52, type: 'junction' },         // West T-junction (Home / Agent)
+  { x: BOUNDS_2D.minX, z: 4.5,  size: 0.52, type: 'junction' },         // West T-junction (Agent / Knowledge)
+  { x: BOUNDS_2D.minX, z: 15.1, size: 0.58, type: 'corner' },           // SW bevel top
+  { x: BOUNDS_2D.minX + 4.3, z: BOUNDS_2D.maxZ, size: 0.58, type: 'corner' }, // SW bevel bottom (-18.4, 19.4)
+  { x: BOUNDS_2D.maxX - 4.3, z: BOUNDS_2D.maxZ, size: 0.58, type: 'corner' }, // SE bevel bottom (18.4, 19.4)
+  { x: BOUNDS_2D.maxX, z: 15.1, size: 0.58, type: 'corner' },           // SE bevel top
+  { x: BOUNDS_2D.maxX, z: 4.5,  size: 0.52, type: 'junction' },         // East T-junction (Office / AI Club)
+  { x: BOUNDS_2D.maxX, z: -6.8, size: 0.52, type: 'junction' },         // East T-junction (Showcase / Office)
+
+  // ── North Rotunda Wall Junctions ──────────────────────────────────
+  { x: -6.4, z: BOUNDS_2D.minZ, size: 0.54, type: 'junction' },
+  { x: 6.4,  z: BOUNDS_2D.minZ, size: 0.54, type: 'junction' },
+
+  // ── West Wing Longitudinal Corridor (x = -8.4) ────────────────────
+  { x: -8.4, z: BOUNDS_2D.minZ, size: 0.52, type: 'corner' },
+  { x: -8.4, z: -6.8, size: 0.48, type: 'junction' },
+  { x: -8.4, z: 4.5,  size: 0.48, type: 'junction' },
+  { x: -8.4, z: BOUNDS_2D.maxZ, size: 0.52, type: 'corner' },
+
+  // ── East Wing Longitudinal Corridor (x = 8.4) ─────────────────────
+  { x: 8.4, z: BOUNDS_2D.minZ, size: 0.52, type: 'corner' },
+  { x: 8.4, z: -6.8, size: 0.48, type: 'junction' },
+  { x: 8.4, z: 4.5,  size: 0.48, type: 'junction' },
+  { x: 8.4, z: BOUNDS_2D.maxZ, size: 0.52, type: 'corner' },
+
+  // ── Central Column Longitudinal Walls (x = -6.4 and x = 6.4) ──────
+  { x: -6.4, z: -6.6, size: 0.50, type: 'junction' },
+  { x: -6.4, z: 2.85, size: 0.48, type: 'junction' },
+  { x: -6.4, z: 12.2, size: 0.48, type: 'junction' },
+  { x: -6.4, z: BOUNDS_2D.maxZ, size: 0.52, type: 'corner' },
+
+  { x: 6.4, z: -6.6, size: 0.50, type: 'junction' },
+  { x: 6.4, z: 2.85, size: 0.48, type: 'junction' },
+  { x: 6.4, z: 12.2, size: 0.48, type: 'junction' },
+  { x: 6.4, z: BOUNDS_2D.maxZ, size: 0.52, type: 'corner' },
+
+  // ── Grand Entrance Gate Pillars Flanking Reception Stairs ─────────
+  { x: -2.0, z: BOUNDS_2D.maxZ, size: 0.60, type: 'door_jamb' },
+  { x: 2.0,  z: BOUNDS_2D.maxZ, size: 0.60, type: 'door_jamb' },
+
+  // ── Doorway Jamb Pillars Flanking Room Ingress/Egress ─────────────
+  // West wing doors
+  { x: -8.4, z: -14.2, size: 0.38, type: 'door_jamb' },
+  { x: -8.4, z: -12.2, size: 0.38, type: 'door_jamb' },
+  { x: -8.4, z: -2.1,  size: 0.38, type: 'door_jamb' },
+  { x: -8.4, z: -0.1,  size: 0.38, type: 'door_jamb' },
+  { x: -8.4, z: 11.0,  size: 0.38, type: 'door_jamb' },
+  { x: -8.4, z: 13.0,  size: 0.38, type: 'door_jamb' },
+
+  // East wing doors
+  { x: 8.4, z: -14.2, size: 0.38, type: 'door_jamb' },
+  { x: 8.4, z: -12.2, size: 0.38, type: 'door_jamb' },
+  { x: 8.4, z: -2.1,  size: 0.38, type: 'door_jamb' },
+  { x: 8.4, z: -0.1,  size: 0.38, type: 'door_jamb' },
+  { x: 8.4, z: 11.0,  size: 0.38, type: 'door_jamb' },
+  { x: 8.4, z: 13.0,  size: 0.38, type: 'door_jamb' },
+
+  // Center column interior doors
+  { x: -1.2, z: 2.85, size: 0.40, type: 'door_jamb' },
+  { x: 1.2,  z: 2.85, size: 0.40, type: 'door_jamb' },
+  { x: -1.2, z: 12.2, size: 0.40, type: 'door_jamb' },
+  { x: 1.2,  z: 12.2, size: 0.40, type: 'door_jamb' },
+];

@@ -15,7 +15,16 @@
 import type { PlacedItemMeta } from '../../../ai-agents/types';
 import { P2 } from './palette';
 import { computePlanGeometry, ROTUNDA_2D, BOUNDS_2D } from './planGeometry';
-import type { WallSeg, RoomZone } from './planGeometry';
+import type { RoomZone } from './planGeometry';
+import {
+  drawWallSegment,
+  drawStructuralPillar,
+  drawDoorwayThreshold,
+  drawBeveledCornerWall,
+  drawRotundaWall,
+  drawFoundationSlab,
+  WALL_HEIGHT,
+} from './architecturalComponents';
 
 const TAU = Math.PI * 2;
 
@@ -42,6 +51,9 @@ const MATERIAL: Record<string, 'wood' | 'carpet' | 'tile' | 'none'> = {
 };
 
 // ════════════════════════════════════════════════════════════════════
+// ════════════════════════════════════════════════════════════════════
+// 6-LAYER ARCHITECTURAL ASSEMBLY (Reference A Reconstruction)
+// ════════════════════════════════════════════════════════════════════
 export function paintPremiumPlan(
   ctx: CanvasRenderingContext2D,
   _items: PlacedItemMeta[], // Unused: 3D procedural furniture disabled in 2D
@@ -52,7 +64,7 @@ export function paintPremiumPlan(
   const W = Math.round(world.w * ppu);
   const H = Math.round(world.h * ppu);
 
-  // ── 1. Dark Slate Canvas Background (#201F2B) ───────────────────────
+  // ── 0. Canvas Background (#201F2B) ───────────────────────────────────
   ctx.fillStyle = P2.paper;
   ctx.fillRect(0, 0, W, H);
 
@@ -60,15 +72,13 @@ export function paintPremiumPlan(
   ctx.save();
   ctx.setTransform(ppu, 0, 0, ppu, -world.minX * ppu, -world.minZ * ppu);
 
-  // ── 2. Exterior Landscaping (Courtyard, Stairs, Trees) ──────────────
+  // ── LAYER 01: Ground Foundation, Courtyard, Stairs & Trees ──────────
   paintExteriorCourtyard(ctx);
   paintGrandEntranceStairs(ctx);
   paintExteriorTrees(ctx);
+  drawFoundationSlab(ctx, BOUNDS_2D.minX, BOUNDS_2D.maxX, BOUNDS_2D.minZ, BOUNDS_2D.maxZ, 4.3);
 
-  // ── 3. Building Slab & Contact Shadow ───────────────────────────────
-  paintBuildingSlab(ctx);
-
-  // ── 4. Corridors & Room Floors ──────────────────────────────────────
+  // ── LAYER 02: Floor Boundaries, Corridors, Room Floors & Dais ───────
   paintCorridors(ctx);
   for (const room of plan.rooms) {
     paintRoomFloor(ctx, room);
@@ -76,13 +86,33 @@ export function paintPremiumPlan(
   paintRotundaFloor(ctx);
   paintReceptionMedallion(ctx);
 
-  // ── 5. Architectural Walls (Two-Face Extrusion) ────────────────────
+  // ── LAYER 03: Doorway Threshold Floor Plates (Level with floor) ─────
   for (const w of plan.walls) {
-    paintWall(ctx, w);
+    for (const d of w.doors) {
+      drawDoorwayThreshold(ctx, d, w);
+    }
   }
-  paintBeveledCorners(ctx);
-  paintRotundaWall(ctx);
-  paintPillarsAndLintels(ctx, plan.rooms);
+
+  // ── LAYER 04 & 05: Wall Structures, Bevels, Rotunda & Detailing ─────
+  // Sort wall segments north-to-south for correct vertical occlusion and contact shadows
+  const sortedWalls = [...plan.walls].sort((a, b) => a.at - b.at);
+  for (const w of sortedWalls) {
+    drawWallSegment(ctx, w, WALL_HEIGHT);
+  }
+
+  // 45-degree beveled southern corners
+  drawBeveledCornerWall(ctx, BOUNDS_2D.minX, BOUNDS_2D.maxZ - 4.3, BOUNDS_2D.minX + 4.3, BOUNDS_2D.maxZ, 0.44, WALL_HEIGHT);
+  drawBeveledCornerWall(ctx, BOUNDS_2D.maxX, BOUNDS_2D.maxZ - 4.3, BOUNDS_2D.maxX - 4.3, BOUNDS_2D.maxZ, 0.44, WALL_HEIGHT);
+
+  // Circular rotunda wall structure
+  drawRotundaWall(ctx, ROTUNDA_2D.cx, ROTUNDA_2D.cz, ROTUNDA_2D.rOuter, 0.46, WALL_HEIGHT);
+
+  // ── LAYER 06: Structural Columns, Piers & Foreground Architecture ───
+  // Sort pillars north-to-south for consistent isometric overlap
+  const sortedPillars = [...plan.pillars].sort((a, b) => a.z - b.z);
+  for (const pillar of sortedPillars) {
+    drawStructuralPillar(ctx, pillar, WALL_HEIGHT);
+  }
 
   ctx.restore(); // Back to screen space
 }
@@ -316,22 +346,6 @@ function drawOrnamentalPlanter(ctx: CanvasRenderingContext2D, x: number, z: numb
   ctx.beginPath(); ctx.arc(x - 0.1, z - 0.4, 0.3, 0, TAU); ctx.fill();
 }
 
-// ── Building Slab & Ground Drop Shadow ───────────────────────────────
-function paintBuildingSlab(ctx: CanvasRenderingContext2D): void {
-  const bw = BOUNDS_2D.maxX - BOUNDS_2D.minX;
-  const bh = BOUNDS_2D.maxZ - BOUNDS_2D.minZ;
-
-  // Layered isometric contact shadow
-  ctx.fillStyle = 'rgba(16, 12, 8, 0.50)';
-  ctx.fillRect(BOUNDS_2D.minX + 0.45, BOUNDS_2D.minZ + 0.55, bw, bh);
-  ctx.fillStyle = 'rgba(16, 12, 8, 0.30)';
-  ctx.fillRect(BOUNDS_2D.minX + 0.22, BOUNDS_2D.minZ + 0.28, bw, bh);
-
-  // Sturdy Foundation Slab
-  ctx.fillStyle = P2.floorBase;
-  ctx.fillRect(BOUNDS_2D.minX, BOUNDS_2D.minZ, bw, bh);
-}
-
 // ── Corridors ────────────────────────────────────────────────────────
 function paintCorridors(ctx: CanvasRenderingContext2D): void {
   // West Longitudinal Corridor (x = -8.4 to -6.4)
@@ -504,172 +518,3 @@ function paintReceptionMedallion(ctx: CanvasRenderingContext2D): void {
   ctx.fill();
 }
 
-// ── Two-Face Extruded Walls ──────────────────────────────────────────
-function paintWall(ctx: CanvasRenderingContext2D, w: WallSeg): void {
-  const wallH = 0.36; // Isometric extrusion height
-  const half = w.t / 2;
-
-  // Doorway split calculation
-  const spans: [number, number][] = [];
-  let cur = w.from;
-  const doors = [...w.doors].sort((a, b) => a.at - b.at);
-
-  for (const d of doors) {
-    const dStart = d.at - d.half;
-    const dEnd = d.at + d.half;
-    if (dStart > cur) spans.push([cur, dStart]);
-    cur = Math.max(cur, dEnd);
-  }
-  if (cur < w.to) spans.push([cur, w.to]);
-
-  for (const [x0, x1] of spans) {
-    if (x1 <= x0) continue;
-
-    if (w.axis === 'x') {
-      const z = w.at;
-      // Floor shadow
-      ctx.fillStyle = P2.walls.shadow;
-      ctx.fillRect(x0 + 0.12, z + half + wallH, (x1 - x0), 0.24);
-
-      // Vertical front elevation face
-      ctx.fillStyle = P2.walls.side;
-      ctx.fillRect(x0, z + half, (x1 - x0), wallH);
-
-      // Top coping face
-      ctx.fillStyle = P2.walls.top;
-      ctx.fillRect(x0, z - half, (x1 - x0), w.t);
-
-      // Crisp dark outline
-      ctx.strokeStyle = P2.walls.line;
-      ctx.lineWidth = 0.04;
-      ctx.strokeRect(x0, z - half, (x1 - x0), w.t + wallH);
-    } else {
-      const x = w.at;
-      const z0 = x0;
-      const z1 = x1;
-
-      // Floor shadow
-      ctx.fillStyle = P2.walls.shadow;
-      ctx.fillRect(x + half + wallH, z0 + 0.12, 0.24, (z1 - z0));
-
-      // Side elevation face
-      ctx.fillStyle = P2.walls.side;
-      ctx.fillRect(x + half, z0, wallH, (z1 - z0));
-
-      // Top coping face
-      ctx.fillStyle = P2.walls.top;
-      ctx.fillRect(x - half, z0, w.t, (z1 - z0));
-
-      // Crisp outline
-      ctx.strokeStyle = P2.walls.line;
-      ctx.lineWidth = 0.04;
-      ctx.strokeRect(x - half, z0, w.t + wallH, (z1 - z0));
-    }
-  }
-
-  // Stone threshold floor plates at door openings
-  for (const d of w.doors) {
-    const dStart = d.at - d.half;
-    const dLen = d.half * 2;
-    ctx.fillStyle = '#CFC0A7';
-    if (w.axis === 'x') {
-      ctx.fillRect(dStart, w.at - half, dLen, w.t);
-      ctx.strokeStyle = P2.walls.line;
-      ctx.lineWidth = 0.03;
-      ctx.strokeRect(dStart, w.at - half, dLen, w.t);
-    } else {
-      ctx.fillRect(w.at - half, dStart, w.t, dLen);
-      ctx.strokeStyle = P2.walls.line;
-      ctx.lineWidth = 0.03;
-      ctx.strokeRect(w.at - half, dStart, w.t, dLen);
-    }
-  }
-}
-
-// ── 45° Beveled Southwest & Southeast Exterior Corner Walls ──────────
-function paintBeveledCorners(ctx: CanvasRenderingContext2D): void {
-  const corners = [
-    // Southwest bevel: (-22.7, 15.1) to (-18.4, 19.4)
-    { x1: BOUNDS_2D.minX, z1: BOUNDS_2D.maxZ - 4.3, x2: BOUNDS_2D.minX + 4.3, z2: BOUNDS_2D.maxZ },
-    // Southeast bevel: (22.7, 15.1) to (18.4, 19.4)
-    { x1: BOUNDS_2D.maxX, z1: BOUNDS_2D.maxZ - 4.3, x2: BOUNDS_2D.maxX - 4.3, z2: BOUNDS_2D.maxZ },
-  ];
-
-  ctx.lineWidth = 0.44;
-  for (const c of corners) {
-    // Side extrusion
-    ctx.strokeStyle = P2.walls.side;
-    ctx.beginPath();
-    ctx.moveTo(c.x1 + 0.15, c.z1 + 0.25);
-    ctx.lineTo(c.x2 + 0.15, c.z2 + 0.25);
-    ctx.stroke();
-
-    // Top coping
-    ctx.strokeStyle = P2.walls.top;
-    ctx.beginPath();
-    ctx.moveTo(c.x1, c.z1);
-    ctx.lineTo(c.x2, c.z2);
-    ctx.stroke();
-
-    // Dark outline
-    ctx.strokeStyle = P2.walls.line;
-    ctx.lineWidth = 0.05;
-    ctx.stroke();
-  }
-}
-
-// ── Rotunda Circular Extruded Wall ───────────────────────────────────
-function paintRotundaWall(ctx: CanvasRenderingContext2D): void {
-  const { cx, cz, rOuter } = ROTUNDA_2D;
-
-  // Extruded side face
-  ctx.strokeStyle = P2.walls.side;
-  ctx.lineWidth = 0.46;
-  ctx.beginPath();
-  ctx.arc(cx + 0.14, cz + 0.22, rOuter, 0, TAU);
-  ctx.stroke();
-
-  // Top coping ring
-  ctx.strokeStyle = P2.walls.top;
-  ctx.beginPath();
-  ctx.arc(cx, cz, rOuter, 0, TAU);
-  ctx.stroke();
-
-  // Outlines
-  ctx.strokeStyle = P2.walls.line;
-  ctx.lineWidth = 0.045;
-  ctx.beginPath();
-  ctx.arc(cx, cz, rOuter + 0.23, 0, TAU);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(cx, cz, rOuter - 0.23, 0, TAU);
-  ctx.stroke();
-
-  // Golden archway accents at south entryway
-  ctx.strokeStyle = '#D4AF37';
-  ctx.lineWidth = 0.06;
-  ctx.beginPath();
-  ctx.arc(cx, cz, rOuter, Math.PI * 0.35, Math.PI * 0.65);
-  ctx.stroke();
-}
-
-// ── Decorative Pillars & Lintels ─────────────────────────────────────
-function paintPillarsAndLintels(ctx: CanvasRenderingContext2D, rooms: RoomZone[]): void {
-  const pierSize = 0.52;
-  const drawPier = (px: number, pz: number) => {
-    ctx.fillStyle = P2.walls.side;
-    ctx.fillRect(px - pierSize / 2, pz - pierSize / 2, pierSize, pierSize + 0.15);
-    ctx.fillStyle = P2.walls.pillarTop;
-    ctx.fillRect(px - pierSize / 2, pz - pierSize / 2, pierSize, pierSize);
-    ctx.strokeStyle = P2.walls.line;
-    ctx.lineWidth = 0.04;
-    ctx.strokeRect(px - pierSize / 2, pz - pierSize / 2, pierSize, pierSize + 0.15);
-  };
-
-  for (const r of rooms) {
-    drawPier(r.minX, r.minZ);
-    drawPier(r.maxX, r.minZ);
-    drawPier(r.minX, r.maxZ);
-    drawPier(r.maxX, r.maxZ);
-  }
-}
