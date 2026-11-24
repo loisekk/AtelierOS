@@ -1,0 +1,1959 @@
+{
+  "version": "3.0.0",
+  "metadata": {
+    "title": "AtelierOS Object-to-Asset Mapping Registry",
+    "total_mappings": 130
+  },
+  "mappings": [
+    {
+      "referenceObjectId": "hw_desk_ceo",
+      "name": "Executive Mahogany Desk",
+      "room": "home_workspace",
+      "category": "furniture",
+      "selectedAssetId": "limezu_executive_mahogany_desk",
+      "sourceAssetPath": "assets/pixel-world/furniture/limezu_executive_mahogany_desk.png",
+      "placement": {
+        "x": -15.55,
+        "z": -14.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "hw_monitor_ceo",
+      "name": "Cyber Dual Monitor",
+      "room": "home_workspace",
+      "category": "technology",
+      "selectedAssetId": "prop_pc_monitor_lit",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_pc_monitor_lit.png",
+      "placement": {
+        "x": -15.55,
+        "z": -15.1,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "hw_chair_ceo",
+      "name": "Swivel Chair Facing North",
+      "room": "home_workspace",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": -15.55,
+        "z": -12.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "hw_lamp_ceo",
+      "name": "Banker's Green Desk Lamp",
+      "room": "home_workspace",
+      "category": "lighting",
+      "selectedAssetId": "prop_desk_lamp_green",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_desk_lamp_green.png",
+      "placement": {
+        "x": -17.0,
+        "z": -14.6,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "hw_desk_asst",
+      "name": "Assistant Workstation Desk",
+      "room": "home_workspace",
+      "category": "furniture",
+      "selectedAssetId": "desk_team",
+      "sourceAssetPath": "assets/pixel-world/furniture/desk_team.png",
+      "placement": {
+        "x": -11.5,
+        "z": -14.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "hw_monitor_asst",
+      "name": "Assistant Monitor Display",
+      "room": "home_workspace",
+      "category": "technology",
+      "selectedAssetId": "prop_pc_monitor_lit",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_pc_monitor_lit.png",
+      "placement": {
+        "x": -11.5,
+        "z": -15.1,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "hw_chair_asst",
+      "name": "Assistant Swivel Chair",
+      "room": "home_workspace",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": -11.5,
+        "z": -12.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "hw_bookshelf_oak",
+      "name": "Archival Oak Bookshelf",
+      "room": "home_workspace",
+      "category": "storage",
+      "selectedAssetId": "prop_bookshelf_dark_tall",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_bookshelf_dark_tall.png",
+      "placement": {
+        "x": -21.0,
+        "z": -18.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "hw_bookshelf_scrolls",
+      "name": "Scroll Library Shelf",
+      "room": "home_workspace",
+      "category": "storage",
+      "selectedAssetId": "prop_bookshelf_scrolls",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_bookshelf_scrolls.png",
+      "placement": {
+        "x": -10.5,
+        "z": -18.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "hw_filing_cabinet",
+      "name": "Tall Metal Filing Cabinet",
+      "room": "home_workspace",
+      "category": "storage",
+      "selectedAssetId": "prop_filing_cabinet_tall",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_filing_cabinet_tall.png",
+      "placement": {
+        "x": -21.2,
+        "z": -13.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "hw_couch_blue",
+      "name": "Blue Velvet Lounge Sofa",
+      "room": "home_workspace",
+      "category": "seating",
+      "selectedAssetId": "sofa_couch_blue",
+      "sourceAssetPath": "assets/pixel-world/furniture/sofa_couch_blue.png",
+      "placement": {
+        "x": -15.55,
+        "z": -8.4,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "hw_table_coffee",
+      "name": "Lounge Coffee Table",
+      "room": "home_workspace",
+      "category": "furniture",
+      "selectedAssetId": "prop_table_cafe_round",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_table_cafe_round.png",
+      "placement": {
+        "x": -15.55,
+        "z": -9.6,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "hw_sleeping_cat",
+      "name": "Office Ginger Cat Sleeping",
+      "room": "home_workspace",
+      "category": "decor",
+      "selectedAssetId": "cat_sleeping",
+      "sourceAssetPath": "assets/pixel-world/furniture/cat_sleeping.png",
+      "placement": {
+        "x": -12.0,
+        "z": -9.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "hw_plant_monstera",
+      "name": "Potted Monstera Planter",
+      "room": "home_workspace",
+      "category": "plants",
+      "selectedAssetId": "prop_plant_monstera_large",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_plant_monstera_large.png",
+      "placement": {
+        "x": -21.2,
+        "z": -8.4,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "hw_plant_fern",
+      "name": "Terracotta Fern Pot",
+      "room": "home_workspace",
+      "category": "plants",
+      "selectedAssetId": "prop_plant_terracotta_fern",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_plant_terracotta_fern.png",
+      "placement": {
+        "x": -21.2,
+        "z": -18.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "brain_core_hd",
+      "name": "Prominent Pixel-Art CEO Brain",
+      "room": "brain_chamber",
+      "category": "centerpiece",
+      "selectedAssetId": "ceo_brain_large",
+      "sourceAssetPath": "assets/pixel-world/furniture/ceo_brain_large.png",
+      "placement": {
+        "x": 0.0,
+        "z": -13.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "brain_wall_consoles",
+      "name": "Curved Wall Telemetry Displays",
+      "room": "brain_chamber",
+      "category": "technology",
+      "selectedAssetId": "rotunda_wall_consoles",
+      "sourceAssetPath": "assets/pixel-world/furniture/rotunda_wall_consoles.png",
+      "placement": {
+        "x": 0.0,
+        "z": -17.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "brain_operator_desk",
+      "name": "Operator Command Console",
+      "room": "brain_chamber",
+      "category": "furniture",
+      "selectedAssetId": "desk_curved_command",
+      "sourceAssetPath": "assets/pixel-world/furniture/desk_curved_command.png",
+      "placement": {
+        "x": 0.0,
+        "z": -8.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "brain_operator_chair",
+      "name": "Operator High-Back Chair",
+      "room": "brain_chamber",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": 0.0,
+        "z": -7.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "brain_operator_monitor",
+      "name": "Operator Primary Monitor",
+      "room": "brain_chamber",
+      "category": "technology",
+      "selectedAssetId": "prop_pc_monitor_lit",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_pc_monitor_lit.png",
+      "placement": {
+        "x": 0.0,
+        "z": -9.6,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "brain_server_rack_w",
+      "name": "Primary Server Rack West",
+      "room": "brain_chamber",
+      "category": "technology",
+      "selectedAssetId": "limezu_server_rack_dual",
+      "sourceAssetPath": "assets/pixel-world/furniture/limezu_server_rack_dual.png",
+      "placement": {
+        "x": -4.6,
+        "z": -13.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "brain_server_rack_e",
+      "name": "Primary Server Rack East",
+      "room": "brain_chamber",
+      "category": "technology",
+      "selectedAssetId": "limezu_server_rack_dual",
+      "sourceAssetPath": "assets/pixel-world/furniture/limezu_server_rack_dual.png",
+      "placement": {
+        "x": 4.6,
+        "z": -13.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "brain_ficus_w",
+      "name": "Ficus Planter West",
+      "room": "brain_chamber",
+      "category": "plants",
+      "selectedAssetId": "plant_ficus_pot",
+      "sourceAssetPath": "assets/pixel-world/furniture/plant_ficus_pot.png",
+      "placement": {
+        "x": -4.6,
+        "z": -8.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "brain_ficus_e",
+      "name": "Ficus Planter East",
+      "room": "brain_chamber",
+      "category": "plants",
+      "selectedAssetId": "plant_ficus_pot",
+      "sourceAssetPath": "assets/pixel-world/furniture/plant_ficus_pot.png",
+      "placement": {
+        "x": 4.6,
+        "z": -8.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "brain_floor_beacon_w",
+      "name": "Telemetry Beacon West",
+      "room": "brain_chamber",
+      "category": "technology",
+      "selectedAssetId": "prop_server_rack_small",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_server_rack_small.png",
+      "placement": {
+        "x": -2.8,
+        "z": -15.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "brain_floor_beacon_e",
+      "name": "Telemetry Beacon East",
+      "room": "brain_chamber",
+      "category": "technology",
+      "selectedAssetId": "prop_server_rack_small",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_server_rack_small.png",
+      "placement": {
+        "x": 2.8,
+        "z": -15.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "sc_wall_screen_w",
+      "name": "Project Telemetry Display West",
+      "room": "showcase",
+      "category": "technology",
+      "selectedAssetId": "strategy_wall_screen",
+      "sourceAssetPath": "assets/pixel-world/furniture/strategy_wall_screen.png",
+      "placement": {
+        "x": 12.5,
+        "z": -18.4,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "sc_wall_screen_e",
+      "name": "Project Telemetry Display East",
+      "room": "showcase",
+      "category": "technology",
+      "selectedAssetId": "strategy_wall_screen",
+      "sourceAssetPath": "assets/pixel-world/furniture/strategy_wall_screen.png",
+      "placement": {
+        "x": 18.5,
+        "z": -18.4,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "sc_table_main",
+      "name": "Main Collaboration Long Bench",
+      "room": "showcase",
+      "category": "furniture",
+      "selectedAssetId": "limezu_conference_table_long",
+      "sourceAssetPath": "assets/pixel-world/furniture/limezu_conference_table_long.png",
+      "placement": {
+        "x": 15.55,
+        "z": -14.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "sc_laptop_1",
+      "name": "Demonstration Laptop 1",
+      "room": "showcase",
+      "category": "technology",
+      "selectedAssetId": "prop_laptop_silver",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_laptop_silver.png",
+      "placement": {
+        "x": 13.5,
+        "z": -15.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "sc_laptop_2",
+      "name": "Demonstration Laptop 2",
+      "room": "showcase",
+      "category": "technology",
+      "selectedAssetId": "prop_laptop_dark",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_laptop_dark.png",
+      "placement": {
+        "x": 15.55,
+        "z": -15.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "sc_laptop_3",
+      "name": "Demonstration Monitor 3",
+      "room": "showcase",
+      "category": "technology",
+      "selectedAssetId": "prop_pc_monitor_lit",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_pc_monitor_lit.png",
+      "placement": {
+        "x": 17.6,
+        "z": -15.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "sc_chair_1",
+      "name": "Showcase Chair 1",
+      "room": "showcase",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": 13.5,
+        "z": -12.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "sc_chair_2",
+      "name": "Showcase Chair 2",
+      "room": "showcase",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": 15.55,
+        "z": -12.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "sc_chair_3",
+      "name": "Showcase Chair 3",
+      "room": "showcase",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": 17.6,
+        "z": -12.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "sc_table_sec",
+      "name": "Secondary Showcase Table",
+      "room": "showcase",
+      "category": "furniture",
+      "selectedAssetId": "desk_team",
+      "sourceAssetPath": "assets/pixel-world/furniture/desk_team.png",
+      "placement": {
+        "x": 15.55,
+        "z": -9.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "sc_chair_sec1",
+      "name": "Secondary Showcase Chair 1",
+      "room": "showcase",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": 14.2,
+        "z": -7.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "sc_chair_sec2",
+      "name": "Secondary Showcase Chair 2",
+      "room": "showcase",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": 16.8,
+        "z": -7.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "sc_corkboard_pinned",
+      "name": "Pinned Notes Showcase Corkboard",
+      "room": "showcase",
+      "category": "decor",
+      "selectedAssetId": "prop_corkboard_pinned",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_corkboard_pinned.png",
+      "placement": {
+        "x": 21.5,
+        "z": -15.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "sc_whiteboard",
+      "name": "Project Roadmap Whiteboard",
+      "room": "showcase",
+      "category": "decor",
+      "selectedAssetId": "prop_whiteboard_sprint",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_whiteboard_sprint.png",
+      "placement": {
+        "x": 21.5,
+        "z": -10.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "sc_credenza",
+      "name": "Executive Project Credenza",
+      "room": "showcase",
+      "category": "storage",
+      "selectedAssetId": "prop_cabinet_credenza",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_cabinet_credenza.png",
+      "placement": {
+        "x": 21.2,
+        "z": -7.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "sc_ficus_nw",
+      "name": "Ficus Planter NW",
+      "room": "showcase",
+      "category": "plants",
+      "selectedAssetId": "plant_ficus_pot",
+      "sourceAssetPath": "assets/pixel-world/furniture/plant_ficus_pot.png",
+      "placement": {
+        "x": 9.8,
+        "z": -18.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "sc_ficus_ne",
+      "name": "Ficus Planter NE",
+      "room": "showcase",
+      "category": "plants",
+      "selectedAssetId": "plant_ficus_pot",
+      "sourceAssetPath": "assets/pixel-world/furniture/plant_ficus_pot.png",
+      "placement": {
+        "x": 21.2,
+        "z": -18.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "as_pod_nw",
+      "name": "Circular Pod NW (Engineering)",
+      "room": "agent_space",
+      "category": "furniture",
+      "selectedAssetId": "desk_circular_pod",
+      "sourceAssetPath": "assets/pixel-world/furniture/desk_circular_pod.png",
+      "placement": {
+        "x": -18.0,
+        "z": -3.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "as_chair_nw",
+      "name": "Engineering Swivel Chair",
+      "room": "agent_space",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": -18.0,
+        "z": -1.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "as_terminal_nw",
+      "name": "Engineering Cyber Terminal",
+      "room": "agent_space",
+      "category": "technology",
+      "selectedAssetId": "prop_pc_monitor_lit",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_pc_monitor_lit.png",
+      "placement": {
+        "x": -18.0,
+        "z": -4.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "as_pod_ne",
+      "name": "Circular Pod NE (QA)",
+      "room": "agent_space",
+      "category": "furniture",
+      "selectedAssetId": "desk_circular_pod",
+      "sourceAssetPath": "assets/pixel-world/furniture/desk_circular_pod.png",
+      "placement": {
+        "x": -13.0,
+        "z": -3.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "as_chair_ne",
+      "name": "QA Swivel Chair",
+      "room": "agent_space",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": -13.0,
+        "z": -1.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "as_terminal_ne",
+      "name": "QA Cyber Terminal",
+      "room": "agent_space",
+      "category": "technology",
+      "selectedAssetId": "prop_pc_monitor_lit",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_pc_monitor_lit.png",
+      "placement": {
+        "x": -13.0,
+        "z": -4.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "as_pod_sw",
+      "name": "Circular Pod SW (Design)",
+      "room": "agent_space",
+      "category": "furniture",
+      "selectedAssetId": "desk_circular_pod",
+      "sourceAssetPath": "assets/pixel-world/furniture/desk_circular_pod.png",
+      "placement": {
+        "x": -18.0,
+        "z": 1.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "as_chair_sw",
+      "name": "Design Swivel Chair",
+      "room": "agent_space",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": -18.0,
+        "z": 3.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "as_terminal_sw",
+      "name": "Design Cyber Terminal",
+      "room": "agent_space",
+      "category": "technology",
+      "selectedAssetId": "prop_pc_monitor_lit",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_pc_monitor_lit.png",
+      "placement": {
+        "x": -18.0,
+        "z": 0.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "as_pod_se",
+      "name": "Circular Pod SE (Operations Aux)",
+      "room": "agent_space",
+      "category": "furniture",
+      "selectedAssetId": "desk_circular_pod",
+      "sourceAssetPath": "assets/pixel-world/furniture/desk_circular_pod.png",
+      "placement": {
+        "x": -13.0,
+        "z": 1.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "as_chair_se",
+      "name": "Operations Aux Chair",
+      "room": "agent_space",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": -13.0,
+        "z": 3.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "as_terminal_se",
+      "name": "Operations Aux Terminal",
+      "room": "agent_space",
+      "category": "technology",
+      "selectedAssetId": "prop_pc_monitor_lit",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_pc_monitor_lit.png",
+      "placement": {
+        "x": -13.0,
+        "z": 0.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "as_server_north",
+      "name": "Dual Blade Server Racks North",
+      "room": "agent_space",
+      "category": "technology",
+      "selectedAssetId": "limezu_server_rack_dual",
+      "sourceAssetPath": "assets/pixel-world/furniture/limezu_server_rack_dual.png",
+      "placement": {
+        "x": -15.55,
+        "z": -5.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "as_filing_west",
+      "name": "Tech Documentation Filing Bank",
+      "room": "agent_space",
+      "category": "storage",
+      "selectedAssetId": "prop_filing_cabinet_tall",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_filing_cabinet_tall.png",
+      "placement": {
+        "x": -21.2,
+        "z": -1.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "as_plant_sw",
+      "name": "Monstera Plant SW",
+      "room": "agent_space",
+      "category": "plants",
+      "selectedAssetId": "prop_plant_monstera_large",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_plant_monstera_large.png",
+      "placement": {
+        "x": -21.2,
+        "z": 3.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "as_beacon_center",
+      "name": "Center Divider Succulent",
+      "room": "agent_space",
+      "category": "plants",
+      "selectedAssetId": "prop_plant_desk_succulent",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_plant_desk_succulent.png",
+      "placement": {
+        "x": -15.55,
+        "z": -1.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "ch_wall_screens",
+      "name": "Curved Command Telemetry Array",
+      "room": "command_hub",
+      "category": "technology",
+      "selectedAssetId": "strategy_wall_screen",
+      "sourceAssetPath": "assets/pixel-world/furniture/strategy_wall_screen.png",
+      "placement": {
+        "x": 0.0,
+        "z": -4.6,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "ch_console_main",
+      "name": "Curved Dispatch Console",
+      "room": "command_hub",
+      "category": "furniture",
+      "selectedAssetId": "desk_curved_command",
+      "sourceAssetPath": "assets/pixel-world/furniture/desk_curved_command.png",
+      "placement": {
+        "x": 0.0,
+        "z": -1.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "ch_chair_operator",
+      "name": "Dispatch Operator High-Back Chair",
+      "room": "command_hub",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": 0.0,
+        "z": -0.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "ch_monitor_main",
+      "name": "Dispatch Primary Telemetry Screen",
+      "room": "command_hub",
+      "category": "technology",
+      "selectedAssetId": "prop_pc_monitor_lit",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_pc_monitor_lit.png",
+      "placement": {
+        "x": 0.0,
+        "z": -2.6,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "ch_stool_w",
+      "name": "Side Dispatch Stool West",
+      "room": "command_hub",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_guest_wood",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_guest_wood.png",
+      "placement": {
+        "x": -1.6,
+        "z": -1.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "ch_stool_e",
+      "name": "Side Dispatch Stool East",
+      "room": "command_hub",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_guest_wood",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_guest_wood.png",
+      "placement": {
+        "x": 1.6,
+        "z": -1.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "ch_rack_w",
+      "name": "Auxiliary Tech Rack West",
+      "room": "command_hub",
+      "category": "technology",
+      "selectedAssetId": "prop_server_rack_small",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_server_rack_small.png",
+      "placement": {
+        "x": -4.8,
+        "z": -2.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "ch_rack_e",
+      "name": "Auxiliary Tech Rack East",
+      "room": "command_hub",
+      "category": "technology",
+      "selectedAssetId": "prop_server_rack_small",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_server_rack_small.png",
+      "placement": {
+        "x": 4.8,
+        "z": -2.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "ch_ficus_w",
+      "name": "Entrance Ficus Planter West",
+      "room": "command_hub",
+      "category": "plants",
+      "selectedAssetId": "plant_ficus_pot",
+      "sourceAssetPath": "assets/pixel-world/furniture/plant_ficus_pot.png",
+      "placement": {
+        "x": -4.8,
+        "z": 1.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "ch_ficus_e",
+      "name": "Entrance Ficus Planter East",
+      "room": "command_hub",
+      "category": "plants",
+      "selectedAssetId": "plant_ficus_pot",
+      "sourceAssetPath": "assets/pixel-world/furniture/plant_ficus_pot.png",
+      "placement": {
+        "x": 4.8,
+        "z": 1.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "of_desk_nw",
+      "name": "Team Workstation NW",
+      "room": "office_floor",
+      "category": "furniture",
+      "selectedAssetId": "desk_team",
+      "sourceAssetPath": "assets/pixel-world/furniture/desk_team.png",
+      "placement": {
+        "x": 12.5,
+        "z": -3.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "of_monitor_nw",
+      "name": "Dual Monitor NW",
+      "room": "office_floor",
+      "category": "technology",
+      "selectedAssetId": "prop_pc_monitor_lit",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_pc_monitor_lit.png",
+      "placement": {
+        "x": 12.5,
+        "z": -4.3,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "of_chair_nw",
+      "name": "Swivel Chair NW",
+      "room": "office_floor",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": 12.5,
+        "z": -2.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "of_desk_ne",
+      "name": "Team Workstation NE (Marketing)",
+      "room": "office_floor",
+      "category": "furniture",
+      "selectedAssetId": "desk_team",
+      "sourceAssetPath": "assets/pixel-world/furniture/desk_team.png",
+      "placement": {
+        "x": 18.5,
+        "z": -3.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "of_monitor_ne",
+      "name": "Dual Monitor NE",
+      "room": "office_floor",
+      "category": "technology",
+      "selectedAssetId": "prop_pc_monitor_lit",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_pc_monitor_lit.png",
+      "placement": {
+        "x": 18.5,
+        "z": -4.3,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "of_chair_ne",
+      "name": "Swivel Chair NE",
+      "room": "office_floor",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": 18.5,
+        "z": -2.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "of_desk_sw",
+      "name": "Team Workstation SW",
+      "room": "office_floor",
+      "category": "furniture",
+      "selectedAssetId": "desk_team",
+      "sourceAssetPath": "assets/pixel-world/furniture/desk_team.png",
+      "placement": {
+        "x": 12.5,
+        "z": 1.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "of_monitor_sw",
+      "name": "Dual Monitor SW",
+      "room": "office_floor",
+      "category": "technology",
+      "selectedAssetId": "prop_pc_monitor_lit",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_pc_monitor_lit.png",
+      "placement": {
+        "x": 12.5,
+        "z": 0.7,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "of_chair_sw",
+      "name": "Swivel Chair SW",
+      "room": "office_floor",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": 12.5,
+        "z": 2.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "of_desk_se",
+      "name": "Team Workstation SE",
+      "room": "office_floor",
+      "category": "furniture",
+      "selectedAssetId": "desk_team",
+      "sourceAssetPath": "assets/pixel-world/furniture/desk_team.png",
+      "placement": {
+        "x": 18.5,
+        "z": 1.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "of_monitor_se",
+      "name": "Dual Monitor SE",
+      "room": "office_floor",
+      "category": "technology",
+      "selectedAssetId": "prop_pc_monitor_lit",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_pc_monitor_lit.png",
+      "placement": {
+        "x": 18.5,
+        "z": 0.7,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "of_chair_se",
+      "name": "Swivel Chair SE",
+      "room": "office_floor",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": 18.5,
+        "z": 2.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "of_whiteboard",
+      "name": "Sprint Whiteboard Stand",
+      "room": "office_floor",
+      "category": "decor",
+      "selectedAssetId": "prop_whiteboard_sprint",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_whiteboard_sprint.png",
+      "placement": {
+        "x": 21.2,
+        "z": -4.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "of_corkboard",
+      "name": "Pinned Notes Corkboard",
+      "room": "office_floor",
+      "category": "decor",
+      "selectedAssetId": "prop_corkboard_pinned",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_corkboard_pinned.png",
+      "placement": {
+        "x": 21.2,
+        "z": -1.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "of_water_cooler",
+      "name": "Mineral Water Cooler Dispenser",
+      "room": "office_floor",
+      "category": "amenity",
+      "selectedAssetId": "prop_water_cooler_dispenser",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_water_cooler_dispenser.png",
+      "placement": {
+        "x": 21.2,
+        "z": 1.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "of_ficus_nw",
+      "name": "Ficus Planter NW",
+      "room": "office_floor",
+      "category": "plants",
+      "selectedAssetId": "plant_ficus_pot",
+      "sourceAssetPath": "assets/pixel-world/furniture/plant_ficus_pot.png",
+      "placement": {
+        "x": 9.8,
+        "z": -5.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "of_ficus_se",
+      "name": "Ficus Planter SE",
+      "room": "office_floor",
+      "category": "plants",
+      "selectedAssetId": "plant_ficus_pot",
+      "sourceAssetPath": "assets/pixel-world/furniture/plant_ficus_pot.png",
+      "placement": {
+        "x": 21.2,
+        "z": 3.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "kh_shelf_oak_1",
+      "name": "Archival Oak Bookshelf 1",
+      "room": "knowledge_hub",
+      "category": "storage",
+      "selectedAssetId": "prop_bookshelf_dark_tall",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_bookshelf_dark_tall.png",
+      "placement": {
+        "x": -21.0,
+        "z": 6.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "kh_shelf_scrolls",
+      "name": "Ancient Scrolls Shelf",
+      "room": "knowledge_hub",
+      "category": "storage",
+      "selectedAssetId": "prop_bookshelf_scrolls",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_bookshelf_scrolls.png",
+      "placement": {
+        "x": -18.0,
+        "z": 6.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "kh_shelf_oak_2",
+      "name": "Archival Oak Bookshelf 2",
+      "room": "knowledge_hub",
+      "category": "storage",
+      "selectedAssetId": "prop_bookshelf_dark_tall",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_bookshelf_dark_tall.png",
+      "placement": {
+        "x": -15.0,
+        "z": 6.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "kh_shelf_east_1",
+      "name": "Corridor Archival Shelf 1",
+      "room": "knowledge_hub",
+      "category": "storage",
+      "selectedAssetId": "prop_bookshelf_dark_tall",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_bookshelf_dark_tall.png",
+      "placement": {
+        "x": -10.0,
+        "z": 10.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "kh_shelf_east_2",
+      "name": "Corridor Archival Shelf 2",
+      "room": "knowledge_hub",
+      "category": "storage",
+      "selectedAssetId": "prop_bookshelf_dark_tall",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_bookshelf_dark_tall.png",
+      "placement": {
+        "x": -10.0,
+        "z": 14.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "kh_table_study",
+      "name": "Circular Study Table",
+      "room": "knowledge_hub",
+      "category": "furniture",
+      "selectedAssetId": "desk_circular_pod",
+      "sourceAssetPath": "assets/pixel-world/furniture/desk_circular_pod.png",
+      "placement": {
+        "x": -15.55,
+        "z": 11.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "kh_chair_study_n",
+      "name": "Research Study Chair North",
+      "room": "knowledge_hub",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": -15.55,
+        "z": 9.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "kh_chair_study_s",
+      "name": "Research Study Chair South",
+      "room": "knowledge_hub",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": -15.55,
+        "z": 13.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "kh_globe_pedestal",
+      "name": "Brass Terrestrial World Globe",
+      "room": "knowledge_hub",
+      "category": "decor",
+      "selectedAssetId": "library_globe_pedestal",
+      "sourceAssetPath": "assets/pixel-world/furniture/library_globe_pedestal.png",
+      "placement": {
+        "x": -20.5,
+        "z": 11.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "kh_couch_reading",
+      "name": "Velvet Reading Lounge Sofa",
+      "room": "knowledge_hub",
+      "category": "seating",
+      "selectedAssetId": "sofa_couch_blue",
+      "sourceAssetPath": "assets/pixel-world/furniture/sofa_couch_blue.png",
+      "placement": {
+        "x": -13.5,
+        "z": 17.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "kh_lamp_table",
+      "name": "Reading Side Table with Lamp",
+      "room": "knowledge_hub",
+      "category": "lighting",
+      "selectedAssetId": "prop_desk_lamp_green",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_desk_lamp_green.png",
+      "placement": {
+        "x": -11.0,
+        "z": 17.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "kh_plant_corner",
+      "name": "Library Monstera Planter",
+      "room": "knowledge_hub",
+      "category": "plants",
+      "selectedAssetId": "prop_plant_monstera_large",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_plant_monstera_large.png",
+      "placement": {
+        "x": -19.5,
+        "z": 16.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "mr_conf_table",
+      "name": "Long Boardroom Walnut Table",
+      "room": "meeting_room",
+      "category": "furniture",
+      "selectedAssetId": "limezu_conference_table_long",
+      "sourceAssetPath": "assets/pixel-world/furniture/limezu_conference_table_long.png",
+      "placement": {
+        "x": 0.0,
+        "z": 7.6,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "mr_strategy_screen",
+      "name": "Strategy Wall Telemetry Display",
+      "room": "meeting_room",
+      "category": "technology",
+      "selectedAssetId": "strategy_wall_screen",
+      "sourceAssetPath": "assets/pixel-world/furniture/strategy_wall_screen.png",
+      "placement": {
+        "x": 0.0,
+        "z": 4.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "mr_chair_n1",
+      "name": "Boardroom Chair North 1",
+      "room": "meeting_room",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_south",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_south.png",
+      "placement": {
+        "x": -1.6,
+        "z": 6.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "mr_chair_n2",
+      "name": "Boardroom Chair North 2",
+      "room": "meeting_room",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_south",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_south.png",
+      "placement": {
+        "x": 0.0,
+        "z": 6.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "mr_chair_n3",
+      "name": "Boardroom Chair North 3",
+      "room": "meeting_room",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_south",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_south.png",
+      "placement": {
+        "x": 1.6,
+        "z": 6.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "mr_chair_s1",
+      "name": "Boardroom Chair South 1",
+      "room": "meeting_room",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": -1.6,
+        "z": 9.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "mr_chair_s2",
+      "name": "Boardroom Chair South 2",
+      "room": "meeting_room",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": 0.0,
+        "z": 9.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "mr_chair_s3",
+      "name": "Boardroom Chair South 3",
+      "room": "meeting_room",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": 1.6,
+        "z": 9.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "mr_chair_w",
+      "name": "Boardroom Chair West End",
+      "room": "meeting_room",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_east",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_east.png",
+      "placement": {
+        "x": -2.9,
+        "z": 7.6,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "mr_chair_e",
+      "name": "Boardroom Chair East End",
+      "room": "meeting_room",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_west",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_west.png",
+      "placement": {
+        "x": 2.9,
+        "z": 7.6,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "mr_ficus_w",
+      "name": "Ficus Planter West",
+      "room": "meeting_room",
+      "category": "plants",
+      "selectedAssetId": "plant_ficus_pot",
+      "sourceAssetPath": "assets/pixel-world/furniture/plant_ficus_pot.png",
+      "placement": {
+        "x": -4.8,
+        "z": 7.6,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "mr_ficus_e",
+      "name": "Ficus Planter East",
+      "room": "meeting_room",
+      "category": "plants",
+      "selectedAssetId": "plant_ficus_pot",
+      "sourceAssetPath": "assets/pixel-world/furniture/plant_ficus_pot.png",
+      "placement": {
+        "x": 4.8,
+        "z": 7.6,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "ac_espresso_bar",
+      "name": "Full Espresso Coffee Bar Counter",
+      "room": "ai_club",
+      "category": "amenity",
+      "selectedAssetId": "limezu_espresso_coffee_bar",
+      "sourceAssetPath": "assets/pixel-world/furniture/limezu_espresso_coffee_bar.png",
+      "placement": {
+        "x": 12.0,
+        "z": 7.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "ac_espresso_machine",
+      "name": "Espresso Drip Machine",
+      "room": "ai_club",
+      "category": "amenity",
+      "selectedAssetId": "prop_coffee_maker_station",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_coffee_maker_station.png",
+      "placement": {
+        "x": 11.2,
+        "z": 6.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "ac_bar_stool_1",
+      "name": "Coffee Bar Stool 1",
+      "room": "ai_club",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_guest_wood",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_guest_wood.png",
+      "placement": {
+        "x": 11.0,
+        "z": 8.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "ac_bar_stool_2",
+      "name": "Coffee Bar Stool 2",
+      "room": "ai_club",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_guest_wood",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_guest_wood.png",
+      "placement": {
+        "x": 13.0,
+        "z": 8.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "ac_pool_table",
+      "name": "Regulation Billiards Pool Table",
+      "room": "ai_club",
+      "category": "recreation",
+      "selectedAssetId": "pool_table_billiards",
+      "sourceAssetPath": "assets/pixel-world/furniture/pool_table_billiards.png",
+      "placement": {
+        "x": 15.55,
+        "z": 12.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "ac_arcade_machine",
+      "name": "Vintage Arcade Machine",
+      "room": "ai_club",
+      "category": "recreation",
+      "selectedAssetId": "arcade_cabinet",
+      "sourceAssetPath": "assets/pixel-world/furniture/arcade_cabinet.png",
+      "placement": {
+        "x": 21.2,
+        "z": 11.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "ac_neon_sign",
+      "name": "Glowing Purple AI Club Neon Sign",
+      "room": "ai_club",
+      "category": "lighting",
+      "selectedAssetId": "ai_club_neon",
+      "sourceAssetPath": "assets/pixel-world/furniture/ai_club_neon.png",
+      "placement": {
+        "x": 19.5,
+        "z": 7.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "ac_sofa_lounge",
+      "name": "Plush Velvet Lounge Sofa",
+      "room": "ai_club",
+      "category": "seating",
+      "selectedAssetId": "sofa_couch_blue",
+      "sourceAssetPath": "assets/pixel-world/furniture/sofa_couch_blue.png",
+      "placement": {
+        "x": 15.55,
+        "z": 16.8,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "ac_table_coffee",
+      "name": "Lounge Round Table",
+      "room": "ai_club",
+      "category": "furniture",
+      "selectedAssetId": "prop_table_cafe_round",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_table_cafe_round.png",
+      "placement": {
+        "x": 15.55,
+        "z": 15.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "ac_bookshelf_games",
+      "name": "Lounge Game & Book Rack",
+      "room": "ai_club",
+      "category": "storage",
+      "selectedAssetId": "prop_bookshelf_dark_tall",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_bookshelf_dark_tall.png",
+      "placement": {
+        "x": 10.0,
+        "z": 13.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "ac_monstera_pot",
+      "name": "Lounge Monstera Planter",
+      "room": "ai_club",
+      "category": "plants",
+      "selectedAssetId": "prop_plant_monstera_large",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_plant_monstera_large.png",
+      "placement": {
+        "x": 18.0,
+        "z": 17.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "rec_desk_arc",
+      "name": "Semicircular Greeting Counter",
+      "room": "reception",
+      "category": "furniture",
+      "selectedAssetId": "reception_counter",
+      "sourceAssetPath": "assets/pixel-world/furniture/reception_counter.png",
+      "placement": {
+        "x": 0.0,
+        "z": 16.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "rec_terminal",
+      "name": "Concierge Computer Terminal",
+      "room": "reception",
+      "category": "technology",
+      "selectedAssetId": "prop_pc_monitor_lit",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_pc_monitor_lit.png",
+      "placement": {
+        "x": 0.0,
+        "z": 15.4,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "rec_chair",
+      "name": "Concierge Swivel Chair",
+      "room": "reception",
+      "category": "seating",
+      "selectedAssetId": "prop_chair_swivel_north",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_chair_swivel_north.png",
+      "placement": {
+        "x": 0.0,
+        "z": 17.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "rec_floor_medallion",
+      "name": "Bronze Inlaid Star Medallion",
+      "room": "reception",
+      "category": "decor",
+      "selectedAssetId": "reception_floor_medallion",
+      "sourceAssetPath": "assets/pixel-world/furniture/reception_floor_medallion.png",
+      "placement": {
+        "x": 0.0,
+        "z": 16.5,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "rec_urn_planter_w",
+      "name": "Entrance Stone Urn West",
+      "room": "reception",
+      "category": "plants",
+      "selectedAssetId": "plant_ficus_pot",
+      "sourceAssetPath": "assets/pixel-world/furniture/plant_ficus_pot.png",
+      "placement": {
+        "x": -4.8,
+        "z": 18.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "rec_urn_planter_e",
+      "name": "Entrance Stone Urn East",
+      "room": "reception",
+      "category": "plants",
+      "selectedAssetId": "plant_ficus_pot",
+      "sourceAssetPath": "assets/pixel-world/furniture/plant_ficus_pot.png",
+      "placement": {
+        "x": 4.8,
+        "z": 18.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "custom"
+    },
+    {
+      "referenceObjectId": "rec_bench_w",
+      "name": "Visitor Waiting Bench West",
+      "room": "reception",
+      "category": "seating",
+      "selectedAssetId": "prop_cabinet_credenza",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_cabinet_credenza.png",
+      "placement": {
+        "x": -4.8,
+        "z": 14.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "rec_bench_e",
+      "name": "Visitor Waiting Bench East",
+      "room": "reception",
+      "category": "seating",
+      "selectedAssetId": "prop_cabinet_credenza",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_cabinet_credenza.png",
+      "placement": {
+        "x": 4.8,
+        "z": 14.0,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    },
+    {
+      "referenceObjectId": "rec_directory_pedestal",
+      "name": "Guest Directory Stand",
+      "room": "reception",
+      "category": "decor",
+      "selectedAssetId": "prop_plant_desk_succulent",
+      "sourceAssetPath": "assets/pixel-world/furniture/prop_plant_desk_succulent.png",
+      "placement": {
+        "x": -2.5,
+        "z": 14.2,
+        "scale": 1.0,
+        "rotation": 0
+      },
+      "matchStatus": "exact"
+    }
+  ]
+}

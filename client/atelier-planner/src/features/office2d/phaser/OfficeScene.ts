@@ -150,6 +150,23 @@ export class OfficeScene extends Phaser.Scene {
     this.load.image('chair_office_down', '/assets/pixel-world/furniture/chair_office_down.png');
     this.load.image('chair_office_left', '/assets/pixel-world/furniture/chair_office_left.png');
     this.load.image('chair_office_right', '/assets/pixel-world/furniture/chair_office_right.png');
+
+    // 6. Mined individual props & reference furniture assets
+    const minedProps = [
+      'prop_pc_monitor_lit', 'prop_pc_monitor_dark', 'prop_laptop_silver', 'prop_laptop_dark',
+      'prop_telephone_desk', 'prop_server_rack_small', 'prop_chair_swivel_north', 'prop_chair_swivel_south',
+      'prop_chair_swivel_west', 'prop_chair_swivel_east', 'prop_chair_guest_wood', 'prop_chair_lounge_blue',
+      'prop_filing_cabinet_tall', 'prop_filing_cabinet_low', 'prop_bookshelf_dark_tall', 'prop_bookshelf_scrolls',
+      'prop_cabinet_credenza', 'prop_water_cooler_dispenser', 'prop_coffee_maker_station', 'prop_whiteboard_sprint',
+      'prop_corkboard_pinned', 'prop_wall_clock_analog', 'prop_desk_lamp_green', 'prop_trash_bin_paper',
+      'prop_coffee_mug_tray', 'prop_plant_monstera_large', 'prop_plant_ficus_tall', 'prop_plant_desk_succulent',
+      'prop_plant_terracotta_fern', 'prop_desk_office_wood', 'prop_table_cafe_round', 'prop_table_conference_end',
+      'limezu_executive_mahogany_desk', 'limezu_conference_table_long', 'limezu_espresso_coffee_bar',
+      'limezu_server_rack_dual', 'library_globe_pedestal', 'reception_floor_medallion'
+    ];
+    for (const p of minedProps) {
+      this.load.image(p, `/assets/pixel-world/furniture/${p}.png`);
+    }
   }
 
   create(): void {
@@ -285,10 +302,23 @@ export class OfficeScene extends Phaser.Scene {
     this.hybridFurnitureLayer = this.add.container(0, 0).setDepth(3);
 
     const addFurn = (key: string, x: number, z: number, w: number, h: number, alpha = 1) => {
-      if (this.textures.exists(key)) {
-        const tex = this.textures.get(key);
+      let texKey = key;
+      if (!this.textures.exists(texKey)) {
+        if (texKey === 'limezu_executive_mahogany_desk') texKey = 'limezu_exec_desk';
+        else if (texKey === 'limezu_conference_table_long') texKey = 'limezu_conf_table';
+        else if (texKey === 'limezu_espresso_coffee_bar') texKey = 'limezu_espresso_bar';
+        else if (texKey === 'limezu_server_rack_dual') texKey = 'limezu_server_rack';
+        else if (texKey === 'library_globe_pedestal') texKey = 'library_globe';
+        else if (texKey === 'reception_floor_medallion') texKey = 'reception_medallion';
+        else if (texKey === 'limezu_exec_desk') texKey = 'limezu_executive_mahogany_desk';
+        else if (texKey === 'limezu_conf_table') texKey = 'limezu_conference_table_long';
+        else if (texKey === 'limezu_espresso_bar') texKey = 'limezu_espresso_coffee_bar';
+        else if (texKey === 'limezu_server_rack') texKey = 'limezu_server_rack_dual';
+      }
+      if (this.textures.exists(texKey)) {
+        const tex = this.textures.get(texKey);
         if (tex) tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
-        const img = this.add.image(x, z, key).setDisplaySize(w, h).setAlpha(alpha);
+        const img = this.add.image(x, z, texKey).setDisplaySize(w, h).setAlpha(alpha);
         this.hybridFurnitureLayer?.add(img);
       }
     };
@@ -421,16 +451,16 @@ export class OfficeScene extends Phaser.Scene {
     this.plaqueLayer = this.add.container(0, 0).setDepth(8);
 
     const plaques = [
-      { key: 'ui_plaque_home_workspace', x: -15.55, z: -17.2 },
-      { key: 'ui_plaque_brain_chamber',  x: 0.0,    z: -17.6 },
-      { key: 'ui_plaque_showcase',       x: 15.55,  z: -17.2 },
-      { key: 'ui_plaque_agent_space',    x: -15.55, z: -5.2 },
-      { key: 'ui_plaque_command_hub',    x: 0.0,    z: -5.2 },
-      { key: 'ui_plaque_office_floor',   x: 15.55,  z: -5.2 },
-      { key: 'ui_plaque_knowledge_hub',  x: -15.55, z: 6.0 },
-      { key: 'ui_plaque_meeting_room',   x: 0.0,    z: 4.4 },
-      { key: 'ui_plaque_ai_club',        x: 15.55,  z: 6.0 },
-      { key: 'ui_plaque_reception',      x: 0.0,    z: 13.6 },
+      { key: 'ui_plaque_home_workspace', x: -15.55, z: -17.8 },
+      { key: 'ui_plaque_brain_chamber', x: 0.0, z: -18.2 },
+      { key: 'ui_plaque_showcase', x: 15.55, z: -17.8 },
+      { key: 'ui_plaque_agent_space', x: -15.55, z: -5.2 },
+      { key: 'ui_plaque_command_hub', x: 0.0, z: -5.2 },
+      { key: 'ui_plaque_office_floor', x: 15.55, z: -5.2 },
+      { key: 'ui_plaque_knowledge_hub', x: -15.55, z: 6.0 },
+      { key: 'ui_plaque_meeting_room', x: 0.0, z: 4.4 },
+      { key: 'ui_plaque_ai_club', x: 15.55, z: 6.0 },
+      { key: 'ui_plaque_reception', x: 0.0, z: 13.6 },
     ];
 
     for (const p of plaques) {
@@ -531,7 +561,7 @@ export class OfficeScene extends Phaser.Scene {
   }
 
   private dashRect(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number,
-                   dash: number, gap: number): void {
+    dash: number, gap: number): void {
     g.lineStyle(0.03, 0xB96D3D, 1);
     this.dashLine(g, x, y, x + w, y, dash, gap);
     this.dashLine(g, x + w, y, x + w, y + h, dash, gap);
@@ -540,7 +570,7 @@ export class OfficeScene extends Phaser.Scene {
   }
 
   private dashLine(g: Phaser.GameObjects.Graphics, x1: number, y1: number, x2: number, y2: number,
-                   dash: number, gap: number): void {
+    dash: number, gap: number): void {
     const len = Math.hypot(x2 - x1, y2 - y1);
     if (len < 1e-6) return;
     const ux = (x2 - x1) / len, uy = (y2 - y1) / len;
@@ -572,14 +602,14 @@ export class OfficeScene extends Phaser.Scene {
 
     // Authentic Reference 2D Workstation Anchor Mapping for Seated / Idle Agents
     const WORKSTATION_MAP_2D: Record<string, { x: number; z: number }> = {
-      ceo:          { x: -15.55, z: -12.0 }, // Home Workspace Executive Desk
-      engineering:  { x: -18.0,  z: -3.5 },  // Agent Space NW Pod
-      qa:           { x: -13.0,  z: -3.5 },  // Agent Space NE Pod
-      design:       { x: -18.0,  z: 1.5 },   // Agent Space SW Pod
-      operations:   { x: 0.0,    z: -0.8 },  // Command Hub Console
-      research:     { x: -15.55, z: 14.0 },  // Knowledge Hub Circular Table
-      marketing:    { x: 18.5,   z: -3.5 },  // Office Floor Collaborative Desk
-      receptionist: { x: 0.0,    z: 17.5 },  // Reception Greeting Desk
+      ceo: { x: -15.55, z: -12.0 }, // Home Workspace Executive Desk
+      engineering: { x: -18.0, z: -3.5 },  // Agent Space NW Pod
+      qa: { x: -13.0, z: -3.5 },  // Agent Space NE Pod
+      design: { x: -18.0, z: 1.5 },   // Agent Space SW Pod
+      operations: { x: 0.0, z: -0.8 },  // Command Hub Console
+      research: { x: -15.55, z: 14.0 },  // Knowledge Hub Circular Table
+      marketing: { x: 18.5, z: -3.5 },  // Office Floor Collaborative Desk
+      receptionist: { x: 0.0, z: 17.5 },  // Reception Greeting Desk
     };
 
     // Project raw engine agents to 2D reference coordinates
@@ -718,7 +748,7 @@ export class OfficeScene extends Phaser.Scene {
     const availW = cam.width;
     const availH = cam.height;
     // Scale to show full building and lush trees with comfortable margin matching Reference A
-    const targetZoom = Math.min(availW / 52, availH / 49.5);
+    const targetZoom = Math.min(availW / 49, availH / 42);
     cam.zoom = Phaser.Math.Clamp(targetZoom, ZOOM_MIN, ZOOM_MAX);
     cam.centerOn(0, 0);
   }

@@ -44,15 +44,15 @@ export const P2 = {
   // Reference A Authentic Room Floor Tones
   rooms: {
     home_workspace: '#C8946E', // Warm golden honey oak planks
-    brain_chamber: '#2E1C44', // Deep high-tech indigo-violet dais
-    showcase: '#C8946E', // Warm parquet oak
-    agent_space: '#C8946E', // Studio warm planking
-    command_hub: '#C08868', // Slate command tiles
-    office_floor: '#C8946E', // Office parquet
-    knowledge_hub: '#C09068', // Rich library warm oak
-    meeting_room: '#C08860', // Boardroom executive honey parquet
-    ai_club: '#eba67fff', // Cozy wine/burgundy lounge carpet
-    reception: '#DECBB1', // Sandstone foyer tile
+    brain_chamber: '#2E1C44',  // Deep high-tech indigo-violet dais
+    showcase: '#BA8058',       // Warm parquet oak
+    agent_space: '#BE865E',    // Studio warm planking
+    command_hub: '#B88258',    // Slate command tiles
+    office_floor: '#C28C64',   // Office parquet
+    knowledge_hub: '#B67E54',  // Rich library warm oak
+    meeting_room: '#C08860',   // Boardroom executive honey parquet
+    ai_club: '#684848',        // Cozy wine/burgundy lounge carpet
+    reception: '#DECBB1',      // Sandstone foyer tile
   } as Record<string, string>,
 
   // Per-room floor material patterns

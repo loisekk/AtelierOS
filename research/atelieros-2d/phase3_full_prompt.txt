@@ -1,0 +1,849 @@
+<USER_REQUEST>
+# AtelierOS — Phase 3: Reference-Driven Pixel-Level Object Reconstruction
+## Exact Palette, Room Inventory, Munder Difflin Asset Mining & Furniture Placement
+
+The previous phase (`ec087f1`) improved the building, floor palette, CEO Brain, landscaping and furniture.
+
+However, the current implementation is STILL not an accurate reproduction of the original reference.
+
+We are not finished.
+
+The next task is to systematically reconstruct the actual visual contents of the original reference, including the exact room-by-room furniture composition, object quantities, individual object positions, wall and floor tiles, decorations, colors, lighting and exterior details.
+
+This is a major frontend visual reconstruction task.
+
+**The original reference image is the source of truth. The current implementation must adapt to the reference, not the reference to the implementation.**
+
+---
+
+# 0. Reference image identification — mandatory first step
+
+Locate and inspect:
+
+`reference_central_viewport.png`
+
+This is the most important image for the next phase.
+
+Also inspect the original full reference:
+
+`AtelierOS Pixel 2d.png`
+
+And the latest implementation screenshots:
+
+- `live_2d_rendered.png`
+- `live_central_viewport.png`
+- `side_by_side_verification.png`
+
+First verify which files are reference images and which are generated implementation screenshots.
+
+Do not confuse:
+- Original reference central viewport.
+- Current live central viewport.
+
+If `reference_central_viewport.png` does not exist, generate it by cropping the central office region directly from the original `AtelierOS Pixel 2d.png`.
+
+Record:
+- Source image filename.
+- Original image dimensions.
+- Crop coordinates.
+- Resulting image dimensions.
+- Image hash.
+
+Do not crop it from the current application screenshot.
+
+Preserve the original reference without editing, resizing or recoloring it.
+
+The reference image must remain visible during implementation.
+
+---
+
+# 1. First priority: Extract the exact color palette
+
+Do not begin adding furniture before the palette is properly understood.
+
+The previous palette was an improvement, but it is not yet sufficiently faithful.
+
+I want the palette extracted directly from `reference_central_viewport.png`.
+
+Do not simply reuse the previously defined colors such as `#C8946E` and `#DECBB1` without verifying that they match the original reference.
+
+## Sample each material separately
+
+Extract and document the actual colors used for:
+
+### Architecture
+- Outer wall.
+- Inner wall.
+- Wall top surface.
+- Wall side surface.
+- Wall outline.
+- Wall highlights.
+- Wall shadows.
+- Door frames.
+- Window frames.
+- Architectural edges.
+
+### Interior floors
+- Home Workspace floor.
+- CEO Brain floor.
+- Workspace Showcase floor.
+- Agent Space floor.
+- Command Hub floor.
+- Office Floor.
+- Knowledge Hub floor.
+- Meeting Room floor.
+- AI Club Lounge floor.
+- Reception floor.
+
+### Furniture
+- Wood.
+- Light wood.
+- Dark wood.
+- Metal.
+- Computer screens.
+- Furniture outlines.
+- Upholstery.
+- Plant pots.
+- Decorative objects.
+
+### Exterior
+- Ground.
+- Stone pavement.
+- Pathways.
+- Grass.
+- Tree trunk.
+- Tree leaves.
+- Bushes.
+- Exterior shadows.
+
+### CEO Brain
+- Dark violet floor.
+- Purple platform.
+- Brain base color.
+- Brain highlights.
+- Neon purple.
+- Magenta energy.
+- Cyan electrical highlights.
+- Glow and shadow colors.
+
+## Sampling methodology
+
+Use representative regions and repeated sampling.
+
+Avoid treating a single antialiased edge pixel as an entire material color.
+
+For each material:
+- Identify several representative pixel patches.
+- Extract the dominant colors.
+- Identify highlight and shadow variants.
+- Record RGB and HEX.
+- Record reference sample coordinates.
+- Record the room/material where each color appears.
+
+Create:
+
+`research/atelieros-2d/reference-palette.json`
+
+Also create:
+
+`research/atelieros-2d/reference-palette-swatches.png`
+
+The renderer must use this verified palette.
+
+Do not arbitrarily brighten, darken or recolor materials.
+
+The original reference decides the final palette.
+
+**Palette matching must happen before final furniture composition.**
+
+---
+
+# 2. Perform a complete object-by-object scan of the reference
+
+This is the central requirement.
+
+I want you to inspect every room in `reference_central_viewport.png` repeatedly and systematically.
+
+Do not just look at the image once and estimate the design.
+
+Perform multiple dedicated inspection passes.
+
+### Pass A — Architecture
+Identify:
+- Every visible wall section.
+- Wall corners.
+- Door openings.
+- Wall caps.
+- Wall thickness.
+- Floor boundaries.
+- Room separations.
+- Architectural decorations.
+
+### Pass B — Main furniture
+Identify:
+- Desks.
+- Workstations.
+- Conference tables.
+- Chairs.
+- Sofas.
+- Reception counters.
+- Command consoles.
+- Library shelves.
+- Coffee counters.
+- Lounge tables.
+
+### Pass C — Technology
+Identify:
+- Computers.
+- Monitors.
+- Server racks.
+- Telemetry screens.
+- Presentation displays.
+- Arcade machines.
+- Terminals.
+- Control panels.
+
+### Pass D — Small objects and decorations
+Identify:
+- Lamps.
+- Books.
+- Plants.
+- Pots.
+- Rugs.
+- Small tables.
+- Wall decorations.
+- Computers placed on desks.
+- Decorative objects.
+- Other visible props.
+
+### Pass E — Lighting and environmental details
+Identify:
+- Shadows.
+- Highlights.
+- Floor texture.
+- Material transitions.
+- Ambient lighting.
+- Glow effects.
+- Environmental details.
+- Outdoor objects.
+
+### Pass F — Repeat and verify
+
+Reinspect the reference room crops.
+
+Compare the object list with the actual image.
+
+Check whether:
+- Any objects were missed.
+- Any objects were counted twice.
+- Any furniture groups were mistaken for individual objects.
+- Any object quantities were estimated incorrectly.
+- Any positions were guessed rather than measured.
+
+Repeat the process until the inventory is reliable.
+
+Do not use visual memory as the source of object counts.
+
+---
+
+# 3. Create an exact room-by-room inventory
+
+Every room needs its own detailed object inventory.
+
+Create:
+
+`research/atelieros-2d/reference-object-inventory.json`
+
+Also create:
+
+`research/atelieros-2d/room-object-inventory.md`
+
+For every room, record every visible object.
+
+Required fields:
+
+```json
+{
+  "roomId": "home-workspace",
+  "referenceBounds": {
+    "x": 0,
+    "y": 0,
+    "width": 0,
+    "height": 0
+  },
+  "objects": [
+    {
+      "referenceObjectId": "home-desk-01",
+      "category": "desk",
+      "assetDescription": "Executive office desk",
+      "referenceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0
+      },
+      "referenceCenter": {
+        "x": 0,
+        "y": 0
+      },
+      "rotation": 0,
+      "quantityGroup": "executive-workstation",
+      "confidence": "verified",
+      "selectedAssetId": null,
+      "placementStatus": "not-placed"
+    }
+  ]
+}
+```
+
+This is an illustrative schema. Use the actual measured reference coordinates instead of zero values.
+
+## Important object-counting rules
+
+Count furniture objects individually.
+
+For example, a workstation may include:
+- One desk.
+- One chair.
+- Two monitors.
+- One computer.
+- One desk decoration.
+
+These are separate objects.
+
+Do not count the complete workstation as one generic object.
+
+Similarly, count every bookshelf, sofa, plant, monitor, chair and decoration.
+
+For every room, provide:
+- Total object count.
+- Furniture count.
+- Technology count.
+- Decoration count.
+- Plant count.
+- Architectural object count.
+- Individual object positions.
+
+If an object is partly obscured, document the uncertainty rather than inventing an exact count.
+
+The objective is to derive the actual visible quantity from the reference.
+
+---
+
+# 4. Room-by-room reconstruction — no guessing
+
+Reconstruct all ten rooms individually.
+
+Do not build one generic furniture arrangement and repeat it across the building.
+
+Every room has a distinct composition.
+
+For each room:
+
+1. Open the exact reference crop.
+2. Inspect the room at high magnification.
+3. Record every object.
+4. Identify the closest source asset.
+5. Record asset dimensions and source tile coordinates.
+6. Measure the object's reference position.
+7. Convert reference pixels into the world coordinate system.
+8. Add the object to the canonical layout JSON.
+9. Render the room.
+10. Capture a fresh screenshot.
+11. Compare it against the exact reference crop.
+12. Correct missing, misplaced, incorrect or incorrectly scaled objects.
+
+Do this for every room.
+
+### Room 1 — Home Workspace
+Match the actual executive furniture, workstations, technology, storage, decorations and object quantities.
+
+### Room 2 — CEO Brain Core
+Match the entire purple brain chamber, central brain artwork, rings, consoles, monitors, decorations and lighting.
+
+### Room 3 — Workspace Showcase
+Match display furniture, project showcases, desks, chairs, screens and decorative objects.
+
+### Room 4 — Agent Space
+Match the collaborative workstations, desk arrangements, chairs, monitors, computers and technology.
+
+### Room 5 — Command Hub
+Match the command consoles, telemetry equipment, operator workstation, chairs and technology.
+
+### Room 6 — Office Floor
+Match every desk group, chair, workstation, storage object and decorative element.
+
+### Room 7 — Knowledge Hub
+Match library shelves, books, tables, seats, computers, decorations and study areas.
+
+### Room 8 — Meeting Room
+Match conference table shape, number of chairs, positions, presentation equipment and surrounding details.
+
+### Room 9 — AI Club Lounge
+Match coffee equipment, lounge seating, tables, arcade machines, decoration, lighting and other objects.
+
+### Room 10 — Reception
+Match reception furniture, computer equipment, waiting seats, entrance details and decorations.
+
+**Do not mark any room complete simply because it has furniture. Its actual object composition must be checked against the reference.**
+
+---
+
+# 5. Treat Munder Difflin as the primary furniture and pixel-art asset library
+
+Repository:
+
+https://github.com/HarnessMD/munder-difflin
+
+Official site:
+
+https://munderdiffl.in/
+
+I want a deeper asset extraction and inspection pass than the previous implementation.
+
+The previous catalogue of 22 asset types is not sufficient evidence that the available furniture collection has been fully explored.
+
+Do not limit the search to already staged production files.
+
+Inspect the source repository thoroughly.
+
+## Research sources
+
+Inspect:
+- Actual tileset PNGs.
+- Tiled `.tmj` maps.
+- Tileset metadata.
+- Source rectangles.
+- Tile IDs.
+- Image atlases.
+- Theme registry.
+- Theme loader.
+- Room layouts.
+- Map compositions.
+- Asset directories.
+- Attribution files.
+- Relevant public theme references.
+
+Inspect the available themes and simulations, including:
+
+- Munder Difflin.
+- Star Hike.
+- One Fragment.
+- Toy Tale.
+- Cyber Dunk.
+- Off-white House.
+- South of Market.
+- Hurry Porter.
+- Minimal, where available.
+
+Important: Do not assume every theme contains a separately bundled asset pack.
+
+A theme may reuse the same underlying tileset while arranging its objects differently.
+
+Inspect the actual repository and determine what is available.
+
+If some Pro or paid assets are inaccessible, do not attempt to bypass access controls. Record them as unavailable.
+
+## Search for substantially more individual objects
+
+The previous selection does not contain enough variety.
+
+Look for:
+
+- Executive desks.
+- Office desks.
+- Team desks.
+- Circular desks.
+- Reception desks.
+- Meeting tables.
+- Conference chairs.
+- Office chairs.
+- Lounge chairs.
+- Sofas.
+- Computer monitors.
+- Computers.
+- Keyboards.
+- Servers.
+- Server racks.
+- Telemetry consoles.
+- Wall monitors.
+- Bookshelves.
+- Books.
+- Cabinets.
+- Filing systems.
+- Coffee equipment.
+- Coffee counters.
+- Water dispensers.
+- Arcade machines.
+- Pool tables.
+- Decorative objects.
+- Lamps.
+- Plants.
+- Rugs.
+- Wall props.
+- Exterior objects.
+- Trees and vegetation.
+- Paths and pavement.
+- Additional office furniture.
+
+Inspect individual tile regions rather than just copying entire tileset PNGs.
+
+Generate individual asset previews and a categorized contact sheet.
+
+## Asset selection must be reference-driven
+
+For each object in the reference inventory:
+
+1. Determine what the object actually is.
+2. Search the asset library for the closest matching object.
+3. Inspect its original tile or sprite.
+4. Verify dimensions and transparency.
+5. Compare silhouette and colors.
+6. Select the best matching asset.
+7. Record its source coordinates.
+8. Add it to the layout.
+
+Do not select assets just because they are available.
+
+The original reference determines which objects are required.
+
+Use matching assets from different themes as individual puzzle pieces where appropriate.
+
+The final office must still feel like one coherent pixel-art environment.
+
+---
+
+# 6. Build an object-to-asset matching registry
+
+Create:
+
+`research/atelieros-2d/object-asset-mapping.json`
+
+Each reference object must map to a real asset or an explicitly identified custom asset.
+
+Example:
+
+```json
+{
+  "referenceObjectId": "home-desk-01",
+  "selectedAssetId": "limezu-executive-desk-01",
+  "sourceTheme": "off-white-house",
+  "sourceImage": "interiors.png",
+  "sourceTileId": 0,
+  "sourceRect": {
+    "x": 0,
+    "y": 0,
+    "width": 0,
+    "height": 0
+  },
+  "originalDimensions": {
+    "width": 0,
+    "height": 0
+  },
+  "placement": {
+    "x": 0,
+    "y": 0,
+    "scale": 1,
+    "rotation": 0
+  },
+  "matchStatus": "pending"
+}
+```
+
+Use actual IDs and measured values.
+
+Statuses must include:
+- Exact match.
+- Close match.
+- Custom artwork required.
+- Unavailable.
+- Pending verification.
+
+Do not claim exact asset matching when the source asset is visibly different.
+
+For any missing unique objects, create original pixel-art artwork only after confirming that no suitable accessible asset exists.
+
+---
+
+# 7. Reconstruct the CEO Brain with special care
+
+The CEO Brain is the signature feature of AtelierOS.
+
+The previous 114×90 brain sprite is progress, but it must be checked directly against the original reference.
+
+Compare:
+- Actual brain silhouette.
+- Number and shape of hemispheres.
+- Internal details.
+- Glow.
+- Violet surrounding platform.
+- Ring dimensions.
+- Radial telemetry.
+- Wall-mounted consoles.
+- Operator workstation.
+- Placement and relative scale.
+- Color balance.
+
+The central brain must feel like a recognisable pixel-art brain installation.
+
+It must not resemble a tiny generic icon.
+
+Use available Munder Difflin assets for consoles, monitors, lighting and technology, and custom AtelierOS brain artwork if necessary.
+
+Keep the complete chamber aligned with its original reference composition.
+
+---
+
+# 8. Exact floor and wall tile reconstruction
+
+The palette is only one part of the visual match.
+
+We must also match the actual repeating tile patterns.
+
+Inspect the source reference for:
+- Wood plank direction.
+- Board width.
+- Board spacing.
+- Grain pattern.
+- Floor variations.
+- Wall block sizes.
+- Wall edges.
+- Corners.
+- Door frame design.
+- Wall highlights.
+- Wall shadows.
+- Material transitions.
+
+Use correct source tiles and tile IDs.
+
+Do not use generic large rectangles or flat fills where the reference has actual pixel-art detail.
+
+Preserve original tile dimensions and nearest-neighbor rendering.
+
+---
+
+# 9. Exterior reconstruction must follow the reference
+
+Do not invent extra outdoor decoration.
+
+Count and inspect:
+- Trees.
+- Bushes.
+- Plants.
+- Pavement sections.
+- Exterior paths.
+- Stone borders.
+- Ground transitions.
+- Entrance decorations.
+
+Match the original quantity and placement.
+
+The previous implementation added too many repetitive trees.
+
+Correct this using the original reference.
+
+The exterior should complement the building, not dominate it.
+
+---
+
+# 10. Use JSON as the complete source of truth
+
+Extend the existing:
+
+`atelieros-2d-layout.json`
+
+It must describe all static objects individually.
+
+Every room object should connect:
+
+`Reference Object → Asset Mapping → Layout JSON → Phaser Renderer`
+
+No missing intermediate step.
+
+The JSON must record:
+- Reference bounds.
+- Source asset.
+- Source tile.
+- Object coordinates.
+- Dimensions.
+- Scale.
+- Rotation.
+- Depth.
+- Room.
+- Collision.
+- Navigation restrictions.
+
+Do not maintain a conflicting hardcoded furniture arrangement in `OfficeScene.ts`.
+
+Use the canonical layout as the single source of truth for static 2D objects.
+
+---
+
+# 11. Iterative visual inspection — repeat until accurate
+
+This is not a one-time screenshot comparison.
+
+For every room, repeatedly:
+
+1. Inspect the original reference crop.
+2. Inspect the actual rendered room.
+3. Compare object-by-object.
+4. Identify missing objects.
+5. Identify incorrect assets.
+6. Identify wrong quantities.
+7. Identify placement errors.
+8. Identify palette differences.
+9. Identify scale differences.
+10. Fix the discrepancies.
+11. Capture another screenshot.
+12. Repeat the comparison.
+
+Generate:
+- Original reference crop.
+- Rendered room crop.
+- Alpha overlay.
+- Difference heatmap.
+- Object placement annotations.
+
+Create separate quality scores for:
+- Architecture.
+- Palette.
+- Floor and walls.
+- Furniture composition.
+- Furniture quantity.
+- Object placement.
+- CEO Brain.
+- Exterior.
+
+Do not use one global similarity score to hide weak rooms.
+
+Every room must pass independently.
+
+---
+
+# 12. UI scope and restrictions
+
+This phase is exclusively frontend visual reconstruction.
+
+Do not modify:
+- Python backend.
+- LangGraph.
+- Task orchestration.
+- Agent execution.
+- WebSocket protocols.
+- Existing agent state.
+- Existing 3D building.
+- Existing 3D camera controls.
+
+Preserve:
+- Existing outer AtelierOS shell.
+- Existing agent runtime.
+- Existing 2D/3D synchronization.
+- Fixed, zoom-only 2D camera.
+- Current navigation behavior.
+
+The existing 3D experience must remain unchanged.
+
+---
+
+# 13. Deliverables
+
+Produce:
+
+1. `reference-palette.json`
+2. `reference-palette-swatches.png`
+3. `reference-object-inventory.json`
+4. `room-object-inventory.md`
+5. `object-asset-mapping.json`
+6. Updated `asset-catalog.json`
+7. Updated categorized asset contact sheet.
+8. Room-specific reference crops.
+9. Updated canonical `atelieros-2d-layout.json`.
+10. Layout validation report.
+11. Room-by-room screenshots.
+12. Overlay and difference heatmap images.
+13. Final visual comparison report.
+14. Updated attribution documentation.
+
+Make sure the catalogue counts individual usable objects and tile regions, not just broad asset categories.
+
+---
+
+# 14. Required room completion workflow
+
+Work room by room.
+
+For each room, report:
+
+- Reference object count.
+- Implemented object count.
+- Exact asset matches.
+- Close asset matches.
+- Custom assets.
+- Missing assets.
+- Placement errors.
+- Palette differences.
+- Final visual verification result.
+
+Do not proceed to the next room until the current room has been compared and corrected.
+
+After completing all ten rooms, verify the complete building.
+
+---
+
+# 15. Git and safety
+
+Continue on:
+
+`feat/hybrid-2d-3d-office`
+
+Before editing:
+- Verify branch.
+- Verify working tree.
+- Inspect commit `ec087f1`.
+- Preserve current changes.
+
+Do not touch `main`.
+
+Make small, meaningful commits.
+
+Do not make backend or 3D modifications.
+
+---
+
+# FINAL ACCEPTANCE CRITERIA
+
+The work is complete only when:
+
+- The original reference palette is correctly reproduced.
+- Each room's visible object inventory has been measured.
+- Furniture counts and placements are documented.
+- A much richer asset selection has been explored.
+- Every reference object has an asset mapping or a clearly documented custom-art decision.
+- All ten rooms have been reconstructed independently.
+- The CEO Brain chamber matches the original appearance.
+- Floor and wall tile patterns match the reference.
+- Exterior and tree placement match the reference.
+- The 2D renderer actually consumes the JSON placements.
+- Room-by-room comparison evidence is available.
+- There are no obvious missing or arbitrarily invented objects.
+
+**MOST IMPORTANT: Do not stop at 75 furniture objects or 22 asset types simply because those numbers were used in the previous report. The reference determines the required inventory.**
+
+We need to reconstruct the actual image, not fill the building with a convenient selection of available furniture.
+
+Examine `reference_central_viewport.png` repeatedly, inspect every room, inspect every object, identify the corresponding asset in Munder Difflin, place it at the measured position and compare again.
+
+Do not declare this phase complete until the actual visual output matches the intended AtelierOS reference to a high standard.
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-11-23T10:37:04+05:30.
+
+The user's current state is as follows:
+Other open documents:
+- c:\Users\yashb\Desktop\open-agents\research\atelieros-2d\layout-validation-report.md (LANGUAGE_UNSPECIFIED)
+- c:\Users\yashb\Desktop\open-agents\memory-bank\activeContext.md (LANGUAGE_UNSPECIFIED)
+- c:\Users\yashb\Desktop\open-agents\memory-bank\progress.md (LANGUAGE_UNSPECIFIED)
+- c:\Users\yashb\Desktop\open-agents\client\atelier-planner\src\features\office2d\phaser\OfficeScene.ts (LANGUAGE_UNSPECIFIED)
+- c:\Users\yashb\Desktop\open-agents\client\atelier-planner\.glbmeta.json (LANGUAGE_UNSPECIFIED)
+</ADDITIONAL_METADATA>

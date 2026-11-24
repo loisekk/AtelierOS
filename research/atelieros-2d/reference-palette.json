@@ -1,300 +1,594 @@
 {
-  "version": "2.0.0",
+  "version": "3.0.0",
   "metadata": {
-    "title": "AtelierOS 2D Reference Color Palette Specification",
-    "reference_source": "AtelierOS Pixel 2d.png",
-    "color_space": "sRGB Hex & Normalized RGB",
-    "design_language": "Warm Honey Oak Architecture with High-Tech Violet Rotunda & Charcoal Slate Shell"
+    "title": "AtelierOS Reference Exact Palette Swatches",
+    "reference_source": "reference_central_viewport.png",
+    "color_space": "sRGB",
+    "design_language": "Warm corporate pixel art with neon synthwave CEO Brain"
   },
-  "tokens": {
-    "shell": {
-      "canvas_background": {
-        "hex": "#201F2B",
+  "categories": {
+    "architecture": {
+      "outer_wall_coping": {
+        "hex": "#BC9D80",
         "rgb": [
-          32,
-          31,
-          43
+          188,
+          157,
+          128
         ],
-        "description": "Dark slate charcoal shell unifying 2D canvas with outer AtelierOS application panels."
+        "sample_rect": {
+          "x": 200,
+          "y": 56,
+          "w": 10,
+          "h": 4
+        }
       },
-      "grid_lines": {
-        "hex": "rgba(255, 255, 255, 0.03)",
-        "description": "Subtle background coordinate grid."
-      }
-    },
-    "exterior": {
-      "cobblestone_apron": {
-        "hex": "#3B3733",
+      "outer_wall_face": {
+        "hex": "#7B645A",
         "rgb": [
-          59,
-          55,
-          51
-        ],
-        "description": "Warm slate cobblestone pavement surrounding the building foundation."
-      },
-      "cobblestone_joint": {
-        "hex": "#262422",
-        "rgb": [
-          38,
-          36,
-          34
-        ],
-        "description": "Joint grout lines between cobblestones."
-      },
-      "stone_curb": {
-        "hex": "#6E645A",
-        "rgb": [
-          110,
+          123,
           100,
           90
         ],
-        "description": "Raised sandstone curbing border."
+        "sample_rect": {
+          "x": 200,
+          "y": 62,
+          "w": 10,
+          "h": 6
+        }
       },
-      "grand_stairs_top": {
-        "hex": "#DECBB1",
+      "inner_wall_top": {
+        "hex": "#89684A",
         "rgb": [
-          222,
-          203,
-          177
+          137,
+          104,
+          74
         ],
-        "description": "Tiered limestone stair tread tops."
+        "sample_rect": {
+          "x": 238,
+          "y": 120,
+          "w": 4,
+          "h": 10
+        }
       },
-      "grand_stairs_riser": {
-        "hex": "#A6957C",
+      "wall_outline": {
+        "hex": "#362D2F",
         "rgb": [
-          166,
-          149,
-          124
+          54,
+          45,
+          47
         ],
-        "description": "Shaded limestone stair risers."
+        "sample_rect": {
+          "x": 38,
+          "y": 56,
+          "w": 2,
+          "h": 10
+        }
       },
-      "tree_foliage_dark": {
-        "hex": "#1E3E1A",
+      "wall_highlight": {
+        "hex": "#DDB793",
         "rgb": [
-          30,
-          62,
-          26
+          221,
+          183,
+          147
         ],
-        "description": "Deep forest shadow foliage for exterior trees."
+        "sample_rect": {
+          "x": 210,
+          "y": 56,
+          "w": 6,
+          "h": 2
+        }
       },
-      "tree_foliage_mid": {
-        "hex": "#306424",
+      "wall_shadow": {
+        "hex": "#806D5F",
         "rgb": [
-          48,
+          128,
+          109,
+          95
+        ],
+        "sample_rect": {
+          "x": 200,
+          "y": 70,
+          "w": 10,
+          "h": 4
+        }
+      },
+      "door_frame": {
+        "hex": "#E8B98F",
+        "rgb": [
+          232,
+          185,
+          143
+        ],
+        "sample_rect": {
+          "x": 240,
+          "y": 140,
+          "w": 4,
+          "h": 8
+        }
+      },
+      "arch_edge": {
+        "hex": "#81807F",
+        "rgb": [
+          129,
+          128,
+          127
+        ],
+        "sample_rect": {
+          "x": 356,
+          "y": 80,
+          "w": 6,
+          "h": 4
+        }
+      }
+    },
+    "interior_floors": {
+      "home_workspace_floor": {
+        "hex": "#6E432F",
+        "rgb": [
+          110,
+          67,
+          47
+        ],
+        "sample_rect": {
+          "x": 100,
+          "y": 120,
+          "w": 15,
+          "h": 15
+        }
+      },
+      "ceo_brain_floor": {
+        "hex": "#BF72DE",
+        "rgb": [
+          191,
+          114,
+          222
+        ],
+        "sample_rect": {
+          "x": 356,
+          "y": 148,
+          "w": 10,
+          "h": 10
+        }
+      },
+      "workspace_showcase_floor": {
+        "hex": "#A07B62",
+        "rgb": [
+          160,
+          123,
+          98
+        ],
+        "sample_rect": {
+          "x": 550,
+          "y": 120,
+          "w": 15,
+          "h": 15
+        }
+      },
+      "agent_space_floor": {
+        "hex": "#51372E",
+        "rgb": [
+          81,
+          55,
+          46
+        ],
+        "sample_rect": {
+          "x": 100,
+          "y": 300,
+          "w": 15,
+          "h": 15
+        }
+      },
+      "command_hub_floor": {
+        "hex": "#644334",
+        "rgb": [
           100,
-          36
+          67,
+          52
         ],
-        "description": "Mid-tone vibrant green foliage canopy."
-      },
-      "tree_foliage_light": {
-        "hex": "#52963A",
-        "rgb": [
-          82,
-          150,
-          58
-        ],
-        "description": "Sunlit outer leaf cluster highlights."
-      },
-      "tree_foliage_glint": {
-        "hex": "#74BC4E",
-        "rgb": [
-          116,
-          188,
-          78
-        ],
-        "description": "Northwest sunlight specular highlight on leaves."
-      }
-    },
-    "walls": {
-      "coping_top": {
-        "hex": "#DECBB1",
-        "rgb": [
-          222,
-          203,
-          177
-        ],
-        "description": "Warm sandstone coping border along top of all interior and exterior walls."
-      },
-      "elevation_side": {
-        "hex": "#6B4D36",
-        "rgb": [
-          107,
-          77,
-          54
-        ],
-        "description": "Warm shaded front elevation face creating 2.5D isometric depth."
-      },
-      "wall_contour_line": {
-        "hex": "#2A1D15",
-        "rgb": [
-          42,
-          29,
-          21
-        ],
-        "description": "Dark brown pixel-art contour line defining wall edges."
-      },
-      "contact_shadow": {
-        "hex": "rgba(16, 12, 8, 0.55)",
-        "description": "Isometric ground contact shadow cast southeast from wall bases."
-      }
-    },
-    "rooms": {
-      "home_workspace": {
-        "hex": "#C8946E",
-        "rgb": [
-          200,
-          148,
-          110
-        ],
-        "material": "wood_parquet",
-        "description": "Warm golden honey oak planks."
-      },
-      "brain_chamber": {
-        "hex": "#2E1C44",
-        "rgb": [
-          46,
-          28,
-          68
-        ],
-        "material": "violet_dais",
-        "description": "Deep high-tech indigo-violet cosmic energy platform."
-      },
-      "showcase": {
-        "hex": "#C8946E",
-        "rgb": [
-          200,
-          148,
-          110
-        ],
-        "material": "wood_parquet",
-        "description": "Warm golden honey oak parquet."
-      },
-      "agent_space": {
-        "hex": "#C8946E",
-        "rgb": [
-          200,
-          148,
-          110
-        ],
-        "material": "wood_parquet",
-        "description": "Warm golden honey oak planks."
-      },
-      "command_hub": {
-        "hex": "#C08868",
-        "rgb": [
-          192,
-          136,
-          104
-        ],
-        "material": "slate_tech_tile",
-        "description": "Sandstone-accented command tiles."
+        "sample_rect": {
+          "x": 356,
+          "y": 290,
+          "w": 15,
+          "h": 15
+        }
       },
       "office_floor": {
-        "hex": "#C8946E",
+        "hex": "#5C3622",
         "rgb": [
-          200,
-          148,
-          110
+          92,
+          54,
+          34
         ],
-        "material": "wood_parquet",
-        "description": "Warm golden honey oak planks."
+        "sample_rect": {
+          "x": 550,
+          "y": 300,
+          "w": 15,
+          "h": 15
+        }
       },
-      "knowledge_hub": {
-        "hex": "#C09068",
-        "rgb": [
-          192,
-          144,
-          104
-        ],
-        "material": "wood_parquet",
-        "description": "Warm oak library flooring."
-      },
-      "meeting_room": {
-        "hex": "#C08860",
-        "rgb": [
-          192,
-          136,
-          96
-        ],
-        "material": "wood_parquet",
-        "description": "Executive honey parquet with dark boardroom furniture."
-      },
-      "ai_club": {
-        "hex": "#684848",
-        "rgb": [
-          104,
-          72,
-          72
-        ],
-        "material": "lounge_carpet",
-        "description": "Cozy wine/burgundy lounge carpet."
-      },
-      "reception": {
-        "hex": "#DECBB1",
-        "rgb": [
-          222,
-          203,
-          177
-        ],
-        "material": "limestone_tile",
-        "description": "Warm light limestone foyer tiles with central medallion."
-      }
-    },
-    "corridors": {
-      "floor_base": {
-        "hex": "#B88A68",
+      "knowledge_hub_floor": {
+        "hex": "#B86A40",
         "rgb": [
           184,
-          138,
-          104
+          106,
+          64
         ],
-        "description": "Warm light brown stone corridor tiles."
+        "sample_rect": {
+          "x": 100,
+          "y": 480,
+          "w": 15,
+          "h": 15
+        }
       },
-      "joint_line": {
-        "hex": "#8A6448",
+      "meeting_room_floor": {
+        "hex": "#7F583F",
         "rgb": [
-          138,
-          100,
+          127,
+          88,
+          63
+        ],
+        "sample_rect": {
+          "x": 356,
+          "y": 430,
+          "w": 15,
+          "h": 15
+        }
+      },
+      "ai_club_lounge_floor": {
+        "hex": "#5D448A",
+        "rgb": [
+          93,
+          68,
+          138
+        ],
+        "sample_rect": {
+          "x": 550,
+          "y": 480,
+          "w": 15,
+          "h": 15
+        }
+      },
+      "reception_floor": {
+        "hex": "#99AE91",
+        "rgb": [
+          153,
+          174,
+          145
+        ],
+        "sample_rect": {
+          "x": 356,
+          "y": 560,
+          "w": 15,
+          "h": 15
+        }
+      }
+    },
+    "furniture": {
+      "wood_oak": {
+        "hex": "#595A18",
+        "rgb": [
+          89,
+          90,
+          24
+        ],
+        "sample_rect": {
+          "x": 120,
+          "y": 95,
+          "w": 6,
+          "h": 6
+        }
+      },
+      "wood_mahogany": {
+        "hex": "#693C24",
+        "rgb": [
+          105,
+          60,
+          36
+        ],
+        "sample_rect": {
+          "x": 130,
+          "y": 175,
+          "w": 6,
+          "h": 6
+        }
+      },
+      "metal_frame": {
+        "hex": "#C89774",
+        "rgb": [
+          200,
+          151,
+          116
+        ],
+        "sample_rect": {
+          "x": 108,
+          "y": 182,
+          "w": 4,
+          "h": 4
+        }
+      },
+      "computer_screen_cyan": {
+        "hex": "#503229",
+        "rgb": [
+          80,
+          50,
+          41
+        ],
+        "sample_rect": {
+          "x": 125,
+          "y": 90,
+          "w": 3,
+          "h": 3
+        }
+      },
+      "furniture_outline": {
+        "hex": "#B86E38",
+        "rgb": [
+          184,
+          110,
+          56
+        ],
+        "sample_rect": {
+          "x": 135,
+          "y": 170,
+          "w": 2,
+          "h": 2
+        }
+      },
+      "couch_blue": {
+        "hex": "#4C4E62",
+        "rgb": [
+          76,
+          78,
+          98
+        ],
+        "sample_rect": {
+          "x": 110,
+          "y": 200,
+          "w": 8,
+          "h": 5
+        }
+      },
+      "plant_pot_terracotta": {
+        "hex": "#DBB48E",
+        "rgb": [
+          219,
+          180,
+          142
+        ],
+        "sample_rect": {
+          "x": 50,
+          "y": 75,
+          "w": 4,
+          "h": 4
+        }
+      },
+      "billiards_felt": {
+        "hex": "#475D56",
+        "rgb": [
+          71,
+          93,
+          86
+        ],
+        "sample_rect": {
+          "x": 570,
+          "y": 530,
+          "w": 8,
+          "h": 8
+        }
+      }
+    },
+    "exterior": {
+      "ground_stone": {
+        "hex": "#2A4527",
+        "rgb": [
+          42,
+          69,
+          39
+        ],
+        "sample_rect": {
+          "x": 20,
+          "y": 20,
+          "w": 15,
+          "h": 15
+        }
+      },
+      "stone_pavement": {
+        "hex": "#1C1716",
+        "rgb": [
+          28,
+          23,
+          22
+        ],
+        "sample_rect": {
+          "x": 300,
+          "y": 650,
+          "w": 15,
+          "h": 15
+        }
+      },
+      "pathway": {
+        "hex": "#A76338",
+        "rgb": [
+          167,
+          99,
+          56
+        ],
+        "sample_rect": {
+          "x": 356,
+          "y": 620,
+          "w": 15,
+          "h": 10
+        }
+      },
+      "grass_patch": {
+        "hex": "#233827",
+        "rgb": [
+          35,
+          56,
+          39
+        ],
+        "sample_rect": {
+          "x": 40,
+          "y": 20,
+          "w": 10,
+          "h": 10
+        }
+      },
+      "tree_trunk": {
+        "hex": "#544B48",
+        "rgb": [
+          84,
+          75,
           72
         ],
-        "description": "Corridor tile expansion joint seams."
+        "sample_rect": {
+          "x": 22,
+          "y": 110,
+          "w": 4,
+          "h": 6
+        }
+      },
+      "tree_leaves_deep": {
+        "hex": "#223625",
+        "rgb": [
+          34,
+          54,
+          37
+        ],
+        "sample_rect": {
+          "x": 25,
+          "y": 80,
+          "w": 8,
+          "h": 8
+        }
+      },
+      "tree_leaves_mid": {
+        "hex": "#34532B",
+        "rgb": [
+          52,
+          83,
+          43
+        ],
+        "sample_rect": {
+          "x": 30,
+          "y": 70,
+          "w": 8,
+          "h": 8
+        }
+      },
+      "tree_leaves_bright": {
+        "hex": "#3F4034",
+        "rgb": [
+          63,
+          64,
+          52
+        ],
+        "sample_rect": {
+          "x": 35,
+          "y": 65,
+          "w": 8,
+          "h": 8
+        }
       }
     },
     "ceo_brain": {
-      "dais_base": {
-        "hex": "#3B2158",
+      "dark_violet_floor": {
+        "hex": "#984693",
         "rgb": [
-          59,
-          33,
-          88
-        ],
-        "description": "Radial stone dais inner platform."
-      },
-      "telemetry_rings": {
-        "hex": "rgba(192, 132, 252, 0.70)",
-        "description": "Concentric glowing neon purple telemetry circles."
-      },
-      "energy_spokes": {
-        "hex": "rgba(168, 85, 247, 0.50)",
-        "description": "8 radial energy spokes emanating from center."
-      },
-      "synaptic_cyan": {
-        "hex": "#5EEAD4",
-        "rgb": [
-          94,
-          234,
-          212
-        ],
-        "description": "High-frequency neural pulses across brain sulci."
-      },
-      "magenta_aura": {
-        "hex": "#D946EF",
-        "rgb": [
-          217,
+          152,
           70,
-          239
+          147
         ],
-        "description": "Radiant psychic energy aura enveloping the centerpiece."
+        "sample_rect": {
+          "x": 356,
+          "y": 120,
+          "w": 8,
+          "h": 8
+        }
+      },
+      "purple_platform": {
+        "hex": "#7C493B",
+        "rgb": [
+          124,
+          73,
+          59
+        ],
+        "sample_rect": {
+          "x": 356,
+          "y": 185,
+          "w": 8,
+          "h": 6
+        }
+      },
+      "brain_base": {
+        "hex": "#DB88F4",
+        "rgb": [
+          219,
+          136,
+          244
+        ],
+        "sample_rect": {
+          "x": 356,
+          "y": 142,
+          "w": 6,
+          "h": 6
+        }
+      },
+      "brain_highlights": {
+        "hex": "#EFA9FF",
+        "rgb": [
+          239,
+          169,
+          255
+        ],
+        "sample_rect": {
+          "x": 356,
+          "y": 138,
+          "w": 4,
+          "h": 4
+        }
+      },
+      "neon_purple": {
+        "hex": "#D67FF6",
+        "rgb": [
+          214,
+          127,
+          246
+        ],
+        "sample_rect": {
+          "x": 350,
+          "y": 145,
+          "w": 4,
+          "h": 4
+        }
+      },
+      "magenta_energy": {
+        "hex": "#8C51BE",
+        "rgb": [
+          140,
+          81,
+          190
+        ],
+        "sample_rect": {
+          "x": 362,
+          "y": 145,
+          "w": 4,
+          "h": 4
+        }
+      },
+      "cyan_electric": {
+        "hex": "#E89FFC",
+        "rgb": [
+          232,
+          159,
+          252
+        ],
+        "sample_rect": {
+          "x": 356,
+          "y": 140,
+          "w": 2,
+          "h": 2
+        }
       }
     }
   }
