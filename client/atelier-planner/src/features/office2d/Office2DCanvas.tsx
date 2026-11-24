@@ -77,7 +77,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({ engineRef, items, sele
           parent,
           backgroundColor: '#201F2B',
           scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
-          render: { antialias: true },
+          render: { antialias: false, pixelArt: true, roundPixels: true },
           scene: [scene],
         });
         sceneRef.current = scene;

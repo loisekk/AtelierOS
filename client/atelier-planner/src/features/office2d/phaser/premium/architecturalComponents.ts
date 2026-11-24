@@ -14,10 +14,11 @@
  */
 
 import { P2 } from './palette';
+import { ROTUNDA_2D, RECEPTION_ARCH_2D, receptionArchZAtX } from './planGeometry';
 import type { WallSeg, DoorGap, PillarDef } from './planGeometry';
 
 const TAU = Math.PI * 2;
-export const WALL_HEIGHT = 0.36; // Isometric extrusion height in world units
+export const WALL_HEIGHT = 0.46; // Isometric extrusion height in world units (calibrated to v1)
 
 // ════════════════════════════════════════════════════════════════════
 // 1. STRAIGHT WALL SEGMENTS
@@ -437,7 +438,7 @@ export function drawBeveledCornerWall(
 }
 
 // ════════════════════════════════════════════════════════════════════
-// 5. CIRCULAR ROTUNDA COPING & RADIAL ARCHITECTURE
+// 5. CIRCULAR ROTUNDA COPING & RADIAL ARCHITECTURE (No Oval Squash)
 // ════════════════════════════════════════════════════════════════════
 
 export function drawRotundaWall(
@@ -449,18 +450,24 @@ export function drawRotundaWall(
   wallH = WALL_HEIGHT,
 ): void {
   const rInner = rOuter - thickness;
-  const rMid = (rOuter + rInner) / 2;
+  const minZ = ROTUNDA_2D.northClipZ;
+  const maxZ = ROTUNDA_2D.southClipZ;
 
-  // ── 1. Floor Drop Shadow along southern rotunda perimeter ──
+  ctx.save();
+  // Clip radial wall cleanly between exterior north wall and Command Hub divider
+  ctx.beginPath();
+  ctx.rect(cx - rOuter - 1.0, minZ - 0.15, (rOuter + 1.0) * 2, maxZ - minZ + 0.85);
+  ctx.clip();
+
+  // ── 1. Floor Drop Shadow inside north half & along southern curve ──
   ctx.fillStyle = P2.walls.shadow;
   ctx.beginPath();
-  ctx.arc(cx, cz + wallH + 0.12, rOuter, 0, Math.PI); // South semicircle shadow
-  ctx.lineTo(cx - rOuter + 0.2, cz + wallH + 0.12);
-  ctx.arc(cx, cz + wallH + 0.12, rOuter + 0.22, Math.PI, 0, true);
+  ctx.arc(cx, cz + wallH + 0.14, rOuter + 0.18, 0, Math.PI);
+  ctx.arc(cx, cz + wallH + 0.14, Math.max(0.5, rOuter - thickness), Math.PI, 0, true);
   ctx.closePath();
   ctx.fill();
 
-  // ── 2. Extruded Side Face on South Curve ──
+  // ── 2. Extruded South Outer Masonry Face ──
   ctx.fillStyle = P2.walls.side;
   ctx.beginPath();
   ctx.arc(cx, cz, rOuter, 0, Math.PI);
@@ -469,41 +476,57 @@ export function drawRotundaWall(
   ctx.closePath();
   ctx.fill();
 
-  // Darker lower course
   ctx.fillStyle = P2.walls.sideDark;
   ctx.beginPath();
-  ctx.arc(cx, cz + wallH * 0.5, rOuter, 0, Math.PI);
+  ctx.arc(cx, cz + wallH * 0.52, rOuter, 0, Math.PI);
   ctx.lineTo(cx - rOuter, cz + wallH);
   ctx.arc(cx, cz + wallH, rOuter, Math.PI, 0, true);
   ctx.closePath();
   ctx.fill();
 
-  // ── 3. Sandstone Coping Ring ──
-  ctx.fillStyle = P2.walls.top;
+  // ── 3. Visible Concave Inner North Masonry Wall Facing Into Rotunda ──
+  ctx.fillStyle = P2.walls.sideDark;
   ctx.beginPath();
-  ctx.arc(cx, cz, rOuter, 0, TAU);
-  ctx.arc(cx, cz, rInner, TAU, 0, true);
+  ctx.arc(cx, cz, rInner, Math.PI, TAU);
+  ctx.arc(cx, cz + wallH * 0.9, rInner, TAU, Math.PI, true);
   ctx.closePath();
   ctx.fill();
 
-  // Concentric NW Highlight on outer edge
+  ctx.strokeStyle = P2.walls.line;
+  ctx.lineWidth = 0.036;
+  ctx.beginPath();
+  ctx.arc(cx, cz + wallH * 0.9, rInner, Math.PI * 1.08, Math.PI * 1.92);
+  ctx.stroke();
+
+  // ── 4. Radial Stone Block Segments Around True Circular Ring ──
+  const segments = 32;
+  for (let i = 0; i < segments; i++) {
+    const a0 = (i * TAU) / segments;
+    const a1 = ((i + 1) * TAU) / segments;
+    ctx.fillStyle = i % 2 === 0 ? P2.walls.top : '#DFB88D';
+    ctx.beginPath();
+    ctx.arc(cx, cz, rOuter, a0, a1);
+    ctx.arc(cx, cz, rInner, a1, a0, true);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Concentric NW highlight & SE shadow bevels
   ctx.strokeStyle = P2.walls.topHighlight;
-  ctx.lineWidth = 0.04;
+  ctx.lineWidth = 0.045;
   ctx.beginPath();
-  ctx.arc(cx, cz, rOuter - 0.02, 0, TAU);
+  ctx.arc(cx, cz, rOuter - 0.03, 0, TAU);
   ctx.stroke();
 
-  // Concentric Inner Shadow ring
   ctx.strokeStyle = P2.walls.topShadow;
-  ctx.lineWidth = 0.04;
+  ctx.lineWidth = 0.045;
   ctx.beginPath();
-  ctx.arc(cx, cz, rInner + 0.02, 0, TAU);
+  ctx.arc(cx, cz, rInner + 0.03, 0, TAU);
   ctx.stroke();
 
-  // Radial Stone Block Dividers every 15 degrees
+  // Radial mortar cuts
   ctx.strokeStyle = P2.walls.topJoint;
   ctx.lineWidth = 0.024;
-  const segments = 24;
   for (let i = 0; i < segments; i++) {
     const angle = (i * TAU) / segments;
     ctx.beginPath();
@@ -512,9 +535,9 @@ export function drawRotundaWall(
     ctx.stroke();
   }
 
-  // Crisp Circular Outlines
+  // Crisp inner and outer circular ink outlines
   ctx.strokeStyle = P2.walls.line;
-  ctx.lineWidth = 0.038;
+  ctx.lineWidth = 0.042;
   ctx.beginPath();
   ctx.arc(cx, cz, rOuter, 0, TAU);
   ctx.stroke();
@@ -522,16 +545,268 @@ export function drawRotundaWall(
   ctx.arc(cx, cz, rInner, 0, TAU);
   ctx.stroke();
 
-  // South Portico / Archway Accent Ring facing Meeting Room
-  ctx.strokeStyle = '#D4AF37';
-  ctx.lineWidth = 0.055;
-  ctx.beginPath();
-  ctx.arc(cx, cz, rMid, Math.PI * 0.35, Math.PI * 0.65);
-  ctx.stroke();
+  ctx.restore();
 }
 
 // ════════════════════════════════════════════════════════════════════
-// 6. FOUNDATION SLAB & EXTERIOR CURBING
+// 6. RECEPTION CURVED NORTH DOME, SOUTH FACADE PLINTH & STAIRCASES
+// ════════════════════════════════════════════════════════════════════
+
+export function drawReceptionArchedWall(
+  ctx: CanvasRenderingContext2D,
+  wallH = WALL_HEIGHT,
+): void {
+  const { cx, cz, archRadius, sideXLeft, sideXRight, thickness } = RECEPTION_ARCH_2D;
+  const rMid = archRadius;
+  const rInner = rMid - thickness / 2;
+  const rOuter = rMid + thickness / 2;
+
+  const angleLeft = Math.atan2(receptionArchZAtX(sideXLeft) - cz, sideXLeft - cx);
+  const angleRight = Math.atan2(receptionArchZAtX(sideXRight) - cz, sideXRight - cx);
+  const doorGapAngleHalf = 1.05 / rMid;
+  const apexAngle = -Math.PI / 2;
+
+  const arcSpans: [number, number][] = [
+    [angleLeft, apexAngle - doorGapAngleHalf],
+    [apexAngle + doorGapAngleHalf, angleRight],
+  ];
+
+  // Inner extruded stone wall beneath the arch facing into Reception
+  for (const [a0, a1] of arcSpans) {
+    ctx.fillStyle = P2.walls.side;
+    ctx.beginPath();
+    ctx.arc(cx, cz, rInner, a0, a1);
+    ctx.arc(cx, cz + wallH * 0.95, rInner, a1, a0, true);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = P2.walls.sideDark;
+    ctx.beginPath();
+    ctx.arc(cx, cz + wallH * 0.45, rInner, a0, a1);
+    ctx.arc(cx, cz + wallH * 0.95, rInner, a1, a0, true);
+    ctx.closePath();
+    ctx.fill();
+
+    // Baseboard shadow inside Reception
+    ctx.strokeStyle = P2.walls.baseboard;
+    ctx.lineWidth = 0.06;
+    ctx.beginPath();
+    ctx.arc(cx, cz + wallH * 0.95, rInner, a0, a1);
+    ctx.stroke();
+
+    // Coping radial stones along curved dome
+    const spanSteps = 12;
+    for (let i = 0; i < spanSteps; i++) {
+      const s0 = a0 + ((a1 - a0) * i) / spanSteps;
+      const s1 = a0 + ((a1 - a0) * (i + 1)) / spanSteps;
+      ctx.fillStyle = i % 2 === 0 ? P2.walls.top : '#E2BB8F';
+      ctx.beginPath();
+      ctx.arc(cx, cz, rOuter, s0, s1);
+      ctx.arc(cx, cz, rInner, s1, s0, true);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = P2.walls.topJoint;
+      ctx.lineWidth = 0.022;
+      ctx.stroke();
+    }
+
+    // Highlight + dark contour
+    ctx.strokeStyle = P2.walls.topHighlight;
+    ctx.lineWidth = 0.04;
+    ctx.beginPath();
+    ctx.arc(cx, cz, rOuter - 0.03, a0, a1);
+    ctx.stroke();
+
+    ctx.strokeStyle = P2.walls.line;
+    ctx.lineWidth = 0.04;
+    ctx.beginPath();
+    ctx.arc(cx, cz, rOuter, a0, a1);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cz, rInner, a0, a1);
+    ctx.stroke();
+  }
+
+  // Interior stepped corner terrace balustrades flanking south vestibule
+  for (const side of [-1, 1]) {
+    const sx = side < 0 ? sideXLeft + 0.25 : sideXRight - 3.35;
+    // Upper corner landing plinth
+    ctx.fillStyle = P2.walls.top;
+    ctx.fillRect(sx, 17.55, 1.35, 1.65);
+    ctx.strokeStyle = P2.walls.line;
+    ctx.lineWidth = 0.036;
+    ctx.strokeRect(sx, 17.55, 1.35, 1.65);
+
+    // 3 short interior steps curving down toward center vestibule door
+    for (let st = 0; st < 3; st++) {
+      const stepX = side < 0 ? sx + 1.35 + st * 0.45 : sx + 1.35 - (st + 1) * 0.45;
+      ctx.fillStyle = st % 2 === 0 ? P2.exterior.stairTop : '#D8BC8E';
+      ctx.fillRect(stepX, 18.60 + st * 0.22, 0.45, 1.35);
+      ctx.strokeRect(stepX, 18.60 + st * 0.22, 0.45, 1.35);
+    }
+  }
+}
+
+export function drawSouthFacadePlinth(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  z1: number,
+  x2: number,
+  z2: number,
+  dropH = 1.95,
+  windowCount = 3,
+): void {
+  const dx = x2 - x1;
+  const dz = z2 - z1;
+  const len = Math.hypot(dx, dz);
+  if (len < 0.2) return;
+
+  // Drop shadow on front stone walkway
+  ctx.fillStyle = P2.walls.shadow;
+  ctx.beginPath();
+  ctx.moveTo(x1 + 0.08, z1 + dropH + 0.22);
+  ctx.lineTo(x2 + 0.08, z2 + dropH + 0.22);
+  ctx.lineTo(x2 + 0.08, z2 + dropH + 0.52);
+  ctx.lineTo(x1 + 0.08, z1 + dropH + 0.52);
+  ctx.closePath();
+  ctx.fill();
+
+  // Main upper sandstone plinth wall
+  ctx.fillStyle = P2.walls.plinth;
+  ctx.beginPath();
+  ctx.moveTo(x1, z1 + 0.24);
+  ctx.lineTo(x2, z2 + 0.24);
+  ctx.lineTo(x2, z2 + dropH * 0.58);
+  ctx.lineTo(x1, z1 + dropH * 0.58);
+  ctx.closePath();
+  ctx.fill();
+
+  // Mid horizontal trim stone ledge
+  ctx.fillStyle = P2.walls.plinthTrim;
+  ctx.beginPath();
+  ctx.moveTo(x1, z1 + dropH * 0.56);
+  ctx.lineTo(x2, z2 + dropH * 0.56);
+  ctx.lineTo(x2, z2 + dropH * 0.72);
+  ctx.lineTo(x1, z1 + dropH * 0.72);
+  ctx.closePath();
+  ctx.fill();
+
+  // Lower plinth base course
+  ctx.fillStyle = P2.walls.plinthDark;
+  ctx.beginPath();
+  ctx.moveTo(x1, z1 + dropH * 0.72);
+  ctx.lineTo(x2, z2 + dropH * 0.72);
+  ctx.lineTo(x2, z2 + dropH);
+  ctx.lineTo(x1, z1 + dropH);
+  ctx.closePath();
+  ctx.fill();
+
+  // Recessed horizontal basement window transoms along upper band
+  for (let i = 0; i < windowCount; i++) {
+    const t0 = (i + 0.28) / windowCount;
+    const t1 = (i + 0.72) / windowCount;
+    const wx0 = x1 + dx * t0;
+    const wz0 = z1 + dz * t0 + 0.36;
+    const wx1 = x1 + dx * t1;
+    const wz1 = z1 + dz * t1 + 0.36;
+    ctx.fillStyle = P2.walls.windowGlass;
+    ctx.beginPath();
+    ctx.moveTo(wx0, wz0);
+    ctx.lineTo(wx1, wz1);
+    ctx.lineTo(wx1, wz1 + 0.42);
+    ctx.lineTo(wx0, wz0 + 0.42);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = P2.walls.windowFrame;
+    ctx.lineWidth = 0.04;
+    ctx.stroke();
+  }
+
+  // Vertical masonry courses & outline
+  ctx.strokeStyle = P2.walls.line;
+  ctx.lineWidth = 0.04;
+  ctx.beginPath();
+  ctx.moveTo(x1, z1 + 0.24);
+  ctx.lineTo(x2, z2 + 0.24);
+  ctx.lineTo(x2, z2 + dropH);
+  ctx.lineTo(x1, z1 + dropH);
+  ctx.closePath();
+  ctx.stroke();
+}
+
+export function drawExteriorSideStaircase(
+  ctx: CanvasRenderingContext2D,
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number,
+): void {
+  const w = maxX - minX;
+  const h = maxZ - minZ;
+
+  // Ground shadow
+  ctx.fillStyle = P2.walls.shadow;
+  ctx.fillRect(minX - 0.06, minZ + 0.15, w + 0.22, h + 0.18);
+
+  // Side sandstone balustrade stringers
+  ctx.fillStyle = P2.walls.top;
+  ctx.fillRect(minX, minZ, 0.28, h);
+  ctx.fillRect(maxX - 0.28, minZ, 0.28, h);
+
+  // Upper landing plinth head & framed window box
+  ctx.fillStyle = P2.walls.plinth;
+  ctx.fillRect(minX + 0.28, minZ, w - 0.56, 1.05);
+  ctx.fillStyle = P2.walls.windowGlass;
+  ctx.fillRect(minX + 0.44, minZ + 0.22, w - 0.88, 0.58);
+  ctx.strokeStyle = P2.walls.line;
+  ctx.lineWidth = 0.04;
+  ctx.strokeRect(minX + 0.44, minZ + 0.22, w - 0.88, 0.58);
+
+  // 5 stepped stone stair treads descending south
+  const treadStartZ = minZ + 1.05;
+  const steps = 5;
+  const stepH = (maxZ - treadStartZ) / steps;
+  for (let s = 0; s < steps; s++) {
+    const sy = treadStartZ + s * stepH;
+    ctx.fillStyle = s % 2 === 0 ? P2.exterior.stairTop : '#DEC293';
+    ctx.fillRect(minX + 0.28, sy, w - 0.56, stepH - 0.08);
+    ctx.fillStyle = P2.exterior.stairSide;
+    ctx.fillRect(minX + 0.28, sy + stepH - 0.08, w - 0.56, 0.08);
+    ctx.strokeStyle = P2.walls.line;
+    ctx.lineWidth = 0.028;
+    ctx.strokeRect(minX + 0.28, sy, w - 0.56, stepH);
+  }
+
+  ctx.strokeStyle = P2.walls.line;
+  ctx.lineWidth = 0.042;
+  ctx.strokeRect(minX, minZ, w, h);
+}
+
+export function drawCorridorStepTransition(
+  ctx: CanvasRenderingContext2D,
+  minX: number,
+  maxX: number,
+  zTop: number,
+  steps = 3,
+): void {
+  const w = maxX - minX;
+  const stepH = 0.34;
+  for (let i = 0; i < steps; i++) {
+    const z = zTop + i * stepH;
+    ctx.fillStyle = i % 2 === 0 ? '#DEC6A6' : '#CEB28E';
+    ctx.fillRect(minX, z, w, stepH - 0.06);
+    ctx.fillStyle = P2.walls.sideDark;
+    ctx.fillRect(minX, z + stepH - 0.06, w, 0.06);
+    ctx.strokeStyle = P2.walls.line;
+    ctx.lineWidth = 0.025;
+    ctx.strokeRect(minX, z, w, stepH);
+  }
+}
+
+// ════════════════════════════════════════════════════════════════════
+// 7. FOUNDATION SLAB & EXTERIOR CURBING (v1 Footprint)
 // ════════════════════════════════════════════════════════════════════
 
 export function drawFoundationSlab(
@@ -539,47 +814,39 @@ export function drawFoundationSlab(
   minX: number,
   maxX: number,
   minZ: number,
-  maxZ: number,
-  chamfer: number,
+  southWingZ: number,
+  chamferX: number,
+  chamferZ: number,
 ): void {
-  // Layered foundation footprint with 45° southern chamfers
-  const drawSlabPoly = (ox: number, oz: number) => {
+  const drawPoly = (ox: number, oz: number) => {
     ctx.beginPath();
-    ctx.moveTo(minX + ox, minZ + oz);
-    ctx.lineTo(maxX + ox, minZ + oz);
-    ctx.lineTo(maxX + ox, maxZ - chamfer + oz);
-    ctx.lineTo(maxX - chamfer + ox, maxZ + oz);
-    ctx.lineTo(minX + chamfer + ox, maxZ + oz);
-    ctx.lineTo(minX + ox, maxZ - chamfer + oz);
+    ctx.moveTo(minX + ox, minZ + 0.85 + oz);
+    ctx.lineTo(-20.85 + ox, minZ + 0.85 + oz);
+    ctx.lineTo(-20.85 + ox, minZ + oz);
+    ctx.lineTo(23.05 + ox, minZ + oz);
+    ctx.lineTo(23.05 + ox, minZ + 0.85 + oz);
+    ctx.lineTo(maxX + ox, minZ + 0.85 + oz);
+    ctx.lineTo(maxX + ox, southWingZ - chamferZ + oz);
+    ctx.lineTo(maxX - chamferX + ox, southWingZ + 1.95 + oz);
+    ctx.lineTo(RECEPTION_ARCH_2D.gateHalfW + ox, southWingZ + 1.95 + oz);
+    ctx.lineTo(RECEPTION_ARCH_2D.gateHalfW + ox, RECEPTION_ARCH_2D.gateZ + 0.25 + oz);
+    ctx.lineTo(-RECEPTION_ARCH_2D.gateHalfW + ox, RECEPTION_ARCH_2D.gateZ + 0.25 + oz);
+    ctx.lineTo(-RECEPTION_ARCH_2D.gateHalfW + ox, southWingZ + 1.95 + oz);
+    ctx.lineTo(minX + chamferX + ox, southWingZ + 1.95 + oz);
+    ctx.lineTo(minX + ox, southWingZ - chamferZ + oz);
     ctx.closePath();
   };
 
-  // 1. Foundation Drop Shadow onto Cobblestone Courtyard
-  ctx.fillStyle = 'rgba(16, 12, 8, 0.50)';
-  drawSlabPoly(0.40, 0.50);
+  ctx.fillStyle = 'rgba(16, 12, 8, 0.45)';
+  drawPoly(0.35, 0.45);
   ctx.fill();
 
-  ctx.fillStyle = 'rgba(16, 12, 8, 0.28)';
-  drawSlabPoly(0.20, 0.25);
-  ctx.fill();
-
-  // 2. Foundation Stone Base Slab
   ctx.fillStyle = P2.floorBase;
-  drawSlabPoly(0, 0);
+  drawPoly(0, 0);
   ctx.fill();
 
-  // 3. Foundation Curb Outer Edge
   ctx.strokeStyle = P2.exterior.curb;
-  ctx.lineWidth = 0.18;
-  drawSlabPoly(0, 0);
-  ctx.stroke();
-
-  // 4. Highlight line on NW curb
-  ctx.strokeStyle = 'rgba(255, 245, 230, 0.25)';
-  ctx.lineWidth = 0.05;
-  ctx.beginPath();
-  ctx.moveTo(minX, maxZ - chamfer);
-  ctx.lineTo(minX, minZ);
-  ctx.lineTo(maxX, minZ);
+  ctx.lineWidth = 0.16;
+  drawPoly(0, 0);
   ctx.stroke();
 }

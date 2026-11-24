@@ -1,10 +1,11 @@
 import Phaser from 'phaser';
-import { ROOM_ZONES_2D, BOUNDS_2D, ROTUNDA_2D } from './premium/planGeometry';
+import { ROOM_ZONES_2D, BOUNDS_2D, ROTUNDA_2D, DOOR_DEFS_2D, CAMPUS_WORLD } from './premium/planGeometry';
 import { hitTestWorldPoint } from '../renderer/hitTest';
 import type { HitTarget } from '../renderer/hitTest';
 import { bakeLayeredStaticPlan, PLAN_WORLD } from './bakeStaticPlan';
 import { floorTileLibrary } from './premium/floorTileLibrary';
 import type { FloorLayerId } from './premium/paintFloorLayers';
+import { doorAssetLibrary, verifyCirculationGraph } from './premium/doorSystem';
 import { AgentSprite } from './AgentSprite';
 import { persist } from './persist';
 import type { Agent2D } from '../types';
@@ -27,11 +28,13 @@ export interface Office2DAppState {
 }
 
 const TAU = Math.PI * 2;
-const ROTUNDA_R = ROTUNDA_2D.rOuter; // 6.28
-const ZOOM_MIN = 12.0;
+const ROTUNDA_R = ROTUNDA_2D.rOuter; // 7.55
+const ZOOM_MIN = 8.0;
 const ZOOM_MAX = 45.0;
-const BRAIN_ANCHOR_2D = { x: ROTUNDA_2D.cx, z: ROTUNDA_2D.cz }; // 0.0, -12.86
-const MEETING_ANCHOR_2D = { x: 0.0, z: 7.5 };
+const BRAIN_ANCHOR_2D = { x: ROTUNDA_2D.cx, z: ROTUNDA_2D.cz }; // -0.05, -13.55
+const MEETING_ANCHOR_2D = { x: 0.0, z: 7.0 };
+const CAMPUS_CENTER_X = (CAMPUS_WORLD.minX + CAMPUS_WORLD.maxX) / 2; // 1.825
+const CAMPUS_CENTER_Z = (CAMPUS_WORLD.minZ + CAMPUS_WORLD.maxZ) / 2; // 2.025
 
 interface FurnitureItemDef {
   id: string;
@@ -64,10 +67,18 @@ export class OfficeScene extends Phaser.Scene {
   private exteriorImage: Phaser.GameObjects.Image | null = null;
   private floorLayerImages = new Map<FloorLayerId, Phaser.GameObjects.Image>();
   private architectureImage: Phaser.GameObjects.Image | null = null;
+  private doorLayer: Phaser.GameObjects.Container | null = null;
+  private doorSprites = new Map<string, Phaser.GameObjects.Image>();
+  private openDoorIds = new Set<string>(
+    DOOR_DEFS_2D.filter(d => d.defaultState === 'open').map(d => d.id),
+  );
   private hybridFurnitureLayer: Phaser.GameObjects.Container | null = null;
   private plaqueLayer: Phaser.GameObjects.Container | null = null;
   private brainPixelSprite: Phaser.GameObjects.Sprite | null = null;
   private neonClubSign: Phaser.GameObjects.Image | null = null;
+  private camMode: 'default' | 'full_campus' = 'default';
+  private camFocusX = CAMPUS_CENTER_X;
+  private camFocusZ = CAMPUS_CENTER_Z;
   private bakedKeys: string[] = [];
   private bakeSeq = 0;
   private created = false;
@@ -181,16 +192,19 @@ export class OfficeScene extends Phaser.Scene {
     this.fx = this.add.graphics().setDepth(4);
 
     this.rebake(false);
+    this.buildDoors();
     this.buildBrain();
     this.buildFurniture();
     this.buildPlaques();
     this.buildLabels();
+    this.plaqueLayer?.setVisible(this.state.labelsVisible);
 
     this.created = true;
 
     const cam = this.cameras.main;
-    // Dark Charcoal theme matching AtelierOS shell and Reference A
+    // Dark Charcoal theme matching AtelierOS shell
     cam.setBackgroundColor('#201F2B');
+    cam.setRoundPixels(true);
 
     // Enforce Fixed Center Camera
     this.fitCamera();
@@ -199,8 +213,17 @@ export class OfficeScene extends Phaser.Scene {
 
     // Strict Zoom-Only Input Configuration (No Panning or Dragging)
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      // Intentionally do not start panning
-      const hit = hitTestWorldPoint(this.frameForHit(), ...this.pointerWorld(p));
+      // Check interactive door toggle at pointer location first
+      const [wx, wz] = this.pointerWorld(p);
+      const clickedDoor = DOOR_DEFS_2D.find(
+        d => d.kind !== 'side_portal' && Math.hypot(wx - d.x, wz - d.z) <= d.width * 0.65,
+      );
+      if (clickedDoor) {
+        this.toggleDoor(clickedDoor.id);
+        return;
+      }
+
+      const hit = hitTestWorldPoint(this.frameForHit(), wx, wz);
       if (hit?.kind === 'agent' || hit?.kind === 'workstation') {
         this.deps.onSelect(hit.id);
       } else {
@@ -209,15 +232,13 @@ export class OfficeScene extends Phaser.Scene {
     });
 
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
-      // Never pan the camera: cam.scrollX and cam.scrollY remain strictly centered on (0, 0)
       const hit = hitTestWorldPoint(this.frameForHit(), ...this.pointerWorld(p));
       this.deps.onHover(hit, { x: p.x, y: p.y });
     });
 
     this.input.on('wheel', (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
-      // Zoom centered strictly on the office center (0, 0)
       cam.zoom = Phaser.Math.Clamp(cam.zoom * Math.exp(-dy * 0.0012), ZOOM_MIN, ZOOM_MAX);
-      cam.centerOn(0, 0);
+      cam.centerOn(this.camFocusX, this.camFocusZ);
     });
 
     this.events.once('shutdown', () => this.persistCamera());
@@ -306,9 +327,11 @@ export class OfficeScene extends Phaser.Scene {
     this.registerNearestCanvasTexture(extKey, layered.exteriorCanvas);
     nextKeys.push(extKey);
     if (this.exteriorImage) {
-      this.exteriorImage.setTexture(extKey).setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h);
+      this.exteriorImage.setPosition(CAMPUS_CENTER_X, CAMPUS_CENTER_Z)
+        .setTexture(extKey)
+        .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h);
     } else {
-      this.exteriorImage = this.add.image(0, 0, extKey)
+      this.exteriorImage = this.add.image(CAMPUS_CENTER_X, CAMPUS_CENTER_Z, extKey)
         .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h)
         .setDepth(0.05);
     }
@@ -319,9 +342,11 @@ export class OfficeScene extends Phaser.Scene {
       nextKeys.push(flKey);
       const existing = this.floorLayerImages.get(fl.id);
       if (existing) {
-        existing.setTexture(flKey).setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h);
+        existing.setPosition(CAMPUS_CENTER_X, CAMPUS_CENTER_Z)
+          .setTexture(flKey)
+          .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h);
       } else {
-        const img = this.add.image(0, 0, flKey)
+        const img = this.add.image(CAMPUS_CENTER_X, CAMPUS_CENTER_Z, flKey)
           .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h)
           .setDepth(fl.depth);
         this.floorLayerImages.set(fl.id, img);
@@ -332,9 +357,11 @@ export class OfficeScene extends Phaser.Scene {
     this.registerNearestCanvasTexture(archKey, layered.architectureCanvas);
     nextKeys.push(archKey);
     if (this.architectureImage) {
-      this.architectureImage.setTexture(archKey).setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h);
+      this.architectureImage.setPosition(CAMPUS_CENTER_X, CAMPUS_CENTER_Z)
+        .setTexture(archKey)
+        .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h);
     } else {
-      this.architectureImage = this.add.image(0, 0, archKey)
+      this.architectureImage = this.add.image(CAMPUS_CENTER_X, CAMPUS_CENTER_Z, archKey)
         .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h)
         .setDepth(1.0);
     }
@@ -363,6 +390,71 @@ export class OfficeScene extends Phaser.Scene {
     this.brainPixelSprite?.setVisible(visible);
     this.brainGlow?.setVisible(visible);
     for (const d of this.brainDots) d.setVisible(visible && this.state.brainActive);
+  }
+
+  public setDoorsVisible(visible: boolean): void {
+    this.doorLayer?.setVisible(visible);
+  }
+
+  public setVerificationMode(mode: 'default' | 'full_campus'): void {
+    this.camMode = mode;
+    this.fitCamera();
+  }
+
+  public getDoorStates(): Record<string, boolean> {
+    const out: Record<string, boolean> = {};
+    for (const d of DOOR_DEFS_2D) {
+      out[d.id] = this.openDoorIds.has(d.id);
+    }
+    return out;
+  }
+
+  public toggleDoor(id: string): boolean | null {
+    const def = DOOR_DEFS_2D.find(d => d.id === id);
+    if (!def) return null;
+    const nowOpen = !this.openDoorIds.has(id);
+    if (nowOpen) this.openDoorIds.add(id);
+    else this.openDoorIds.delete(id);
+
+    const sprite = this.doorSprites.get(id);
+    if (sprite) {
+      sprite.setTexture(doorAssetLibrary.getTextureKeyForDoor(def, nowOpen));
+    }
+    return nowOpen;
+  }
+
+  public verifyCirculation() {
+    return verifyCirculationGraph(DOOR_DEFS_2D);
+  }
+
+  private buildDoors(): void {
+    const keys: Array<ReturnType<typeof doorAssetLibrary.getTextureKeyForDoor>> = [
+      'door_single_closed',
+      'door_single_open',
+      'door_double_closed',
+      'door_double_open',
+      'door_side_closed',
+      'door_side_open',
+    ];
+    for (const key of keys) {
+      if (!this.textures.exists(key)) {
+        this.registerNearestCanvasTexture(key, doorAssetLibrary.getCanvas(key));
+      }
+    }
+
+    this.doorLayer = this.add.container(0, 0).setDepth(1.8);
+    for (const d of DOOR_DEFS_2D) {
+      const isOpen = this.openDoorIds.has(d.id);
+      const texKey = doorAssetLibrary.getTextureKeyForDoor(d, isOpen);
+      const sprite = this.add.image(d.x, d.z, texKey)
+        .setDisplaySize(d.width, d.height)
+        .setOrigin(0.5, d.kind === 'side_portal' ? 0.5 : 0.54);
+      if (d.kind !== 'side_portal') {
+        sprite.setInteractive({ useHandCursor: true });
+      }
+      this.doorSprites.set(d.id, sprite);
+      this.doorLayer.add(sprite);
+    }
   }
 
   // ── Handcrafted Hybrid Furniture Layer ────────────────────────────────
@@ -520,16 +612,16 @@ export class OfficeScene extends Phaser.Scene {
     this.plaqueLayer = this.add.container(0, 0).setDepth(8);
 
     const plaques = [
-      { key: 'ui_plaque_home_workspace', x: -15.55, z: -17.8 },
-      { key: 'ui_plaque_brain_chamber', x: 0.0, z: -18.2 },
-      { key: 'ui_plaque_showcase', x: 15.55, z: -17.8 },
-      { key: 'ui_plaque_agent_space', x: -15.55, z: -5.2 },
+      { key: 'ui_plaque_home_workspace', x: -15.35, z: -19.2 },
+      { key: 'ui_plaque_brain_chamber', x: -0.05, z: -19.2 },
+      { key: 'ui_plaque_showcase', x: 16.35, z: -19.2 },
+      { key: 'ui_plaque_agent_space', x: -15.05, z: -6.4 },
       { key: 'ui_plaque_command_hub', x: 0.0, z: -5.2 },
-      { key: 'ui_plaque_office_floor', x: 15.55, z: -5.2 },
-      { key: 'ui_plaque_knowledge_hub', x: -15.55, z: 6.0 },
-      { key: 'ui_plaque_meeting_room', x: 0.0, z: 4.4 },
-      { key: 'ui_plaque_ai_club', x: 15.55, z: 6.0 },
-      { key: 'ui_plaque_reception', x: 0.0, z: 13.6 },
+      { key: 'ui_plaque_office_floor', x: 16.20, z: -6.1 },
+      { key: 'ui_plaque_knowledge_hub', x: -15.35, z: 5.7 },
+      { key: 'ui_plaque_meeting_room', x: 0.0, z: 3.8 },
+      { key: 'ui_plaque_ai_club', x: 16.35, z: 5.0 },
+      { key: 'ui_plaque_reception', x: 0.0, z: 13.4 },
     ];
 
     for (const p of plaques) {
@@ -660,8 +752,8 @@ export class OfficeScene extends Phaser.Scene {
     const zoom = cam.zoom;
     const rawAgents = this.deps.getAgents();
 
-    // Always enforce centering strictly on the office building center (0, 0)
-    cam.centerOn(0, 0);
+    // Always enforce centered campus camera
+    cam.centerOn(this.camFocusX, this.camFocusZ);
 
     if (cam.width !== this.lastCamW || cam.height !== this.lastCamH) {
       this.fitCamera();
@@ -671,14 +763,14 @@ export class OfficeScene extends Phaser.Scene {
 
     // Authentic Reference 2D Workstation Anchor Mapping for Seated / Idle Agents
     const WORKSTATION_MAP_2D: Record<string, { x: number; z: number }> = {
-      ceo: { x: -15.55, z: -12.0 }, // Home Workspace Executive Desk
-      engineering: { x: -18.0, z: -3.5 },  // Agent Space NW Pod
-      qa: { x: -13.0, z: -3.5 },  // Agent Space NE Pod
-      design: { x: -18.0, z: 1.5 },   // Agent Space SW Pod
-      operations: { x: 0.0, z: -0.8 },  // Command Hub Console
-      research: { x: -15.55, z: 14.0 },  // Knowledge Hub Circular Table
-      marketing: { x: 18.5, z: -3.5 },  // Office Floor Collaborative Desk
-      receptionist: { x: 0.0, z: 17.5 },  // Reception Greeting Desk
+      ceo: { x: -15.80, z: -14.8 },       // Home Workspace Executive Desk
+      engineering: { x: -18.20, z: -4.2 }, // Agent Space NW Pod
+      qa: { x: -12.60, z: -4.2 },          // Agent Space NE Pod
+      design: { x: -18.20, z: 1.0 },       // Agent Space SW Pod
+      operations: { x: 0.0, z: -1.4 },     // Command Hub Console
+      research: { x: -17.20, z: 11.4 },    // Knowledge Hub Circular Table
+      marketing: { x: 19.60, z: -4.0 },    // Office Floor NE Desk
+      receptionist: { x: 0.0, z: 16.5 },   // Reception Greeting Desk
     };
 
     // Project raw engine agents to 2D reference coordinates
@@ -816,16 +908,26 @@ export class OfficeScene extends Phaser.Scene {
     const cam = this.cameras.main;
     const availW = cam.width;
     const availH = cam.height;
-    // Scale to show full building and lush trees with comfortable margin matching Reference A
-    const targetZoom = Math.min(availW / 49, availH / 42);
+    if (this.camMode === 'full_campus') {
+      this.camFocusX = CAMPUS_CENTER_X;
+      this.camFocusZ = CAMPUS_CENTER_Z;
+      const targetZoom = Math.min(availW / CAMPUS_WORLD.w, availH / CAMPUS_WORLD.h);
+      cam.zoom = Phaser.Math.Clamp(targetZoom, 6.0, ZOOM_MAX);
+      cam.centerOn(this.camFocusX, this.camFocusZ);
+      return;
+    }
+    this.camFocusX = 1.0;
+    this.camFocusZ = 0.2;
+    // Scale inside UI shell so full campus + pond + forest fit cleanly
+    const targetZoom = Math.min(availW / 78.0, availH / 52.5);
     cam.zoom = Phaser.Math.Clamp(targetZoom, ZOOM_MIN, ZOOM_MAX);
-    cam.centerOn(0, 0);
+    cam.centerOn(this.camFocusX, this.camFocusZ);
   }
 
   private persistCamera(): void {
     const cam = this.cameras.main;
-    persist.x = 0;
-    persist.z = 0;
+    persist.x = this.camFocusX;
+    persist.z = this.camFocusZ;
     persist.zoom = cam.zoom;
     this.lastPersist = this.time.now;
   }

@@ -15,7 +15,14 @@
  *               duplicating Problem 01 architectural drop shadows) */
 
 import { P2 } from './palette';
-import { BOUNDS_2D, ROTUNDA_2D, computePlanGeometry } from './planGeometry';
+import {
+  BOUNDS_2D,
+  CHAMFER_SE_2D,
+  CHAMFER_SW_2D,
+  RECEPTION_ARCH_2D,
+  ROTUNDA_2D,
+  computePlanGeometry,
+} from './planGeometry';
 import type { RoomZone } from './planGeometry';
 import {
   FLOOR_MATERIALS,
@@ -52,18 +59,28 @@ export interface WorldRect {
   h: number;
 }
 
-const CHAMFER_SW_SE = 4.3;
-
-/** Traces the exact chamfered building floor interior polygon in logical pixel space */
+/** Traces the exact v1 chamfered building floor interior polygon in logical pixel space */
 function traceChamferedBuildingPath(ctx: CanvasRenderingContext2D, ppu: number): void {
-  const { minX, maxX, minZ, maxZ } = BOUNDS_2D;
+  const { minX, maxX, minZ, southWingWallZ } = BOUNDS_2D;
   ctx.beginPath();
-  ctx.moveTo(minX * ppu, minZ * ppu);
-  ctx.lineTo(maxX * ppu, minZ * ppu);
-  ctx.lineTo(maxX * ppu, (maxZ - CHAMFER_SW_SE) * ppu);
-  ctx.lineTo((maxX - CHAMFER_SW_SE) * ppu, maxZ * ppu);
-  ctx.lineTo((minX + CHAMFER_SW_SE) * ppu, maxZ * ppu);
-  ctx.lineTo(minX * ppu, (maxZ - CHAMFER_SW_SE) * ppu);
+  ctx.moveTo(minX * ppu, (minZ + 0.85) * ppu);
+  ctx.lineTo(-20.85 * ppu, (minZ + 0.85) * ppu);
+  ctx.lineTo(-20.85 * ppu, minZ * ppu);
+  ctx.lineTo(23.05 * ppu, minZ * ppu);
+  ctx.lineTo(23.05 * ppu, (minZ + 0.85) * ppu);
+  ctx.lineTo(maxX * ppu, (minZ + 0.85) * ppu);
+  ctx.lineTo(maxX * ppu, CHAMFER_SE_2D.z1 * ppu);
+  ctx.lineTo(CHAMFER_SE_2D.x2 * ppu, southWingWallZ * ppu);
+  ctx.lineTo(RECEPTION_ARCH_2D.sideXRight * ppu, southWingWallZ * ppu);
+  ctx.lineTo(RECEPTION_ARCH_2D.sideXRight * ppu, RECEPTION_ARCH_2D.sideEndZ * ppu);
+  ctx.lineTo(RECEPTION_ARCH_2D.gateHalfW * ppu, RECEPTION_ARCH_2D.sideEndZ * ppu);
+  ctx.lineTo(RECEPTION_ARCH_2D.gateHalfW * ppu, RECEPTION_ARCH_2D.gateZ * ppu);
+  ctx.lineTo(-RECEPTION_ARCH_2D.gateHalfW * ppu, RECEPTION_ARCH_2D.gateZ * ppu);
+  ctx.lineTo(-RECEPTION_ARCH_2D.gateHalfW * ppu, RECEPTION_ARCH_2D.sideEndZ * ppu);
+  ctx.lineTo(RECEPTION_ARCH_2D.sideXLeft * ppu, RECEPTION_ARCH_2D.sideEndZ * ppu);
+  ctx.lineTo(RECEPTION_ARCH_2D.sideXLeft * ppu, southWingWallZ * ppu);
+  ctx.lineTo(CHAMFER_SW_2D.x2 * ppu, southWingWallZ * ppu);
+  ctx.lineTo(minX * ppu, CHAMFER_SW_2D.z1 * ppu);
   ctx.closePath();
 }
 
@@ -400,11 +417,11 @@ export function buildFloorLayers(ppu: number, world: WorldRect): FloorLayerCanva
         l4.ctx.lineWidth = 2;
         l4.ctx.beginPath();
         if (room.id === 'knowledge_hub') {
-          l4.ctx.moveTo(BOUNDS_2D.minX * LOGICAL_FLOOR_PPU + 3, (BOUNDS_2D.maxZ - CHAMFER_SW_SE) * LOGICAL_FLOOR_PPU);
-          l4.ctx.lineTo((BOUNDS_2D.minX + CHAMFER_SW_SE) * LOGICAL_FLOOR_PPU, BOUNDS_2D.maxZ * LOGICAL_FLOOR_PPU - 3);
+          l4.ctx.moveTo(CHAMFER_SW_2D.x1 * LOGICAL_FLOOR_PPU + 3, CHAMFER_SW_2D.z1 * LOGICAL_FLOOR_PPU);
+          l4.ctx.lineTo(CHAMFER_SW_2D.x2 * LOGICAL_FLOOR_PPU, CHAMFER_SW_2D.z2 * LOGICAL_FLOOR_PPU - 3);
         } else if (room.id === 'ai_club') {
-          l4.ctx.moveTo(BOUNDS_2D.maxX * LOGICAL_FLOOR_PPU - 3, (BOUNDS_2D.maxZ - CHAMFER_SW_SE) * LOGICAL_FLOOR_PPU);
-          l4.ctx.lineTo((BOUNDS_2D.maxX - CHAMFER_SW_SE) * LOGICAL_FLOOR_PPU, BOUNDS_2D.maxZ * LOGICAL_FLOOR_PPU - 3);
+          l4.ctx.moveTo(CHAMFER_SE_2D.x1 * LOGICAL_FLOOR_PPU - 3, CHAMFER_SE_2D.z1 * LOGICAL_FLOOR_PPU);
+          l4.ctx.lineTo(CHAMFER_SE_2D.x2 * LOGICAL_FLOOR_PPU, CHAMFER_SE_2D.z2 * LOGICAL_FLOOR_PPU - 3);
         }
         l4.ctx.stroke();
       }

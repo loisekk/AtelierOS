@@ -232,43 +232,65 @@ export const P2 = {
     },
   },
 
-  // Two-face extruded walls & modular architecture (Reference sampled values)
+  // Two-face extruded walls & modular architecture (sampled from AtelierOS Pixel 2d-v1.png)
   walls: {
     // Coping sandstone top
-    top: '#EDCCAB',
-    topHighlight: '#F6E2CD',
-    topShadow: '#423223',
-    topJoint: '#5A4535',
+    top: '#E8C49B',
+    topHighlight: '#F7E5CA',
+    topShadow: '#8B6B4F',
+    topJoint: '#9A785A',
 
     // Vertical elevation face
-    side: '#705A4D',
-    sideDark: '#5E4C3E',
-    sideHighlight: '#8A6E5C',
-    mortar: '#402E24',
-    baseboard: '#36261C',
+    side: '#A58066',
+    sideDark: '#82634F',
+    sideHighlight: '#C9A483',
+    mortar: '#5E4637',
+    baseboard: '#443025',
+
+    // South exterior plinth & recessed basement windows
+    plinth: '#AF8460',
+    plinthDark: '#835E42',
+    plinthTrim: '#D7B084',
+    windowGlass: '#38302D',
+    windowFrame: '#22171C',
 
     // Contours & outlines
-    line: '#2A1D15',
-    lineInner: '#402E24',
+    line: '#1F1510',
+    lineInner: '#4A3528',
 
     // Shadows
-    shadow: 'rgba(16, 12, 8, 0.55)',
-    shadowSoft: 'rgba(16, 12, 8, 0.30)',
-    ao: 'rgba(24, 18, 12, 0.40)',
+    shadow: 'rgba(16, 12, 8, 0.50)',
+    shadowSoft: 'rgba(16, 12, 8, 0.26)',
+    ao: 'rgba(24, 18, 12, 0.36)',
 
     // Structural Pillars
-    pillarTop: '#F6D9BB',
-    pillarCapHighlight: '#FBF1E6',
-    pillarCapShadow: '#6E513D',
-    pillarShaft: '#705A4D',
-    pillarShaftLight: '#856B5A',
-    pillarShaftDark: '#503D32',
-    pillarPlinth: '#3A2A1E',
+    pillarTop: '#F0CC9F',
+    pillarCapHighlight: '#FFF3DA',
+    pillarCapShadow: '#9B7558',
+    pillarShaft: '#9A785F',
+    pillarShaftLight: '#BA9476',
+    pillarShaftDark: '#735543',
+    pillarPlinth: '#4C3629',
 
     // Doorway frames & thresholds
     threshold: '#DECBB1',
-    thresholdDark: '#B8A48B',
-    thresholdJoint: '#8C755E',
+    thresholdDark: '#A89077',
+    thresholdJoint: '#7E6550',
+  },
+
+  // Wooden door components (sampled from AtelierOS Pixel 2d-v1.png)
+  doors: {
+    woodDark: '#371D13',
+    woodShadow: '#68381A',
+    woodMid: '#724222',
+    woodLight: '#8E5732',
+    woodHighlight: '#AE7248',
+    archStone: '#C79B74',
+    archStoneLight: '#EED0AA',
+    iron: '#454148',
+    brass: '#D8AD56',
+    glassGlow: '#9FB86A',
+    frameLine: '#1A110C',
   },
 
   // Furniture symbol tokens (if needed for fallback)

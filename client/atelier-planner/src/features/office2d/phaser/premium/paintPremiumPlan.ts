@@ -13,21 +13,29 @@
  *  hybrid assets, avoiding duplicate or misaligned 3D procedural shapes. */
 
 import type { PlacedItemMeta } from '../../../ai-agents/types';
-import { P2 } from './palette';
-import { computePlanGeometry, ROTUNDA_2D, BOUNDS_2D } from './planGeometry';
+import {
+  computePlanGeometry,
+  ROTUNDA_2D,
+  BOUNDS_2D,
+  CHAMFER_SW_2D,
+  CHAMFER_SE_2D,
+  EXTERIOR_STAIRS_2D,
+} from './planGeometry';
 import {
   drawWallSegment,
   drawStructuralPillar,
   drawDoorwayThreshold,
   drawBeveledCornerWall,
   drawRotundaWall,
+  drawReceptionArchedWall,
+  drawSouthFacadePlinth,
+  drawExteriorSideStaircase,
+  drawCorridorStepTransition,
   drawFoundationSlab,
   WALL_HEIGHT,
 } from './architecturalComponents';
 import { buildFloorLayers, compositeFloorLayersToContext } from './paintFloorLayers';
 import type { FloorLayerCanvas } from './paintFloorLayers';
-
-const TAU = Math.PI * 2;
 
 export interface PlanWorldRect { minX: number; minZ: number; w: number; h: number }
 
@@ -49,15 +57,21 @@ export function paintExteriorAndFoundation(
   const W = Math.round(world.w * ppu);
   const H = Math.round(world.h * ppu);
 
-  ctx.fillStyle = P2.paper;
+  ctx.fillStyle = '#2B3624';
   ctx.fillRect(0, 0, W, H);
 
   ctx.save();
   ctx.setTransform(ppu, 0, 0, ppu, -world.minX * ppu, -world.minZ * ppu);
   paintExteriorCourtyard(ctx);
-  paintGrandEntranceStairs(ctx);
-  paintExteriorTrees(ctx);
-  drawFoundationSlab(ctx, BOUNDS_2D.minX, BOUNDS_2D.maxX, BOUNDS_2D.minZ, BOUNDS_2D.maxZ, 4.3);
+  drawFoundationSlab(
+    ctx,
+    BOUNDS_2D.minX,
+    BOUNDS_2D.maxX,
+    BOUNDS_2D.minZ,
+    BOUNDS_2D.southWingWallZ,
+    3.20,
+    3.45,
+  );
   ctx.restore();
 }
 
@@ -71,22 +85,76 @@ export function paintArchitectureOverlay(
   ctx.save();
   ctx.setTransform(ppu, 0, 0, ppu, -world.minX * ppu, -world.minZ * ppu);
 
-  // ── LAYER 03 (Arch): Doorway Threshold Floor Plates ─────────────────
+  // ── LAYER 03 (Arch): Doorway Threshold Floor Plates & Corridor Steps ─
   for (const w of plan.walls) {
     for (const d of w.doors) {
       drawDoorwayThreshold(ctx, d, w);
     }
   }
+  drawCorridorStepTransition(ctx, -7.65, -5.45, -6.48, 3);
+  drawCorridorStepTransition(ctx, 5.45, 7.75, -6.48, 3);
 
-  // ── LAYER 04 & 05 (Arch): Wall Structures, Bevels & Rotunda ─────────
+  // ── LAYER 04 & 05 (Arch): Wall Structures, Bevels, South Plinth, Arch & Rotunda ─
+  // South plinth facades beneath SW chamfer, west wing, SE chamfer, east wing
+  drawSouthFacadePlinth(ctx, CHAMFER_SW_2D.x1, CHAMFER_SW_2D.z1, CHAMFER_SW_2D.x2, CHAMFER_SW_2D.z2, 1.95, 2);
+  drawSouthFacadePlinth(ctx, CHAMFER_SW_2D.x2, CHAMFER_SW_2D.z2, -9.85, BOUNDS_2D.southWingWallZ, 1.95, 3);
+  drawSouthFacadePlinth(ctx, 9.80, BOUNDS_2D.southWingWallZ, CHAMFER_SE_2D.x2, CHAMFER_SE_2D.z2, 1.95, 3);
+  drawSouthFacadePlinth(ctx, CHAMFER_SE_2D.x2, CHAMFER_SE_2D.z2, CHAMFER_SE_2D.x1, CHAMFER_SE_2D.z1, 1.95, 2);
+
+  // Stepped corner wing walls closing NW/NE jogs cleanly
+  drawWallSegment(ctx, { axis: 'z', at: -20.85, from: BOUNDS_2D.minZ, to: BOUNDS_2D.minZ + 0.85, t: 0.48, doors: [] }, WALL_HEIGHT);
+  drawWallSegment(ctx, { axis: 'z', at: 23.05, from: BOUNDS_2D.minZ, to: BOUNDS_2D.minZ + 0.85, t: 0.48, doors: [] }, WALL_HEIGHT);
+
   const sortedWalls = [...plan.walls].sort((a, b) => a.at - b.at);
   for (const w of sortedWalls) {
     drawWallSegment(ctx, w, WALL_HEIGHT);
   }
 
-  drawBeveledCornerWall(ctx, BOUNDS_2D.minX, BOUNDS_2D.maxZ - 4.3, BOUNDS_2D.minX + 4.3, BOUNDS_2D.maxZ, 0.44, WALL_HEIGHT);
-  drawBeveledCornerWall(ctx, BOUNDS_2D.maxX, BOUNDS_2D.maxZ - 4.3, BOUNDS_2D.maxX - 4.3, BOUNDS_2D.maxZ, 0.44, WALL_HEIGHT);
-  drawRotundaWall(ctx, ROTUNDA_2D.cx, ROTUNDA_2D.cz, ROTUNDA_2D.rOuter, 0.46, WALL_HEIGHT);
+  drawBeveledCornerWall(
+    ctx,
+    CHAMFER_SW_2D.x1,
+    CHAMFER_SW_2D.z1,
+    CHAMFER_SW_2D.x2,
+    CHAMFER_SW_2D.z2,
+    0.48,
+    WALL_HEIGHT,
+  );
+  drawBeveledCornerWall(
+    ctx,
+    CHAMFER_SE_2D.x1,
+    CHAMFER_SE_2D.z1,
+    CHAMFER_SE_2D.x2,
+    CHAMFER_SE_2D.z2,
+    0.48,
+    WALL_HEIGHT,
+  );
+
+  // Reception Concave Arched North Wall + Twin Exterior Flanking Staircases
+  drawReceptionArchedWall(ctx, WALL_HEIGHT);
+  drawExteriorSideStaircase(
+    ctx,
+    EXTERIOR_STAIRS_2D.west.minX,
+    EXTERIOR_STAIRS_2D.west.maxX,
+    EXTERIOR_STAIRS_2D.west.minZ,
+    EXTERIOR_STAIRS_2D.west.maxZ,
+  );
+  drawExteriorSideStaircase(
+    ctx,
+    EXTERIOR_STAIRS_2D.east.minX,
+    EXTERIOR_STAIRS_2D.east.maxX,
+    EXTERIOR_STAIRS_2D.east.minZ,
+    EXTERIOR_STAIRS_2D.east.maxZ,
+  );
+
+  // True circular radial CEO Brain Core Rotunda
+  drawRotundaWall(
+    ctx,
+    ROTUNDA_2D.cx,
+    ROTUNDA_2D.cz,
+    ROTUNDA_2D.rOuter,
+    ROTUNDA_2D.rWallThickness,
+    WALL_HEIGHT,
+  );
 
   // ── LAYER 06 (Arch): Structural Columns & Piers ─────────────────────
   const sortedPillars = [...plan.pillars].sort((a, b) => a.z - b.z);
@@ -130,232 +198,34 @@ export function paintPremiumPlan(
   paintArchitectureOverlay(ctx, ppu, world);
 }
 
-// ── Exterior Cobblestone Courtyard ───────────────────────────────────
+// ── Exterior Cobblestone Courtyard Walkway Ring (Stage C extends full campus) ──
 function paintExteriorCourtyard(ctx: CanvasRenderingContext2D): void {
-  const pad = 3.6;
-  const minX = BOUNDS_2D.minX - pad;
-  const maxX = BOUNDS_2D.maxX + pad;
-  const minZ = BOUNDS_2D.minZ - pad;
-  const maxZ = BOUNDS_2D.maxZ + pad;
+  const minX = -26.5;
+  const maxX = 29.0;
+  const minZ = -22.2;
+  const maxZ = 23.6;
 
-  // Outer Cobblestone Apron with 45° beveled southern corners
-  ctx.fillStyle = P2.exterior.cobble;
-  ctx.beginPath();
-  ctx.moveTo(minX, minZ);
-  ctx.lineTo(maxX, minZ);
-  ctx.lineTo(maxX, maxZ - 5.0);
-  ctx.lineTo(maxX - 5.0, maxZ);
-  ctx.lineTo(minX + 5.0, maxZ);
-  ctx.lineTo(minX, maxZ - 5.0);
-  ctx.closePath();
-  ctx.fill();
+  ctx.fillStyle = '#6A6562';
+  ctx.fillRect(minX, minZ, maxX - minX, maxZ - minZ);
 
-  // Cobblestone Joint Grid Pattern
-  ctx.strokeStyle = P2.exterior.cobbleJoint;
+  // Subtle stone walkway joint lines at 2.2u spacing
+  ctx.strokeStyle = '#4B4643';
   ctx.lineWidth = 0.04;
   ctx.beginPath();
-  for (let x = Math.ceil(minX); x <= maxX; x += 1.0) {
+  for (let x = minX; x <= maxX; x += 2.2) {
     ctx.moveTo(x, minZ); ctx.lineTo(x, maxZ);
   }
-  for (let z = Math.ceil(minZ); z <= maxZ; z += 1.0) {
+  for (let z = minZ; z <= maxZ; z += 2.2) {
     ctx.moveTo(minX, z); ctx.lineTo(maxX, z);
   }
   ctx.stroke();
 
-  // Stone Curb Border
-  ctx.strokeStyle = P2.exterior.curb;
-  ctx.lineWidth = 0.22;
-  ctx.stroke();
-}
+  // Sandstone south plaza apron outside Main Entrance
+  ctx.fillStyle = '#C9A889';
+  ctx.fillRect(-3.6, 20.5, 7.2, 7.35);
 
-// ── Grand Limestone Entrance Stairs (South of Reception) ────────────
-function paintGrandEntranceStairs(ctx: CanvasRenderingContext2D): void {
-  const stairW = 10.8;
-  const steps = 5;
-  const startZ = 19.4;
-  const stepDepth = 0.58;
-
-  for (let s = 0; s < steps; s++) {
-    const sw = stairW - s * 0.45;
-    const sz = startZ + s * stepDepth;
-
-    // Step side shadow
-    ctx.fillStyle = P2.exterior.stairSide;
-    ctx.fillRect(-sw / 2, sz + stepDepth - 0.12, sw, 0.12);
-
-    // Step top tread
-    ctx.fillStyle = s % 2 === 0 ? P2.exterior.stairTop : '#CFC0A7';
-    ctx.fillRect(-sw / 2, sz, sw, stepDepth - 0.12);
-
-    // Step border
-    ctx.strokeStyle = P2.exterior.stairBorder;
-    ctx.lineWidth = 0.04;
-    ctx.strokeRect(-sw / 2, sz, sw, stepDepth);
-  }
-
-  // Flanking Stone Balustrades with Planters
-  for (const side of [-1, 1]) {
-    const bx = side * (stairW / 2 + 0.35);
-    ctx.fillStyle = P2.walls.side;
-    ctx.fillRect(bx - 0.45, startZ, 0.9, steps * stepDepth);
-    ctx.fillStyle = P2.walls.top;
-    ctx.fillRect(bx - 0.45, startZ, 0.9, 0.4);
-    ctx.strokeStyle = P2.walls.line;
-    ctx.lineWidth = 0.04;
-    ctx.strokeRect(bx - 0.45, startZ, 0.9, steps * stepDepth);
-
-    // Entrance stone urn planter
-    drawOrnamentalPlanter(ctx, bx, startZ + 2.0);
-  }
-}
-
-// ── Exterior Pixel-Art Tree Groves & Shrubbery ───────────────────────
-function paintExteriorTrees(ctx: CanvasRenderingContext2D): void {
-  // Organic, naturally clustered trees matching Reference A (not repetitive lines)
-  const trees = [
-    // Northwest cluster (3 trees framing corner)
-    { x: -25.2, z: -21.0, r: 2.2 },
-    { x: -23.4, z: -18.5, r: 1.7 },
-    { x: -25.5, z: -15.8, r: 2.0 },
-
-    // West central cluster (2 trees)
-    { x: -25.0, z: -5.0,  r: 2.3 },
-    { x: -23.6, z: -1.5,  r: 1.8 },
-
-    // Southwest corner cluster (3 trees framing beveled chamfer)
-    { x: -25.2, z: 15.5,  r: 2.2 },
-    { x: -23.5, z: 19.0,  r: 1.9 },
-    { x: -21.0, z: 22.5,  r: 2.0 },
-
-    // North trees crowning rotunda
-    { x: -18.0, z: -22.5, r: 1.9 },
-    { x: -12.0, z: -22.8, r: 1.8 },
-    { x: 12.0,  z: -22.8, r: 1.8 },
-    { x: 18.0,  z: -22.5, r: 1.9 },
-
-    // South entrance trees flanking grand stairs
-    { x: -12.0, z: 23.0,  r: 2.0 },
-    { x: -8.5,  z: 23.6,  r: 1.7 },
-    { x: 8.5,   z: 23.6,  r: 1.7 },
-    { x: 12.0,  z: 23.0,  r: 2.0 },
-
-    // East corner clusters framing building
-    { x: 23.5,  z: -19.0, r: 1.9 },
-    { x: 25.2,  z: -21.0, r: 2.2 },
-    { x: 21.0,  z: 22.5,  r: 2.0 },
-    { x: 23.5,  z: 19.0,  r: 1.9 },
-  ];
-
-  for (const t of trees) {
-    drawPixelTree(ctx, t.x, t.z, t.r);
-  }
-
-  // Small bushes and shrubs nestled between trees
-  const shrubs = [
-    { x: -23.0, z: -16.5, r: 0.9 },
-    { x: -23.2, z: -10.5, r: 0.8 },
-    { x: -23.1, z: -4.5,  r: 0.85 },
-    { x: -23.0, z: 3.5,   r: 0.9 },
-    { x: -23.2, z: 10.5,  r: 0.8 },
-    { x: -23.1, z: 16.5,  r: 0.85 },
-    { x: 23.0,  z: -16.5, r: 0.9 },
-    { x: 23.2,  z: -10.5, r: 0.8 },
-    { x: 23.1,  z: -4.5,  r: 0.85 },
-    { x: 23.0,  z: 3.5,   r: 0.9 },
-    { x: 23.2,  z: 10.5,  r: 0.8 },
-    { x: 23.1,  z: 16.5,  r: 0.85 },
-  ];
-  for (const s of shrubs) {
-    drawPixelShrub(ctx, s.x, s.z, s.r);
-  }
-}
-
-function drawPixelShrub(ctx: CanvasRenderingContext2D, x: number, z: number, r: number): void {
-  ctx.fillStyle = 'rgba(16, 12, 8, 0.35)';
-  ctx.beginPath();
-  ctx.ellipse(x, z + r * 0.4, r, r * 0.5, 0, 0, TAU);
-  ctx.fill();
-
-  ctx.fillStyle = P2.exterior.treeDark;
-  ctx.beginPath(); ctx.arc(x, z, r, 0, TAU); ctx.fill();
-  ctx.fillStyle = P2.exterior.treeMid;
-  ctx.beginPath(); ctx.arc(x - 0.05, z - 0.05, r * 0.8, 0, TAU); ctx.fill();
-  ctx.fillStyle = P2.exterior.treeLight;
-  ctx.beginPath(); ctx.arc(x - 0.1, z - 0.1, r * 0.55, 0, TAU); ctx.fill();
-}
-
-function drawPixelTree(ctx: CanvasRenderingContext2D, x: number, z: number, r: number): void {
-  // Tree Trunk & Ground Shadow
-  ctx.fillStyle = 'rgba(16, 12, 8, 0.45)';
-  ctx.beginPath();
-  ctx.ellipse(x + 0.25, z + r * 0.75, r * 0.85, r * 0.45, 0, 0, TAU);
-  ctx.fill();
-
-  ctx.fillStyle = P2.exterior.trunk;
-  ctx.fillRect(x - 0.25, z, 0.5, r * 0.75);
-  ctx.fillStyle = P2.exterior.trunkShadow;
-  ctx.fillRect(x, z, 0.25, r * 0.75);
-
-  // Multi-tier Foliage Canopy (Shadow → Mid → Light → Highlight)
-  const lobes = [
-    { ox: 0,     oz: 0,      rad: r },
-    { ox: -0.4,  oz: -0.2,   rad: r * 0.85 },
-    { ox: 0.4,   oz: -0.2,   rad: r * 0.85 },
-    { ox: 0,     oz: -0.45,  rad: r * 0.75 },
-    { ox: -0.25, oz: 0.25,   rad: r * 0.8 },
-    { ox: 0.25,  oz: 0.25,   rad: r * 0.8 },
-  ];
-
-  // Base outline & dark shadow
-  ctx.fillStyle = P2.exterior.treeDark;
-  ctx.strokeStyle = P2.exterior.treeBorder;
-  ctx.lineWidth = 0.08;
-  for (const l of lobes) {
-    ctx.beginPath();
-    ctx.arc(x + l.ox, z + l.oz, l.rad, 0, TAU);
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  // Mid foliage
-  ctx.fillStyle = P2.exterior.treeMid;
-  for (const l of lobes) {
-    ctx.beginPath();
-    ctx.arc(x + l.ox - 0.08, z + l.oz - 0.08, l.rad * 0.85, 0, TAU);
-    ctx.fill();
-  }
-
-  // Light green sunlight layer
-  ctx.fillStyle = P2.exterior.treeLight;
-  for (const l of lobes) {
-    ctx.beginPath();
-    ctx.arc(x + l.ox - 0.16, z + l.oz - 0.16, l.rad * 0.65, 0, TAU);
-    ctx.fill();
-  }
-
-  // Sunlight highlight glint (NW facing)
-  ctx.fillStyle = P2.exterior.treeHighlight;
-  for (const l of lobes) {
-    ctx.beginPath();
-    ctx.arc(x + l.ox - 0.24, z + l.oz - 0.24, l.rad * 0.35, 0, TAU);
-    ctx.fill();
-  }
-}
-
-function drawOrnamentalPlanter(ctx: CanvasRenderingContext2D, x: number, z: number): void {
-  // Stone pedestal
-  ctx.fillStyle = P2.walls.side;
-  ctx.fillRect(x - 0.35, z - 0.35, 0.7, 0.7);
-  ctx.fillStyle = P2.walls.top;
-  ctx.fillRect(x - 0.35, z - 0.35, 0.7, 0.2);
-  ctx.strokeStyle = P2.walls.line;
-  ctx.lineWidth = 0.04;
-  ctx.strokeRect(x - 0.35, z - 0.35, 0.7, 0.7);
-
-  // Potted Ficus
-  ctx.fillStyle = P2.exterior.treeDark;
-  ctx.beginPath(); ctx.arc(x, z - 0.3, 0.45, 0, TAU); ctx.fill();
-  ctx.fillStyle = P2.exterior.treeLight;
-  ctx.beginPath(); ctx.arc(x - 0.1, z - 0.4, 0.3, 0, TAU); ctx.fill();
+  ctx.strokeStyle = '#46413E';
+  ctx.lineWidth = 0.16;
+  ctx.strokeRect(minX, minZ, maxX - minX, maxZ - minZ);
 }
 

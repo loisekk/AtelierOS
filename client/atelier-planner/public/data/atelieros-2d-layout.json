@@ -4,8 +4,9 @@
     "title": "AtelierOS Master Reference-Accurate 2D Layout",
     "description": "Pixel-accurate 10-room 2D layout reconstructed 1:1 from AtelierOS Pixel 2d reference image",
     "targetResolution": "697x696",
-    "worldScalePixelsPerUnit": 14,
-    "totalObjects": 130
+    "worldScalePixelsPerUnit": 20,
+    "totalObjects": 130,
+    "referenceTarget": "AtelierOS Pixel 2d-v1.png (1522x1033)"
   },
   "camera": {
     "fixed": true,
@@ -171,10 +172,10 @@
       "id": "home_workspace",
       "name": "Home Workspace (CEO Personal Overview)",
       "bounds": {
-        "minX": -22.7,
-        "maxX": -8.4,
-        "minZ": -19.4,
-        "maxZ": -7.0
+        "minX": -22.35,
+        "maxX": -8.35,
+        "minZ": -20.45,
+        "maxZ": -7.75
       },
       "doors": [
         {
@@ -373,10 +374,10 @@
       "id": "brain_chamber",
       "name": "CEO Brain Core (3D Brain & Command Center)",
       "bounds": {
-        "minX": -6.4,
-        "maxX": 6.4,
-        "minZ": -19.4,
-        "maxZ": -7.0
+        "minX": -8.35,
+        "maxX": 8.2,
+        "minZ": -20.45,
+        "maxZ": -6.48
       },
       "doors": [
         {
@@ -527,10 +528,10 @@
       "id": "showcase",
       "name": "Workspace Showcase (Atelier Projects Overview)",
       "bounds": {
-        "minX": 8.4,
-        "maxX": 22.7,
-        "minZ": -19.4,
-        "maxZ": -7.0
+        "minX": 8.2,
+        "maxX": 24.55,
+        "minZ": -20.45,
+        "maxZ": -7.42
       },
       "doors": [
         {
@@ -668,7 +669,7 @@
           "asset": "prop_chair_swivel_north",
           "name": "Secondary Showcase Chair 1",
           "x": 14.2,
-          "z": -7.8,
+          "z": -7.92,
           "width": 0.9,
           "height": 0.9,
           "rotation": 0,
@@ -680,7 +681,7 @@
           "asset": "prop_chair_swivel_north",
           "name": "Secondary Showcase Chair 2",
           "x": 16.8,
-          "z": -7.8,
+          "z": -7.92,
           "width": 0.9,
           "height": 0.9,
           "rotation": 0,
@@ -716,7 +717,7 @@
           "asset": "prop_cabinet_credenza",
           "name": "Executive Project Credenza",
           "x": 21.2,
-          "z": -7.8,
+          "z": -7.92,
           "width": 1.8,
           "height": 1.6,
           "rotation": 0,
@@ -753,10 +754,10 @@
       "id": "agent_space",
       "name": "Agent Space (Your AI Employees)",
       "bounds": {
-        "minX": -22.7,
-        "maxX": -8.4,
-        "minZ": -6.6,
-        "maxZ": 4.4
+        "minX": -22.35,
+        "maxX": -7.75,
+        "minZ": -7.75,
+        "maxZ": 4.3
       },
       "doors": [
         {
@@ -967,10 +968,10 @@
       "id": "command_hub",
       "name": "Command Hub (Dispatch, Monitor, Control)",
       "bounds": {
-        "minX": -6.4,
-        "maxX": 6.4,
-        "minZ": -6.6,
-        "maxZ": 2.7
+        "minX": -5.35,
+        "maxX": 5.35,
+        "minZ": -6.48,
+        "maxZ": 2.45
       },
       "doors": [
         {
@@ -1115,10 +1116,10 @@
       "id": "office_floor",
       "name": "Office Floor (Co-Workers & Teams)",
       "bounds": {
-        "minX": 8.4,
-        "maxX": 22.7,
-        "minZ": -6.6,
-        "maxZ": 4.4
+        "minX": 7.85,
+        "maxX": 24.55,
+        "minZ": -7.42,
+        "maxZ": 3.62
       },
       "doors": [
         {
@@ -1328,7 +1329,7 @@
           "asset": "plant_ficus_pot",
           "name": "Ficus Planter SE",
           "x": 21.2,
-          "z": 3.2,
+          "z": 3.12,
           "width": 1.2,
           "height": 1.6,
           "rotation": 0,
@@ -1341,10 +1342,10 @@
       "id": "knowledge_hub",
       "name": "Knowledge Hub (Company Memory & Docs)",
       "bounds": {
-        "minX": -22.7,
-        "maxX": -8.4,
-        "minZ": 4.6,
-        "maxZ": 19.4
+        "minX": -22.35,
+        "maxX": -8.35,
+        "minZ": 4.3,
+        "maxZ": 17.2
       },
       "doors": [
         {
@@ -1470,7 +1471,7 @@
           "asset": "sofa_couch_blue",
           "name": "Velvet Reading Lounge Sofa",
           "x": -13.5,
-          "z": 17.2,
+          "z": 16.7,
           "width": 3.0,
           "height": 1.6,
           "rotation": 0,
@@ -1482,7 +1483,7 @@
           "asset": "prop_desk_lamp_green",
           "name": "Reading Side Table with Lamp",
           "x": -11.0,
-          "z": 17.2,
+          "z": 16.7,
           "width": 1.2,
           "height": 1.2,
           "rotation": 0,
@@ -1494,7 +1495,7 @@
           "asset": "prop_plant_monstera_large",
           "name": "Library Monstera Planter",
           "x": -19.5,
-          "z": 16.8,
+          "z": 16.7,
           "width": 1.4,
           "height": 1.8,
           "rotation": 0,
@@ -1507,10 +1508,10 @@
       "id": "meeting_room",
       "name": "Meeting Room (Team Meetings & Strategy)",
       "bounds": {
-        "minX": -6.4,
-        "maxX": 6.4,
-        "minZ": 3.0,
-        "maxZ": 12.1
+        "minX": -5.35,
+        "maxX": 5.35,
+        "minZ": 2.45,
+        "maxZ": 11.65
       },
       "doors": [
         {
@@ -1679,10 +1680,10 @@
       "id": "ai_club",
       "name": "AI Club Lounge (Break, Chat & Social)",
       "bounds": {
-        "minX": 8.4,
-        "maxX": 22.7,
-        "minZ": 4.6,
-        "maxZ": 19.4
+        "minX": 8.2,
+        "maxX": 24.55,
+        "minZ": 3.62,
+        "maxZ": 17.2
       },
       "doors": [
         {
@@ -1784,7 +1785,7 @@
           "asset": "sofa_couch_blue",
           "name": "Plush Velvet Lounge Sofa",
           "x": 15.55,
-          "z": 16.8,
+          "z": 16.7,
           "width": 3.2,
           "height": 1.6,
           "rotation": 0,
@@ -1820,7 +1821,7 @@
           "asset": "prop_plant_monstera_large",
           "name": "Lounge Monstera Planter",
           "x": 18.0,
-          "z": 17.5,
+          "z": 16.7,
           "width": 1.4,
           "height": 1.8,
           "rotation": 0,
@@ -1833,10 +1834,10 @@
       "id": "reception",
       "name": "Reception (Welcome to AtelierOS)",
       "bounds": {
-        "minX": -6.4,
-        "maxX": 6.4,
-        "minZ": 12.3,
-        "maxZ": 19.4
+        "minX": -6.5,
+        "maxX": 6.45,
+        "minZ": 11.6,
+        "maxZ": 20.55
       },
       "doors": [
         {
