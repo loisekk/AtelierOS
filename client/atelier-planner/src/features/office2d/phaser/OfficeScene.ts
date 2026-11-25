@@ -9,13 +9,18 @@ import { doorAssetLibrary, isPointBlockedByClosedDoor, verifyCirculationGraph } 
 import {
   CAMPUS_TILEMAP_CONFIG,
   DEPTH_BAND,
+  FAB_CAMPUS_TEXTURES,
   buildCampusEntities,
   buildCampusTilemapData,
   groundContactDepth,
   isCampusPointWalkable,
   wallMountDepth,
 } from './premium/campusExterior';
+import { getAssetTextureKeysForPreload } from '../assets/atelierAssetRegistry';
+import type { EditableFurnitureItem } from '../assets/atelierAssetRegistry';
 import { AgentSprite } from './AgentSprite';
+import { PetManager } from './PetCompanion';
+import type { PetDef, PetSnapshot } from './PetCompanion';
 import { persist } from './persist';
 import type { Agent2D } from '../types';
 import type { PlacedItemMeta } from '../../ai-agents/types';
@@ -45,23 +50,48 @@ const MEETING_ANCHOR_2D = { x: 0.0, z: 7.4 };
 const CAMPUS_CENTER_X = (CAMPUS_WORLD.minX + CAMPUS_WORLD.maxX) / 2; // 1.825
 const CAMPUS_CENTER_Z = (CAMPUS_WORLD.minZ + CAMPUS_WORLD.maxZ) / 2; // 2.025
 
-interface FurnitureItemDef {
-  id: string;
-  asset: string;
-  name: string;
+interface WorkstationAnchorDef {
+  role: string;
+  roomId: string;
   x: number;
   z: number;
-  width: number;
-  height: number;
-  rotation?: number;
-  depth?: number;
-  mountZ?: number;
-  role?: string;
-  isWorkstation?: boolean;
-  workstationRole?: string;
-  isHologram?: boolean;
-  isNeon?: boolean;
+  facing?: 'up' | 'down' | 'left' | 'right';
+  name?: string;
 }
+
+const ROLE_EXTRA_SLOTS: Record<string, Array<{ x: number; z: number }>> = {
+  engineering: [
+    { x: -12.85, z: -3.5 },
+    { x: 10.1, z: -5.05 },
+    { x: 15.0, z: -5.05 },
+  ],
+  design: [
+    { x: -15.7, z: 0.35 },
+    { x: -14.3, z: 1.6 },
+  ],
+  qa: [
+    { x: 15.0, z: -1.2 },
+    { x: 19.8, z: -1.2 },
+  ],
+  research: [
+    { x: -15.3, z: 13.45 },
+    { x: -18.1, z: 12.65 },
+  ],
+  marketing: [
+    { x: 19.8, z: -1.2 },
+  ],
+};
+
+const DEFAULT_WORKSTATION_MAP_2D: Record<string, { x: number; z: number; facing?: string }> = {
+  ceo: { x: -15.35, z: -16.75, facing: 'down' },
+  engineering: { x: -17.15, z: -4.9, facing: 'down' },
+  qa: { x: -10.8, z: 1.0, facing: 'down' },
+  design: { x: -18.2, z: 0.0, facing: 'down' },
+  operations: { x: -0.05, z: -2.05, facing: 'down' },
+  research: { x: -18.1, z: 10.15, facing: 'down' },
+  marketing: { x: 19.6, z: -5.05, facing: 'down' },
+  receptionist: { x: -0.02, z: 15.25, facing: 'down' },
+};
 
 export class OfficeScene extends Phaser.Scene {
   private deps: OfficeSceneDeps;
@@ -86,8 +116,14 @@ export class OfficeScene extends Phaser.Scene {
   private openDoorIds = new Set<string>(
     DOOR_DEFS_2D.filter(d => d.defaultState === 'open').map(d => d.id),
   );
-  private furnitureSprites: Phaser.GameObjects.Image[] = [];
+  private furnitureSprites: Array<Phaser.GameObjects.Image | Phaser.GameObjects.Sprite> = [];
+  private placedNpcSprites: Array<{ sprite: Phaser.GameObjects.Sprite; x: number; z: number; replacesRole?: string }> = [];
+  private layoutFurniture: EditableFurnitureItem[] = [];
+  private layoutPets: PetDef[] = [];
+  private workstationMap: Record<string, { x: number; z: number; facing?: string }> = { ...DEFAULT_WORKSTATION_MAP_2D };
+  private petManager: PetManager | null = null;
   private plaqueLayer: Phaser.GameObjects.Container | null = null;
+  private plaquesForcedHidden = false;
   private brainPixelSprite: Phaser.GameObjects.Sprite | null = null;
   private neonClubSign: Phaser.GameObjects.Image | null = null;
   private camMode: 'default' | 'full_campus' = 'default';
@@ -97,6 +133,8 @@ export class OfficeScene extends Phaser.Scene {
   private bakeSeq = 0;
   private created = false;
   private zoneFx!: Phaser.GameObjects.Graphics;
+  private hoverFx!: Phaser.GameObjects.Graphics;
+  private hoveredRoomId: string | null = null;
   private fx!: Phaser.GameObjects.Graphics;
   private brainCore!: Phaser.GameObjects.Image;
   private brainGlow!: Phaser.GameObjects.Image;
@@ -114,119 +152,90 @@ export class OfficeScene extends Phaser.Scene {
   }
 
   preload(): void {
-    // 1. Room layers & High-Resolution UI plaques
+    const loadedKeys = new Set<string>();
+    const loadImg = (key: string, url: string) => {
+      if (loadedKeys.has(key)) return;
+      loadedKeys.add(key);
+      this.load.image(key, url);
+    };
+
+    // 1. Crisp Unclipped Room Architectural Plaques (200x38)
     const rooms = [
       'home_workspace', 'brain_chamber', 'showcase',
       'agent_space', 'command_hub', 'office_floor',
       'knowledge_hub', 'meeting_room', 'reception', 'ai_club',
     ];
     for (const r of rooms) {
-      this.load.image(`room_${r}`, `/assets/pixel-world/rooms/${r}.png`);
-      this.load.image(`ui_plaque_${r}`, `/assets/pixel-world/ui/${r}_plaque.png`);
+      loadImg(`ui_plaque_${r}`, `/assets/pixel-world/ui/${r}_plaque.png`);
     }
 
-    // 2. Layout JSON
+    // 2. Layout JSON (230 reconstructed objects + workstations + pets)
     this.load.json('office_layout_data', '/data/atelieros-2d-layout.json');
 
-    // 3. Environmental Effects
+    // 3. Environmental Effects & Animated Spritesheets
     this.load.spritesheet('ceo_brain_pulse_sheet', '/assets/pixel-world/effects/ceo_brain_pulse_sheet.png', {
       frameWidth: 64, frameHeight: 64,
     });
-    this.load.image('ai_club_neon', '/assets/pixel-world/effects/ai_club_neon.png');
     this.load.spritesheet('monitor_telemetry_sheet', '/assets/pixel-world/effects/monitor_telemetry_sheet.png', {
       frameWidth: 24, frameHeight: 16,
     });
+    this.load.spritesheet('p2_ai_bot_sheet', '/assets/pixel-world/furniture/p2_ai_bot_sheet.png', {
+      frameWidth: 32, frameHeight: 32,
+    });
+    this.load.spritesheet('pet_cat_ginger', '/assets/pixel-world/pets/pet_cat_ginger.png', {
+      frameWidth: 32, frameHeight: 32,
+    });
+    this.load.spritesheet('pet_dog_office', '/assets/pixel-world/pets/pet_dog_office.png', {
+      frameWidth: 32, frameHeight: 32,
+    });
+    loadImg('ai_club_neon', '/assets/pixel-world/effects/ai_club_neon.png');
+    loadImg('ceo_brain_large', '/assets/pixel-world/effects/ceo_brain_large.png');
 
-    // 4. Character Spritesheets (8 archetypes, 32x32 frames)
-    const characters = ['ceo', 'engineering', 'research', 'design', 'qa', 'operations', 'marketing', 'receptionist'];
+    // 4. Upgraded 48x48 Character Spritesheets (8 agent archetypes + 4 coworkers)
+    const characters = [
+      'ceo', 'engineering', 'research', 'design', 'qa', 'operations', 'marketing', 'receptionist',
+      'coworker_a', 'coworker_b', 'coworker_c', 'coworker_d',
+    ];
     for (const c of characters) {
       this.load.spritesheet(`char_${c}`, `/assets/pixel-world/characters/${c}/spritesheet.png`, {
-        frameWidth: 32, frameHeight: 32,
+        frameWidth: 48, frameHeight: 48,
       });
     }
 
-    // 5. LimeZu Hybrid & Pixel Furniture Assets
-    this.load.image('limezu_exec_desk', '/assets/pixel-world/furniture/limezu_executive_mahogany_desk.png');
-    this.load.image('limezu_conf_table', '/assets/pixel-world/furniture/limezu_conference_table_long.png');
-    this.load.image('limezu_espresso_bar', '/assets/pixel-world/furniture/limezu_espresso_coffee_bar.png');
-    this.load.image('limezu_server_rack', '/assets/pixel-world/furniture/limezu_server_rack_dual.png');
-    this.load.image('limezu_cyber_monitor', '/assets/pixel-world/furniture/limezu_cyber_dual_monitor.png');
-    this.load.image('limezu_bookshelf_oak', '/assets/pixel-world/furniture/limezu_bookshelf_oak_tall.png');
-    this.load.image('limezu_bookshelf_scrolls', '/assets/pixel-world/furniture/limezu_bookshelf_scrolls.png');
-    this.load.image('limezu_monstera_plant', '/assets/pixel-world/furniture/limezu_potted_monstera_plant.png');
-
-    // Supplemental office furniture & environment
-    this.load.image('ceo_brain_large', '/assets/pixel-world/effects/ceo_brain_large.png');
-    this.load.image('rotunda_wall_consoles', '/assets/pixel-world/furniture/rotunda_wall_consoles.png');
-    this.load.image('strategy_wall_screen', '/assets/pixel-world/furniture/strategy_wall_screen.png');
-    this.load.image('pool_table_billiards', '/assets/pixel-world/furniture/pool_table_billiards.png');
-    this.load.image('water_cooler', '/assets/pixel-world/furniture/water_cooler.png');
-    this.load.image('whiteboard_corkboard', '/assets/pixel-world/furniture/whiteboard_corkboard.png');
-    this.load.image('library_globe', '/assets/pixel-world/furniture/library_globe_pedestal.png');
-    this.load.image('reception_medallion', '/assets/pixel-world/furniture/reception_floor_medallion.png');
-
-    this.load.image('reception_counter', '/assets/pixel-world/furniture/reception_counter.png');
-    this.load.image('desk_circular_pod', '/assets/pixel-world/furniture/desk_circular_pod.png');
-    this.load.image('desk_curved_command', '/assets/pixel-world/furniture/desk_curved_command.png');
-    this.load.image('desk_team', '/assets/pixel-world/furniture/desk_team.png');
-    this.load.image('desk_executive', '/assets/pixel-world/furniture/desk_executive.png');
-    this.load.image('table_conference', '/assets/pixel-world/furniture/table_conference.png');
-    this.load.image('sofa_couch_blue', '/assets/pixel-world/furniture/sofa_couch_blue.png');
-    this.load.image('arcade_cabinet', '/assets/pixel-world/furniture/arcade_cabinet.png');
-    this.load.image('plant_ficus_pot', '/assets/pixel-world/furniture/plant_ficus_pot.png');
-    this.load.image('cat_sleeping', '/assets/pixel-world/furniture/cat_sleeping.png');
-    this.load.image('bookshelf_tall', '/assets/pixel-world/furniture/bookshelf_tall.png');
-    this.load.image('computer_dual_monitor', '/assets/pixel-world/furniture/computer_dual_monitor.png');
-    this.load.image('chair_office_up', '/assets/pixel-world/furniture/chair_office_up.png');
-    this.load.image('chair_office_down', '/assets/pixel-world/furniture/chair_office_down.png');
-    this.load.image('chair_office_left', '/assets/pixel-world/furniture/chair_office_left.png');
-    this.load.image('chair_office_right', '/assets/pixel-world/furniture/chair_office_right.png');
-
-    // 6. Mined individual props, campus tileset/sprites, and v1 hero furniture
-    const minedProps = [
-      'prop_pc_monitor_lit', 'prop_pc_monitor_dark', 'prop_laptop_silver', 'prop_laptop_dark',
-      'prop_telephone_desk', 'prop_server_rack_small', 'prop_chair_swivel_north', 'prop_chair_swivel_south',
-      'prop_chair_swivel_west', 'prop_chair_swivel_east', 'prop_chair_guest_wood', 'prop_chair_lounge_blue',
-      'prop_filing_cabinet_tall', 'prop_filing_cabinet_low', 'prop_bookshelf_dark_tall', 'prop_bookshelf_scrolls',
-      'prop_cabinet_credenza', 'prop_water_cooler_dispenser', 'prop_coffee_maker_station', 'prop_whiteboard_sprint',
-      'prop_corkboard_pinned', 'prop_wall_clock_analog', 'prop_desk_lamp_green', 'prop_trash_bin_paper',
-      'prop_coffee_mug_tray', 'prop_plant_monstera_large', 'prop_plant_ficus_tall', 'prop_plant_desk_succulent',
-      'prop_plant_terracotta_fern', 'prop_desk_office_wood', 'prop_table_cafe_round', 'prop_table_conference_end',
-      'prop_vending_snack',
-      'limezu_executive_mahogany_desk', 'limezu_conference_table_long', 'limezu_espresso_coffee_bar',
-      'limezu_server_rack_dual', 'library_globe_pedestal', 'reception_floor_medallion',
-      'v1_ceo_exec_desk', 'v1_hw_team_desk', 'v1_hw_media_wall', 'v1_sofa_blue', 'v1_sofa_blue_v', 'v1_sofa_mauve',
-      'v1_ginger_cat', 'v1_potted_ficus', 'v1_potted_bush', 'v1_bar_stool', 'v1_dark_stool',
-      'v1_brain_holo', 'v1_brain_north_arc', 'v1_brain_front_console', 'v1_brain_side_console', 'v1_brain_beacon',
-      'v1_showcase_table_long', 'v1_showcase_table_sec', 'v1_showcase_blueprint_wall', 'v1_showcase_chart_wall', 'v1_showcase_pinboard',
-      'v1_agent_round_pod', 'v1_agent_holo_pod', 'v1_ai_bot_npc',
-      'v1_command_curved_wall', 'v1_command_dispatch_desk', 'v1_command_speaker_tower',
-      'v1_office_workstation_oak', 'v1_framed_chart',
-      'v1_knowledge_globe_shelf', 'v1_knowledge_study_table', 'v1_knowledge_bar_counter', 'v1_knowledge_hedge',
-      'v1_meeting_table', 'v1_meeting_screen', 'v1_meeting_side_panel',
-      'v1_ai_club_neon', 'v1_ai_club_game_table', 'v1_ai_club_dj_counter', 'v1_pool_table', 'v1_vending_rack', 'v1_vertical_arcade_wall',
-      'v1_reception_crescent', 'v1_reception_back_wall', 'v1_worker_npc_a', 'v1_worker_npc_b',
-    ];
-    for (const p of minedProps) {
-      this.load.image(p, `/assets/pixel-world/furniture/${p}.png`);
+    // 5. Typed Asset Catalog Preload (LimeZu mined props, P2 heroes, Campus Fab oaks/shrubs)
+    for (const asset of getAssetTextureKeysForPreload()) {
+      loadImg(asset.id, asset.url);
     }
 
-    // 7. Outdoor Campus 16x16 Tileset & Independent Sprites
+    // Backwards-compatible short alias keys
+    loadImg('limezu_exec_desk', '/assets/pixel-world/furniture/limezu_executive_mahogany_desk.png');
+    loadImg('limezu_conf_table', '/assets/pixel-world/furniture/limezu_conference_table_long.png');
+    loadImg('limezu_espresso_bar', '/assets/pixel-world/furniture/limezu_espresso_coffee_bar.png');
+    loadImg('limezu_server_rack', '/assets/pixel-world/furniture/limezu_server_rack_dual.png');
+    loadImg('limezu_cyber_monitor', '/assets/pixel-world/furniture/limezu_cyber_dual_monitor.png');
+    loadImg('limezu_bookshelf_oak', '/assets/pixel-world/furniture/limezu_bookshelf_oak_tall.png');
+    loadImg('limezu_monstera_plant', '/assets/pixel-world/furniture/limezu_potted_monstera_plant.png');
+    loadImg('library_globe', '/assets/pixel-world/furniture/library_globe_pedestal.png');
+    loadImg('reception_medallion', '/assets/pixel-world/furniture/reception_floor_medallion.png');
+
+    // 6. Outdoor Campus 16x16 Tileset & Sprites (including pixel-converted green Fab oaks/shrubs)
     const campusSprites = [
       'outdoor_tileset', 'pond_water', 'pond_lilies_koi', 'bridge_wooden', 'west_info_kiosk', 'north_trellis_arch',
       'flowerbed_planter', 'flower_hedge_strip', 'park_bench_h', 'park_bench_v', 'campus_boulder',
       'lamp_post_amber', 'lamp_post_white', 'lamp_glow', 'bush_cluster', 'shrub_small',
       'tree_oak_lg_trunk', 'tree_oak_lg_canopy', 'tree_oak_md_trunk', 'tree_oak_md_canopy',
       'tree_oak_sm_trunk', 'tree_oak_sm_canopy',
+      ...FAB_CAMPUS_TEXTURES,
     ];
     for (const cs of campusSprites) {
-      this.load.image(cs, `/assets/pixel-world/campus/${cs}.png`);
+      loadImg(cs, `/assets/pixel-world/campus/${cs}.png`);
     }
   }
 
   create(): void {
     this.registerAnimations();
     this.zoneFx = this.add.graphics().setDepth(2);
+    this.hoverFx = this.add.graphics().setDepth(2.05);
     this.fx = this.add.graphics().setDepth(7.1);
 
     this.rebake(false);
@@ -234,9 +243,10 @@ export class OfficeScene extends Phaser.Scene {
     this.buildDoors();
     this.buildBrain();
     this.buildFurniture();
+    this.buildPets();
     this.buildPlaques();
     this.buildLabels();
-    this.plaqueLayer?.setVisible(this.state.labelsVisible);
+    this.plaqueLayer?.setVisible(!this.plaquesForcedHidden);
 
     this.created = true;
 
@@ -265,7 +275,17 @@ export class OfficeScene extends Phaser.Scene {
         return;
       }
 
-      const hit = hitTestWorldPoint(this.frameForHit(), wx, wz);
+      const hit = hitTestWorldPoint(
+        this.frameForHit(),
+        wx,
+        wz,
+        this.petManager?.getPetsSnapshot() ?? [],
+      );
+      if (hit?.kind === 'pet') {
+        this.petManager?.interact(hit.id);
+        this.deps.onHover(hit, { x: p.x, y: p.y });
+        return;
+      }
       if (hit?.kind === 'agent' || hit?.kind === 'workstation') {
         this.deps.onSelect(hit.id);
       } else {
@@ -274,8 +294,27 @@ export class OfficeScene extends Phaser.Scene {
     });
 
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
-      const hit = hitTestWorldPoint(this.frameForHit(), ...this.pointerWorld(p));
+      const [wx, wz] = this.pointerWorld(p);
+      const hit = hitTestWorldPoint(
+        this.frameForHit(),
+        wx,
+        wz,
+        this.petManager?.getPetsSnapshot() ?? [],
+      );
+      const nextRoom = hit?.kind === 'room' ? hit.id : null;
+      if (nextRoom !== this.hoveredRoomId) {
+        this.hoveredRoomId = nextRoom;
+        this.drawHoverHighlight();
+      }
       this.deps.onHover(hit, { x: p.x, y: p.y });
+    });
+
+    this.input.on('pointerout', () => {
+      if (this.hoveredRoomId !== null) {
+        this.hoveredRoomId = null;
+        this.drawHoverHighlight();
+      }
+      this.deps.onHover(null, { x: -1, y: -1 });
     });
 
     this.input.on('wheel', (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
@@ -283,7 +322,11 @@ export class OfficeScene extends Phaser.Scene {
       cam.centerOn(this.camFocusX, this.camFocusZ);
     });
 
-    this.events.once('shutdown', () => this.persistCamera());
+    this.events.once('shutdown', () => {
+      this.persistCamera();
+      this.petManager?.destroy();
+      this.petManager = null;
+    });
     this.drawZones();
 
     if (import.meta.env.DEV) {
@@ -310,20 +353,49 @@ export class OfficeScene extends Phaser.Scene {
       });
     }
 
-    const characters = ['ceo', 'engineering', 'research', 'design', 'qa', 'operations', 'marketing', 'receptionist'];
+    if (this.textures.exists('p2_ai_bot_sheet')) {
+      const botTex = this.textures.get('p2_ai_bot_sheet');
+      if (botTex) botTex.setFilter(Phaser.Textures.FilterMode.NEAREST);
+      const botAnims = [
+        { key: 'bot_idle', start: 0, end: 3, frameRate: 4 },
+        { key: 'bot_work', start: 4, end: 7, frameRate: 6 },
+        { key: 'bot_celebrate', start: 8, end: 11, frameRate: 6 },
+      ];
+      for (const ba of botAnims) {
+        if (!this.anims.exists(ba.key)) {
+          this.anims.create({
+            key: ba.key,
+            frames: this.anims.generateFrameNumbers('p2_ai_bot_sheet', { start: ba.start, end: ba.end }),
+            frameRate: ba.frameRate,
+            repeat: -1,
+          });
+        }
+      }
+    }
+
+    const characters = [
+      'ceo', 'engineering', 'research', 'design', 'qa', 'operations', 'marketing', 'receptionist',
+      'coworker_a', 'coworker_b', 'coworker_c', 'coworker_d',
+    ];
     for (const c of characters) {
       const texKey = `char_${c}`;
       if (!this.textures.exists(texKey)) continue;
+      const cTex = this.textures.get(texKey);
+      if (cTex) cTex.setFilter(Phaser.Textures.FilterMode.NEAREST);
 
       const animDefs = [
         { key: `${c}_idle`, start: 0, end: 3, frameRate: 4 },
-        { key: `${c}_walk_down`, start: 4, end: 7, frameRate: 6 },
-        { key: `${c}_walk_up`, start: 8, end: 11, frameRate: 6 },
-        { key: `${c}_walk_left`, start: 12, end: 15, frameRate: 6 },
-        { key: `${c}_walk_right`, start: 16, end: 19, frameRate: 6 },
+        { key: `${c}_walk_down`, start: 4, end: 7, frameRate: 7 },
+        { key: `${c}_walk_up`, start: 8, end: 11, frameRate: 7 },
+        { key: `${c}_walk_left`, start: 12, end: 15, frameRate: 7 },
+        { key: `${c}_walk_right`, start: 16, end: 19, frameRate: 7 },
         { key: `${c}_type`, start: 20, end: 23, frameRate: 6 },
         { key: `${c}_think`, start: 24, end: 27, frameRate: 4 },
-        { key: `${c}_celebrate`, start: 28, end: 31, frameRate: 6 },
+        { key: `${c}_read`, start: 28, end: 31, frameRate: 4 },
+        { key: `${c}_interact`, start: 32, end: 35, frameRate: 5 },
+        { key: `${c}_sit`, start: 36, end: 39, frameRate: 3 },
+        { key: `${c}_celebrate`, start: 40, end: 43, frameRate: 6 },
+        { key: `${c}_type_up`, start: 44, end: 47, frameRate: 6 },
       ];
 
       for (const a of animDefs) {
@@ -337,6 +409,8 @@ export class OfficeScene extends Phaser.Scene {
         }
       }
     }
+
+    PetManager.registerAnimations(this);
   }
 
   public setAppState(next: Office2DAppState): void {
@@ -344,7 +418,25 @@ export class OfficeScene extends Phaser.Scene {
     if (!this.created) return;
     this.drawZones();
     this.labelLayer?.setVisible(next.labelsVisible);
-    this.plaqueLayer?.setVisible(next.labelsVisible);
+    // Architectural room plaques stay permanently visible in 2D unless explicitly hidden for parity tests
+    this.plaqueLayer?.setVisible(!this.plaquesForcedHidden);
+  }
+
+  public setPlaquesVisible(visible: boolean): void {
+    this.plaquesForcedHidden = !visible;
+    this.plaqueLayer?.setVisible(visible);
+  }
+
+  public getPetsSnapshot(): PetSnapshot[] {
+    return this.petManager?.getPetsSnapshot() ?? [];
+  }
+
+  public getLayoutStats(): { furnitureCount: number; petCount: number; plaqueCount: number } {
+    return {
+      furnitureCount: this.layoutFurniture.length,
+      petCount: this.layoutPets.length,
+      plaqueCount: this.plaqueLayer?.list.length ?? 0,
+    };
   }
 
   // ── layered floor + architecture bake (Problem 01 + Problem 02) ────────
@@ -569,25 +661,14 @@ export class OfficeScene extends Phaser.Scene {
     }
   }
 
-  // ── Handcrafted Hybrid Furniture Layer (Ground-Contact Depth-Sorted) ──
+  // ── Handcrafted Hybrid Furniture Layer (Ground-Contact Depth-Sorted + Customization-Ready Metadata) ──
   private buildFurniture(): void {
-    const addFurn = (item: FurnitureItemDef, alpha = 1) => {
-      let texKey = item.asset;
-      if (!this.textures.exists(texKey)) {
-        if (texKey === 'limezu_executive_mahogany_desk') texKey = 'limezu_exec_desk';
-        else if (texKey === 'limezu_conference_table_long') texKey = 'limezu_conf_table';
-        else if (texKey === 'limezu_espresso_coffee_bar') texKey = 'limezu_espresso_bar';
-        else if (texKey === 'limezu_server_rack_dual') texKey = 'limezu_server_rack';
-        else if (texKey === 'library_globe_pedestal') texKey = 'library_globe';
-        else if (texKey === 'reception_floor_medallion') texKey = 'reception_medallion';
-      }
-      if (!this.textures.exists(texKey)) return;
-      const tex = this.textures.get(texKey);
-      if (tex) tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
-
+    const addFurn = (item: EditableFurnitureItem, alpha = 1) => {
       const role = (item.role ?? '').toLowerCase();
       let depth: number;
-      if (role === 'wall_art' || item.id.includes('_wall') || item.id.includes('_screen') || item.id.includes('_pinboard')) {
+      if (role === 'rug' || item.layerCategory === 'movable_furniture' && (item.depth ?? 3) <= 1) {
+        depth = DEPTH_BAND.FLOOR_ART + 0.16;
+      } else if (role === 'wall_art' || item.id.includes('_wall') || item.id.includes('_screen') || item.id.includes('_pinboard')) {
         depth = wallMountDepth(item.z);
       } else if (item.mountZ !== undefined) {
         depth = groundContactDepth(item.mountZ);
@@ -600,19 +681,75 @@ export class OfficeScene extends Phaser.Scene {
         depth = groundContactDepth(item.z + item.height * 0.40);
       }
 
+      if (role === 'npc') {
+        if (item.assetId === 'p2_ai_bot_npc' && this.textures.exists('p2_ai_bot_sheet')) {
+          const sp = this.add.sprite(item.x, item.z, 'p2_ai_bot_sheet', 0)
+            .setDisplaySize(item.width, item.height)
+            .setOrigin(item.anchorX ?? 0.5, item.anchorY ?? 0.85)
+            .setDepth(depth)
+            .setAlpha(alpha);
+          const botAnim = item.anim ?? 'bot_work';
+          if (this.anims.exists(botAnim)) sp.play(botAnim);
+          this.furnitureSprites.push(sp);
+          return;
+        }
+        const charTexKey = `char_${item.assetId}`;
+        if (this.textures.exists(charTexKey)) {
+          const sp = this.add.sprite(item.x, item.z, charTexKey, 0)
+            .setDisplaySize(item.width, item.height)
+            .setOrigin(0.5, 0.78)
+            .setDepth(depth)
+            .setAlpha(alpha);
+          const animKey = `${item.assetId}_${item.anim ?? 'idle'}`;
+          if (this.anims.exists(animKey)) {
+            sp.play(animKey);
+          } else if (this.anims.exists(`${item.assetId}_idle`)) {
+            sp.play(`${item.assetId}_idle`);
+          }
+          this.placedNpcSprites.push({ sprite: sp, x: item.x, z: item.z, replacesRole: item.replacesRole });
+          this.furnitureSprites.push(sp);
+          return;
+        }
+      }
+
+      let texKey = item.assetId || (item as unknown as { asset?: string }).asset || '';
+      if (!this.textures.exists(texKey)) {
+        if (texKey === 'limezu_executive_mahogany_desk') texKey = 'limezu_exec_desk';
+        else if (texKey === 'limezu_conference_table_long') texKey = 'limezu_conf_table';
+        else if (texKey === 'limezu_espresso_coffee_bar') texKey = 'limezu_espresso_bar';
+        else if (texKey === 'limezu_server_rack_dual') texKey = 'limezu_server_rack';
+        else if (texKey === 'library_globe_pedestal') texKey = 'library_globe';
+        else if (texKey === 'reception_floor_medallion') texKey = 'reception_medallion';
+      }
+      if (!this.textures.exists(texKey)) return;
+      const tex = this.textures.get(texKey);
+      if (tex) tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
+
       const img = this.add.image(item.x, item.z, texKey)
         .setDisplaySize(item.width, item.height)
         .setDepth(depth)
         .setAlpha(alpha);
+      if (item.rotation) img.setAngle(item.rotation);
       this.furnitureSprites.push(img);
     };
 
     const layout = this.cache.json.get('office_layout_data');
-    const itemsToPlace: FurnitureItemDef[] = [];
+    const itemsToPlace: EditableFurnitureItem[] = [];
     if (layout?.rooms) {
       for (const room of layout.rooms) {
         if (room.furniture) itemsToPlace.push(...room.furniture);
       }
+    }
+    this.layoutFurniture = itemsToPlace;
+    this.layoutPets = (layout?.pets as PetDef[] | undefined) ?? [];
+    if (Array.isArray(layout?.workstations)) {
+      const nextWs: Record<string, { x: number; z: number; facing?: string }> = { ...DEFAULT_WORKSTATION_MAP_2D };
+      for (const ws of layout.workstations as WorkstationAnchorDef[]) {
+        if (ws.role) {
+          nextWs[ws.role] = { x: ws.x, z: ws.z, facing: ws.facing };
+        }
+      }
+      this.workstationMap = nextWs;
     }
 
     const sortedItems = [...itemsToPlace].sort((a, b) => (a.z - b.z) || ((a.depth ?? 3) - (b.depth ?? 3)));
@@ -632,21 +769,52 @@ export class OfficeScene extends Phaser.Scene {
     }
   }
 
-  // ── High-Resolution Room UI Plaques ──────────────────────────────────
+  private buildPets(): void {
+    this.petManager?.destroy();
+    const defs: PetDef[] = this.layoutPets.length > 0
+      ? this.layoutPets
+      : [
+          {
+            id: 'pet_pixel_cat',
+            assetId: 'pet_cat_ginger',
+            name: 'Pixel',
+            species: 'cat',
+            homeRoom: 'home_workspace',
+            x: -13.15,
+            z: -9.35,
+            defaultState: 'sleeping',
+            allowedRooms: ['home_workspace', 'knowledge_hub', 'meeting_room', 'agent_space', 'corridor_west'],
+          },
+          {
+            id: 'pet_biscuit_dog',
+            assetId: 'pet_dog_office',
+            name: 'Biscuit',
+            species: 'dog',
+            homeRoom: 'reception',
+            x: 2.45,
+            z: 16.45,
+            defaultState: 'sitting',
+            allowedRooms: ['reception', 'meeting_room', 'command_hub', 'office_floor', 'ai_club', 'corridor_east', 'campus_plaza'],
+          },
+        ];
+    this.petManager = new PetManager(this, defs, this.layoutFurniture);
+  }
+
+  // ── Permanent Architectural Dark Room Nameplates (200x38 crisp plaques) ───
   private buildPlaques(): void {
-    this.plaqueLayer = this.add.container(0, 0).setDepth(8);
+    this.plaqueLayer = this.add.container(0, 0).setDepth(DEPTH_BAND.UI_LABELS + 0.5);
 
     const plaques = [
-      { key: 'ui_plaque_home_workspace', x: -15.35, z: -19.2 },
-      { key: 'ui_plaque_brain_chamber', x: -0.05, z: -19.2 },
-      { key: 'ui_plaque_showcase', x: 16.35, z: -19.2 },
-      { key: 'ui_plaque_agent_space', x: -15.05, z: -6.4 },
-      { key: 'ui_plaque_command_hub', x: 0.0, z: -5.2 },
-      { key: 'ui_plaque_office_floor', x: 16.20, z: -6.1 },
-      { key: 'ui_plaque_knowledge_hub', x: -15.35, z: 5.7 },
-      { key: 'ui_plaque_meeting_room', x: 0.0, z: 3.8 },
-      { key: 'ui_plaque_ai_club', x: 16.35, z: 5.0 },
-      { key: 'ui_plaque_reception', x: 0.0, z: 13.4 },
+      { key: 'ui_plaque_home_workspace', x: -15.35, z: -19.70, w: 6.6, h: 1.25 },
+      { key: 'ui_plaque_brain_chamber', x: -0.05, z: -19.70, w: 6.4, h: 1.22 },
+      { key: 'ui_plaque_showcase', x: 16.25, z: -19.70, w: 6.6, h: 1.25 },
+      { key: 'ui_plaque_agent_space', x: -15.05, z: -6.70, w: 6.6, h: 1.25 },
+      { key: 'ui_plaque_command_hub', x: 0.0, z: -5.80, w: 5.9, h: 1.12 },
+      { key: 'ui_plaque_office_floor', x: 16.20, z: -6.20, w: 6.6, h: 1.25 },
+      { key: 'ui_plaque_knowledge_hub', x: -15.35, z: 5.55, w: 6.6, h: 1.25 },
+      { key: 'ui_plaque_meeting_room', x: 0.0, z: 3.98, w: 5.8, h: 1.10 },
+      { key: 'ui_plaque_ai_club', x: 16.35, z: 4.85, w: 6.6, h: 1.25 },
+      { key: 'ui_plaque_reception', x: 0.0, z: 13.38, w: 5.7, h: 1.08 },
     ];
 
     for (const p of plaques) {
@@ -654,11 +822,26 @@ export class OfficeScene extends Phaser.Scene {
         const tex = this.textures.get(p.key);
         if (tex) tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
         const img = this.add.image(p.x, p.z, p.key)
-          .setDisplaySize(6.8, 1.5)
+          .setDisplaySize(p.w, p.h)
           .setOrigin(0.5, 0.5);
         this.plaqueLayer.add(img);
       }
     }
+  }
+
+  private drawHoverHighlight(): void {
+    if (!this.hoverFx) return;
+    this.hoverFx.clear();
+    if (!this.hoveredRoomId) return;
+    const room = ROOM_ZONES_2D.find(r => r.id === this.hoveredRoomId);
+    if (!room) return;
+    this.hoverFx.lineStyle(0.08, 0xD4AF37, 0.48);
+    this.hoverFx.strokeRect(
+      room.minX + 0.35,
+      room.minZ + 0.35,
+      room.maxX - room.minX - 0.7,
+      room.maxZ - room.minZ - 0.7,
+    );
   }
 
   // ── floating room-label pills (disabled per Reference A in favor of plaques) ──
@@ -770,7 +953,7 @@ export class OfficeScene extends Phaser.Scene {
   }
 
   // ── per-frame live layer ──────────────────────────────────────────────
-  update(time: number): void {
+  update(time: number, delta = 16): void {
     this.fx.clear();
     const t = time / 1000;
     const cam = this.cameras.main;
@@ -786,20 +969,28 @@ export class OfficeScene extends Phaser.Scene {
       this.lastCamH = cam.height;
     }
 
-    // Authentic Reference v1 2D Workstation Anchor Mapping for Seated / Idle Agents
-    const WORKSTATION_MAP_2D: Record<string, { x: number; z: number }> = {
-      ceo: { x: -15.35, z: -16.65 },      // Home Workspace Executive Desk (seated behind desk)
-      engineering: { x: -17.15, z: -4.2 }, // Agent Space NW Workstation
-      qa: { x: -9.90, z: 1.0 },            // Agent Space SE Pair Station
-      design: { x: -15.40, z: 0.1 },       // Agent Space Center Holo Pod
-      operations: { x: -0.05, z: -2.05 },  // Command Hub Front Dispatch Console
-      research: { x: -18.20, z: 10.45 },   // Knowledge Hub Round Study Table
-      marketing: { x: 19.60, z: -5.05 },   // Office Floor NE Lead Desk
-      receptionist: { x: -0.05, z: 15.35 },// Reception Horseshoe Crescent Counter
+    // Project raw engine agents onto unique non-overlapping 2D workstation anchors
+    // (catches initial 3D reception_gate arrival stream so agents never bunch in Office Floor)
+    const inBootStream = (a: Agent2D) =>
+      !a.seated && a.status === 'walking' && a.x >= 9.0 && a.x <= 21.0 && Math.abs(a.z) <= 3.5;
+    const bootCrowd = rawAgents.filter(inBootStream).length >= 2;
+    const activeRoles = new Set<string>();
+    const occupiedSeats: Array<{ x: number; z: number }> = [];
+    const pickUniqueSeat = (roleKey: string): { x: number; z: number } | undefined => {
+      const primary = this.workstationMap[roleKey];
+      const candidates = [
+        ...(primary ? [{ x: primary.x, z: primary.z }] : []),
+        ...(ROLE_EXTRA_SLOTS[roleKey] ?? []),
+      ];
+      for (const c of candidates) {
+        if (!occupiedSeats.some(u => Math.hypot(u.x - c.x, u.z - c.z) < 1.0)) {
+          occupiedSeats.push(c);
+          return c;
+        }
+      }
+      return primary ? { x: primary.x, z: primary.z } : undefined;
     };
 
-    // Project raw engine agents to 2D reference coordinates
-    const bootCrowd = rawAgents.filter(a => !a.seated && a.status === 'walking' && Math.hypot(a.x - 17.45, a.z) < 2.2).length >= 3;
     const agents = rawAgents.map(a => {
       const role = (a.role ?? '').toLowerCase();
       const id = (a.id ?? '').toLowerCase();
@@ -813,13 +1004,22 @@ export class OfficeScene extends Phaser.Scene {
       else if (id.includes('recept') || role.includes('recept') || id.includes('iris')) matchedRole = 'receptionist';
       else if (id.includes('back') || role.includes('back') || id.includes('alice') || role.includes('engineer')) matchedRole = 'engineering';
 
-      const deskAnchor = WORKSTATION_MAP_2D[matchedRole];
-      const atBootGate = bootCrowd && !a.seated && a.status === 'walking' && Math.hypot(a.x - 17.45, a.z) < 2.2;
-      if (deskAnchor && (a.seated || a.status === 'idle' || a.status === 'working' || atBootGate)) {
-        return { ...a, x: deskAnchor.x, z: deskAnchor.z, seated: true, status: atBootGate ? 'idle' as const : a.status };
+      const atBootGate = bootCrowd && inBootStream(a);
+      if (a.seated || a.status === 'idle' || a.status === 'working' || atBootGate) {
+        const seat = pickUniqueSeat(matchedRole);
+        if (seat) {
+          activeRoles.add(matchedRole);
+          return { ...a, x: seat.x, z: seat.z, seated: true, status: atBootGate ? 'idle' as const : a.status };
+        }
       }
       return a;
     });
+
+    for (const npc of this.placedNpcSprites) {
+      const hiddenByRole = npc.replacesRole ? activeRoles.has(npc.replacesRole) : false;
+      const hiddenByProximity = agents.some(a => Math.hypot(a.x - npc.x, a.z - npc.z) < 1.15);
+      npc.sprite.setVisible(!hiddenByRole && !hiddenByProximity);
+    }
 
     // sync agent sprites + ground-contact Y-depth sorting
     const live = new Set(agents.map(a => a.id));
@@ -842,6 +1042,9 @@ export class OfficeScene extends Phaser.Scene {
         this.fx.beginPath(); this.fx.moveTo(ox, oz); this.fx.lineTo(a.x, a.z); this.fx.strokePath();
       }
     }
+
+    // Update top-down pet companions (collision-aware roaming + animations)
+    this.petManager?.update(delta, this.openDoorIds, agents);
 
     // Outdoor subtle ambient animations (lamp warm flicker + pond koi shimmer)
     for (const glow of this.campusLampGlows) {

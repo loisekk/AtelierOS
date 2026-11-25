@@ -19,13 +19,32 @@ interface Office2DCanvasProps {
   onSelect: (id: string | null) => void;
 }
 
+const ROOM_SUBTITLES: Record<string, string> = {
+  home_workspace: 'CEO Personal Overview',
+  brain_chamber: 'Your 3D Brain & Command Center',
+  showcase: 'Atelier Projects Overview',
+  agent_space: 'Your AI Employees',
+  command_hub: 'Dispatch, Monitor, Control',
+  office_floor: 'Co-Workers & Teams',
+  knowledge_hub: 'Company Memory & Docs',
+  meeting_room: 'Team Meetings & Strategy',
+  ai_club: 'Break, Chat & Social',
+  reception: 'Welcome to AtelierOS',
+};
+
 function tooltipContent(hit: HitTarget): { title: string; subtitle: string } | null {
   if (!hit) return null;
   if (hit.kind === 'agent') {
     return { title: hit.agent.name, subtitle: `${hit.agent.role ?? 'Agent'} · ${(hit.agent.status ?? 'idle').toUpperCase()}` };
   }
+  if (hit.kind === 'pet') {
+    return {
+      title: hit.name,
+      subtitle: `${hit.species === 'cat' ? 'Office Cat' : 'Office Dog'} · ${hit.state.toUpperCase()}`,
+    };
+  }
   if (hit.kind === 'workstation') return { title: hit.label, subtitle: 'WORKSTATION' };
-  if (hit.kind === 'room') return { title: hit.label, subtitle: 'ROOM' };
+  if (hit.kind === 'room') return { title: hit.label, subtitle: ROOM_SUBTITLES[hit.id] ?? 'ROOM' };
   return null;
 }
 

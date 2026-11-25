@@ -7,28 +7,58 @@ import type { Agent2D, Office2DFrame } from '../types';
  *  entry (Canvas renderer) + world-space entry (Phaser scene). Pure
  *  functions: read state, return a hit description, mutate nothing. */
 
+export interface PetHitCandidate {
+  id: string;
+  name: string;
+  species: 'cat' | 'dog';
+  state: string;
+  x: number;
+  z: number;
+}
+
 export type HitTarget =
   | { kind: 'agent'; id: string; agent: Agent2D }
+  | { kind: 'pet'; id: string; name: string; species: 'cat' | 'dog'; state: string }
   | { kind: 'workstation'; id: string; label: string }
   | { kind: 'room'; id: string; label: string }
   | null;
 
 /** World-space hit test — shared by both renderers. Agents get a generous
- *  world radius (they are the primary interaction target); workstations
+ *  world radius (they are the primary interaction target); pets & workstations
  *  next; rooms are the catch-all. */
 export function hitTestWorldPoint(
-  f: Pick<Office2DFrame, 'items' | 'agents'>, wx: number, wz: number,
+  f: Pick<Office2DFrame, 'items' | 'agents'>,
+  wx: number,
+  wz: number,
+  pets: PetHitCandidate[] = [],
 ): HitTarget {
-  // ── 1. agents — nearest within ~0.6 world units ──
+  // ── 1. agents — nearest within ~0.75 world units ──
   let bestAgent: Agent2D | null = null;
-  let bestD = 0.6;
+  let bestD = 0.75;
   for (const a of f.agents) {
     const d = Math.hypot(a.x - wx, a.z - wz);
     if (d < bestD) { bestD = d; bestAgent = a; }
   }
   if (bestAgent) return { kind: 'agent', id: bestAgent.id, agent: bestAgent };
 
-  // ── 2. workstations — ws-flagged furniture items within ~1.0 world units ──
+  // ── 2. pets — nearest within ~0.75 world units ──
+  let bestPet: PetHitCandidate | null = null;
+  let bestPD = 0.75;
+  for (const p of pets) {
+    const d = Math.hypot(p.x - wx, p.z - wz);
+    if (d < bestPD) { bestPD = d; bestPet = p; }
+  }
+  if (bestPet) {
+    return {
+      kind: 'pet',
+      id: bestPet.id,
+      name: bestPet.name,
+      species: bestPet.species,
+      state: bestPet.state,
+    };
+  }
+
+  // ── 3. workstations — ws-flagged furniture items within ~1.0 world units ──
   let bestWs: { id: string; label: string } | null = null;
   let bestWD = 1.0;
   for (const it of f.items) {

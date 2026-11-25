@@ -3,11 +3,12 @@ import { P2D } from '../renderer/theme';
 import { renderBlobAvatar, renderAura, statusColor } from './blobAvatar';
 import type { Agent2D } from '../types';
 
+import { groundContactDepth } from './premium/campusExterior';
+
 /** World-locked display sizes (world units).
- *  Glyph = 1.6 u avatar sheet (crisp, highly visible pixel art character).
- *  Aura = 2.2 u ring sheet (mirrors seatedAura).
- *  Name pill = screen-space with 1/zoom compensation. */
-const GLYPH_WORLD = 1.6;
+ *  48x48 sheets carry a ~36px tall detailed character (~1.54u body at GLYPH_WORLD = 2.05)
+ *  matching AtelierOS Pixel 2d-v1.png character proportions cleanly. */
+const GLYPH_WORLD = 2.05;
 const AURA_WORLD = 2.2;
 const TAU = Math.PI * 2;
 
@@ -83,9 +84,9 @@ export class AgentSprite {
       this.isPixelSprite = true;
       const tex = scene.textures.get(texKey);
       if (tex) tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
-      const sprite = scene.add.sprite(a.x, a.z, texKey, 0).setDepth(5)
+      const sprite = scene.add.sprite(a.x, a.z, texKey, 0).setDepth(groundContactDepth(a.z + 0.18))
         .setDisplaySize(GLYPH_WORLD, GLYPH_WORLD)
-        .setOrigin(0.5, 0.65);
+        .setOrigin(0.5, 0.78);
       this.glyph = sprite;
       const idleAnim = `${this.charKey}_idle`;
       if (scene.anims.exists(idleAnim)) {
@@ -95,11 +96,11 @@ export class AgentSprite {
     } else {
       this.isPixelSprite = false;
       this.ensureTexture(a);
-      this.glyph = scene.add.image(a.x, a.z, AgentSprite.texKey(a)).setDepth(5)
+      this.glyph = scene.add.image(a.x, a.z, AgentSprite.texKey(a)).setDepth(groundContactDepth(a.z + 0.18))
         .setDisplaySize(GLYPH_WORLD, GLYPH_WORLD);
     }
 
-    this.aura = scene.add.image(a.x, a.z, AgentSprite.auraKey(a)).setDepth(4).setVisible(false)
+    this.aura = scene.add.image(a.x, a.z, AgentSprite.auraKey(a)).setDepth(groundContactDepth(a.z - 0.10)).setVisible(false)
       .setDisplaySize(AURA_WORLD, AURA_WORLD);
     this.pill = scene.add.text(a.x, a.z, '', {
       fontFamily: 'Archivo, sans-serif', fontSize: '10px', color: P2D.label,
@@ -161,8 +162,10 @@ export class AgentSprite {
           desiredAnim = `${this.charKey}_think`;
         } else if (st === 'celebrate') {
           desiredAnim = `${this.charKey}_celebrate`;
+        } else if (this.charKey === 'research') {
+          desiredAnim = `${this.charKey}_read`;
         } else {
-          desiredAnim = `${this.charKey}_idle`;
+          desiredAnim = `${this.charKey}_sit`;
         }
       } else {
         const st = a.status ?? 'idle';
@@ -170,6 +173,8 @@ export class AgentSprite {
           desiredAnim = `${this.charKey}_celebrate`;
         } else if (st === 'waiting') {
           desiredAnim = `${this.charKey}_think`;
+        } else if (st === 'working') {
+          desiredAnim = `${this.charKey}_interact`;
         } else {
           desiredAnim = `${this.charKey}_idle`;
         }
@@ -180,14 +185,17 @@ export class AgentSprite {
         this.currentAnimKey = desiredAnim;
       }
       this.glyph.setPosition(a.x, a.z);
+      this.glyph.setDepth(groundContactDepth(a.z + 0.18));
       this.glyph.rotation = 0;
     } else {
       const bob = moving ? Math.sin(t * 11 + this.bobPhase) : 0;
       this.glyph.setPosition(a.x, a.z + bob * 0.05);
+      this.glyph.setDepth(groundContactDepth(a.z + 0.18));
       this.glyph.rotation = moving ? bob * 0.06 : 0;
     }
 
     this.aura.setPosition(a.x, a.z);
+    this.aura.setDepth(groundContactDepth(a.z - 0.10));
     this.pill.setPosition(a.x, a.z + 0.65).setScale(1 / zoom);
     // In handcrafted pixel mode, let the character sprite shine cleanly without text pill clutter
     this.pill.setVisible(this.isPixelSprite ? false : zoom >= 6);

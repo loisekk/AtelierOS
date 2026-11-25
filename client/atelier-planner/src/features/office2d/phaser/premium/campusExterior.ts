@@ -105,12 +105,38 @@ function pointInsideWalkwayRing(x: number, z: number): boolean {
   return false;
 }
 
+export type TreeVariant =
+  | 'tree_oak_lg'
+  | 'tree_oak_md'
+  | 'tree_oak_sm'
+  | 'oak_fab_09'
+  | 'oak_fab_12'
+  | 'oak_fab_15'
+  | 'oak_fab_18'
+  | 'oak_fab_52'
+  | 'oak_fab_57'
+  | 'oak_fab_62'
+  | 'oak_fab_67';
+
 export interface TreeDef {
   id: string;
   size: 'lg' | 'md' | 'sm';
   x: number;
   z: number; // ground-contact root center
+  variant?: TreeVariant;
 }
+
+export const FAB_CAMPUS_TEXTURES: string[] = [
+  'oak_fab_09_trunk', 'oak_fab_09_canopy',
+  'oak_fab_12_trunk', 'oak_fab_12_canopy',
+  'oak_fab_15_trunk', 'oak_fab_15_canopy',
+  'oak_fab_18_trunk', 'oak_fab_18_canopy',
+  'oak_fab_52_trunk', 'oak_fab_52_canopy',
+  'oak_fab_57_trunk', 'oak_fab_57_canopy',
+  'oak_fab_62_trunk', 'oak_fab_62_canopy',
+  'oak_fab_67_trunk', 'oak_fab_67_canopy',
+  'shrub_fab_36', 'shrub_fab_38',
+];
 
 export interface CampusEntityDef {
   id: string;
@@ -127,72 +153,77 @@ export interface CampusEntityDef {
 
 /**
  * Hand-calibrated perimeter forest placement matching AtelierOS Pixel 2d-v1.png
- * (every tree emits a ground-contact trunk sprite + elevated overhanging canopy sprite).
+ * Mixes 8 pixel-converted green deciduous Fab oaks (#09, #12, #15, #18, #52, #57, #62, #67)
+ * with AtelierOS oaks so irregular overlapping canopies ring every campus edge naturally.
  */
 export const CAMPUS_TREES_2D: TreeDef[] = [
   // Northwest oak grove
-  { id: 'tree_nw_01', size: 'lg', x: -34.0, z: -20.8 },
-  { id: 'tree_nw_02', size: 'lg', x: -28.6, z: -19.8 },
-  { id: 'tree_nw_03', size: 'md', x: -25.4, z: -21.2 },
-  { id: 'tree_nw_04', size: 'md', x: -25.8, z: -16.8 },
-  { id: 'tree_nw_05', size: 'lg', x: -33.2, z: -14.2 },
-  { id: 'tree_nw_06', size: 'md', x: -30.2, z: -9.4 },
-  { id: 'tree_nw_07', size: 'lg', x: -34.2, z: -3.2 },
-  { id: 'tree_nw_08', size: 'md', x: -29.2, z: -4.2 },
-  { id: 'tree_w_curb_1', size: 'sm', x: -23.7, z: -13.2 },
-  { id: 'tree_w_curb_2', size: 'sm', x: -23.7, z: -9.5 },
+  { id: 'tree_nw_01', size: 'lg', x: -34.0, z: -20.8, variant: 'oak_fab_09' },
+  { id: 'tree_nw_02', size: 'lg', x: -28.6, z: -19.8, variant: 'tree_oak_lg' },
+  { id: 'tree_nw_03', size: 'md', x: -25.4, z: -21.2, variant: 'oak_fab_18' },
+  { id: 'tree_nw_04', size: 'md', x: -25.8, z: -16.8, variant: 'oak_fab_62' },
+  { id: 'tree_nw_05', size: 'lg', x: -33.2, z: -14.2, variant: 'oak_fab_15' },
+  { id: 'tree_nw_06', size: 'md', x: -30.2, z: -9.4, variant: 'oak_fab_52' },
+  { id: 'tree_nw_07', size: 'lg', x: -34.2, z: -3.2, variant: 'oak_fab_57' },
+  { id: 'tree_nw_08', size: 'md', x: -29.2, z: -4.2, variant: 'tree_oak_md' },
+  { id: 'tree_nw_09', size: 'md', x: -35.6, z: -17.4, variant: 'oak_fab_62' },
+  { id: 'tree_w_curb_1', size: 'sm', x: -23.7, z: -13.2, variant: 'oak_fab_67' },
+  { id: 'tree_w_curb_2', size: 'sm', x: -23.7, z: -9.5, variant: 'tree_oak_sm' },
 
   // North forest wall backdrop
-  { id: 'tree_n_01', size: 'lg', x: -20.6, z: -22.5 },
-  { id: 'tree_n_02', size: 'md', x: -16.0, z: -22.8 },
-  { id: 'tree_n_03', size: 'lg', x: -12.6, z: -22.3 },
-  { id: 'tree_n_04', size: 'md', x: -7.8, z: -22.5 },
-  { id: 'tree_n_05', size: 'md', x: -2.0, z: -22.6 },
-  { id: 'tree_n_06', size: 'md', x: 3.4, z: -22.5 },
-  { id: 'tree_n_07', size: 'lg', x: 8.8, z: -22.4 },
-  { id: 'tree_n_08', size: 'lg', x: 14.8, z: -22.3 },
-  { id: 'tree_n_09', size: 'md', x: 20.8, z: -22.4 },
-  { id: 'tree_n_10', size: 'lg', x: 26.8, z: -22.2 },
-  { id: 'tree_n_11', size: 'md', x: 32.0, z: -22.4 },
-  { id: 'tree_n_12', size: 'lg', x: 37.2, z: -22.0 },
+  { id: 'tree_n_01', size: 'lg', x: -20.6, z: -22.5, variant: 'oak_fab_12' },
+  { id: 'tree_n_02', size: 'md', x: -16.0, z: -22.8, variant: 'oak_fab_18' },
+  { id: 'tree_n_03', size: 'lg', x: -12.6, z: -22.3, variant: 'oak_fab_09' },
+  { id: 'tree_n_04', size: 'md', x: -7.8, z: -22.5, variant: 'oak_fab_52' },
+  { id: 'tree_n_05', size: 'md', x: -2.0, z: -22.6, variant: 'tree_oak_md' },
+  { id: 'tree_n_06', size: 'md', x: 3.4, z: -22.5, variant: 'oak_fab_62' },
+  { id: 'tree_n_07', size: 'lg', x: 8.8, z: -22.4, variant: 'oak_fab_57' },
+  { id: 'tree_n_08', size: 'lg', x: 14.8, z: -22.3, variant: 'oak_fab_15' },
+  { id: 'tree_n_09', size: 'md', x: 20.8, z: -22.4, variant: 'oak_fab_18' },
+  { id: 'tree_n_10', size: 'lg', x: 26.8, z: -22.2, variant: 'tree_oak_lg' },
+  { id: 'tree_n_11', size: 'md', x: 32.0, z: -22.4, variant: 'oak_fab_52' },
+  { id: 'tree_n_12', size: 'lg', x: 37.2, z: -22.0, variant: 'oak_fab_09' },
 
   // Northeast & East pondside grove
-  { id: 'tree_ne_01', size: 'md', x: 27.2, z: -18.8 },
-  { id: 'tree_ne_02', size: 'lg', x: 28.8, z: -14.8 },
-  { id: 'tree_ne_03', size: 'md', x: 29.0, z: -10.4 },
-  { id: 'tree_ne_04', size: 'lg', x: 37.8, z: -13.6 },
-  { id: 'tree_ne_05', size: 'md', x: 38.2, z: -19.2 },
-  { id: 'tree_e_pond_1', size: 'md', x: 31.8, z: -3.2 },
-  { id: 'tree_e_pond_2', size: 'lg', x: 35.8, z: 2.8 },
-  { id: 'tree_e_pond_3', size: 'md', x: 33.4, z: 5.4 },
-  { id: 'tree_e_curb_1', size: 'sm', x: 26.2, z: -9.2 },
-  { id: 'tree_e_curb_2', size: 'sm', x: 26.2, z: 2.2 },
-  { id: 'tree_e_curb_3', size: 'sm', x: 26.4, z: 9.8 },
-  { id: 'tree_e_curb_4', size: 'sm', x: 25.4, z: 18.8 },
+  { id: 'tree_ne_01', size: 'md', x: 27.2, z: -18.8, variant: 'oak_fab_62' },
+  { id: 'tree_ne_02', size: 'lg', x: 28.8, z: -14.8, variant: 'oak_fab_12' },
+  { id: 'tree_ne_03', size: 'md', x: 29.0, z: -10.4, variant: 'tree_oak_md' },
+  { id: 'tree_ne_04', size: 'lg', x: 37.8, z: -13.6, variant: 'oak_fab_57' },
+  { id: 'tree_ne_05', size: 'md', x: 38.2, z: -19.2, variant: 'oak_fab_18' },
+  { id: 'tree_e_pond_1', size: 'md', x: 31.8, z: -3.2, variant: 'oak_fab_52' },
+  { id: 'tree_e_pond_2', size: 'lg', x: 35.8, z: 2.8, variant: 'oak_fab_15' },
+  { id: 'tree_e_pond_3', size: 'md', x: 33.4, z: 5.4, variant: 'oak_fab_62' },
+  { id: 'tree_e_pond_4', size: 'lg', x: 38.4, z: -2.6, variant: 'oak_fab_09' },
+  { id: 'tree_e_curb_1', size: 'sm', x: 26.2, z: -9.2, variant: 'oak_fab_67' },
+  { id: 'tree_e_curb_2', size: 'sm', x: 26.2, z: 2.2, variant: 'tree_oak_sm' },
+  { id: 'tree_e_curb_3', size: 'sm', x: 26.4, z: 9.8, variant: 'oak_fab_67' },
+  { id: 'tree_e_curb_4', size: 'sm', x: 25.4, z: 18.8, variant: 'tree_oak_sm' },
 
   // West stair trail & SW woodland
-  { id: 'tree_w_trail_0', size: 'md', x: -34.8, z: -10.2 },
-  { id: 'tree_w_trail_1', size: 'lg', x: -34.5, z: 6.2 },
-  { id: 'tree_w_trail_2', size: 'md', x: -33.8, z: 12.0 },
-  { id: 'tree_w_trail_3', size: 'lg', x: -34.4, z: 17.5 },
-  { id: 'tree_w_trail_4', size: 'lg', x: -33.2, z: 22.8 },
-  { id: 'tree_sw_01', size: 'md', x: -29.4, z: 24.5 },
-  { id: 'tree_sw_02', size: 'sm', x: -23.9, z: 3.0 },
-  { id: 'tree_sw_03', size: 'sm', x: -24.1, z: 15.8 },
-  { id: 'tree_sw_04', size: 'sm', x: -21.2, z: 19.8 },
-  { id: 'tree_sw_05', size: 'sm', x: -10.8, z: 19.8 },
+  { id: 'tree_w_trail_0', size: 'md', x: -34.8, z: -10.2, variant: 'oak_fab_18' },
+  { id: 'tree_w_trail_1', size: 'lg', x: -34.5, z: 6.2, variant: 'oak_fab_12' },
+  { id: 'tree_w_trail_2', size: 'md', x: -33.8, z: 12.0, variant: 'tree_oak_md' },
+  { id: 'tree_w_trail_3', size: 'lg', x: -34.4, z: 17.5, variant: 'oak_fab_09' },
+  { id: 'tree_w_trail_4', size: 'lg', x: -33.2, z: 22.8, variant: 'oak_fab_57' },
+  { id: 'tree_w_trail_5', size: 'md', x: -35.6, z: 2.0, variant: 'oak_fab_52' },
+  { id: 'tree_sw_01', size: 'md', x: -29.4, z: 24.5, variant: 'oak_fab_62' },
+  { id: 'tree_sw_02', size: 'sm', x: -23.9, z: 3.0, variant: 'oak_fab_67' },
+  { id: 'tree_sw_03', size: 'sm', x: -24.1, z: 15.8, variant: 'tree_oak_sm' },
+  { id: 'tree_sw_04', size: 'sm', x: -21.2, z: 19.8, variant: 'oak_fab_67' },
+  { id: 'tree_sw_05', size: 'sm', x: -10.8, z: 19.8, variant: 'tree_oak_sm' },
+  { id: 'tree_sw_06', size: 'lg', x: -26.8, z: 26.2, variant: 'oak_fab_15' },
 
   // South-East patio & pondside woods
-  { id: 'tree_se_01', size: 'sm', x: 10.8, z: 19.8 },
-  { id: 'tree_se_02', size: 'sm', x: 19.2, z: 19.8 },
-  { id: 'tree_se_03', size: 'lg', x: 34.4, z: 9.5 },
-  { id: 'tree_se_04', size: 'lg', x: 37.6, z: 15.2 },
-  { id: 'tree_se_05', size: 'md', x: 32.2, z: 18.2 },
-  { id: 'tree_se_06', size: 'lg', x: 37.0, z: 24.8 },
-  { id: 'tree_se_07', size: 'md', x: 29.8, z: 25.6 },
-  { id: 'tree_se_08', size: 'lg', x: 24.0, z: 25.6 },
-  { id: 'tree_se_09', size: 'md', x: 38.4, z: 19.5 },
-  { id: 'tree_se_10', size: 'md', x: 31.0, z: 12.2 },
+  { id: 'tree_se_01', size: 'sm', x: 10.8, z: 19.8, variant: 'oak_fab_67' },
+  { id: 'tree_se_02', size: 'sm', x: 19.2, z: 19.8, variant: 'tree_oak_sm' },
+  { id: 'tree_se_03', size: 'lg', x: 34.4, z: 9.5, variant: 'oak_fab_57' },
+  { id: 'tree_se_04', size: 'lg', x: 37.6, z: 15.2, variant: 'oak_fab_12' },
+  { id: 'tree_se_05', size: 'md', x: 32.2, z: 18.2, variant: 'oak_fab_18' },
+  { id: 'tree_se_06', size: 'lg', x: 37.0, z: 24.8, variant: 'oak_fab_09' },
+  { id: 'tree_se_07', size: 'md', x: 29.8, z: 25.6, variant: 'oak_fab_52' },
+  { id: 'tree_se_08', size: 'lg', x: 24.0, z: 25.6, variant: 'tree_oak_lg' },
+  { id: 'tree_se_09', size: 'md', x: 38.4, z: 19.5, variant: 'oak_fab_62' },
+  { id: 'tree_se_10', size: 'md', x: 31.0, z: 12.2, variant: 'tree_oak_md' },
 ];
 
 export function buildCampusTilemapData(): number[][] {
@@ -349,44 +380,64 @@ export function buildCampusEntities(): CampusEntityDef[] {
   }
 
   // 6. Decorative Shrubs & Bushes (around Kiosk, Pond Banks, Stairs, Reception Hedges)
-  const bushes: Array<[string, 'bush_cluster' | 'shrub_small', number, number]> = [
-    ['bush_kiosk_n', 'bush_cluster', -31.1, -1.6],
-    ['bush_kiosk_e', 'shrub_small', -29.2, 1.8],
-    ['bush_sw_1', 'bush_cluster', -18.6, 20.7],
+  type ShrubTex = 'bush_cluster' | 'shrub_small' | 'shrub_fab_36' | 'shrub_fab_38';
+  const bushes: Array<[string, ShrubTex, number, number]> = [
+    ['bush_kiosk_n', 'shrub_fab_36', -31.1, -1.6],
+    ['bush_kiosk_e', 'shrub_fab_38', -29.2, 1.8],
+    ['bush_sw_1', 'shrub_fab_36', -18.6, 20.7],
     ['bush_sw_2', 'bush_cluster', -12.6, 20.7],
     ['bush_se_1', 'bush_cluster', 12.6, 20.7],
-    ['bush_se_2', 'bush_cluster', 18.6, 20.7],
-    ['bush_rec_w', 'shrub_small', -5.4, 20.6],
-    ['bush_rec_e', 'shrub_small', 5.4, 20.6],
-    ['bush_pond_w1', 'bush_cluster', 30.8, -12.8],
+    ['bush_se_2', 'shrub_fab_36', 18.6, 20.7],
+    ['bush_rec_w', 'shrub_fab_38', -5.4, 20.6],
+    ['bush_rec_e', 'shrub_fab_38', 5.4, 20.6],
+    ['bush_pond_w1', 'shrub_fab_36', 30.8, -12.8],
     ['bush_pond_w2', 'bush_cluster', 30.6, -2.5],
     ['bush_walk_e1', 'shrub_small', 25.9, -4.5],
     ['bush_walk_w1', 'shrub_small', -24.1, -3.5],
+    ['bush_nw_edge', 'shrub_fab_36', -27.2, -13.6],
+    ['bush_ne_pond', 'shrub_fab_38', 33.4, -15.2],
   ];
+  const shrubDims: Record<ShrubTex, { w: number; h: number }> = {
+    bush_cluster: { w: 1.85, h: 1.35 },
+    shrub_small: { w: 1.2, h: 0.95 },
+    shrub_fab_36: { w: 1.95, h: 1.45 },
+    shrub_fab_38: { w: 1.55, h: 1.36 },
+  };
   for (const [id, tex, bx, bz] of bushes) {
+    const dim = shrubDims[tex];
     out.push({
       id,
       texture: tex,
       x: bx,
       z: bz,
-      w: tex === 'bush_cluster' ? 1.85 : 1.2,
-      h: tex === 'bush_cluster' ? 1.35 : 0.95,
+      w: dim.w,
+      h: dim.h,
       depthMode: 'ground',
     });
   }
 
   // 7. Split Tree Trunks (ground depth) + Tree Canopies (overhead occlusion depth > agents!)
-  const dimBySize = {
-    lg: { tw: 3.6, th: 2.4, cw: 5.2, ch: 4.2, cyOff: -1.45 },
-    md: { tw: 2.2, th: 1.7, cw: 3.3, ch: 2.8, cyOff: -1.05 },
-    sm: { tw: 1.3, th: 1.1, cw: 2.0, ch: 1.8, cyOff: -0.68 },
-  } as const;
+  // Every Fab variant's cyOff is computed directly from splitY & trunkH so 0px seam mismatch occurs.
+  const variantMetrics: Record<TreeVariant, { tw: number; th: number; cw: number; ch: number; cyOff: number }> = {
+    tree_oak_lg: { tw: 3.6, th: 2.4, cw: 5.2, ch: 4.2, cyOff: -1.45 },
+    tree_oak_md: { tw: 2.2, th: 1.7, cw: 3.3, ch: 2.8, cyOff: -1.05 },
+    tree_oak_sm: { tw: 1.3, th: 1.1, cw: 2.0, ch: 1.8, cyOff: -0.68 },
+    oak_fab_09:  { tw: 5.25, th: 2.25, cw: 5.25, ch: 3.25, cyOff: -2.15 },
+    oak_fab_12:  { tw: 4.32, th: 2.24, cw: 4.32, ch: 3.17, cyOff: -2.08 },
+    oak_fab_15:  { tw: 4.74, th: 2.24, cw: 4.74, ch: 3.16, cyOff: -2.09 },
+    oak_fab_57:  { tw: 4.58, th: 2.29, cw: 4.58, ch: 3.22, cyOff: -2.13 },
+    oak_fab_18:  { tw: 3.13, th: 2.09, cw: 3.13, ch: 2.78, cyOff: -1.74 },
+    oak_fab_52:  { tw: 3.02, th: 2.03, cw: 3.02, ch: 2.73, cyOff: -1.68 },
+    oak_fab_62:  { tw: 3.25, th: 2.02, cw: 3.25, ch: 2.69, cyOff: -1.68 },
+    oak_fab_67:  { tw: 2.41, th: 1.68, cw: 2.41, ch: 2.13, cyOff: -1.23 },
+  };
 
   for (const tree of CAMPUS_TREES_2D) {
-    const dim = dimBySize[tree.size];
+    const texBase: TreeVariant = tree.variant ?? `tree_oak_${tree.size}`;
+    const dim = variantMetrics[texBase];
     out.push({
       id: `${tree.id}_trunk`,
-      texture: `tree_oak_${tree.size}_trunk`,
+      texture: `${texBase}_trunk`,
       x: tree.x,
       z: tree.z,
       w: dim.tw,
@@ -395,7 +446,7 @@ export function buildCampusEntities(): CampusEntityDef[] {
     });
     out.push({
       id: `${tree.id}_canopy`,
-      texture: `tree_oak_${tree.size}_canopy`,
+      texture: `${texBase}_canopy`,
       x: tree.x,
       z: tree.z + dim.cyOff,
       w: dim.cw,
