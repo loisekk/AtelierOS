@@ -1,7 +1,11 @@
 import { useEffect, useRef } from 'react';
 import type { FC } from 'react';
 import type { PlacedItemMeta, AgentStatus, Task } from '../../ai-agents/types';
-import type { AgentRuntimeState2D } from '../../office2d/types';
+import type {
+  AgentRuntimeState2D,
+  HelperBotCapability,
+  HelperBotSnapshot,
+} from '../../office2d/types';
 
 interface RightPanelProps {
   mode: 'main' | 'settings';
@@ -15,6 +19,12 @@ interface RightPanelProps {
   onConfigure: (id: string) => void;
   onWalkTo: (id: string, destination: string) => void;
   agentRuntimeMap?: Record<string, AgentRuntimeState2D>;
+  helperBots?: HelperBotSnapshot[];
+  selectedBotId?: string | null;
+  onSelectBot?: (botId: string | null) => void;
+  onBotCapability?: (botId: string, capability: HelperBotCapability) => void;
+  onReturnBotDock?: (botId: string) => void;
+  onSummonHelperBot?: (empId: string, capability: HelperBotCapability) => void;
   onOpenBlockingDoor?: (doorId: string) => void;
   brainResponses: string[];
   isListening: boolean;
@@ -95,6 +105,12 @@ export const RightPanel: FC<RightPanelProps> = ({
   onConfigure,
   onWalkTo,
   agentRuntimeMap = {},
+  helperBots = [],
+  selectedBotId = null,
+  onSelectBot,
+  onBotCapability,
+  onReturnBotDock,
+  onSummonHelperBot,
   onOpenBlockingDoor,
   brainResponses,
   isListening,
@@ -115,10 +131,12 @@ export const RightPanel: FC<RightPanelProps> = ({
   const employees = placedItems.filter(i => i.role);
   const selectedEmployee = placedItems.find(i => i.id === selectedId && i.role);
   const selectedRuntime = selectedEmployee ? agentRuntimeMap[selectedEmployee.id] : undefined;
+  const selectedBot = helperBots.find(b => b.id === selectedBotId) ?? null;
 
   const workingCount = employees.filter(e => e.status === 'working').length;
   const idleCount = employees.filter(e => e.status === 'idle').length;
   const activeTasksCount = tasks.filter(t => t.status === 'running' || t.status === 'queued').length;
+  const activeBotsCount = helperBots.filter(b => b.state !== 'idle').length;
   const errorCount = employees.filter(e => e.status === 'error').length;
   const systemHealth = isConnected ? Math.max(10, 100 - errorCount * 20) : null;
 
@@ -159,6 +177,14 @@ export const RightPanel: FC<RightPanelProps> = ({
               </div>
               <div className="status-stat-row">
                 <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
+                  <i className="fa-solid fa-robot text-[10px]" style={{ color: '#38bdf8' }}></i> Helper Bots
+                </span>
+                <span className="font-mono font-bold text-[12px]" style={{ color: 'var(--charcoal)' }}>
+                  {helperBots.length} ({activeBotsCount} active)
+                </span>
+              </div>
+              <div className="status-stat-row">
+                <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
                   <i className="fa-solid fa-gear text-[10px]" style={{ color: isConnected ? '#fbbf24' : 'var(--danger)' }}></i> System Health
                 </span>
                 <span className="font-mono font-bold text-[12px]" style={{ color: isConnected ? 'var(--success)' : 'var(--danger)' }}>
@@ -167,6 +193,104 @@ export const RightPanel: FC<RightPanelProps> = ({
               </div>
             </div>
           </div>
+
+          {/* 2A. Helper Bot Inspector Card (shown when a Helper Bot is selected) */}
+          {selectedBot && (
+            <div className="glass-card" data-testid="helper-bot-inspector-card">
+              <div className="flex items-center justify-between mb-1.5">
+                <div className="panel-section-title" style={{ marginBottom: 0 }}>Helper Bot</div>
+                <button
+                  type="button"
+                  className="text-[10px] font-mono opacity-75 hover:opacity-100"
+                  style={{ color: 'var(--charcoal-3)' }}
+                  onClick={() => onSelectBot?.(null)}
+                >
+                  Close
+                </button>
+              </div>
+              <div className="space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-[13px] font-bold" style={{ color: 'var(--charcoal)' }}>
+                      {selectedBot.name}
+                    </div>
+                    <div className="text-[10.5px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                      {selectedBot.modelLabel}
+                    </div>
+                  </div>
+                  <span
+                    className="text-[9.5px] font-mono px-1.5 py-0.5 rounded uppercase"
+                    style={{
+                      background: selectedBot.state === 'blocked'
+                        ? 'rgba(239,68,68,0.18)'
+                        : selectedBot.state === 'assisting' || selectedBot.state === 'delivering'
+                          ? 'rgba(74,222,128,0.18)'
+                          : 'rgba(56,189,248,0.18)',
+                      color: selectedBot.state === 'blocked'
+                        ? '#f87171'
+                        : selectedBot.state === 'assisting' || selectedBot.state === 'delivering'
+                          ? '#4ade80'
+                          : '#7dd3fc',
+                    }}
+                  >
+                    {selectedBot.state.replace(/_/g, ' ')}
+                  </span>
+                </div>
+
+                <div className="text-[10px] font-mono space-y-0.5 p-2 rounded" style={{ background: 'rgba(0,0,0,0.28)' }}>
+                  <div className="flex justify-between">
+                    <span style={{ color: 'var(--charcoal-3)' }}>Location</span>
+                    <span style={{ color: 'var(--charcoal)' }}>{selectedBot.locationLabel}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span style={{ color: 'var(--charcoal-3)' }}>Default Pod</span>
+                    <span style={{ color: 'var(--charcoal)' }}>{selectedBot.defaultPodId ?? selectedBot.homeRoom}</span>
+                  </div>
+                  {selectedBot.assignedEmployeeName && (
+                    <div className="flex justify-between">
+                      <span style={{ color: 'var(--charcoal-3)' }}>Assigned To</span>
+                      <span style={{ color: '#4ade80' }}>{selectedBot.assignedEmployeeName}</span>
+                    </div>
+                  )}
+                  {selectedBot.activeTaskLabel && (
+                    <div className="flex justify-between gap-2">
+                      <span style={{ color: 'var(--charcoal-3)' }}>Task</span>
+                      <span className="truncate" style={{ color: '#7dd3fc' }}>{selectedBot.activeTaskLabel}</span>
+                    </div>
+                  )}
+                </div>
+
+                {selectedBot.blockedReason && (
+                  <div className="p-2 rounded text-[10px]" style={{ background: 'rgba(239,68,68,0.14)', border: '1px solid rgba(239,68,68,0.35)', color: '#fca5a5' }}>
+                    <div className="mb-1">{selectedBot.blockedReason}</div>
+                    {selectedBot.blockingDoorId && onOpenBlockingDoor && (
+                      <button
+                        type="button"
+                        className="btn w-full justify-center text-[10px]"
+                        onClick={() => onOpenBlockingDoor(selectedBot.blockingDoorId!)}
+                      >
+                        <i className="fa-solid fa-door-open text-[10px]"></i> Open Blocking Door
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div className="pt-1.5 border-t" style={{ borderColor: 'var(--line-soft)' }}>
+                  <div className="text-[9.5px] uppercase mb-1.5" style={{ color: 'var(--charcoal-3)' }}>
+                    Capabilities & Dispatch (or Drag on Map)
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button type="button" className="btn justify-center text-[10px]" onClick={() => onBotCapability?.(selectedBot.id, 'carry_documents')}>Carry Docs</button>
+                    <button type="button" className="btn justify-center text-[10px]" onClick={() => onBotCapability?.(selectedBot.id, 'deliver_object')}>Deliver Item</button>
+                    <button type="button" className="btn justify-center text-[10px]" onClick={() => onBotCapability?.(selectedBot.id, 'move_between_workstations')}>Next Pod</button>
+                    <button type="button" className="btn justify-center text-[10px]" onClick={() => onBotCapability?.(selectedBot.id, 'fetch_equipment')}>Fetch Equip</button>
+                    <button type="button" className="btn justify-center text-[10px]" onClick={() => onBotCapability?.(selectedBot.id, 'assist_research')}>Assist Research</button>
+                    <button type="button" className="btn justify-center text-[10px]" onClick={() => onReturnBotDock?.(selectedBot.id)}>Return Dock</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* 2. Employee Workstation Inspection & Movement Control Card */}
           <div className="glass-card" data-testid="employee-inspection-card">
@@ -259,6 +383,19 @@ export const RightPanel: FC<RightPanelProps> = ({
                     <button type="button" className="btn justify-center text-[10px]" onClick={() => onWalkTo(selectedEmployee.id, 'desk')}>Return Desk</button>
                   </div>
                 </div>
+
+                {onSummonHelperBot && helperBots.length > 0 && (
+                  <div className="pt-1.5 border-t" style={{ borderColor: 'var(--line-soft)' }}>
+                    <div className="text-[9.5px] uppercase mb-1.5" style={{ color: 'var(--charcoal-3)' }}>
+                      Summon Helper Bot
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      <button type="button" className="btn justify-center text-[9.5px]" onClick={() => onSummonHelperBot(selectedEmployee.id, 'assist_research')}>Assist</button>
+                      <button type="button" className="btn justify-center text-[9.5px]" onClick={() => onSummonHelperBot(selectedEmployee.id, 'carry_documents')}>Docs</button>
+                      <button type="button" className="btn justify-center text-[9.5px]" onClick={() => onSummonHelperBot(selectedEmployee.id, 'fetch_equipment')}>Equip</button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>

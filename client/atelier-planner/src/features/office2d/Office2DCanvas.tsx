@@ -5,7 +5,11 @@ import type { PlacedItemMeta } from '../ai-agents/types';
 import { Office2DCanvasFallback } from './Office2DCanvasFallback';
 import type { HitTarget } from './renderer/hitTest';
 import type { Office2DAppState, OfficeScene, ViewportSafeInsets } from './phaser/OfficeScene';
-import type { AgentRuntimeState2D } from './types';
+import type {
+  AgentRuntimeState2D,
+  HelperBotCapability,
+  HelperBotSnapshot,
+} from './types';
 
 export interface CameraCommand2D {
   kind: 'overview' | 'room' | 'entity' | 'zoomIn' | 'zoomOut';
@@ -14,9 +18,11 @@ export interface CameraCommand2D {
 }
 
 export interface SceneAction2D {
-  kind: 'openDoor' | 'movePreset';
+  kind: 'openDoor' | 'movePreset' | 'botCapability' | 'summonBot' | 'returnBotDock' | 'selectBot';
   doorId?: string;
   agentId?: string;
+  botId?: string | null;
+  capability?: HelperBotCapability;
   destination?: string;
   nonce: number;
 }
@@ -38,7 +44,9 @@ interface Office2DCanvasProps {
   cameraCommand?: CameraCommand2D | null;
   sceneAction?: SceneAction2D | null;
   onSelect: (id: string | null) => void;
+  onSelectBot?: (botId: string | null) => void;
   onAgentRuntimeUpdate?: (snapshot: AgentRuntimeState2D[]) => void;
+  onHelperBotsUpdate?: (snapshot: HelperBotSnapshot[]) => void;
   onNavigationNotice?: (message: string) => void;
 }
 
@@ -61,10 +69,26 @@ function tooltipContent(hit: HitTarget): { title: string; subtitle: string } | n
     const stateStr = (hit.agent.motionState ?? hit.agent.status ?? 'idle').replace('_', ' ').toUpperCase();
     return { title: hit.agent.name, subtitle: `${hit.agent.role ?? 'Agent'} · ${stateStr}` };
   }
+  if (hit.kind === 'bot') {
+    const st = hit.bot.state.replace(/_/g, ' ').toUpperCase();
+    return {
+      title: hit.bot.name,
+      subtitle: `${hit.bot.modelLabel} · ${st}${hit.bot.activeTaskLabel ? ` · ${hit.bot.activeTaskLabel}` : ''}`,
+    };
+  }
   if (hit.kind === 'pet') {
+    const speciesLabel = hit.species === 'cat'
+      ? 'Office Cat'
+      : hit.species === 'dog'
+        ? 'Office Dog'
+        : hit.species === 'duck'
+          ? 'Pond Duck'
+          : hit.species === 'squirrel'
+            ? 'Forest Squirrel'
+            : 'Songbird';
     return {
       title: hit.name,
-      subtitle: `${hit.species === 'cat' ? 'Office Cat' : 'Office Dog'} · ${hit.state.toUpperCase()}`,
+      subtitle: `${speciesLabel} · ${hit.state.toUpperCase()}`,
     };
   }
   if (hit.kind === 'workstation') return { title: hit.label, subtitle: 'WORKSTATION' };
@@ -138,7 +162,9 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   cameraCommand = null,
   sceneAction = null,
   onSelect,
+  onSelectBot,
   onAgentRuntimeUpdate,
+  onHelperBotsUpdate,
   onNavigationNotice,
 }) => {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -149,8 +175,14 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   const onSelectRef = useRef(onSelect);
   useEffect(() => { onSelectRef.current = onSelect; }, [onSelect]);
 
+  const onSelectBotRef = useRef(onSelectBot);
+  useEffect(() => { onSelectBotRef.current = onSelectBot; }, [onSelectBot]);
+
   const onRuntimeRef = useRef(onAgentRuntimeUpdate);
   useEffect(() => { onRuntimeRef.current = onAgentRuntimeUpdate; }, [onAgentRuntimeUpdate]);
+
+  const onBotsRef = useRef(onHelperBotsUpdate);
+  useEffect(() => { onBotsRef.current = onHelperBotsUpdate; }, [onHelperBotsUpdate]);
 
   const onNoticeRef = useRef(onNavigationNotice);
   useEffect(() => { onNoticeRef.current = onNavigationNotice; }, [onNavigationNotice]);
@@ -190,9 +222,11 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
         const scene = new Scene({
           getAgents: () => agentsRef.current(),
           onSelect: (id) => onSelectRef.current(id),
+          onSelectBot: (botId) => onSelectBotRef.current?.(botId),
           onHover: (hit, at) => hoverRef.current(hit, at),
           getViewportInsets: () => getInsets(),
           onAgentRuntimeUpdate: (snap) => onRuntimeRef.current?.(snap),
+          onHelperBotsUpdate: (bots) => onBotsRef.current?.(bots),
           onNavigationNotice: (msg) => onNoticeRef.current?.(msg),
         });
         game = new Phaser.Game({
@@ -224,7 +258,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
     });
   }, [engineRef, mode]);
 
-  // Explicit 2D actions (Open blocking door / Preset movement)
+  // Explicit 2D actions (Open blocking door / Preset movement / Helper bots)
   useEffect(() => {
     if (!sceneAction || !sceneRef.current) return;
     if (sceneAction.kind === 'openDoor' && sceneAction.doorId) {
@@ -234,6 +268,14 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
       }
     } else if (sceneAction.kind === 'movePreset' && sceneAction.agentId && sceneAction.destination) {
       sceneRef.current.commandAgentToPreset(sceneAction.agentId, sceneAction.destination);
+    } else if (sceneAction.kind === 'selectBot') {
+      sceneRef.current.selectHelperBot(sceneAction.botId ?? null);
+    } else if (sceneAction.kind === 'botCapability' && sceneAction.botId && sceneAction.capability) {
+      sceneRef.current.commandHelperBotCapability(sceneAction.botId, sceneAction.capability, sceneAction.agentId);
+    } else if (sceneAction.kind === 'summonBot' && sceneAction.agentId && sceneAction.capability) {
+      sceneRef.current.summonHelperBotForEmployee(sceneAction.agentId, sceneAction.capability);
+    } else if (sceneAction.kind === 'returnBotDock' && sceneAction.botId) {
+      sceneRef.current.returnHelperBotToDock(sceneAction.botId);
     }
   }, [sceneAction]);
 

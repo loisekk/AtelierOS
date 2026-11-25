@@ -1,11 +1,11 @@
 {
-  "version": "3.0.0",
+  "version": "3.1.0",
   "metadata": {
     "title": "AtelierOS Phase D Problem 02 Reconstructed 2D Layout",
-    "description": "10-room LimeZu-mined & P2 pixel-art interior + Fab pixel-converted outdoor forest + pets",
+    "description": "10-room LimeZu-mined & P2 pixel-art interior + Fab pixel-converted outdoor forest + helper bots + multi-species pets & wildlife",
     "targetResolution": "1522x1033",
     "worldScalePixelsPerUnit": 20,
-    "totalObjects": 232,
+    "totalObjects": 226,
     "referenceTarget": "AtelierOS Pixel 2d-v1.png"
   },
   "camera": {
@@ -2321,30 +2321,6 @@
           "role": "seating"
         },
         {
-          "id": "as_bot_ne",
-          "asset": "p2_ai_bot_npc",
-          "assetId": "p2_ai_bot_npc",
-          "name": "AI Bot NE",
-          "x": -11.5,
-          "z": -4.55,
-          "width": 1.5,
-          "height": 1.5,
-          "rotation": 0.0,
-          "anchorX": 0.5,
-          "anchorY": 0.85,
-          "collisionWidth": 1.29,
-          "collisionHeight": 1.08,
-          "movable": false,
-          "rotatable": false,
-          "groupId": null,
-          "locked": false,
-          "layerCategory": "character_entity",
-          "interactable": false,
-          "depth": 3,
-          "role": "npc",
-          "anim": "bot_work"
-        },
-        {
           "id": "as_pod_e_mid",
           "asset": "p2_agent_round_pod",
           "assetId": "p2_agent_round_pod",
@@ -2389,30 +2365,6 @@
           "interactable": false,
           "depth": 3,
           "role": "seating"
-        },
-        {
-          "id": "as_bot_emid",
-          "asset": "p2_ai_bot_npc",
-          "assetId": "p2_ai_bot_npc",
-          "name": "AI Bot East Mid",
-          "x": -9.4,
-          "z": -1.45,
-          "width": 1.5,
-          "height": 1.5,
-          "rotation": 0.0,
-          "anchorX": 0.5,
-          "anchorY": 0.85,
-          "collisionWidth": 1.29,
-          "collisionHeight": 1.08,
-          "movable": false,
-          "rotatable": false,
-          "groupId": null,
-          "locked": false,
-          "layerCategory": "character_entity",
-          "interactable": false,
-          "depth": 3,
-          "role": "npc",
-          "anim": "bot_idle"
         },
         {
           "id": "as_pod_sw",
@@ -2482,30 +2434,6 @@
           "interactable": false,
           "depth": 4,
           "role": "seating"
-        },
-        {
-          "id": "as_bot_sw",
-          "asset": "p2_ai_bot_npc",
-          "assetId": "p2_ai_bot_npc",
-          "name": "AI Bot SW",
-          "x": -19.2,
-          "z": 1.15,
-          "width": 1.5,
-          "height": 1.5,
-          "rotation": 0.0,
-          "anchorX": 0.5,
-          "anchorY": 0.85,
-          "collisionWidth": 1.29,
-          "collisionHeight": 1.08,
-          "movable": false,
-          "rotatable": false,
-          "groupId": null,
-          "locked": false,
-          "layerCategory": "character_entity",
-          "interactable": false,
-          "depth": 3,
-          "role": "npc",
-          "anim": "bot_work"
         },
         {
           "id": "as_pod_center_holo",
@@ -2644,30 +2572,6 @@
           "interactable": false,
           "depth": 2,
           "role": "seating"
-        },
-        {
-          "id": "as_bot_se_w",
-          "asset": "p2_ai_bot_npc",
-          "assetId": "p2_ai_bot_npc",
-          "name": "AI Bot QA Companion",
-          "x": -9.5,
-          "z": 1.0,
-          "width": 1.45,
-          "height": 1.45,
-          "rotation": 0.0,
-          "anchorX": 0.5,
-          "anchorY": 0.85,
-          "collisionWidth": 1.247,
-          "collisionHeight": 1.044,
-          "movable": false,
-          "rotatable": false,
-          "groupId": null,
-          "locked": false,
-          "layerCategory": "character_entity",
-          "interactable": false,
-          "depth": 3,
-          "role": "npc",
-          "anim": "bot_work"
         },
         {
           "id": "as_plant_nw",
@@ -3536,30 +3440,6 @@
           "role": "npc",
           "facing": "down",
           "anim": "type"
-        },
-        {
-          "id": "of_npc_sw_bot",
-          "asset": "p2_ai_bot_npc",
-          "assetId": "p2_ai_bot_npc",
-          "name": "AI Co-Pilot SW",
-          "x": 11.35,
-          "z": -1.2,
-          "width": 1.45,
-          "height": 1.45,
-          "rotation": 0.0,
-          "anchorX": 0.5,
-          "anchorY": 0.85,
-          "collisionWidth": 1.247,
-          "collisionHeight": 1.044,
-          "movable": false,
-          "rotatable": false,
-          "groupId": null,
-          "locked": false,
-          "layerCategory": "character_entity",
-          "interactable": false,
-          "depth": 3,
-          "role": "npc",
-          "anim": "bot_work"
         },
         {
           "id": "of_npc_sc",
@@ -5388,30 +5268,6 @@
           "role": "decor"
         },
         {
-          "id": "ac_npc_bot",
-          "asset": "p2_ai_bot_npc",
-          "assetId": "p2_ai_bot_npc",
-          "name": "AI Club Bot Host",
-          "x": 17.15,
-          "z": 9.85,
-          "width": 1.45,
-          "height": 1.45,
-          "rotation": 0.0,
-          "anchorX": 0.5,
-          "anchorY": 0.85,
-          "collisionWidth": 1.247,
-          "collisionHeight": 1.044,
-          "movable": false,
-          "rotatable": false,
-          "groupId": null,
-          "locked": false,
-          "layerCategory": "character_entity",
-          "interactable": false,
-          "depth": 3,
-          "role": "npc",
-          "anim": "bot_idle"
-        },
-        {
           "id": "ac_npc_w",
           "asset": "coworker_d",
           "assetId": "coworker_d",
@@ -5928,6 +5784,445 @@
       "name": "Reception Crescent Counter"
     }
   ],
+  "workstationPods": [
+    {
+      "id": "grp_hw_ceo_ws",
+      "roomId": "home_workspace",
+      "label": "CEO Executive Oak L-Desk",
+      "workstationIds": [
+        "hw_ceo_desk"
+      ],
+      "chairIds": [
+        "hw_ceo_chair",
+        "hw_ceo_stool_1",
+        "hw_ceo_stool_2"
+      ],
+      "x": -15.35,
+      "z": -15.65
+    },
+    {
+      "id": "grp_hw_asst_ws",
+      "roomId": "home_workspace",
+      "label": "Studio Assistant Workstation",
+      "workstationIds": [
+        "hw_team_desk"
+      ],
+      "chairIds": [
+        "hw_asst_chair"
+      ],
+      "x": -15.1,
+      "z": -12.15
+    },
+    {
+      "id": "grp_brain_op",
+      "roomId": "brain_chamber",
+      "label": "Operator Foreground Cockpit",
+      "workstationIds": [
+        "brain_front_console"
+      ],
+      "chairIds": [
+        "brain_op_chair"
+      ],
+      "x": -0.05,
+      "z": -9.95
+    },
+    {
+      "id": "grp_sc_main",
+      "roomId": "showcase",
+      "label": "Main Showcase Demo Bench",
+      "workstationIds": [
+        "sc_table_main"
+      ],
+      "chairIds": [
+        "sc_chair_b1",
+        "sc_chair_b2",
+        "sc_stool_s1",
+        "sc_stool_s2",
+        "sc_stool_s3",
+        "sc_stool_s4"
+      ],
+      "x": 15.5,
+      "z": -14.7
+    },
+    {
+      "id": "grp_sc_sec",
+      "roomId": "showcase",
+      "label": "South Collaboration Table",
+      "workstationIds": [
+        "sc_table_sec"
+      ],
+      "chairIds": [
+        "sc_chair_low1",
+        "sc_chair_low2",
+        "sc_stool_low1",
+        "sc_stool_low2",
+        "sc_stool_low3"
+      ],
+      "x": 13.7,
+      "z": -11.3
+    },
+    {
+      "id": "grp_as_eng",
+      "roomId": "agent_space",
+      "label": "Engineering AI Workstation",
+      "workstationIds": [
+        "as_desk_nw"
+      ],
+      "chairIds": [
+        "as_chair_eng",
+        "as_chair_eng_r"
+      ],
+      "x": -16.5,
+      "z": -4.0
+    },
+    {
+      "id": "grp_as_ne",
+      "roomId": "agent_space",
+      "label": "NE Circular AI Pod",
+      "workstationIds": [
+        "as_pod_ne"
+      ],
+      "chairIds": [
+        "as_chair_ne_w",
+        "as_chair_ne_s"
+      ],
+      "x": -11.5,
+      "z": -3.5
+    },
+    {
+      "id": "grp_as_emid",
+      "roomId": "agent_space",
+      "label": "East Mid Circular Pod",
+      "workstationIds": [
+        "as_pod_e_mid"
+      ],
+      "chairIds": [
+        "as_chair_em_w"
+      ],
+      "x": -9.4,
+      "z": -0.35
+    },
+    {
+      "id": "grp_as_sw",
+      "roomId": "agent_space",
+      "label": "SW Design AI Pod",
+      "workstationIds": [
+        "as_pod_sw"
+      ],
+      "chairIds": [
+        "as_chair_sw_n",
+        "as_chair_sw_s"
+      ],
+      "x": -18.2,
+      "z": 1.15
+    },
+    {
+      "id": "grp_as_holo",
+      "roomId": "agent_space",
+      "label": "Center Holo AI Pod",
+      "workstationIds": [
+        "as_pod_center_holo"
+      ],
+      "chairIds": [
+        "as_chair_holo_w",
+        "as_chair_holo_s"
+      ],
+      "x": -14.3,
+      "z": 0.2
+    },
+    {
+      "id": "grp_as_qa",
+      "roomId": "agent_space",
+      "label": "QA Pair Station SE",
+      "workstationIds": [
+        "as_desk_se"
+      ],
+      "chairIds": [
+        "as_chair_qa_1",
+        "as_chair_qa_2"
+      ],
+      "x": -10.2,
+      "z": 1.9
+    },
+    {
+      "id": "grp_ch_wall",
+      "roomId": "command_hub",
+      "label": "Panoramic Curved Command Wall",
+      "workstationIds": [],
+      "chairIds": [],
+      "x": -0.05,
+      "z": -3.85
+    },
+    {
+      "id": "grp_ch_desk",
+      "roomId": "command_hub",
+      "label": "Dispatch Operator Table",
+      "workstationIds": [
+        "ch_dispatch_desk"
+      ],
+      "chairIds": [
+        "ch_chair_n",
+        "ch_stool_s",
+        "ch_stool_w",
+        "ch_stool_e"
+      ],
+      "x": -0.05,
+      "z": -1.1
+    },
+    {
+      "id": "grp_of_nw",
+      "roomId": "office_floor",
+      "label": "Engineering Pod NW",
+      "workstationIds": [
+        "of_desk_nw"
+      ],
+      "chairIds": [
+        "of_chair_nw"
+      ],
+      "x": 10.2,
+      "z": -4.15
+    },
+    {
+      "id": "grp_of_nc",
+      "roomId": "office_floor",
+      "label": "Product Desk NC",
+      "workstationIds": [
+        "of_desk_nc"
+      ],
+      "chairIds": [
+        "of_chair_nc"
+      ],
+      "x": 15.0,
+      "z": -4.15
+    },
+    {
+      "id": "grp_of_ne",
+      "roomId": "office_floor",
+      "label": "Marketing Lead Workstation NE",
+      "workstationIds": [
+        "of_desk_ne"
+      ],
+      "chairIds": [
+        "of_chair_ne"
+      ],
+      "x": 19.8,
+      "z": -4.15
+    },
+    {
+      "id": "grp_of_sw",
+      "roomId": "office_floor",
+      "label": "Dev & Co-Pilot Desk SW",
+      "workstationIds": [
+        "of_desk_sw"
+      ],
+      "chairIds": [
+        "of_chair_sw"
+      ],
+      "x": 10.2,
+      "z": -0.3
+    },
+    {
+      "id": "grp_of_sc",
+      "roomId": "office_floor",
+      "label": "Operations Desk SC",
+      "workstationIds": [
+        "of_desk_sc"
+      ],
+      "chairIds": [
+        "of_chair_sc"
+      ],
+      "x": 15.0,
+      "z": -0.3
+    },
+    {
+      "id": "grp_of_se",
+      "roomId": "office_floor",
+      "label": "Growth Desk SE",
+      "workstationIds": [
+        "of_desk_se"
+      ],
+      "chairIds": [
+        "of_chair_se"
+      ],
+      "x": 19.8,
+      "z": -0.3
+    },
+    {
+      "id": "grp_kh_study",
+      "roomId": "knowledge_hub",
+      "label": "Round Research Study Table",
+      "workstationIds": [
+        "kh_study_table"
+      ],
+      "chairIds": [
+        "kh_study_chair_n",
+        "kh_study_chair_s"
+      ],
+      "x": -18.1,
+      "z": 11.4
+    },
+    {
+      "id": "grp_kh_counter",
+      "roomId": "knowledge_hub",
+      "label": "Long East Study Counter",
+      "workstationIds": [],
+      "chairIds": [
+        "kh_stool_1",
+        "kh_stool_2",
+        "kh_stool_3",
+        "kh_stool_4"
+      ],
+      "x": -10.15,
+      "z": 12.6
+    },
+    {
+      "id": "grp_mr_table",
+      "roomId": "meeting_room",
+      "label": "Walnut Boardroom Conference Table",
+      "workstationIds": [],
+      "chairIds": [
+        "mr_chair_n1",
+        "mr_chair_n2",
+        "mr_chair_n3",
+        "mr_chair_s1",
+        "mr_chair_s2",
+        "mr_chair_s3",
+        "mr_chair_w",
+        "mr_chair_e"
+      ],
+      "x": -0.05,
+      "z": 7.8
+    },
+    {
+      "id": "grp_ac_bar",
+      "roomId": "ai_club",
+      "label": "Artisan Espresso Coffee Bar",
+      "workstationIds": [],
+      "chairIds": [
+        "ac_bar_stool_1",
+        "ac_bar_stool_2"
+      ],
+      "x": 14.0,
+      "z": 6.65
+    },
+    {
+      "id": "grp_rec_desk",
+      "roomId": "reception",
+      "label": "Crescent Greeting Counter",
+      "workstationIds": [
+        "rec_desk_arc"
+      ],
+      "chairIds": [
+        "rec_chair"
+      ],
+      "x": -0.02,
+      "z": 16.05
+    }
+  ],
+  "helperBots": [
+    {
+      "id": "bot_as_ne",
+      "name": "Unit-01 Atlas",
+      "modelLabel": "Atelier Helper Bot v2",
+      "homeRoom": "agent_space",
+      "defaultPodId": "grp_as_ne",
+      "x": -11.5,
+      "z": -4.65,
+      "capabilities": [
+        "carry_documents",
+        "deliver_object",
+        "move_between_workstations",
+        "fetch_equipment",
+        "assist_research",
+        "return_to_dock"
+      ]
+    },
+    {
+      "id": "bot_as_emid",
+      "name": "Unit-02 Spark",
+      "modelLabel": "Atelier Helper Bot v2",
+      "homeRoom": "agent_space",
+      "defaultPodId": "grp_as_emid",
+      "x": -9.4,
+      "z": -1.6,
+      "capabilities": [
+        "carry_documents",
+        "deliver_object",
+        "move_between_workstations",
+        "fetch_equipment",
+        "assist_research",
+        "return_to_dock"
+      ]
+    },
+    {
+      "id": "bot_as_sw",
+      "name": "Unit-03 Nova",
+      "modelLabel": "Atelier Helper Bot v2",
+      "homeRoom": "agent_space",
+      "defaultPodId": "grp_as_sw",
+      "x": -19.8,
+      "z": 1.55,
+      "capabilities": [
+        "carry_documents",
+        "deliver_object",
+        "move_between_workstations",
+        "fetch_equipment",
+        "assist_research",
+        "return_to_dock"
+      ]
+    },
+    {
+      "id": "bot_as_qa",
+      "name": "Unit-04 Pulse",
+      "modelLabel": "Atelier Helper Bot v2",
+      "homeRoom": "agent_space",
+      "defaultPodId": "grp_as_qa",
+      "x": -11.95,
+      "z": 1.15,
+      "capabilities": [
+        "carry_documents",
+        "deliver_object",
+        "move_between_workstations",
+        "fetch_equipment",
+        "assist_research",
+        "return_to_dock"
+      ]
+    },
+    {
+      "id": "bot_of_sw",
+      "name": "Unit-05 Relay",
+      "modelLabel": "Atelier Helper Bot v2",
+      "homeRoom": "office_floor",
+      "defaultPodId": null,
+      "x": 11.4,
+      "z": -1.25,
+      "capabilities": [
+        "carry_documents",
+        "deliver_object",
+        "move_between_workstations",
+        "fetch_equipment",
+        "assist_research",
+        "return_to_dock"
+      ]
+    },
+    {
+      "id": "bot_ac_host",
+      "name": "Unit-06 Host",
+      "modelLabel": "Atelier Helper Bot v2",
+      "homeRoom": "ai_club",
+      "defaultPodId": null,
+      "x": 17.15,
+      "z": 9.85,
+      "capabilities": [
+        "carry_documents",
+        "deliver_object",
+        "move_between_workstations",
+        "fetch_equipment",
+        "assist_research",
+        "return_to_dock"
+      ]
+    }
+  ],
   "pets": [
     {
       "id": "pet_pixel_cat",
@@ -5942,6 +6237,22 @@
         "home_workspace",
         "knowledge_hub",
         "meeting_room",
+        "agent_space",
+        "corridor_west"
+      ]
+    },
+    {
+      "id": "pet_mochi_cat",
+      "assetId": "pet_cat_calico",
+      "name": "Mochi",
+      "species": "cat",
+      "homeRoom": "knowledge_hub",
+      "x": -15.35,
+      "z": 11.45,
+      "defaultState": "sitting",
+      "allowedRooms": [
+        "knowledge_hub",
+        "home_workspace",
         "agent_space",
         "corridor_west"
       ]
@@ -5962,6 +6273,62 @@
         "office_floor",
         "ai_club",
         "corridor_east",
+        "campus_plaza"
+      ]
+    },
+    {
+      "id": "pet_frost_husky",
+      "assetId": "pet_dog_husky",
+      "name": "Frost",
+      "species": "dog",
+      "homeRoom": "ai_club",
+      "x": 13.25,
+      "z": 11.45,
+      "defaultState": "playing",
+      "allowedRooms": [
+        "ai_club",
+        "office_floor",
+        "reception",
+        "corridor_east"
+      ]
+    },
+    {
+      "id": "wildlife_pip_sparrow",
+      "assetId": "wildlife_sparrow",
+      "name": "Pip",
+      "species": "bird",
+      "homeRoom": "campus_plaza",
+      "x": -28.4,
+      "z": 2.5,
+      "defaultState": "playing",
+      "allowedRooms": [
+        "campus_plaza"
+      ]
+    },
+    {
+      "id": "wildlife_mallard_duck",
+      "assetId": "wildlife_duck",
+      "name": "Mallard",
+      "species": "duck",
+      "homeRoom": "east_pond",
+      "x": 35.1,
+      "z": -3.4,
+      "defaultState": "walking",
+      "allowedRooms": [
+        "east_pond"
+      ]
+    },
+    {
+      "id": "wildlife_acorn_squirrel",
+      "assetId": "wildlife_squirrel",
+      "name": "Acorn",
+      "species": "squirrel",
+      "homeRoom": "west_grove",
+      "x": -29.2,
+      "z": -14.8,
+      "defaultState": "sniffing",
+      "allowedRooms": [
+        "west_grove",
         "campus_plaza"
       ]
     }

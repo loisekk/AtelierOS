@@ -1,7 +1,7 @@
 {
   "version": "5.0.0",
   "metadata": {
-    "total_mappings": 232
+    "total_mappings": 226
   },
   "mappings": [
     {
@@ -1381,22 +1381,6 @@
       "matchStatus": "p2_reconstructed"
     },
     {
-      "referenceObjectId": "as_bot_ne",
-      "name": "AI Bot NE",
-      "room": "agent_space",
-      "category": "npc",
-      "selectedAssetId": "p2_ai_bot_npc",
-      "sourceAssetPath": "assets/pixel-world/furniture/p2_ai_bot_npc.png",
-      "placement": {
-        "x": -11.5,
-        "z": -4.55,
-        "w": 1.5,
-        "h": 1.5,
-        "rotation": 0.0
-      },
-      "matchStatus": "p2_reconstructed"
-    },
-    {
       "referenceObjectId": "as_pod_e_mid",
       "name": "East Mid Circular Pod",
       "room": "agent_space",
@@ -1424,22 +1408,6 @@
         "z": -0.35,
         "w": 0.85,
         "h": 0.95,
-        "rotation": 0.0
-      },
-      "matchStatus": "p2_reconstructed"
-    },
-    {
-      "referenceObjectId": "as_bot_emid",
-      "name": "AI Bot East Mid",
-      "room": "agent_space",
-      "category": "npc",
-      "selectedAssetId": "p2_ai_bot_npc",
-      "sourceAssetPath": "assets/pixel-world/furniture/p2_ai_bot_npc.png",
-      "placement": {
-        "x": -9.4,
-        "z": -1.45,
-        "w": 1.5,
-        "h": 1.5,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -1488,22 +1456,6 @@
         "z": 2.35,
         "w": 0.85,
         "h": 0.95,
-        "rotation": 0.0
-      },
-      "matchStatus": "p2_reconstructed"
-    },
-    {
-      "referenceObjectId": "as_bot_sw",
-      "name": "AI Bot SW",
-      "room": "agent_space",
-      "category": "npc",
-      "selectedAssetId": "p2_ai_bot_npc",
-      "sourceAssetPath": "assets/pixel-world/furniture/p2_ai_bot_npc.png",
-      "placement": {
-        "x": -19.2,
-        "z": 1.15,
-        "w": 1.5,
-        "h": 1.5,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -1600,22 +1552,6 @@
         "z": 1.0,
         "w": 0.85,
         "h": 0.95,
-        "rotation": 0.0
-      },
-      "matchStatus": "p2_reconstructed"
-    },
-    {
-      "referenceObjectId": "as_bot_se_w",
-      "name": "AI Bot QA Companion",
-      "room": "agent_space",
-      "category": "npc",
-      "selectedAssetId": "p2_ai_bot_npc",
-      "sourceAssetPath": "assets/pixel-world/furniture/p2_ai_bot_npc.png",
-      "placement": {
-        "x": -9.5,
-        "z": 1.0,
-        "w": 1.45,
-        "h": 1.45,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -2176,22 +2112,6 @@
         "z": -1.2,
         "w": 1.85,
         "h": 1.85,
-        "rotation": 0.0
-      },
-      "matchStatus": "p2_reconstructed"
-    },
-    {
-      "referenceObjectId": "of_npc_sw_bot",
-      "name": "AI Co-Pilot SW",
-      "room": "office_floor",
-      "category": "npc",
-      "selectedAssetId": "p2_ai_bot_npc",
-      "sourceAssetPath": "assets/pixel-world/furniture/p2_ai_bot_npc.png",
-      "placement": {
-        "x": 11.35,
-        "z": -1.2,
-        "w": 1.45,
-        "h": 1.45,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -3408,22 +3328,6 @@
         "z": 13.7,
         "w": 0.85,
         "h": 1.35,
-        "rotation": 0.0
-      },
-      "matchStatus": "p2_reconstructed"
-    },
-    {
-      "referenceObjectId": "ac_npc_bot",
-      "name": "AI Club Bot Host",
-      "room": "ai_club",
-      "category": "npc",
-      "selectedAssetId": "p2_ai_bot_npc",
-      "sourceAssetPath": "assets/pixel-world/furniture/p2_ai_bot_npc.png",
-      "placement": {
-        "x": 17.15,
-        "z": 9.85,
-        "w": 1.45,
-        "h": 1.45,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"

@@ -22,6 +22,8 @@ import type { EditableFurnitureItem } from '../assets/atelierAssetRegistry';
 import { AgentSprite } from './AgentSprite';
 import { PetManager } from './PetCompanion';
 import type { PetDef, PetSnapshot } from './PetCompanion';
+import { HelperBotManager } from './HelperBotManager';
+import type { HelperBotDef } from './HelperBotManager';
 import { persist } from './persist';
 import {
   buildFurnitureObstacleBoxes,
@@ -31,15 +33,23 @@ import {
   type PathResult2D,
   type WorldPoint2D,
 } from './navigation2d';
-import type { Agent2D, AgentRuntimeState2D, RuntimeMotionState2D } from '../types';
+import type {
+  Agent2D,
+  AgentRuntimeState2D,
+  HelperBotCapability,
+  HelperBotSnapshot,
+  RuntimeMotionState2D,
+} from '../types';
 import type { PlacedItemMeta } from '../../ai-agents/types';
 
 export interface OfficeSceneDeps {
   getAgents: () => Agent2D[];
   onSelect: (id: string | null) => void;
+  onSelectBot?: (botId: string | null) => void;
   onHover: (hit: HitTarget | null, at: { x: number; y: number }) => void;
   getViewportInsets?: () => { insets: ViewportSafeInsets; fullscreen: boolean };
   onAgentRuntimeUpdate?: (agents: AgentRuntimeState2D[]) => void;
+  onHelperBotsUpdate?: (bots: HelperBotSnapshot[]) => void;
   onNavigationNotice?: (message: string) => void;
 }
 
@@ -177,8 +187,10 @@ export class OfficeScene extends Phaser.Scene {
   private placedNpcSprites: Array<{ sprite: Phaser.GameObjects.Sprite; x: number; z: number; replacesRole?: string }> = [];
   private layoutFurniture: EditableFurnitureItem[] = [];
   private layoutPets: PetDef[] = [];
+  private layoutBots: HelperBotDef[] = [];
   private workstationMap: Record<string, { x: number; z: number; facing?: string }> = { ...DEFAULT_WORKSTATION_MAP_2D };
   private petManager: PetManager | null = null;
+  private botManager: HelperBotManager | null = null;
   private plaqueLayer: Phaser.GameObjects.Container | null = null;
   private plaquesForcedHidden = false;
   private brainPixelSprite: Phaser.GameObjects.Sprite | null = null;
@@ -223,10 +235,14 @@ export class OfficeScene extends Phaser.Scene {
   private runtimeAgents = new Map<string, RuntimeAgent2D>();
   private navFurnBoxes: ObstacleBox2D[] = [];
   private draggingAgentId: string | null = null;
+  private draggingBotId: string | null = null;
+  private lastNativeDragEndAt = -1000;
+  private selectedBotId: string | null = null;
   private dragPreviewGoal: WorldPoint2D | null = null;
   private dragPreviewPath: PathResult2D | null = null;
   private lastPreviewCalcAt = 0;
   private lastRuntimeEmitAt = 0;
+  private lastBotEmitAt = 0;
   private labelLayer!: Phaser.GameObjects.Container;
   private labelSyncAt = 0;
   private lastPersist = 0;
@@ -344,6 +360,7 @@ export class OfficeScene extends Phaser.Scene {
     this.buildBrain();
     this.buildFurniture();
     this.buildPets();
+    this.buildHelperBots();
     this.buildPlaques();
     this.buildLabels();
     this.plaqueLayer?.setVisible(!this.plaquesForcedHidden);
@@ -388,43 +405,103 @@ export class OfficeScene extends Phaser.Scene {
 
     this.input.on('dragstart', (p: Phaser.Input.Pointer, gameObject: Phaser.GameObjects.GameObject) => {
       const aid = gameObject.getData('agentId') as string | undefined;
-      if (!aid) return;
-      this.draggingAgentId = aid;
+      const bid = gameObject.getData('botId') as string | undefined;
+      if (!aid && !bid) return;
       this.dragActive = false;
       this.dragMoved = false;
       this.dragStartScreenX = p.x;
       this.dragStartScreenY = p.y;
-      this.deps.onSelect(aid);
       const [wx, wz] = this.pointerWorld(p);
-      this.updateDragPreview(aid, wx, wz, true);
+      if (aid) {
+        this.draggingAgentId = aid;
+        this.draggingBotId = null;
+        this.selectedBotId = null;
+        this.deps.onSelectBot?.(null);
+        this.deps.onSelect(aid);
+        this.updateDragPreview(aid, wx, wz, true);
+      } else if (bid) {
+        this.draggingBotId = bid;
+        this.draggingAgentId = null;
+        this.selectedBotId = bid;
+        this.deps.onSelect(null);
+        this.deps.onSelectBot?.(bid);
+        this.lastPreviewCalcAt = this.time.now;
+        this.dragPreviewGoal = { x: wx, z: wz };
+        this.dragPreviewPath = this.botManager?.previewPath(
+          bid,
+          wx,
+          wz,
+          this.openDoorIds,
+          this.navFurnBoxes,
+          this.getEmployeeNavSnapshots(),
+        ) ?? null;
+      }
     });
 
     this.input.on('drag', (p: Phaser.Input.Pointer, gameObject: Phaser.GameObjects.GameObject) => {
       const aid = gameObject.getData('agentId') as string | undefined;
-      if (!aid || this.draggingAgentId !== aid) return;
-      // Keep glyph anchored to true physical location — preview only, NO teleport during drag!
-      const rt = this.runtimeAgents.get(aid);
-      if (rt && 'setPosition' in gameObject && typeof (gameObject as Phaser.GameObjects.Sprite).setPosition === 'function') {
-        (gameObject as Phaser.GameObjects.Sprite).setPosition(rt.x, rt.z);
+      const bid = gameObject.getData('botId') as string | undefined;
+      if (aid && this.draggingAgentId === aid) {
+        // Keep glyph anchored to true physical location — preview only, NO teleport during drag!
+        const rt = this.runtimeAgents.get(aid);
+        if (rt && 'setPosition' in gameObject && typeof (gameObject as Phaser.GameObjects.Sprite).setPosition === 'function') {
+          (gameObject as Phaser.GameObjects.Sprite).setPosition(rt.x, rt.z);
+        }
+        const [wx, wz] = this.pointerWorld(p);
+        this.updateDragPreview(aid, wx, wz, false);
+        return;
       }
-      const [wx, wz] = this.pointerWorld(p);
-      this.updateDragPreview(aid, wx, wz, false);
+      if (bid && this.draggingBotId === bid) {
+        const snap = this.botManager?.getSnapshotById(bid);
+        if (snap && 'setPosition' in gameObject && typeof (gameObject as Phaser.GameObjects.Sprite).setPosition === 'function') {
+          (gameObject as Phaser.GameObjects.Sprite).setPosition(snap.x, snap.z);
+        }
+        const [wx, wz] = this.pointerWorld(p);
+        const now = this.time.now;
+        if (now - this.lastPreviewCalcAt >= 65) {
+          this.lastPreviewCalcAt = now;
+          this.dragPreviewGoal = { x: wx, z: wz };
+          this.dragPreviewPath = this.botManager?.previewPath(
+            bid,
+            wx,
+            wz,
+            this.openDoorIds,
+            this.navFurnBoxes,
+            this.getEmployeeNavSnapshots(),
+          ) ?? null;
+        }
+      }
     });
 
     this.input.on('dragend', (p: Phaser.Input.Pointer, gameObject: Phaser.GameObjects.GameObject) => {
       const aid = gameObject.getData('agentId') as string | undefined;
-      if (!aid) return;
-      const rt = this.runtimeAgents.get(aid);
-      if (rt && 'setPosition' in gameObject && typeof (gameObject as Phaser.GameObjects.Sprite).setPosition === 'function') {
-        (gameObject as Phaser.GameObjects.Sprite).setPosition(rt.x, rt.z);
-      }
+      const bid = gameObject.getData('botId') as string | undefined;
       const distPx = Math.hypot(p.x - this.dragStartScreenX, p.y - this.dragStartScreenY);
       const [wx, wz] = this.pointerWorld(p);
-      this.draggingAgentId = null;
-      this.dragPreviewGoal = null;
-      this.dragPreviewPath = null;
-      if (distPx >= 8) {
-        this.commandMoveAgent(aid, wx, wz);
+      if (aid) {
+        const rt = this.runtimeAgents.get(aid);
+        if (rt && 'setPosition' in gameObject && typeof (gameObject as Phaser.GameObjects.Sprite).setPosition === 'function') {
+          (gameObject as Phaser.GameObjects.Sprite).setPosition(rt.x, rt.z);
+        }
+        this.draggingAgentId = null;
+        this.dragPreviewGoal = null;
+        this.dragPreviewPath = null;
+        if (distPx >= 8) {
+          this.lastNativeDragEndAt = this.time.now;
+          this.commandMoveAgent(aid, wx, wz);
+        }
+      } else if (bid) {
+        const snap = this.botManager?.getSnapshotById(bid);
+        if (snap && 'setPosition' in gameObject && typeof (gameObject as Phaser.GameObjects.Sprite).setPosition === 'function') {
+          (gameObject as Phaser.GameObjects.Sprite).setPosition(snap.x, snap.z);
+        }
+        this.draggingBotId = null;
+        this.dragPreviewGoal = null;
+        this.dragPreviewPath = null;
+        if (distPx >= 8) {
+          this.lastNativeDragEndAt = this.time.now;
+          this.commandMoveHelperBot(bid, wx, wz);
+        }
       }
     });
 
@@ -442,8 +519,9 @@ export class OfficeScene extends Phaser.Scene {
         wx,
         wz,
         this.petManager?.getPetsSnapshot() ?? [],
+        this.botManager?.getSnapshots() ?? [],
       );
-      if (hit?.kind === 'agent') {
+      if (hit?.kind === 'agent' || hit?.kind === 'bot') {
         this.dragActive = false;
         this.dragMoved = false;
         return;
@@ -460,16 +538,17 @@ export class OfficeScene extends Phaser.Scene {
       const moved = this.dragMoved;
       this.dragActive = false;
       this.dragMoved = false;
-      if (moved || this.draggingAgentId) return;
+      if (moved || this.draggingAgentId || this.draggingBotId || (this.time.now - this.lastNativeDragEndAt) < 120) return;
 
       // Preserve exact world-space click coordinates at any zoom/pan level
-      // Priority: agent / pet > door > command selected move (Right/Shift-click) > workstation > clear selection
+      // Priority: agent > bot > pet > door > command selected move (Right/Shift-click) > workstation > clear selection
       const [wx, wz] = this.pointerWorld(p);
       const hit = hitTestWorldPoint(
         this.frameForHit(),
         wx,
         wz,
         this.petManager?.getPetsSnapshot() ?? [],
+        this.botManager?.getSnapshots() ?? [],
       );
       if (hit?.kind === 'pet') {
         this.petManager?.interact(hit.id);
@@ -477,7 +556,13 @@ export class OfficeScene extends Phaser.Scene {
         return;
       }
       if (hit?.kind === 'agent') {
+        this.selectHelperBot(null);
         this.deps.onSelect(hit.id);
+        return;
+      }
+      if (hit?.kind === 'bot' && !p.rightButtonReleased()) {
+        this.deps.onSelect(null);
+        this.selectHelperBot(hit.id);
         return;
       }
 
@@ -491,16 +576,22 @@ export class OfficeScene extends Phaser.Scene {
         return;
       }
 
-      // Shift+Left-click or Right-click anywhere commands currently selected employee to walk there
+      // Shift+Left-click or Right-click anywhere commands currently selected employee or helper bot
       const isMoveGesture = p.rightButtonReleased() || Boolean((p.event as MouseEvent | undefined)?.shiftKey);
       if (isMoveGesture && this.state.selectedId && this.runtimeAgents.has(this.state.selectedId)) {
         this.commandMoveAgent(this.state.selectedId, wx, wz);
         return;
       }
+      if (isMoveGesture && this.selectedBotId && this.botManager?.hasBot(this.selectedBotId)) {
+        this.commandMoveHelperBot(this.selectedBotId, wx, wz);
+        return;
+      }
 
       if (hit?.kind === 'workstation') {
+        this.selectHelperBot(null);
         this.deps.onSelect(hit.id);
       } else {
+        this.selectHelperBot(null);
         this.deps.onSelect(null);
       }
     });
@@ -526,6 +617,7 @@ export class OfficeScene extends Phaser.Scene {
         wx,
         wz,
         this.petManager?.getPetsSnapshot() ?? [],
+        this.botManager?.getSnapshots() ?? [],
       );
       const nextRoom = hit?.kind === 'room' ? hit.id : null;
       if (nextRoom !== this.hoveredRoomId) {
@@ -568,6 +660,8 @@ export class OfficeScene extends Phaser.Scene {
       this.persistCamera();
       this.petManager?.destroy();
       this.petManager = null;
+      this.botManager?.destroy();
+      this.botManager = null;
       if (import.meta.env.DEV) {
         const w = window as unknown as Record<string, unknown>;
         if (w.__office2d === this) delete w.__office2d;
@@ -669,6 +763,9 @@ export class OfficeScene extends Phaser.Scene {
 
   public setAppState(next: Office2DAppState): void {
     this.state = next;
+    if (next.selectedId !== null) {
+      this.selectedBotId = null;
+    }
     if (!this.created) return;
     this.drawZones();
     this.labelLayer?.setVisible(next.labelsVisible);
@@ -685,10 +782,15 @@ export class OfficeScene extends Phaser.Scene {
     return this.petManager?.getPetsSnapshot() ?? [];
   }
 
-  public getLayoutStats(): { furnitureCount: number; petCount: number; plaqueCount: number } {
+  public getHelperBotsSnapshot(): HelperBotSnapshot[] {
+    return this.botManager?.getSnapshots() ?? [];
+  }
+
+  public getLayoutStats(): { furnitureCount: number; petCount: number; helperBotCount: number; plaqueCount: number } {
     return {
       furnitureCount: this.layoutFurniture.length,
       petCount: this.layoutPets.length,
+      helperBotCount: this.botManager?.getBotIds().length ?? this.layoutBots.length,
       plaqueCount: this.plaqueLayer?.list.length ?? 0,
     };
   }
@@ -910,18 +1012,21 @@ export class OfficeScene extends Phaser.Scene {
   public focusEntity(id: string): boolean {
     if (!this.created) return false;
     const rtAgent = this.runtimeAgents.get(id);
+    const bot = this.botManager?.getSnapshotById(id);
     const agent = this.deps.getAgents().find(a => a.id === id);
     const ws = this.layoutFurniture.find(f => f.id === id);
     const pet = this.petManager?.getPetsSnapshot().find(p => p.id === id);
     const target = rtAgent
       ? { x: rtAgent.x, z: rtAgent.z }
-      : agent
-        ? { x: this.sprites.get(agent.id)?.glyph.x ?? agent.x, z: this.sprites.get(agent.id)?.glyph.y ?? agent.z }
-        : pet
-          ? { x: pet.x, z: pet.z }
-          : ws
-            ? { x: ws.x, z: ws.z }
-            : null;
+      : bot
+        ? { x: bot.x, z: bot.z }
+        : agent
+          ? { x: this.sprites.get(agent.id)?.glyph.x ?? agent.x, z: this.sprites.get(agent.id)?.glyph.y ?? agent.z }
+          : pet
+            ? { x: pet.x, z: pet.z }
+            : ws
+              ? { x: ws.x, z: ws.z }
+              : null;
     if (!target) return false;
     this.camTargetZoom = Phaser.Math.Clamp(Math.max(this.camTargetZoom, 30.0), this.camMinZoom, 38.0);
     this.camTargetFocusX = target.x;
@@ -987,7 +1092,7 @@ export class OfficeScene extends Phaser.Scene {
       sprite.setTexture(doorAssetLibrary.getTextureKeyForDoor(def, nowOpen));
     }
 
-    // Automatically retry any blocked agent whose pending goal was blocked by this door
+    // Automatically retry any blocked agent or helper bot waiting on this door
     if (nowOpen) {
       for (const rt of this.runtimeAgents.values()) {
         if (rt.motionState === 'blocked' && rt.blockingDoorId === id && rt.pendingGoal) {
@@ -997,6 +1102,15 @@ export class OfficeScene extends Phaser.Scene {
             label: rt.targetLabel ?? undefined,
           });
         }
+      }
+      const botsResumed = this.botManager?.resumeDoorBlockedBots(
+        id,
+        this.openDoorIds,
+        this.navFurnBoxes,
+        this.getEmployeeNavSnapshots(),
+      ) ?? 0;
+      if (botsResumed > 0) {
+        this.deps.onHelperBotsUpdate?.(this.getHelperBotsSnapshot());
       }
     }
     return nowOpen;
@@ -1123,6 +1237,7 @@ export class OfficeScene extends Phaser.Scene {
     }
     this.layoutFurniture = itemsToPlace;
     this.layoutPets = (layout?.pets as PetDef[] | undefined) ?? [];
+    this.layoutBots = (layout?.helperBots as HelperBotDef[] | undefined) ?? [];
     if (Array.isArray(layout?.workstations)) {
       const nextWs: Record<string, { x: number; z: number; facing?: string }> = { ...DEFAULT_WORKSTATION_MAP_2D };
       for (const ws of layout.workstations as WorkstationAnchorDef[]) {
@@ -1180,6 +1295,22 @@ export class OfficeScene extends Phaser.Scene {
         },
       ];
     this.petManager = new PetManager(this, defs, this.layoutFurniture);
+  }
+
+  private buildHelperBots(): void {
+    this.botManager?.destroy();
+    const defs: HelperBotDef[] = this.layoutBots.length > 0
+      ? this.layoutBots
+      : [
+        { id: 'bot_as_ne', name: 'Unit-01 Atlas', homeRoom: 'agent_space', defaultPodId: 'grp_as_ne', x: -11.5, z: -4.65 },
+        { id: 'bot_as_emid', name: 'Unit-02 Spark', homeRoom: 'agent_space', defaultPodId: 'grp_as_emid', x: -9.4, z: -1.6 },
+        { id: 'bot_as_sw', name: 'Unit-03 Nova', homeRoom: 'agent_space', defaultPodId: 'grp_as_sw', x: -19.8, z: 1.55 },
+        { id: 'bot_as_qa', name: 'Unit-04 Pulse', homeRoom: 'agent_space', defaultPodId: 'grp_as_qa', x: -11.95, z: 1.15 },
+        { id: 'bot_of_sw', name: 'Unit-05 Relay', homeRoom: 'office_floor', defaultPodId: null, x: 11.4, z: -1.25 },
+        { id: 'bot_ac_host', name: 'Unit-06 Host', homeRoom: 'ai_club', defaultPodId: null, x: 17.15, z: 9.85 },
+      ];
+    this.botManager = new HelperBotManager(this, defs);
+    this.deps.onHelperBotsUpdate?.(this.getHelperBotsSnapshot());
   }
 
   // ── Permanent Architectural Dark Room Nameplates (200x38 crisp plaques) ───
@@ -1603,7 +1734,12 @@ export class OfficeScene extends Phaser.Scene {
       const ox = sp ? sp.glyph.x : a.x, oz = sp ? sp.glyph.y : a.z;
       if (!sp) {
         sp = new AgentSprite(this, a);
-        sp.glyph.setInteractive({ useHandCursor: true, draggable: true });
+        sp.glyph.setInteractive({
+          hitArea: new Phaser.Geom.Rectangle(0, 2, 48, 50),
+          hitAreaCallback: Phaser.Geom.Rectangle.Contains,
+          useHandCursor: true,
+          draggable: true,
+        });
         sp.glyph.setData('agentId', a.id);
         this.input.setDraggable(sp.glyph);
         this.sprites.set(a.id, sp);
@@ -1636,14 +1772,18 @@ export class OfficeScene extends Phaser.Scene {
     }
 
     // Draw live native-drag route preview + destination indicator (camera stays still!)
-    if (this.draggingAgentId && this.dragPreviewPath) {
-      const rt = this.runtimeAgents.get(this.draggingAgentId);
+    if ((this.draggingAgentId || this.draggingBotId) && this.dragPreviewPath) {
+      const dragOrigin = this.draggingAgentId
+        ? this.runtimeAgents.get(this.draggingAgentId)
+        : this.draggingBotId
+          ? this.botManager?.getSnapshotById(this.draggingBotId)
+          : null;
       const res = this.dragPreviewPath;
-      if (rt && res.reachable && res.waypoints.length > 0) {
+      if (dragOrigin && res.reachable && res.waypoints.length > 0) {
         const previewCol = res.snappedGoal ? 0xf59e0b : 0x34d399;
         this.fx.lineStyle(0.08, previewCol, 0.92);
         this.fx.beginPath();
-        this.fx.moveTo(rt.x, rt.z);
+        this.fx.moveTo(dragOrigin.x, dragOrigin.z);
         for (const wp of res.waypoints) this.fx.lineTo(wp.x, wp.z);
         this.fx.strokePath();
         this.fx.fillStyle(previewCol, 0.22);
@@ -1663,8 +1803,21 @@ export class OfficeScene extends Phaser.Scene {
       this.deps.onAgentRuntimeUpdate?.(this.getAgentStatesSnapshot());
     }
 
-    // Update top-down pet companions (collision-aware roaming + animations)
+    // Update top-down pet companions & autonomous helper bots
     this.petManager?.update(delta, this.openDoorIds, agents);
+    const botsChanged = this.botManager?.update(
+      delta,
+      this.openDoorIds,
+      this.navFurnBoxes,
+      this.getEmployeeNavSnapshots(),
+      this.selectedBotId,
+      this.fx,
+      zoom,
+    ) ?? false;
+    if (botsChanged || time - this.lastBotEmitAt > 200) {
+      this.lastBotEmitAt = time;
+      this.deps.onHelperBotsUpdate?.(this.getHelperBotsSnapshot());
+    }
 
     // Outdoor subtle ambient animations (lamp warm flicker + pond koi shimmer)
     for (const glow of this.campusLampGlows) {
@@ -1841,6 +1994,141 @@ export class OfficeScene extends Phaser.Scene {
       targetKind: 'point',
       label: preset.label,
     });
+  }
+
+  private getEmployeeNavSnapshots(): Array<{ id: string; name: string; x: number; z: number }> {
+    return Array.from(this.runtimeAgents.values()).map(rt => ({
+      id: rt.id,
+      name: rt.name,
+      x: rt.x,
+      z: rt.z,
+    }));
+  }
+
+  public selectHelperBot(botId: string | null): void {
+    this.selectedBotId = botId && this.botManager?.hasBot(botId) ? botId : null;
+    this.deps.onSelectBot?.(this.selectedBotId);
+  }
+
+  public commandMoveHelperBot(
+    botId: string,
+    tx: number,
+    tz: number,
+    label?: string,
+  ): { ok: boolean; blockedReason: string | null; blockingDoorId: string | null } {
+    if (!this.botManager) return { ok: false, blockedReason: 'Helper bot manager not initialized', blockingDoorId: null };
+    const res = this.botManager.moveTo(
+      botId,
+      tx,
+      tz,
+      this.openDoorIds,
+      this.navFurnBoxes,
+      this.getEmployeeNavSnapshots(),
+      { label },
+    );
+    if (!res) return { ok: false, blockedReason: 'Helper bot not found', blockingDoorId: null };
+    if (!res.reachable && res.blockedReason) {
+      const snap = this.botManager.getSnapshotById(botId);
+      this.deps.onNavigationNotice?.(`${snap?.name ?? botId}: ${res.blockedReason}`);
+    }
+    this.deps.onHelperBotsUpdate?.(this.getHelperBotsSnapshot());
+    return {
+      ok: res.reachable,
+      blockedReason: res.blockedReason,
+      blockingDoorId: res.blockingDoorId,
+    };
+  }
+
+  public commandHelperBotCapability(
+    botId: string,
+    capability: HelperBotCapability,
+    targetAgentId?: string | null,
+  ): { ok: boolean; blockedReason: string | null; blockingDoorId: string | null } {
+    if (!this.botManager) return { ok: false, blockedReason: 'Helper bot manager not initialized', blockingDoorId: null };
+    const targetEmp = targetAgentId
+      ? this.runtimeAgents.get(targetAgentId)
+      : (() => {
+          const snap = this.botManager?.getSnapshotById(botId);
+          return snap?.assignedEmployeeId ? this.runtimeAgents.get(snap.assignedEmployeeId) : undefined;
+        })();
+
+    const targetPoint = capability === 'move_between_workstations' && !targetEmp
+      ? (() => {
+          const pods = [
+            { x: -11.5, z: -4.65, label: 'NE AI Pod' },
+            { x: -9.4, z: -1.6, label: 'East Mid Pod' },
+            { x: -19.25, z: 1.15, label: 'SW Design Pod' },
+            { x: -11.95, z: 1.15, label: 'QA Pair Station' },
+            { x: 11.4, z: -1.25, label: 'Office Floor SW' },
+          ];
+          const snap = this.botManager?.getSnapshotById(botId);
+          const idx = pods.findIndex(p => snap && Math.hypot(p.x - snap.x, p.z - snap.z) < 2.2);
+          return pods[(idx + 1) % pods.length];
+        })()
+      : capability === 'deliver_object' && !targetEmp
+        ? PRESET_DESTINATIONS_2D.ceo_center
+        : capability === 'assist_research' && !targetEmp
+          ? PRESET_DESTINATIONS_2D.knowledge_center
+          : null;
+
+    const res = this.botManager.assignCapability(
+      botId,
+      capability,
+      this.openDoorIds,
+      this.navFurnBoxes,
+      this.getEmployeeNavSnapshots(),
+      {
+        targetEmployee: targetEmp ? { id: targetEmp.id, name: targetEmp.name, x: targetEmp.x, z: targetEmp.z } : null,
+        targetPoint,
+      },
+    );
+    this.deps.onHelperBotsUpdate?.(this.getHelperBotsSnapshot());
+    if (!res) return { ok: false, blockedReason: 'Helper bot not found', blockingDoorId: null };
+    if (!res.reachable && res.blockedReason) {
+      const snap = this.botManager.getSnapshotById(botId);
+      this.deps.onNavigationNotice?.(`${snap?.name ?? botId}: ${res.blockedReason}`);
+    }
+    return { ok: res.reachable, blockedReason: res.blockedReason, blockingDoorId: res.blockingDoorId };
+  }
+
+  public summonHelperBotForEmployee(
+    empId: string,
+    capability: HelperBotCapability = 'assist_research',
+  ): { ok: boolean; botId: string | null; blockedReason: string | null; blockingDoorId: string | null } {
+    if (!this.botManager) return { ok: false, botId: null, blockedReason: 'Helper bot manager not initialized', blockingDoorId: null };
+    const rt = this.runtimeAgents.get(empId);
+    if (!rt) return { ok: false, botId: null, blockedReason: 'Employee not found in 2D scene', blockingDoorId: null };
+    const outcome = this.botManager.summonForEmployee(
+      { id: rt.id, name: rt.name, x: rt.x, z: rt.z },
+      capability,
+      this.openDoorIds,
+      this.navFurnBoxes,
+      this.getEmployeeNavSnapshots(),
+    );
+    this.deps.onHelperBotsUpdate?.(this.getHelperBotsSnapshot());
+    if (!outcome) return { ok: false, botId: null, blockedReason: 'No helper bot available', blockingDoorId: null };
+    if (!outcome.result.reachable && outcome.result.blockedReason) {
+      this.deps.onNavigationNotice?.(`${outcome.botId}: ${outcome.result.blockedReason}`);
+    }
+    return {
+      ok: outcome.result.reachable,
+      botId: outcome.botId,
+      blockedReason: outcome.result.blockedReason,
+      blockingDoorId: outcome.result.blockingDoorId,
+    };
+  }
+
+  public returnHelperBotToDock(botId: string): { ok: boolean; blockedReason: string | null; blockingDoorId: string | null } {
+    if (!this.botManager) return { ok: false, blockedReason: 'Helper bot manager not initialized', blockingDoorId: null };
+    const res = this.botManager.returnToDock(
+      botId,
+      this.openDoorIds,
+      this.navFurnBoxes,
+      this.getEmployeeNavSnapshots(),
+    );
+    this.deps.onHelperBotsUpdate?.(this.getHelperBotsSnapshot());
+    if (!res) return { ok: false, blockedReason: 'Helper bot not found', blockingDoorId: null };
+    return { ok: res.reachable, blockedReason: res.blockedReason, blockingDoorId: res.blockingDoorId };
   }
 
   public getAgentStatesSnapshot(): AgentRuntimeState2D[] {

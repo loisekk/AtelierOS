@@ -261,29 +261,25 @@ ROOMS = [
             fitem("as_desk_nw", "p2_office_desk_dual", "Engineering AI Workstation", -16.5, -4.0, 3.6, 1.7, "workstation:engineering", depth=3, group="grp_as_eng"),
             fitem("as_chair_eng", "prop_chair_swivel_south", "Engineering Chair", -17.15, -4.9, 0.9, 1.0, "seating", depth=2, group="grp_as_eng"),
             fitem("as_chair_eng_r", "prop_chair_swivel_north", "Engineering Guest Seat", -15.8, -3.1, 0.9, 0.95, "seating", depth=4, group="grp_as_eng"),
-            # Pod 2: NE Circular Pod + Chairs + AI Bot
+            # Pod 2: NE Circular Pod + Chairs
             fitem("as_pod_ne", "p2_agent_round_pod", "NE Circular AI Pod", -11.5, -3.5, 2.5, 2.3, "workstation", depth=3, group="grp_as_ne"),
             fitem("as_chair_ne_w", "prop_chair_swivel_east", "Pod NE West Seat", -12.85, -3.5, 0.85, 0.95, "seating", depth=3, group="grp_as_ne"),
             fitem("as_chair_ne_s", "prop_chair_swivel_north", "Pod NE South Seat", -11.5, -2.25, 0.85, 0.95, "seating", depth=4, group="grp_as_ne"),
-            fitem("as_bot_ne", "p2_ai_bot_npc", "AI Bot NE", -11.5, -4.55, 1.5, 1.5, "npc", depth=3, anim="bot_work"),
-            # Pod 3: East Mid Circular Pod + Chairs + AI Bot
+            # Pod 3: East Mid Circular Pod + Chairs
             fitem("as_pod_e_mid", "p2_agent_round_pod", "East Mid Circular Pod", -9.4, -0.35, 2.5, 2.3, "workstation", depth=3, group="grp_as_emid"),
             fitem("as_chair_em_w", "prop_chair_swivel_east", "Pod East Mid Seat", -10.7, -0.35, 0.85, 0.95, "seating", depth=3, group="grp_as_emid"),
-            fitem("as_bot_emid", "p2_ai_bot_npc", "AI Bot East Mid", -9.4, -1.45, 1.5, 1.5, "npc", depth=3, anim="bot_idle"),
-            # Pod 4: SW Design AI Pod + Chairs + AI Bot
+            # Pod 4: SW Design AI Pod + Chairs
             fitem("as_pod_sw", "p2_agent_round_pod", "SW Design AI Pod", -18.2, 1.15, 2.5, 2.3, "workstation:design", depth=3, group="grp_as_sw"),
             fitem("as_chair_sw_n", "prop_chair_swivel_south", "SW Pod Seat N", -18.2, 0.0, 0.85, 0.95, "seating", depth=2, group="grp_as_sw"),
             fitem("as_chair_sw_s", "prop_chair_swivel_north", "SW Pod Seat S", -18.2, 2.35, 0.85, 0.95, "seating", depth=4, group="grp_as_sw"),
-            fitem("as_bot_sw", "p2_ai_bot_npc", "AI Bot SW", -19.2, 1.15, 1.5, 1.5, "npc", depth=3, anim="bot_work"),
             # Pod 5: Center Holo AI Pod + Chairs
             fitem("as_pod_center_holo", "p2_agent_holo_pod", "Center Holo AI Pod", -14.3, 0.2, 2.6, 2.9, "workstation", depth=3, group="grp_as_holo"),
             fitem("as_chair_holo_w", "prop_chair_swivel_east", "Holo Pod Chair W", -15.7, 0.35, 0.85, 0.95, "seating", depth=3, group="grp_as_holo"),
             fitem("as_chair_holo_s", "prop_chair_swivel_north", "Holo Pod Chair S", -14.3, 1.6, 0.85, 0.95, "seating", depth=4, group="grp_as_holo"),
-            # Pod 6: SE QA Pair Station + Chairs + AI Bot
+            # Pod 6: SE QA Pair Station + Chairs
             fitem("as_desk_se", "p2_office_desk_laptop", "QA Pair Station SE", -10.2, 1.9, 3.3, 1.65, "workstation:qa", depth=3, group="grp_as_qa"),
             fitem("as_chair_qa_1", "prop_chair_swivel_south", "QA Seat Left", -10.8, 1.0, 0.85, 0.95, "seating", depth=2, group="grp_as_qa"),
             fitem("as_chair_qa_2", "prop_chair_swivel_south", "QA Seat Right", -9.5, 1.0, 0.85, 0.95, "seating", depth=2, group="grp_as_qa"),
-            fitem("as_bot_se_w", "p2_ai_bot_npc", "AI Bot QA Companion", -9.5, 1.0, 1.45, 1.45, "npc", depth=3, anim="bot_work"),
             # Plants
             fitem("as_plant_nw", "prop_plant_ficus_tall", "Ficus NW", -21.25, -6.5, 1.12, 1.80, "decor", depth=3),
             fitem("as_plant_ne", "limezu_potted_monstera_plant", "Monstera NE", -8.55, -6.4, 0.95, 1.55, "decor", depth=3),
@@ -351,7 +347,6 @@ ROOMS = [
             fitem("of_npc_nc", "coworker_b", "Team Member NC", 15.0, -5.05, 1.85, 1.85, "npc", depth=3, facing="down", anim="read"),
             fitem("of_npc_ne", "coworker_d", "Team Member NE", 19.6, -5.05, 1.85, 1.85, "npc", depth=3, facing="down", anim="type", replaces_role="marketing"),
             fitem("of_npc_sw", "coworker_c", "Team Member SW", 10.0, -1.2, 1.85, 1.85, "npc", depth=3, facing="down", anim="type"),
-            fitem("of_npc_sw_bot", "p2_ai_bot_npc", "AI Co-Pilot SW", 11.35, -1.2, 1.45, 1.45, "npc", depth=3, anim="bot_work"),
             fitem("of_npc_sc", "coworker_d", "Team Member SC", 15.0, -1.2, 1.85, 1.85, "npc", depth=3, facing="down", anim="think"),
             fitem("of_npc_se", "coworker_a", "Team Member SE", 19.8, -1.2, 1.85, 1.85, "npc", depth=3, facing="down", anim="type"),
             # Front visitor stools
@@ -479,7 +474,6 @@ ROOMS = [
             fitem("ac_sofa_east", "limezu_sofa_slate_blue", "South Lounge Blue Sofa", 19.8, 14.3, 2.5, 1.5, "rest", depth=3),
             fitem("ac_shelf_sw", "limezu_bookshelf_walnut_b", "Club Lounge Media Shelf SW", 9.6, 14.6, 1.85, 1.95, "storage", depth=2),
             fitem("ac_lamp_e", "limezu_lamp_floor_blue", "Lounge Ambient Blue Lamp", 21.6, 13.7, 0.85, 1.35, "decor", depth=3),
-            fitem("ac_npc_bot", "p2_ai_bot_npc", "AI Club Bot Host", 17.15, 9.85, 1.45, 1.45, "npc", depth=3, anim="bot_idle"),
             fitem("ac_npc_w", "coworker_d", "Club Guest West", 12.2, 12.9, 1.85, 1.85, "npc", depth=3, facing="down", anim="interact"),
             fitem("ac_npc_player", "coworker_a", "Billiards Player", 15.2, 13.35, 1.85, 1.85, "npc", depth=3, facing="down", anim="idle"),
             fitem("ac_plant_nw", "prop_plant_ficus_tall", "Club Ficus NW", 9.15, 4.6, 1.15, 1.75, "decor", depth=3),
@@ -581,11 +575,34 @@ def main() -> None:
             "objects": rm["furniture"],
         })
 
+    pods_by_id = {}
+    for rm in ROOMS:
+        for it in rm["furniture"]:
+            gid = it.get("groupId")
+            if not gid:
+                continue
+            pod = pods_by_id.setdefault(gid, {
+                "id": gid,
+                "roomId": rm["id"],
+                "label": it["name"],
+                "workstationIds": [],
+                "chairIds": [],
+                "x": it["x"],
+                "z": it["z"],
+            })
+            if it.get("role", "").startswith("workstation"):
+                pod["workstationIds"].append(it["id"])
+                pod["label"] = it["name"]
+                pod["x"] = it["x"]
+                pod["z"] = it["z"]
+            elif it.get("role") == "seating":
+                pod["chairIds"].append(it["id"])
+
     layout = {
-        "version": "3.0.0",
+        "version": "3.1.0",
         "metadata": {
             "title": "AtelierOS Phase D Problem 02 Reconstructed 2D Layout",
-            "description": "10-room LimeZu-mined & P2 pixel-art interior + Fab pixel-converted outdoor forest + pets",
+            "description": "10-room LimeZu-mined & P2 pixel-art interior + Fab pixel-converted outdoor forest + helper bots + multi-species pets & wildlife",
             "targetResolution": "1522x1033",
             "worldScalePixelsPerUnit": 20,
             "totalObjects": total_items,
@@ -615,6 +632,111 @@ def main() -> None:
         },
         "rooms": ROOMS,
         "workstations": WORKSTATIONS,
+        "workstationPods": list(pods_by_id.values()),
+        "helperBots": [
+            {
+                "id": "bot_as_ne",
+                "name": "Unit-01 Atlas",
+                "modelLabel": "Atelier Helper Bot v2",
+                "homeRoom": "agent_space",
+                "defaultPodId": "grp_as_ne",
+                "x": -11.5,
+                "z": -4.65,
+                "capabilities": [
+                    "carry_documents",
+                    "deliver_object",
+                    "move_between_workstations",
+                    "fetch_equipment",
+                    "assist_research",
+                    "return_to_dock",
+                ],
+            },
+            {
+                "id": "bot_as_emid",
+                "name": "Unit-02 Spark",
+                "modelLabel": "Atelier Helper Bot v2",
+                "homeRoom": "agent_space",
+                "defaultPodId": "grp_as_emid",
+                "x": -9.4,
+                "z": -1.6,
+                "capabilities": [
+                    "carry_documents",
+                    "deliver_object",
+                    "move_between_workstations",
+                    "fetch_equipment",
+                    "assist_research",
+                    "return_to_dock",
+                ],
+            },
+            {
+                "id": "bot_as_sw",
+                "name": "Unit-03 Nova",
+                "modelLabel": "Atelier Helper Bot v2",
+                "homeRoom": "agent_space",
+                "defaultPodId": "grp_as_sw",
+                "x": -19.8,
+                "z": 1.55,
+                "capabilities": [
+                    "carry_documents",
+                    "deliver_object",
+                    "move_between_workstations",
+                    "fetch_equipment",
+                    "assist_research",
+                    "return_to_dock",
+                ],
+            },
+            {
+                "id": "bot_as_qa",
+                "name": "Unit-04 Pulse",
+                "modelLabel": "Atelier Helper Bot v2",
+                "homeRoom": "agent_space",
+                "defaultPodId": "grp_as_qa",
+                "x": -11.95,
+                "z": 1.15,
+                "capabilities": [
+                    "carry_documents",
+                    "deliver_object",
+                    "move_between_workstations",
+                    "fetch_equipment",
+                    "assist_research",
+                    "return_to_dock",
+                ],
+            },
+            {
+                "id": "bot_of_sw",
+                "name": "Unit-05 Relay",
+                "modelLabel": "Atelier Helper Bot v2",
+                "homeRoom": "office_floor",
+                "defaultPodId": None,
+                "x": 11.4,
+                "z": -1.25,
+                "capabilities": [
+                    "carry_documents",
+                    "deliver_object",
+                    "move_between_workstations",
+                    "fetch_equipment",
+                    "assist_research",
+                    "return_to_dock",
+                ],
+            },
+            {
+                "id": "bot_ac_host",
+                "name": "Unit-06 Host",
+                "modelLabel": "Atelier Helper Bot v2",
+                "homeRoom": "ai_club",
+                "defaultPodId": None,
+                "x": 17.15,
+                "z": 9.85,
+                "capabilities": [
+                    "carry_documents",
+                    "deliver_object",
+                    "move_between_workstations",
+                    "fetch_equipment",
+                    "assist_research",
+                    "return_to_dock",
+                ],
+            },
+        ],
         "pets": [
             {
                 "id": "pet_pixel_cat",
@@ -628,6 +750,17 @@ def main() -> None:
                 "allowedRooms": ["home_workspace", "knowledge_hub", "meeting_room", "agent_space", "corridor_west"],
             },
             {
+                "id": "pet_mochi_cat",
+                "assetId": "pet_cat_calico",
+                "name": "Mochi",
+                "species": "cat",
+                "homeRoom": "knowledge_hub",
+                "x": -15.35,
+                "z": 11.45,
+                "defaultState": "sitting",
+                "allowedRooms": ["knowledge_hub", "home_workspace", "agent_space", "corridor_west"],
+            },
+            {
                 "id": "pet_biscuit_dog",
                 "assetId": "pet_dog_office",
                 "name": "Biscuit",
@@ -637,6 +770,50 @@ def main() -> None:
                 "z": 16.45,
                 "defaultState": "sitting",
                 "allowedRooms": ["reception", "meeting_room", "command_hub", "office_floor", "ai_club", "corridor_east", "campus_plaza"],
+            },
+            {
+                "id": "pet_frost_husky",
+                "assetId": "pet_dog_husky",
+                "name": "Frost",
+                "species": "dog",
+                "homeRoom": "ai_club",
+                "x": 13.25,
+                "z": 11.45,
+                "defaultState": "playing",
+                "allowedRooms": ["ai_club", "office_floor", "reception", "corridor_east"],
+            },
+            {
+                "id": "wildlife_pip_sparrow",
+                "assetId": "wildlife_sparrow",
+                "name": "Pip",
+                "species": "bird",
+                "homeRoom": "campus_plaza",
+                "x": -28.4,
+                "z": 2.5,
+                "defaultState": "playing",
+                "allowedRooms": ["campus_plaza"],
+            },
+            {
+                "id": "wildlife_mallard_duck",
+                "assetId": "wildlife_duck",
+                "name": "Mallard",
+                "species": "duck",
+                "homeRoom": "east_pond",
+                "x": 35.1,
+                "z": -3.4,
+                "defaultState": "walking",
+                "allowedRooms": ["east_pond"],
+            },
+            {
+                "id": "wildlife_acorn_squirrel",
+                "assetId": "wildlife_squirrel",
+                "name": "Acorn",
+                "species": "squirrel",
+                "homeRoom": "west_grove",
+                "x": -29.2,
+                "z": -14.8,
+                "defaultState": "sniffing",
+                "allowedRooms": ["west_grove", "campus_plaza"],
             },
         ],
     }

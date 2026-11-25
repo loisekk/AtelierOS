@@ -29,6 +29,46 @@ export interface AgentRuntimeState2D {
   pathLength: number;
 }
 
+export type HelperBotCapability =
+  | 'carry_documents'
+  | 'deliver_object'
+  | 'move_between_workstations'
+  | 'fetch_equipment'
+  | 'assist_research'
+  | 'return_to_dock';
+
+export type HelperBotState =
+  | 'idle'
+  | 'navigating'
+  | 'assisting'
+  | 'delivering'
+  | 'returning_to_dock'
+  | 'blocked';
+
+export interface HelperBotSnapshot {
+  id: string;
+  name: string;
+  modelLabel: string;
+  x: number;
+  z: number;
+  dockX: number;
+  dockZ: number;
+  homeRoom: string;
+  defaultPodId: string | null;
+  roomId: string;
+  locationLabel: string;
+  facing: 'down' | 'up' | 'left' | 'right';
+  state: HelperBotState;
+  capabilities: HelperBotCapability[];
+  assignedEmployeeId: string | null;
+  assignedEmployeeName: string | null;
+  activeTaskLabel: string | null;
+  targetLabel: string | null;
+  blockedReason: string | null;
+  blockingDoorId: string | null;
+  pathLength: number;
+}
+
 /** Live projection of an employee — produced by the engine each frame,
  *  never stored here. This is a RENDERING projection, not app state. */
 export interface Agent2D {

@@ -14,7 +14,13 @@ import { AgentModal } from '../features/workspace/components/AgentModal';
 import { DispatchModal } from '../features/workspace/components/DispatchModal';
 import { RotationHud } from '../features/workspace/components/RotationHud';
 import { Office2DCanvas } from '../features/office2d';
-import type { AgentRuntimeState2D, CameraCommand2D, SceneAction2D } from '../features/office2d';
+import type {
+  AgentRuntimeState2D,
+  CameraCommand2D,
+  HelperBotCapability,
+  HelperBotSnapshot,
+  SceneAction2D,
+} from '../features/office2d';
 import { BOUNDS } from '../features/canvas/architecture/SpatialConfig';
 import type { AgentStatus, AgentConfig, Task } from '../features/ai-agents/types';
 
@@ -108,6 +114,8 @@ function App() {
   const [agentModalOpen, setAgentModalOpen] = useState(false);
   const [hiringType, setHiringType] = useState<string | null>(null);
   const [agentRuntimeMap, setAgentRuntimeMap] = useState<Record<string, AgentRuntimeState2D>>({});
+  const [helperBots, setHelperBots] = useState<HelperBotSnapshot[]>([]);
+  const [selectedBotId, setSelectedBotId] = useState<string | null>(null);
   const [sceneAction2D, setSceneAction2D] = useState<SceneAction2D | null>(null);
 
   const [dispatchModalOpen, setDispatchModalOpen] = useState(false);
@@ -305,7 +313,13 @@ function App() {
    *  3D clicks — so the selection ring, React selectedId, panels and both
    *  renderers stay in sync with one call. */
   const handle2DSelect = useCallback((id: string | null) => {
+    if (id !== null) setSelectedBotId(null);
     engineRef.current?.setSelected(id);
+  }, [engineRef]);
+
+  const handle2DSelectBot = useCallback((botId: string | null) => {
+    setSelectedBotId(botId);
+    if (botId !== null) engineRef.current?.setSelected(null);
   }, [engineRef]);
 
   const handleBrand = (c: string) => {
@@ -482,11 +496,13 @@ function App() {
           cameraCommand={cameraCmd}
           sceneAction={sceneAction2D}
           onSelect={handle2DSelect}
+          onSelectBot={handle2DSelectBot}
           onAgentRuntimeUpdate={(snap) => {
             const next: Record<string, AgentRuntimeState2D> = {};
             for (const row of snap) next[row.id] = row;
             setAgentRuntimeMap(next);
           }}
+          onHelperBotsUpdate={setHelperBots}
           onNavigationNotice={showToast}
         />
       )}
@@ -638,6 +654,39 @@ function App() {
             }
           }}
           agentRuntimeMap={agentRuntimeMap}
+          helperBots={helperBots}
+          selectedBotId={selectedBotId}
+          onSelectBot={(botId) => {
+            handle2DSelectBot(botId);
+            setSceneAction2D(prev => ({
+              kind: 'selectBot',
+              botId,
+              nonce: (prev?.nonce ?? 0) + 1,
+            }));
+          }}
+          onBotCapability={(botId: string, capability: HelperBotCapability) => {
+            setSceneAction2D(prev => ({
+              kind: 'botCapability',
+              botId,
+              capability,
+              nonce: (prev?.nonce ?? 0) + 1,
+            }));
+          }}
+          onReturnBotDock={(botId: string) => {
+            setSceneAction2D(prev => ({
+              kind: 'returnBotDock',
+              botId,
+              nonce: (prev?.nonce ?? 0) + 1,
+            }));
+          }}
+          onSummonHelperBot={(empId: string, capability: HelperBotCapability) => {
+            setSceneAction2D(prev => ({
+              kind: 'summonBot',
+              agentId: empId,
+              capability,
+              nonce: (prev?.nonce ?? 0) + 1,
+            }));
+          }}
           onOpenBlockingDoor={(doorId) => {
             setSceneAction2D(prev => ({
               kind: 'openDoor',

@@ -1,7 +1,7 @@
 # AtelierOS Sprite & Layout Validation Report
 
 - **Total Catalog Assets:** 337
-- **Placed Interior Items:** 232 across 10 rooms
+- **Placed Interior Items:** 226 across 10 rooms
 - **Max Aspect Ratio Distortion:** `<= 1.15x` across all solid furniture, decor, workstations & seating
 - **Sprite Anchor Origin:** `(anchorX=0.5, anchorY=0.85)` applied in `OfficeScene.addFurn` (rugs/floor_art `(0.5, 0.5)`)
 - **Doorway & Wall Containment:** Verified 0 overlaps and 0 wall/doorway collisions

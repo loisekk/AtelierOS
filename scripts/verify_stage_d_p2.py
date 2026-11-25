@@ -184,8 +184,9 @@ def run_verification() -> int:
 
             assert stats["doorsCount"] == 18, f"Expected 18 doors, got {stats['doorsCount']}"
             assert stats["circulation"]["connected"], f"Disconnected circulation: {stats['circulation']}"
-            assert stats["layoutStats"]["furnitureCount"] == 232, f"Expected 232 furniture items, got {stats['layoutStats']['furnitureCount']}"
-            assert stats["layoutStats"]["petCount"] == 2, f"Expected 2 pets, got {stats['layoutStats']['petCount']}"
+            assert stats["layoutStats"]["furnitureCount"] == 226, f"Expected 226 furniture items, got {stats['layoutStats']['furnitureCount']}"
+            assert stats["layoutStats"]["petCount"] == 7, f"Expected 7 pets & wildlife, got {stats['layoutStats']['petCount']}"
+            assert stats["layoutStats"]["helperBotCount"] == 6, f"Expected 6 helper bots, got {stats['layoutStats']['helperBotCount']}"
             assert stats["layoutStats"]["plaqueCount"] == 10, f"Expected 10 plaques, got {stats['layoutStats']['plaqueCount']}"
             assert stats["plaqueVisible"] is True, "Permanent architectural plaques MUST be visible by default!"
 

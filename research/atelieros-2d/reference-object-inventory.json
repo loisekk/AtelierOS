@@ -1,7 +1,7 @@
 {
   "version": "5.0.0",
   "target": "AtelierOS Pixel 2d-v1.png",
-  "totalObjects": 232,
+  "totalObjects": 226,
   "rooms": [
     {
       "id": "home_workspace",
@@ -1767,7 +1767,7 @@
         "minZ": -8.15,
         "maxZ": 4.25
       },
-      "objectCount": 31,
+      "objectCount": 27,
       "objects": [
         {
           "id": "as_printer_nw",
@@ -2046,30 +2046,6 @@
           "role": "seating"
         },
         {
-          "id": "as_bot_ne",
-          "asset": "p2_ai_bot_npc",
-          "assetId": "p2_ai_bot_npc",
-          "name": "AI Bot NE",
-          "x": -11.5,
-          "z": -4.55,
-          "width": 1.5,
-          "height": 1.5,
-          "rotation": 0.0,
-          "anchorX": 0.5,
-          "anchorY": 0.85,
-          "collisionWidth": 1.29,
-          "collisionHeight": 1.08,
-          "movable": false,
-          "rotatable": false,
-          "groupId": null,
-          "locked": false,
-          "layerCategory": "character_entity",
-          "interactable": false,
-          "depth": 3,
-          "role": "npc",
-          "anim": "bot_work"
-        },
-        {
           "id": "as_pod_e_mid",
           "asset": "p2_agent_round_pod",
           "assetId": "p2_agent_round_pod",
@@ -2114,30 +2090,6 @@
           "interactable": false,
           "depth": 3,
           "role": "seating"
-        },
-        {
-          "id": "as_bot_emid",
-          "asset": "p2_ai_bot_npc",
-          "assetId": "p2_ai_bot_npc",
-          "name": "AI Bot East Mid",
-          "x": -9.4,
-          "z": -1.45,
-          "width": 1.5,
-          "height": 1.5,
-          "rotation": 0.0,
-          "anchorX": 0.5,
-          "anchorY": 0.85,
-          "collisionWidth": 1.29,
-          "collisionHeight": 1.08,
-          "movable": false,
-          "rotatable": false,
-          "groupId": null,
-          "locked": false,
-          "layerCategory": "character_entity",
-          "interactable": false,
-          "depth": 3,
-          "role": "npc",
-          "anim": "bot_idle"
         },
         {
           "id": "as_pod_sw",
@@ -2207,30 +2159,6 @@
           "interactable": false,
           "depth": 4,
           "role": "seating"
-        },
-        {
-          "id": "as_bot_sw",
-          "asset": "p2_ai_bot_npc",
-          "assetId": "p2_ai_bot_npc",
-          "name": "AI Bot SW",
-          "x": -19.2,
-          "z": 1.15,
-          "width": 1.5,
-          "height": 1.5,
-          "rotation": 0.0,
-          "anchorX": 0.5,
-          "anchorY": 0.85,
-          "collisionWidth": 1.29,
-          "collisionHeight": 1.08,
-          "movable": false,
-          "rotatable": false,
-          "groupId": null,
-          "locked": false,
-          "layerCategory": "character_entity",
-          "interactable": false,
-          "depth": 3,
-          "role": "npc",
-          "anim": "bot_work"
         },
         {
           "id": "as_pod_center_holo",
@@ -2369,30 +2297,6 @@
           "interactable": false,
           "depth": 2,
           "role": "seating"
-        },
-        {
-          "id": "as_bot_se_w",
-          "asset": "p2_ai_bot_npc",
-          "assetId": "p2_ai_bot_npc",
-          "name": "AI Bot QA Companion",
-          "x": -9.5,
-          "z": 1.0,
-          "width": 1.45,
-          "height": 1.45,
-          "rotation": 0.0,
-          "anchorX": 0.5,
-          "anchorY": 0.85,
-          "collisionWidth": 1.247,
-          "collisionHeight": 1.044,
-          "movable": false,
-          "rotatable": false,
-          "groupId": null,
-          "locked": false,
-          "layerCategory": "character_entity",
-          "interactable": false,
-          "depth": 3,
-          "role": "npc",
-          "anim": "bot_work"
         },
         {
           "id": "as_plant_nw",
@@ -2786,7 +2690,7 @@
         "minZ": -7.45,
         "maxZ": 3.55
       },
-      "objectCount": 35,
+      "objectCount": 34,
       "objects": [
         {
           "id": "of_whiteboard_nw",
@@ -3233,30 +3137,6 @@
           "role": "npc",
           "facing": "down",
           "anim": "type"
-        },
-        {
-          "id": "of_npc_sw_bot",
-          "asset": "p2_ai_bot_npc",
-          "assetId": "p2_ai_bot_npc",
-          "name": "AI Co-Pilot SW",
-          "x": 11.35,
-          "z": -1.2,
-          "width": 1.45,
-          "height": 1.45,
-          "rotation": 0.0,
-          "anchorX": 0.5,
-          "anchorY": 0.85,
-          "collisionWidth": 1.247,
-          "collisionHeight": 1.044,
-          "movable": false,
-          "rotatable": false,
-          "groupId": null,
-          "locked": false,
-          "layerCategory": "character_entity",
-          "interactable": false,
-          "depth": 3,
-          "role": "npc",
-          "anim": "bot_work"
         },
         {
           "id": "of_npc_sc",
@@ -4614,7 +4494,7 @@
         "minZ": 3.55,
         "maxZ": 17.15
       },
-      "objectCount": 25,
+      "objectCount": 24,
       "objects": [
         {
           "id": "ac_neon_sign",
@@ -5053,30 +4933,6 @@
           "interactable": false,
           "depth": 3,
           "role": "decor"
-        },
-        {
-          "id": "ac_npc_bot",
-          "asset": "p2_ai_bot_npc",
-          "assetId": "p2_ai_bot_npc",
-          "name": "AI Club Bot Host",
-          "x": 17.15,
-          "z": 9.85,
-          "width": 1.45,
-          "height": 1.45,
-          "rotation": 0.0,
-          "anchorX": 0.5,
-          "anchorY": 0.85,
-          "collisionWidth": 1.247,
-          "collisionHeight": 1.044,
-          "movable": false,
-          "rotatable": false,
-          "groupId": null,
-          "locked": false,
-          "layerCategory": "character_entity",
-          "interactable": false,
-          "depth": 3,
-          "role": "npc",
-          "anim": "bot_idle"
         },
         {
           "id": "ac_npc_w",

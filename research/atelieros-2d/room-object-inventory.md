@@ -1,7 +1,7 @@
 # AtelierOS Phase D Problem 02 Object Inventory & Room Breakdown
 
 **Target Authority:** `AtelierOS Pixel 2d-v1.png` (`1522x1033`)  
-**Total Interior Objects:** 232 across 10 rooms (`98` distinct sprites) + 2 Pet Companions + 54 Campus Trees  
+**Total Interior Objects:** 226 across 10 rooms (`97` distinct sprites) + 2 Pet Companions + 54 Campus Trees  
 
 ## Home Workspace (`home_workspace`) — 25 objects
 | ID | Name | Asset | Pos `(X, Z)` | Size `(W x H)` | Movable | Role |
@@ -89,7 +89,7 @@
 | `sc_ficus_se` | Monstera East | `limezu_potted_monstera_plant` | `(21.3, -13.0)` | `1.0x1.6` | True | `decor` |
 | `sc_ficus_door` | Ficus South | `prop_plant_ficus_tall` | `(18.2, -9.4)` | `1.15x1.75` | True | `decor` |
 
-## Agent Space (`agent_space`) — 31 objects
+## Agent Space (`agent_space`) — 27 objects
 | ID | Name | Asset | Pos `(X, Z)` | Size `(W x H)` | Movable | Role |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
 | `as_printer_nw` | NW Network Print Station | `prop_printer_station` | `(-19.5, -6.35)` | `1.45x1.65` | True | `storage` |
@@ -104,21 +104,17 @@
 | `as_pod_ne` | NE Circular AI Pod | `p2_agent_round_pod` | `(-11.5, -3.5)` | `2.5x2.3` | True | `workstation` |
 | `as_chair_ne_w` | Pod NE West Seat | `prop_chair_swivel_east` | `(-12.85, -3.5)` | `0.85x0.95` | True | `seating` |
 | `as_chair_ne_s` | Pod NE South Seat | `prop_chair_swivel_north` | `(-11.5, -2.25)` | `0.85x0.95` | True | `seating` |
-| `as_bot_ne` | AI Bot NE | `p2_ai_bot_npc` | `(-11.5, -4.55)` | `1.5x1.5` | False | `npc` |
 | `as_pod_e_mid` | East Mid Circular Pod | `p2_agent_round_pod` | `(-9.4, -0.35)` | `2.5x2.3` | True | `workstation` |
 | `as_chair_em_w` | Pod East Mid Seat | `prop_chair_swivel_east` | `(-10.7, -0.35)` | `0.85x0.95` | True | `seating` |
-| `as_bot_emid` | AI Bot East Mid | `p2_ai_bot_npc` | `(-9.4, -1.45)` | `1.5x1.5` | False | `npc` |
 | `as_pod_sw` | SW Design AI Pod | `p2_agent_round_pod` | `(-18.2, 1.15)` | `2.5x2.3` | True | `workstation:design` |
 | `as_chair_sw_n` | SW Pod Seat N | `prop_chair_swivel_south` | `(-18.2, 0.0)` | `0.85x0.95` | True | `seating` |
 | `as_chair_sw_s` | SW Pod Seat S | `prop_chair_swivel_north` | `(-18.2, 2.35)` | `0.85x0.95` | True | `seating` |
-| `as_bot_sw` | AI Bot SW | `p2_ai_bot_npc` | `(-19.2, 1.15)` | `1.5x1.5` | False | `npc` |
 | `as_pod_center_holo` | Center Holo AI Pod | `p2_agent_holo_pod` | `(-14.3, 0.2)` | `2.6x2.9` | True | `workstation` |
 | `as_chair_holo_w` | Holo Pod Chair W | `prop_chair_swivel_east` | `(-15.7, 0.35)` | `0.85x0.95` | True | `seating` |
 | `as_chair_holo_s` | Holo Pod Chair S | `prop_chair_swivel_north` | `(-14.3, 1.6)` | `0.85x0.95` | True | `seating` |
 | `as_desk_se` | QA Pair Station SE | `p2_office_desk_laptop` | `(-10.2, 1.9)` | `3.3x1.65` | True | `workstation:qa` |
 | `as_chair_qa_1` | QA Seat Left | `prop_chair_swivel_south` | `(-10.8, 1.0)` | `0.85x0.95` | True | `seating` |
 | `as_chair_qa_2` | QA Seat Right | `prop_chair_swivel_south` | `(-9.5, 1.0)` | `0.85x0.95` | True | `seating` |
-| `as_bot_se_w` | AI Bot QA Companion | `p2_ai_bot_npc` | `(-9.5, 1.0)` | `1.45x1.45` | False | `npc` |
 | `as_plant_nw` | Ficus NW | `prop_plant_ficus_tall` | `(-21.25, -6.5)` | `1.12x1.8` | True | `decor` |
 | `as_plant_ne` | Monstera NE | `limezu_potted_monstera_plant` | `(-8.55, -6.4)` | `0.95x1.55` | True | `decor` |
 | `as_plant_sw` | Ficus SW | `prop_plant_ficus_tall` | `(-21.2, 2.75)` | `1.12x1.8` | True | `decor` |
@@ -140,7 +136,7 @@
 | `ch_palm_w` | Command Ficus West | `prop_plant_ficus_tall` | `(-4.45, -2.45)` | `1.15x1.75` | True | `decor` |
 | `ch_palm_e` | Command Ficus East | `prop_plant_ficus_tall` | `(4.35, -2.45)` | `1.15x1.75` | True | `decor` |
 
-## Office Floor (`office_floor`) — 35 objects
+## Office Floor (`office_floor`) — 34 objects
 | ID | Name | Asset | Pos `(X, Z)` | Size `(W x H)` | Movable | Role |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
 | `of_whiteboard_nw` | Team Sprint Whiteboard | `prop_whiteboard_sprint` | `(11.4, -6.25)` | `1.65x1.35` | True | `wall_art` |
@@ -162,7 +158,6 @@
 | `of_npc_nc` | Team Member NC | `coworker_b` | `(15.0, -5.05)` | `1.85x1.85` | False | `npc` |
 | `of_npc_ne` | Team Member NE | `coworker_d` | `(19.6, -5.05)` | `1.85x1.85` | False | `npc` |
 | `of_npc_sw` | Team Member SW | `coworker_c` | `(10.0, -1.2)` | `1.85x1.85` | False | `npc` |
-| `of_npc_sw_bot` | AI Co-Pilot SW | `p2_ai_bot_npc` | `(11.35, -1.2)` | `1.45x1.45` | False | `npc` |
 | `of_npc_sc` | Team Member SC | `coworker_d` | `(15.0, -1.2)` | `1.85x1.85` | False | `npc` |
 | `of_npc_se` | Team Member SE | `coworker_a` | `(19.8, -1.2)` | `1.85x1.85` | False | `npc` |
 | `of_stool_1` | Guest Stool NW | `prop_stool_round_wood` | `(10.2, -3.0)` | `0.72x0.72` | True | `seating` |
@@ -229,7 +224,7 @@
 | `mr_ficus_sw` | Corner Monstera SW | `limezu_potted_monstera_plant` | `(-4.35, 10.4)` | `0.95x1.55` | True | `decor` |
 | `mr_ficus_se` | Corner Monstera SE | `limezu_potted_monstera_plant` | `(4.25, 10.4)` | `0.95x1.55` | True | `decor` |
 
-## AI Club Lounge (`ai_club`) — 25 objects
+## AI Club Lounge (`ai_club`) — 24 objects
 | ID | Name | Asset | Pos `(X, Z)` | Size `(W x H)` | Movable | Role |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
 | `ac_neon_sign` | AI CLUB Purple Neon Sign | `ai_club_neon` | `(20.6, 6.75)` | `3.6x3.6` | True | `branding` |
@@ -251,7 +246,6 @@
 | `ac_sofa_east` | South Lounge Blue Sofa | `limezu_sofa_slate_blue` | `(19.8, 14.3)` | `2.5x1.5` | True | `rest` |
 | `ac_shelf_sw` | Club Lounge Media Shelf SW | `limezu_bookshelf_walnut_b` | `(9.6, 14.6)` | `1.85x1.95` | True | `storage` |
 | `ac_lamp_e` | Lounge Ambient Blue Lamp | `limezu_lamp_floor_blue` | `(21.6, 13.7)` | `0.85x1.35` | True | `decor` |
-| `ac_npc_bot` | AI Club Bot Host | `p2_ai_bot_npc` | `(17.15, 9.85)` | `1.45x1.45` | False | `npc` |
 | `ac_npc_w` | Club Guest West | `coworker_d` | `(12.2, 12.9)` | `1.85x1.85` | False | `npc` |
 | `ac_npc_player` | Billiards Player | `coworker_a` | `(15.2, 13.35)` | `1.85x1.85` | False | `npc` |
 | `ac_plant_nw` | Club Ficus NW | `prop_plant_ficus_tall` | `(9.15, 4.6)` | `1.15x1.75` | True | `decor` |

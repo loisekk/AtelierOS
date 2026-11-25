@@ -11,7 +11,16 @@ import {
 import { isPointBlockedByClosedDoor } from './premium/doorSystem';
 import { groundContactDepth, isCampusPointWalkable } from './premium/campusExterior';
 
-export type PetSpecies = 'cat' | 'dog';
+export type PetSpecies = 'cat' | 'dog' | 'bird' | 'duck' | 'squirrel';
+
+export type PetAssetId =
+  | 'pet_cat_ginger'
+  | 'pet_cat_calico'
+  | 'pet_dog_office'
+  | 'pet_dog_husky'
+  | 'wildlife_sparrow'
+  | 'wildlife_duck'
+  | 'wildlife_squirrel';
 
 export type PetState =
   | 'idle'
@@ -25,7 +34,7 @@ export type PetState =
 
 export interface PetDef {
   id: string;
-  assetId: 'pet_cat_ginger' | 'pet_dog_office';
+  assetId: PetAssetId;
   name: string;
   species: PetSpecies;
   homeRoom: string;
@@ -131,6 +140,16 @@ export class PetManager {
         .setOrigin(0.5, 0.72)
         .setDepth(groundContactDepth(def.z + 0.14));
 
+      const speed =
+        def.species === 'dog'
+          ? 1.85
+          : def.species === 'squirrel'
+            ? 2.25
+            : def.species === 'duck'
+              ? 1.15
+              : def.species === 'bird'
+                ? 1.75
+                : 1.35;
       const rt: RuntimePet = {
         def,
         sprite,
@@ -140,24 +159,29 @@ export class PetManager {
         vz: 0,
         facing: 'down',
         state: def.defaultState,
-        stateTimer: def.species === 'cat' ? 4.8 : 3.6,
-        dwellLock: 2.5,
+        stateTimer: def.species === 'cat' ? 4.8 : 3.4,
+        dwellLock: 2.2,
         targetX: def.x,
         targetZ: def.z,
         followAgentId: null,
         currentAnimKey: '',
-        speed: def.species === 'dog' ? 1.85 : 1.35,
+        speed,
       };
       this.applyAnimation(rt);
       this.pets.push(rt);
     }
   }
 
-  /** Register all 10 top-down rows (32x32 x 4 cols) per pet texture using FrostDog cadence. */
+  /** Register all 10 top-down rows (32x32 x 4 cols) across all integrated pet & wildlife sheets. */
   static registerAnimations(scene: Phaser.Scene): void {
-    const sheets: Array<'pet_cat_ginger' | 'pet_dog_office'> = [
+    const sheets: PetAssetId[] = [
       'pet_cat_ginger',
+      'pet_cat_calico',
       'pet_dog_office',
+      'pet_dog_husky',
+      'wildlife_sparrow',
+      'wildlife_duck',
+      'wildlife_squirrel',
     ];
     const rows: Array<{ suffix: string; row: number; frameRate: number }> = [
       { suffix: 'idle', row: 0, frameRate: 4 },
@@ -273,6 +297,28 @@ export class PetManager {
     return true;
   }
 
+  private isPointFreeForSpecies(
+    pet: RuntimePet,
+    x: number,
+    z: number,
+    openDoors: ReadonlySet<string>,
+    agents: Agent2D[],
+    ignoreFollowId: string | null = null,
+  ): boolean {
+    if (pet.def.species === 'duck') {
+      // Pond Mallard swims strictly in the North & South basins of the East Pond (clear of wooden bridge)
+      const dxPond = (x - 35.2) / 3.9;
+      const dzPond = (z - (-7.8)) / 7.8;
+      const inBasin = dxPond * dxPond + dzPond * dzPond <= 0.72;
+      const onBridgeDeck = z >= -8.7 && z <= -5.3;
+      return inBasin && !onBridgeDeck;
+    }
+    if (pet.def.species === 'bird' || pet.def.species === 'squirrel') {
+      return !this.isInsideBuilding(x, z) && isCampusPointWalkable(x, z);
+    }
+    return this.isPointFree(x, z, openDoors, agents, ignoreFollowId);
+  }
+
   private pickNextBehavior(
     pet: RuntimePet,
     openDoors: ReadonlySet<string>,
@@ -280,6 +326,45 @@ export class PetManager {
   ): void {
     const r = nextRand(this.rng);
     pet.followAgentId = null;
+
+    if (pet.def.species === 'duck') {
+      if (r < 0.65) {
+        const northHalf = nextRand(this.rng) < 0.55;
+        const tx = 32.8 + nextRand(this.rng) * 4.2;
+        const tz = northHalf ? (-14.5 + nextRand(this.rng) * 4.8) : (-4.2 + nextRand(this.rng) * 3.8);
+        if (this.isPointFreeForSpecies(pet, tx, tz, openDoors, agents)) {
+          pet.state = 'walking';
+          pet.targetX = tx;
+          pet.targetZ = tz;
+          pet.stateTimer = 4.0 + nextRand(this.rng) * 3.0;
+          return;
+        }
+      }
+      pet.state = r < 0.85 ? 'playing' : 'idle';
+      pet.stateTimer = 2.8 + nextRand(this.rng) * 2.0;
+      return;
+    }
+
+    if (pet.def.species === 'bird' || pet.def.species === 'squirrel') {
+      if (r < 0.45) {
+        const cx = pet.def.species === 'squirrel' ? -29.2 : -28.4;
+        const cz = pet.def.species === 'squirrel' ? -14.8 : 2.5;
+        for (let attempt = 0; attempt < 10; attempt++) {
+          const tx = cx + (nextRand(this.rng) - 0.5) * 6.0;
+          const tz = cz + (nextRand(this.rng) - 0.5) * 6.0;
+          if (this.isPointFreeForSpecies(pet, tx, tz, openDoors, agents)) {
+            pet.state = 'walking';
+            pet.targetX = tx;
+            pet.targetZ = tz;
+            pet.stateTimer = 3.2 + nextRand(this.rng) * 2.5;
+            return;
+          }
+        }
+      }
+      pet.state = r < 0.68 ? 'sniffing' : r < 0.88 ? 'playing' : 'idle';
+      pet.stateTimer = 2.6 + nextRand(this.rng) * 2.0;
+      return;
+    }
 
     // 20% chance to approach a roaming or home-room agent
     const nearbyAgent = agents.find(
@@ -408,12 +493,12 @@ export class PetManager {
             pet.facing = dz >= 0 ? 'down' : 'up';
           }
 
-          if (this.isPointFree(nx, nz, openDoors, agents, pet.followAgentId)) {
+          if (this.isPointFreeForSpecies(pet, nx, nz, openDoors, agents, pet.followAgentId)) {
             pet.x = nx;
             pet.z = nz;
-          } else if (this.isPointFree(nx, pet.z, openDoors, agents, pet.followAgentId)) {
+          } else if (this.isPointFreeForSpecies(pet, nx, pet.z, openDoors, agents, pet.followAgentId)) {
             pet.x = nx;
-          } else if (this.isPointFree(pet.x, nz, openDoors, agents, pet.followAgentId)) {
+          } else if (this.isPointFreeForSpecies(pet, pet.x, nz, openDoors, agents, pet.followAgentId)) {
             pet.z = nz;
           } else {
             pet.state = 'sitting';
