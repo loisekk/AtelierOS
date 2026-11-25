@@ -1190,6 +1190,99 @@ export class AtelierEngine {
     if (item) { item.config = config; item.name = config.name; this.callbacks.onStatsUpdate(this.placedItems); }
   }
 
+  public getAvailableWorkstations(): Array<{ id: string; label: string; x: number; z: number; rotY: number }> {
+    const anchors = this.workstationRegistry?.getAllAnchors() ?? [];
+    return anchors
+      .filter(a => !a.occupied)
+      .map((a, idx) => ({
+        id: a.id,
+        label: `${a.manual ? 'Desk' : 'Station'} #${idx + 1} (${a.position.x.toFixed(1)}, ${a.position.z.toFixed(1)})`,
+        x: a.position.x,
+        z: a.position.z,
+        rotY: a.rotY ?? 0,
+      }));
+  }
+
+  public hireEmployee(
+    type: string,
+    config: AgentConfig,
+    opts?: { seatId?: string | null; walkIn?: boolean },
+  ): string {
+    const catalogType = ITEM_CATALOG[type] ? type : 'frontend_desk';
+    const anchors = this.workstationRegistry?.getAllAnchors() ?? [];
+    let seat = opts?.seatId ? anchors.find(a => a.id === opts.seatId && !a.occupied) ?? null : null;
+    if (seat) {
+      seat.occupied = true;
+    } else {
+      seat = this.workstationRegistry?.getAvailableWorkstation() ?? null;
+    }
+
+    const rotY = seat?.rotY ?? -Math.PI / 2;
+    const pos = seat
+      ? new THREE.Vector3(
+          this.clampX(seat.position.x + Math.sin(rotY) * 0.95),
+          WORLD.floorY,
+          this.clampZ(seat.position.z + Math.cos(rotY) * 0.95),
+        )
+      : new THREE.Vector3(
+          this.clampX(-3.2 + (this.placedItems.filter(i => i.role).length % 4) * 1.4),
+          WORLD.floorY,
+          this.clampZ(11.5),
+        );
+
+    const id = this.placeItem(catalogType, pos, rotY, config);
+    const mesh = this.meshes.get(id);
+    if (mesh && seat) {
+      mesh.userData.workstationId = seat.id;
+    }
+    if (opts?.walkIn) {
+      setTimeout(() => {
+        if (this.placedItems.some(i => i.id === id && i.status !== 'on_leave')) {
+          this.arriveAgentFromReception(id, pos);
+        }
+      }, 250);
+    }
+    this.setSelected(id);
+    this.roomBoards?.redraw(this.placedItems, this.meshes);
+    return id;
+  }
+
+  public deactivateEmployee(id: string): boolean {
+    const item = this.placedItems.find(i => i.id === id && i.role);
+    if (!item) return false;
+    this.updateAgentStatus(id, 'on_leave');
+    return true;
+  }
+
+  public reactivateEmployee(id: string): boolean {
+    const item = this.placedItems.find(i => i.id === id && i.role);
+    if (!item) return false;
+    this.updateAgentStatus(id, 'idle');
+    this.returnAgentToDesk(id);
+    return true;
+  }
+
+  public offboardEmployee(id: string): boolean {
+    const idx = this.placedItems.findIndex(i => i.id === id && i.role);
+    if (idx < 0) return false;
+    const mesh = this.meshes.get(id);
+    this.releaseWorkstation(id);
+    if (mesh) {
+      this.disposeObject(mesh);
+      this.scene.remove(mesh);
+      this.meshes.delete(id);
+    }
+    this.avatars.delete(id);
+    this.agentController.cleanupRemovedAgent(id);
+    this.placedItems.splice(idx, 1);
+    if (this.selectedId === id) {
+      this.setSelected(null);
+    }
+    this.roomBoards?.redraw(this.placedItems, this.meshes);
+    this.callbacks.onStatsUpdate(this.placedItems);
+    return true;
+  }
+
   public releaseWorkstation(id: string) {
     const item = this.placedItems.find(i => i.id === id);
     if (item && item.role) {

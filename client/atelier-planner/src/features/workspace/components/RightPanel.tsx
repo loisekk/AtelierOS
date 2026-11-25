@@ -18,6 +18,10 @@ interface RightPanelProps {
   onStatusChange: (id: string, status: AgentStatus) => void;
   onConfigure: (id: string) => void;
   onWalkTo: (id: string, destination: string) => void;
+  onDeactivate?: (id: string) => void;
+  onReactivate?: (id: string) => void;
+  onOffboardRequest?: (employee: PlacedItemMeta) => void;
+  auditLog?: Array<{ id: string; text: string; time: string }>;
   agentRuntimeMap?: Record<string, AgentRuntimeState2D>;
   helperBots?: HelperBotSnapshot[];
   selectedBotId?: string | null;
@@ -104,6 +108,10 @@ export const RightPanel: FC<RightPanelProps> = ({
   onStatusChange,
   onConfigure,
   onWalkTo,
+  onDeactivate,
+  onReactivate,
+  onOffboardRequest,
+  auditLog = [],
   agentRuntimeMap = {},
   helperBots = [],
   selectedBotId = null,
@@ -135,10 +143,13 @@ export const RightPanel: FC<RightPanelProps> = ({
 
   const workingCount = employees.filter(e => e.status === 'working').length;
   const idleCount = employees.filter(e => e.status === 'idle').length;
+  const onLeaveCount = employees.filter(e => e.status === 'on_leave').length;
   const activeTasksCount = tasks.filter(t => t.status === 'running' || t.status === 'queued').length;
   const activeBotsCount = helperBots.filter(b => b.state !== 'idle').length;
   const errorCount = employees.filter(e => e.status === 'error').length;
   const systemHealth = isConnected ? Math.max(10, 100 - errorCount * 20) : null;
+
+  const isOnLeave = selectedEmployee?.status === 'on_leave';
 
   if (mode === 'main') {
     if (viewMode === '2d') {
@@ -169,6 +180,14 @@ export const RightPanel: FC<RightPanelProps> = ({
                 </span>
                 <span className="font-mono font-bold text-[12px]" style={{ color: 'var(--charcoal)' }}>{idleCount}</span>
               </div>
+              {onLeaveCount > 0 && (
+                <div className="status-stat-row">
+                  <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
+                    <span className="w-2 h-2 rounded-full" style={{ background: '#fbbf24' }}></span> On Leave
+                  </span>
+                  <span className="font-mono font-bold text-[12px]" style={{ color: '#fbbf24' }}>{onLeaveCount}</span>
+                </div>
+              )}
               <div className="status-stat-row">
                 <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
                   <span className="w-2 h-2 rounded-full" style={{ background: '#38bdf8' }}></span> Active Tasks
@@ -366,21 +385,45 @@ export const RightPanel: FC<RightPanelProps> = ({
                   </div>
                 )}
 
-                <button className="btn btn-primary w-full justify-center text-[11px]" onClick={() => onConfigure(selectedEmployee.id)}>
-                  <i className="fa-solid fa-sliders text-[10px]"></i> Configure Agent
-                </button>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <button type="button" className="btn btn-primary justify-center text-[10px]" onClick={() => onConfigure(selectedEmployee.id)}>
+                    <i className="fa-solid fa-sliders text-[10px]"></i> Config
+                  </button>
+                  {(onDeactivate || onReactivate) && (
+                    <button
+                      type="button"
+                      data-testid="toggle-active-employee-btn"
+                      className="btn justify-center text-[10px]"
+                      onClick={() => isOnLeave ? onReactivate?.(selectedEmployee.id) : onDeactivate?.(selectedEmployee.id)}
+                    >
+                      <i className={`fa-solid ${isOnLeave ? 'fa-user-check' : 'fa-user-clock'} text-[10px]`}></i>
+                      {isOnLeave ? 'Activate' : 'Deactivate'}
+                    </button>
+                  )}
+                  {onOffboardRequest && (
+                    <button
+                      type="button"
+                      data-testid="offboard-employee-btn"
+                      className="btn justify-center text-[10px]"
+                      style={{ color: '#f87171', borderColor: 'rgba(248,113,113,0.35)' }}
+                      onClick={() => onOffboardRequest(selectedEmployee)}
+                    >
+                      <i className="fa-solid fa-user-minus text-[10px]"></i> Offboard
+                    </button>
+                  )}
+                </div>
 
                 <div className="pt-1.5 border-t" style={{ borderColor: 'var(--line-soft)' }}>
                   <div className="text-[9.5px] uppercase mb-1.5" style={{ color: 'var(--charcoal-3)' }}>
-                    Move / Navigate (or Drag on Map)
+                    {isOnLeave ? 'Deactivated (On Leave) — Reactivate to assign movement' : 'Move / Navigate (or Drag on Map)'}
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
-                    <button type="button" className="btn justify-center text-[10px]" onClick={() => onWalkTo(selectedEmployee.id, 'meeting_table')}>Meeting</button>
-                    <button type="button" className="btn justify-center text-[10px]" onClick={() => onWalkTo(selectedEmployee.id, 'knowledge_center')}>Knowledge</button>
-                    <button type="button" className="btn justify-center text-[10px]" onClick={() => onWalkTo(selectedEmployee.id, 'ceo_center')}>CEO Brain</button>
-                    <button type="button" className="btn justify-center text-[10px]" onClick={() => onWalkTo(selectedEmployee.id, 'ai_club')}>AI Club</button>
-                    <button type="button" className="btn justify-center text-[10px]" onClick={() => onWalkTo(selectedEmployee.id, 'pond_bridge')}>Pond Bridge</button>
-                    <button type="button" className="btn justify-center text-[10px]" onClick={() => onWalkTo(selectedEmployee.id, 'desk')}>Return Desk</button>
+                    <button type="button" disabled={isOnLeave} className="btn justify-center text-[10px] disabled:opacity-40" onClick={() => onWalkTo(selectedEmployee.id, 'meeting_table')}>Meeting</button>
+                    <button type="button" disabled={isOnLeave} className="btn justify-center text-[10px] disabled:opacity-40" onClick={() => onWalkTo(selectedEmployee.id, 'knowledge_center')}>Knowledge</button>
+                    <button type="button" disabled={isOnLeave} className="btn justify-center text-[10px] disabled:opacity-40" onClick={() => onWalkTo(selectedEmployee.id, 'ceo_center')}>CEO Brain</button>
+                    <button type="button" disabled={isOnLeave} className="btn justify-center text-[10px] disabled:opacity-40" onClick={() => onWalkTo(selectedEmployee.id, 'ai_club')}>AI Club</button>
+                    <button type="button" disabled={isOnLeave} className="btn justify-center text-[10px] disabled:opacity-40" onClick={() => onWalkTo(selectedEmployee.id, 'pond_bridge')}>Pond Bridge</button>
+                    <button type="button" disabled={isOnLeave} className="btn justify-center text-[10px] disabled:opacity-40" onClick={() => onWalkTo(selectedEmployee.id, 'desk')}>Return Desk</button>
                   </div>
                 </div>
 
@@ -452,6 +495,15 @@ export const RightPanel: FC<RightPanelProps> = ({
                 ))}
               </div>
             )}
+            {auditLog.length > 0 && (
+              <div className="mt-2 pt-2 border-t space-y-1 max-h-24 overflow-y-auto scroll-thin" data-testid="lifecycle-audit-list" style={{ borderColor: 'var(--line-soft)' }}>
+                {auditLog.slice(0, 6).map(ev => (
+                  <div key={ev.id} className="text-[9.5px] font-mono leading-snug" style={{ color: 'var(--charcoal-2)' }}>
+                    <span style={{ color: '#fbbf24' }}>[{ev.time}]</span> {ev.text}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* 5. AI Brain Response Card (Honest live responses only!) */}
@@ -513,6 +565,34 @@ export const RightPanel: FC<RightPanelProps> = ({
               <button className="btn btn-primary w-full justify-center" onClick={() => onConfigure(selectedEmployee.id)}>
                 <i className="fa-solid fa-sliders text-[11px]"></i>Configure Agent
               </button>
+
+              {(onDeactivate || onReactivate || onOffboardRequest) && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(onDeactivate || onReactivate) && (
+                    <button
+                      type="button"
+                      data-testid="toggle-active-employee-btn"
+                      className="btn justify-center text-[10px]"
+                      onClick={() => isOnLeave ? onReactivate?.(selectedEmployee.id) : onDeactivate?.(selectedEmployee.id)}
+                    >
+                      <i className={`fa-solid ${isOnLeave ? 'fa-user-check' : 'fa-user-clock'} text-[10px]`}></i>
+                      {isOnLeave ? 'Activate' : 'Deactivate'}
+                    </button>
+                  )}
+                  {onOffboardRequest && (
+                    <button
+                      type="button"
+                      data-testid="offboard-employee-btn"
+                      className="btn justify-center text-[10px]"
+                      style={{ color: 'var(--danger)', borderColor: 'rgba(220,38,38,0.35)' }}
+                      onClick={() => onOffboardRequest(selectedEmployee)}
+                    >
+                      <i className="fa-solid fa-user-minus text-[10px]"></i>
+                      Offboard
+                    </button>
+                  )}
+                </div>
+              )}
 
               <div className="pt-2 border-t" style={{ borderColor: 'var(--line-soft)' }}>
                 <div className="text-[10px] uppercase mb-2" style={{ color: 'var(--charcoal-3)' }}>Navigation Controls</div>

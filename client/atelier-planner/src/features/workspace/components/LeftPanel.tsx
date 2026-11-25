@@ -10,7 +10,9 @@ interface LeftPanelProps {
   onClear: () => void;
   onExitCustomize: () => void;
   placedCount: number;
+  employeesCount?: number;
   onHireClick: (type: string) => void;
+  onOpenHireModal?: () => void;
   setView: (v: 'office' | 'ceo' | 'command' | 'knowledge' | 'top') => void;
   onSelectRoom2D?: (roomId: string | 'overview') => void;
 }
@@ -44,8 +46,10 @@ export const LeftPanel: FC<LeftPanelProps> = ({
   onUndo, 
   onClear,
   onExitCustomize,
-  placedCount, 
-  onHireClick, 
+  placedCount,
+  employeesCount,
+  onHireClick,
+  onOpenHireModal,
   setView,
   onSelectRoom2D,
 }) => {
@@ -61,7 +65,7 @@ export const LeftPanel: FC<LeftPanelProps> = ({
           <div className="glass-card">
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-semibold tracking-widest uppercase" style={{ color: 'var(--charcoal-3)' }}>AI Company</span>
-              <span className="text-[11px] font-mono" style={{ color: 'var(--charcoal-2)' }}>{Math.max(placedCount, 7)} Employees</span>
+              <span className="text-[11px] font-mono" style={{ color: 'var(--charcoal-2)' }}>{employeesCount ?? placedCount} Employees</span>
             </div>
           </div>
 
@@ -92,25 +96,42 @@ export const LeftPanel: FC<LeftPanelProps> = ({
           </div>
 
           {viewMode === '2d' ? (
-            <div className="glass-card">
-              <div className="panel-section-title">Departments</div>
-              <div className="space-y-1">
-                {DEPARTMENTS.map(dept => (
-                  <button
-                    key={dept.name}
-                    type="button"
-                    onClick={() => onSelectRoom2D?.(dept.room2d)}
-                    className="dept-item-pixel w-full cursor-pointer text-left border-0 bg-transparent"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <i className={`fa-solid ${dept.icon} text-[11px] w-4 text-center`} style={{ color: dept.color }}></i>
-                      <span className="font-medium text-[11px]" style={{ color: 'var(--charcoal)' }}>{dept.name}</span>
-                    </div>
-                    <span className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>{dept.count}</span>
-                  </button>
-                ))}
+            <>
+              <div className="glass-card">
+                <div className="panel-section-title">Departments</div>
+                <div className="space-y-1">
+                  {DEPARTMENTS.map(dept => (
+                    <button
+                      key={dept.name}
+                      type="button"
+                      onClick={() => onSelectRoom2D?.(dept.room2d)}
+                      className="dept-item-pixel w-full cursor-pointer text-left border-0 bg-transparent"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <i className={`fa-solid ${dept.icon} text-[11px] w-4 text-center`} style={{ color: dept.color }}></i>
+                        <span className="font-medium text-[11px]" style={{ color: 'var(--charcoal)' }}>{dept.name}</span>
+                      </div>
+                      <span className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>{dept.count}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+
+              {onOpenHireModal && (
+                <div className="glass-card">
+                  <div className="panel-section-title">Team Lifecycle</div>
+                  <button
+                    type="button"
+                    data-testid="hire-employee-2d-btn"
+                    className="btn btn-accent w-full justify-center text-[11px]"
+                    onClick={onOpenHireModal}
+                  >
+                    <i className="fa-solid fa-user-plus text-[10px]"></i>
+                    Hire Employee
+                  </button>
+                </div>
+              )}
+            </>
           ) : (
             <div className="glass-card">
               <div className="panel-section-title">Hire Employee</div>

@@ -193,10 +193,27 @@ export class AgentController {
     const item = this.placedItems.find(i => i.id === id);
     if (item) {
       item.status = status;
+      if (status === 'on_leave') {
+        this.agentPaths.delete(id);
+        this.agentWalkTargets.delete(id);
+        this.meetingAgents = this.meetingAgents.filter(m => m !== id);
+      }
       const mesh = this.meshes.get(id);
-      if (mesh) this.screenManager.updateAgentScreenStatus(mesh, status);
+      if (mesh) {
+        this.screenManager.updateAgentScreenStatus(mesh, status);
+      }
+      const avatar = this.avatars.get(id);
+      if (avatar) {
+        avatar.visible = status !== 'on_leave';
+      }
       if (callbacks?.onStatsUpdate) callbacks.onStatsUpdate(this.placedItems);
     }
+  }
+
+  public cleanupRemovedAgent(id: string): void {
+    this.agentPaths.delete(id);
+    this.agentWalkTargets.delete(id);
+    this.meetingAgents = this.meetingAgents.filter(m => m !== id);
   }
 
   public update(dt: number, t: number, callbacks: EngineCallbacksLike) {

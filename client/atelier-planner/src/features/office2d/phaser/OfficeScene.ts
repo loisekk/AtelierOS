@@ -94,21 +94,36 @@ const ROLE_EXTRA_SLOTS: Record<string, Array<{ x: number; z: number }>> = {
     { x: -12.85, z: -3.5 },
     { x: 10.1, z: -5.05 },
     { x: 15.0, z: -5.05 },
+    { x: 15.0, z: -1.2 },
   ],
   design: [
     { x: -15.7, z: 0.35 },
     { x: -14.3, z: 1.6 },
+    { x: 19.8, z: -1.2 },
   ],
   qa: [
+    { x: -9.5, z: 1.0 },
     { x: 15.0, z: -1.2 },
     { x: 19.8, z: -1.2 },
   ],
   research: [
     { x: -15.3, z: 13.45 },
     { x: -18.1, z: 12.65 },
+    { x: -12.8, z: 11.45 },
+  ],
+  operations: [
+    { x: 1.85, z: -2.05 },
+    { x: -1.95, z: -2.05 },
   ],
   marketing: [
     { x: 19.8, z: -1.2 },
+    { x: 10.0, z: -1.2 },
+  ],
+  receptionist: [
+    { x: 1.8, z: 15.25 },
+  ],
+  ceo: [
+    { x: -13.8, z: -15.8 },
   ],
 };
 
@@ -1558,6 +1573,15 @@ export class OfficeScene extends Phaser.Scene {
     const activeRolesAtDesk = new Set<string>();
     let runtimeChanged = false;
 
+    const liveAgentIds = new Set(rawAgents.map(a => a.id));
+    for (const staleId of Array.from(this.runtimeAgents.keys())) {
+      if (!liveAgentIds.has(staleId)) {
+        this.runtimeAgents.delete(staleId);
+        this.botManager?.unassignEmployee(staleId);
+        runtimeChanged = true;
+      }
+    }
+
     for (const a of rawAgents) {
       let rt = this.runtimeAgents.get(a.id);
       const matchedRole = resolveRoleKey(a);
@@ -1601,22 +1625,41 @@ export class OfficeScene extends Phaser.Scene {
         this.runtimeAgents.set(a.id, rt);
         runtimeChanged = true;
       } else {
+        const wasOnLeave = rt.engineStatus === 'on_leave' && a.status !== 'on_leave';
         rt.name = a.name;
         rt.role = a.role ?? matchedRole;
         rt.engineStatus = a.status;
-        // Reflect idle/working/waiting/on_leave status WITHOUT overwriting manually relocated positions!
-        if (rt.path.length === 0 && rt.motionState !== 'blocked') {
-          const nextStatic: RuntimeMotionState2D = a.status === 'on_leave'
-            ? 'on_leave'
-            : a.status === 'working'
-              ? 'working'
-              : a.status === 'waiting'
-                ? 'waiting'
-                : a.status === 'celebrate'
-                  ? 'working'
-                  : rt.seated
-                    ? (isConnected ? 'sitting' : 'offline')
-                    : (isConnected ? 'idle' : 'offline');
+        if (a.status === 'on_leave') {
+          if (rt.motionState !== 'on_leave' || rt.path.length > 0 || rt.seated) {
+            rt.path = [];
+            rt.seated = false;
+            rt.motionState = 'on_leave';
+            rt.targetPoint = null;
+            rt.targetLabel = null;
+            rt.targetKind = null;
+            rt.targetWorkstation = null;
+            rt.blockedReason = null;
+            rt.blockingDoorId = null;
+            this.botManager?.unassignEmployee(rt.id);
+            runtimeChanged = true;
+          }
+        } else if (wasOnLeave) {
+          rt.x = rt.homeSeat.x;
+          rt.z = rt.homeSeat.z;
+          rt.facing = rt.homeSeat.facing ?? 'down';
+          rt.seated = true;
+          rt.motionState = isConnected ? 'sitting' : 'offline';
+          runtimeChanged = true;
+        } else if (rt.path.length === 0 && rt.motionState !== 'blocked') {
+          const nextStatic: RuntimeMotionState2D = a.status === 'working'
+            ? 'working'
+            : a.status === 'waiting'
+              ? 'waiting'
+              : a.status === 'celebrate'
+                ? 'working'
+                : rt.seated
+                  ? (isConnected ? 'sitting' : 'offline')
+                  : (isConnected ? 'idle' : 'offline');
           if (nextStatic !== rt.motionState) {
             rt.motionState = nextStatic;
             runtimeChanged = true;
@@ -2129,6 +2172,12 @@ export class OfficeScene extends Phaser.Scene {
     this.deps.onHelperBotsUpdate?.(this.getHelperBotsSnapshot());
     if (!res) return { ok: false, blockedReason: 'Helper bot not found', blockingDoorId: null };
     return { ok: res.reachable, blockedReason: res.blockedReason, blockingDoorId: res.blockingDoorId };
+  }
+
+  public unassignHelperBotEmployee(empId: string): void {
+    if (this.botManager?.unassignEmployee(empId)) {
+      this.deps.onHelperBotsUpdate?.(this.getHelperBotsSnapshot());
+    }
   }
 
   public getAgentStatesSnapshot(): AgentRuntimeState2D[] {

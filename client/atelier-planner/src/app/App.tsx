@@ -11,6 +11,7 @@ import { TopBar } from '../features/workspace/components/TopBar';
 import { LeftPanel } from '../features/workspace/components/LeftPanel';
 import { RightPanel } from '../features/workspace/components/RightPanel';
 import { AgentModal } from '../features/workspace/components/AgentModal';
+import type { WorkstationChoice } from '../features/workspace/components/AgentModal';
 import { DispatchModal } from '../features/workspace/components/DispatchModal';
 import { RotationHud } from '../features/workspace/components/RotationHud';
 import { Office2DCanvas } from '../features/office2d';
@@ -22,7 +23,7 @@ import type {
   SceneAction2D,
 } from '../features/office2d';
 import { BOUNDS } from '../features/canvas/architecture/SpatialConfig';
-import type { AgentStatus, AgentConfig, Task } from '../features/ai-agents/types';
+import type { AgentStatus, AgentConfig, PlacedItemMeta, Task } from '../features/ai-agents/types';
 
 const ROOM_AREA = 1800;
 const MAX_CAPACITY = 100;
@@ -113,6 +114,9 @@ function App() {
 
   const [agentModalOpen, setAgentModalOpen] = useState(false);
   const [hiringType, setHiringType] = useState<string | null>(null);
+  const [availableWorkstations, setAvailableWorkstations] = useState<WorkstationChoice[]>([]);
+  const [offboardTarget, setOffboardTarget] = useState<PlacedItemMeta | null>(null);
+  const [auditLog, setAuditLog] = useState<Array<{ id: string; text: string; time: string }>>([]);
   const [agentRuntimeMap, setAgentRuntimeMap] = useState<Record<string, AgentRuntimeState2D>>({});
   const [helperBots, setHelperBots] = useState<HelperBotSnapshot[]>([]);
   const [selectedBotId, setSelectedBotId] = useState<string | null>(null);
@@ -352,15 +356,85 @@ function App() {
     showToast('Exited Customize Mode');
   }, [engineRef ,showToast]);
 
+  const appendAudit = useCallback((text: string) => {
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const ss = String(now.getSeconds()).padStart(2, '0');
+    setAuditLog(prev => [
+      { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, text, time: `${hh}:${mm}:${ss}` },
+      ...prev.slice(0, 19),
+    ]);
+  }, []);
+
   const handleHireClick = (type: string) => {
+    engineRef.current?.setSelected(null);
+    setSelectedBotId(null);
+    setAvailableWorkstations(
+      (engineRef.current?.getAvailableWorkstations() ?? []).map(w => ({ id: w.id, label: w.label })),
+    );
     setHiringType(type);
     setAgentModalOpen(true);
   };
 
-  const handleHire = (type: string, config: AgentConfig) => {
+  const handleOpenHireModal = () => {
+    handleHireClick('__pick__');
+  };
+
+  const handleHire = (type: string, config: AgentConfig, seatId?: string | null) => {
+    const engine = engineRef.current;
+    if (engine) {
+      engine.hireEmployee(type, config, { seatId, walkIn: viewMode === '3d' });
+      appendAudit(`Hired ${config.name} (${type.replace('_desk', '').toUpperCase()})`);
+      showToast(`${config.name} hired and seated in the office.`);
+      return;
+    }
     setSelectedType(type);
-    engineRef.current?.setSelectedItemType(type);
     showToast(`${config.name} hired. Click anywhere in the office to seat them.`);
+  };
+
+  const handleDeactivateEmployee = (id: string) => {
+    const emp = placedItems.find(i => i.id === id && i.role);
+    if (!emp) return;
+    if (engineRef.current?.deactivateEmployee(id)) {
+      setSceneAction2D(prev => ({
+        kind: 'unassignEmployee',
+        agentId: id,
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
+      const nm = emp.config?.name || emp.name;
+      appendAudit(`Deactivated ${nm} (On Leave)`);
+      showToast(`${nm} marked On Leave`);
+    }
+  };
+
+  const handleReactivateEmployee = (id: string) => {
+    const emp = placedItems.find(i => i.id === id && i.role);
+    if (!emp) return;
+    if (engineRef.current?.reactivateEmployee(id)) {
+      const nm = emp.config?.name || emp.name;
+      appendAudit(`Reactivated ${nm} — returned to active duty`);
+      showToast(`${nm} returned to active duty`);
+    }
+  };
+
+  const handleConfirmOffboard = () => {
+    const target = offboardTarget;
+    if (!target) return;
+    const nm = target.config?.name || target.name;
+    setTasks(prev => prev.map(t => ({
+      ...t,
+      assigneeIds: t.assigneeIds.filter(aid => aid !== target.id),
+    })));
+    setSceneAction2D(prev => ({
+      kind: 'unassignEmployee',
+      agentId: target.id,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+    engineRef.current?.offboardEmployee(target.id);
+    appendAudit(`Offboarded ${nm} (${target.role ?? 'Employee'}) — released seat & unassigned tasks`);
+    setOffboardTarget(null);
+    showToast(`${nm} offboarded cleanly.`);
   };
 
   const handleConfigure = (id: string) => {
@@ -526,7 +600,9 @@ function App() {
           onClear={handleClear}
           onExitCustomize={handleExitCustomize}
           placedCount={placedItems.filter(i => i.role).length}
+          employeesCount={employees.length}
           onHireClick={handleHireClick}
+          onOpenHireModal={handleOpenHireModal}
           setView={(v) => handleView(v)}
           onSelectRoom2D={handleSelectRoom2D}
         />
@@ -642,6 +718,11 @@ function App() {
           onStatusChange={handleStatusChange} 
           onConfigure={handleConfigure} 
           onWalkTo={(id, dest) => {
+            const targetItem = placedItems.find(i => i.id === id);
+            if (targetItem?.status === 'on_leave') {
+              showToast('Employee is On Leave — reactivate before issuing movement.');
+              return;
+            }
             if (dest === 'desk') engineRef.current?.returnAgentToDesk(id);
             else engineRef.current?.walkAgentTo(id, dest);
             if (viewMode === '2d') {
@@ -653,6 +734,10 @@ function App() {
               }));
             }
           }}
+          onDeactivate={handleDeactivateEmployee}
+          onReactivate={handleReactivateEmployee}
+          onOffboardRequest={setOffboardTarget}
+          auditLog={auditLog}
           agentRuntimeMap={agentRuntimeMap}
           helperBots={helperBots}
           selectedBotId={selectedBotId}
@@ -709,10 +794,49 @@ function App() {
 
       {/* key remounts the modal per employee/hire session — enables lazy state init in AgentModal */}
       <AgentModal 
-        key={selectedItem?.role ? selectedItem.id : `hire-${hiringType ?? 'none'}`}
+        key={selectedItem?.role ? selectedItem.id : `hire-${hiringType ?? 'none'}-${agentModalOpen ? '1' : '0'}`}
         isOpen={agentModalOpen} onClose={() => setAgentModalOpen(false)} onHire={handleHire} 
         onUpdate={handleUpdateAgent} selectedEmployee={selectedItem?.role ? selectedItem : null} hiringType={hiringType}
+        availableWorkstations={availableWorkstations}
       />
+
+      {/* Offboard Employee Confirmation Dialog */}
+      <div
+        data-testid="offboard-confirm-modal"
+        className={`export-modal ${offboardTarget ? 'open' : ''}`}
+        onClick={(e) => { if (e.target === e.currentTarget) setOffboardTarget(null); }}
+      >
+        {offboardTarget && (
+          <div className="export-sheet" style={{ width: 440, background: 'var(--surface, #1f1916)', color: 'var(--charcoal)', borderColor: 'var(--danger)' }}>
+            <div className="flex items-center gap-3 mb-3">
+              <div className="w-10 h-10 rounded-full flex items-center justify-center" style={{ background: 'rgba(220,38,38,0.18)', color: '#f87171' }}>
+                <i className="fa-solid fa-user-minus"></i>
+              </div>
+              <div>
+                <h3 className="panel-section-title" style={{ margin: 0 }}>Confirm Offboard Employee</h3>
+                <div className="text-[11px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                  {offboardTarget.config?.name || offboardTarget.name} · {offboardTarget.role}
+                </div>
+              </div>
+            </div>
+            <p className="text-[12px] leading-relaxed mb-4" style={{ color: 'var(--charcoal-2)' }}>
+              Removing this employee will release their workstation seat, unassign active tasks and helper bots, and remove them from both the 2D and 3D office while preserving a lifecycle audit log entry.
+            </p>
+            <div className="flex gap-2">
+              <button type="button" className="btn flex-1 justify-center" onClick={() => setOffboardTarget(null)}>Cancel</button>
+              <button
+                type="button"
+                data-testid="confirm-offboard-btn"
+                className="btn flex-1 justify-center"
+                style={{ background: '#dc2626', borderColor: '#ef4444', color: '#fff' }}
+                onClick={handleConfirmOffboard}
+              >
+                Confirm Offboard
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
       <DispatchModal 
         isOpen={dispatchModalOpen} onClose={() => setDispatchModalOpen(false)} onDispatch={handleDispatch} employees={employees}
       />

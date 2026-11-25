@@ -18,7 +18,7 @@ export interface CameraCommand2D {
 }
 
 export interface SceneAction2D {
-  kind: 'openDoor' | 'movePreset' | 'botCapability' | 'summonBot' | 'returnBotDock' | 'selectBot';
+  kind: 'openDoor' | 'movePreset' | 'botCapability' | 'summonBot' | 'returnBotDock' | 'selectBot' | 'unassignEmployee';
   doorId?: string;
   agentId?: string;
   botId?: string | null;
@@ -276,6 +276,8 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
       sceneRef.current.summonHelperBotForEmployee(sceneAction.agentId, sceneAction.capability);
     } else if (sceneAction.kind === 'returnBotDock' && sceneAction.botId) {
       sceneRef.current.returnHelperBotToDock(sceneAction.botId);
+    } else if (sceneAction.kind === 'unassignEmployee' && sceneAction.agentId) {
+      sceneRef.current.unassignHelperBotEmployee(sceneAction.agentId);
     }
   }, [sceneAction]);
 
