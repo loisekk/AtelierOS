@@ -14,6 +14,8 @@ import { AgentModal } from '../features/workspace/components/AgentModal';
 import type { WorkstationChoice } from '../features/workspace/components/AgentModal';
 import { DispatchModal } from '../features/workspace/components/DispatchModal';
 import { RotationHud } from '../features/workspace/components/RotationHud';
+import { PixelTransitionOverlay } from '../features/workspace/components/PixelTransitionOverlay';
+import type { PixelTransitionTrigger } from '../features/workspace/components/PixelTransitionOverlay';
 import { Office2DCanvas } from '../features/office2d';
 import type {
   AgentRuntimeState2D,
@@ -91,16 +93,19 @@ function App() {
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
-  const [labelsVisible, setLabelsVisible] = useState(false);
+  const [labelsVisible, setLabelsVisible] = useState(true);
+  const labelsVisibleRef = useRef(true);
+  useEffect(() => {
+    labelsVisibleRef.current = labelsVisible;
+    engineRef.current?.setRoomLabelsVisible(labelsVisible);
+  }, [labelsVisible, engineRef]);
   const [zonesVisible, setZonesVisible] = useState(false);
   const toggleZones = useCallback(() => setZonesVisible(prev => !prev), []);
   const toggleLabels = useCallback(() => {
-    setLabelsVisible(prev => {
-      const next = !prev;
-      engineRef.current?.setRoomLabelsVisible(next);
-      return next;
-    });
-  }, [engineRef]);
+    setLabelsVisible(prev => !prev);
+  }, []);
+  const [pixelTransition, setPixelTransition] = useState<PixelTransitionTrigger | null>(null);
+  const pendingView3DRef = useRef<'office' | 'ceo' | 'command' | 'knowledge' | 'top'>('office');
   const [brandColor, setBrandColor] = useState('#C75D3F');
   const [fireActive, setFireActive] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -294,8 +299,8 @@ function App() {
   const errorCount = employees.filter(e => e.status === 'error').length;
   const systemHealth = isConnected ? Math.max(10, 100 - errorCount * 20) : null;
 
-  const handleView = (v: 'office' | 'ceo' | 'command' | 'knowledge' | 'top' | '2d') => {
-    if (v === '2d') {
+  const applyModeSwitch = useCallback((toMode: '2d' | '3d') => {
+    if (toMode === '2d') {
       setViewMode('2d');
       engineRef.current?.setRenderingPaused(true); // sim keeps running; GPU skips the hidden canvas
       return;
@@ -304,8 +309,33 @@ function App() {
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     setViewMode('3d');
     engineRef.current?.setRenderingPaused(false);
+    engineRef.current?.setRoomLabelsVisible(labelsVisibleRef.current);
+    const v = pendingView3DRef.current;
     setView(v);
     engineRef.current?.setView(v);
+  }, [engineRef]);
+
+  const handleView = (
+    v: 'office' | 'ceo' | 'command' | 'knowledge' | 'top' | '2d',
+    origin?: { x: number; y: number },
+  ) => {
+    const targetMode: '2d' | '3d' = v === '2d' ? '2d' : '3d';
+    if (v !== '2d') pendingView3DRef.current = v;
+
+    if (!pixelTransition && targetMode === viewMode) {
+      if (v !== '2d') {
+        setView(v);
+        engineRef.current?.setView(v);
+      }
+      return;
+    }
+
+    setPixelTransition(prev => ({
+      id: (prev?.id ?? 0) + 1,
+      toMode: targetMode,
+      originX: origin?.x ?? Math.round(window.innerWidth * 0.65),
+      originY: origin?.y ?? 30,
+    }));
   };
 
   const handleSelectRoom2D = useCallback((roomId: string | 'overview') => {
@@ -623,21 +653,29 @@ function App() {
             </div>
           )}
 
-          {viewMode === '2d' && fullscreen2d && (
+          {fullscreen2d && (
             <div className="fullscreen-2d-pill glass-chip">
-              <button className="btn" style={{ border: 'none', background: 'transparent', boxShadow: 'none' }} title="Overview (R / 0)" onClick={() => sendCameraCmd('overview')}>
-                <i className="fa-solid fa-house text-[11px]"></i>
-                <span>Overview</span>
-              </button>
-              <button className="btn btn-icon" style={{ border: 'none', background: 'transparent', boxShadow: 'none' }} title="Zoom Out" onClick={() => sendCameraCmd('zoomOut')}>
-                <i className="fa-solid fa-magnifying-glass-minus text-[11px]"></i>
-              </button>
-              <button className="btn btn-icon" style={{ border: 'none', background: 'transparent', boxShadow: 'none' }} title="Zoom In" onClick={() => sendCameraCmd('zoomIn')}>
-                <i className="fa-solid fa-magnifying-glass-plus text-[11px]"></i>
-              </button>
-              <button className="btn btn-mode-2d-active" onClick={toggleFullscreen2d} title="Exit Full Screen (F / Esc)">
+              {viewMode === '2d' && (
+                <>
+                  <button className="btn" style={{ border: 'none', background: 'transparent', boxShadow: 'none' }} title="Overview (R / 0)" onClick={() => sendCameraCmd('overview')}>
+                    <i className="fa-solid fa-house text-[11px]"></i>
+                    <span>Overview</span>
+                  </button>
+                  <button className="btn btn-icon" style={{ border: 'none', background: 'transparent', boxShadow: 'none' }} title="Zoom Out" onClick={() => sendCameraCmd('zoomOut')}>
+                    <i className="fa-solid fa-magnifying-glass-minus text-[11px]"></i>
+                  </button>
+                  <button className="btn btn-icon" style={{ border: 'none', background: 'transparent', boxShadow: 'none' }} title="Zoom In" onClick={() => sendCameraCmd('zoomIn')}>
+                    <i className="fa-solid fa-magnifying-glass-plus text-[11px]"></i>
+                  </button>
+                </>
+              )}
+              <button
+                className="btn btn-icon btn-mode-2d-active"
+                onClick={toggleFullscreen2d}
+                aria-label="Exit Full Screen"
+                title="Exit Full Screen (F / Esc)"
+              >
                 <i className="fa-solid fa-compress text-[11px]"></i>
-                <span>Exit Full Screen</span>
               </button>
             </div>
           )}
@@ -791,6 +829,12 @@ function App() {
           isConnected={isConnected}
         />
       </div>
+
+      <PixelTransitionOverlay
+        trigger={pixelTransition}
+        onMidpoint={applyModeSwitch}
+        onComplete={() => setPixelTransition(null)}
+      />
 
       {/* key remounts the modal per employee/hire session — enables lazy state init in AgentModal */}
       <AgentModal 

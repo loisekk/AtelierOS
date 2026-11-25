@@ -7,21 +7,23 @@
 .theme-pixel-2d {
   --bg: #141110;
   --bg-2: #1e1816;
-  --surface: rgba(26, 21, 19, 0.94);
-  --surface-2: rgba(34, 27, 24, 0.94);
+  --surface: rgba(24, 19, 18, 0.78);
+  --surface-2: rgba(32, 25, 22, 0.80);
 
-  --charcoal: #ede4db;
-  --charcoal-2: #c6b7a9;
-  --charcoal-3: #927e70;
+  --charcoal: #f5ede4;
+  --charcoal-2: #d8cac0;
+  --charcoal-3: #a89688;
 
-  --line: #382a24;
-  --line-soft: rgba(72, 53, 44, 0.55);
+  --line: rgba(118, 88, 72, 0.42);
+  --line-soft: rgba(118, 88, 72, 0.28);
 
-  --glass-bg: rgba(26, 21, 19, 0.92);
-  --glass-bg-soft: rgba(32, 26, 23, 0.96);
-  --glass-border: rgba(68, 51, 42, 0.75);
-  --chip-bg: rgba(28, 22, 20, 0.90);
-  --block-shadow: 0 14px 40px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --glass-bg: rgba(22, 18, 17, 0.68);
+  --glass-bg-soft: rgba(28, 22, 20, 0.74);
+  --glass-border: rgba(244, 232, 220, 0.14);
+  --glass-blur: 16px;
+  --chip-bg: rgba(22, 18, 17, 0.64);
+  --chip-blur: 18px;
+  --block-shadow: 0 14px 36px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 
   --accent: #d4622b;
   --accent-rgb: 212, 98, 43;
@@ -40,26 +42,40 @@
   background-color: #141110 !important;
 }
 
-/* Glass cards and chips in Dark Theme */
+/* Glass cards and chips in Dark Theme — true translucent frosted glass with crisp contrast */
 .theme-pixel-2d .hud {
-  background: rgba(26, 21, 19, 0.92);
-  border: 1px solid rgba(68, 51, 42, 0.85);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7);
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.06), transparent 48%), rgba(22, 18, 17, 0.68);
+  backdrop-filter: blur(16px) saturate(145%);
+  -webkit-backdrop-filter: blur(16px) saturate(145%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--block-shadow);
   color: var(--charcoal);
 }
 
 .theme-pixel-2d .glass-card {
-  background: var(--glass-bg);
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.06), transparent 45%), var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur)) saturate(145%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(145%);
   border: 1px solid var(--glass-border);
   box-shadow: var(--block-shadow);
   color: var(--charcoal);
 }
 
 .theme-pixel-2d .glass-chip {
-  background: var(--chip-bg);
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.06), transparent 45%), var(--chip-bg);
+  backdrop-filter: blur(var(--chip-blur)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--chip-blur)) saturate(150%);
   border: 1px solid var(--glass-border);
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   color: var(--charcoal);
+}
+
+.theme-pixel-2d .ceo-profile-card {
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.06), transparent 45%), var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur)) saturate(145%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(145%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--block-shadow);
 }
 
 /* Section titles */

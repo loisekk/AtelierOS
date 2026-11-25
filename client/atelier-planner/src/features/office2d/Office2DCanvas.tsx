@@ -142,7 +142,7 @@ function measureViewportInsets(
   };
 }
 
-interface Tooltip { x: number; y: number; title: string; subtitle: string }
+interface Tooltip { x: number; y: number; title: string; subtitle: string; isRoom?: boolean }
 
 /**
  * Phase 18 / Phase D — the 2D presentation of the ONE live office, Phaser-hybrid:
@@ -190,6 +190,11 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   const fullscreenRef = useRef(fullscreenLocked);
   useEffect(() => { fullscreenRef.current = fullscreenLocked; }, [fullscreenLocked]);
 
+  const labelsVisibleRef = useRef(labelsVisible);
+  useEffect(() => {
+    labelsVisibleRef.current = labelsVisible;
+  }, [labelsVisible]);
+
   const getInsets = useCallback(
     () => measureViewportInsets(hostRef.current, fullscreenRef.current),
     [],
@@ -197,6 +202,10 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
 
   // Latest-ref for the scene deps (created once, never stale).
   const hoverRef = useRef((hit: HitTarget | null, at: { x: number; y: number }) => {
+    if (!labelsVisibleRef.current && hit?.kind === 'room') {
+      setTooltip(null);
+      return;
+    }
     const c = tooltipContent(hit);
     if (!c || at.x < 0) {
       setTooltip(null);
@@ -206,6 +215,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
     setTooltip({
       x: Math.max(12, Math.min(maxW - 210, at.x + 14)),
       y: Math.max(54, at.y - 10),
+      isRoom: hit?.kind === 'room',
       ...c,
     });
   });
@@ -336,7 +346,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
         <div ref={hostRef} style={{ position: 'absolute', inset: 0 }} />
       )}
 
-      {tooltip && (
+      {tooltip && (!tooltip.isRoom || labelsVisible) && (
         <div
           className="office2d-tooltip"
           style={{ left: tooltip.x, top: tooltip.y }}

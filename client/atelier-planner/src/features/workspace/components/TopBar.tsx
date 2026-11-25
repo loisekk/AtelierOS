@@ -4,7 +4,7 @@ export type ViewKey = 'office' | 'ceo' | 'command' | 'knowledge' | 'top' | '2d';
 export type ViewMode = '3d' | '2d';
 
 export const TopBar: React.FC<{ 
-  view: ViewKey; viewMode: ViewMode; setView: (v: ViewKey) => void;
+  view: ViewKey; viewMode: ViewMode; setView: (v: ViewKey, origin?: { x: number; y: number }) => void;
   brandColor: string; setBrandColor: (c: string) => void;
   toggleFire: () => void; fireActive: boolean;
   openExport: () => void; openHelp: () => void;
@@ -67,6 +67,7 @@ export const TopBar: React.FC<{
             return (
               <button
                 key={v}
+                data-testid={is2D ? 'mode-2d-btn' : is3D ? 'mode-3d-btn' : undefined}
                 className={is2D && isAct ? 'btn-mode-2d-active' : ''}
                 style={{
                   padding: '5px 11px',
@@ -80,7 +81,7 @@ export const TopBar: React.FC<{
                   transition: 'all 0.2s',
                   boxShadow: is2D && isAct ? '0 2px 10px rgba(124, 58, 237, 0.5)' : 'none',
                 }}
-                onClick={() => setView(clickTarget)}
+                onClick={(e) => setView(clickTarget, { x: e.clientX, y: e.clientY })}
               >
                 <i className={`fa-solid ${icon} text-[10px]`}></i> {label}
               </button>
@@ -97,19 +98,38 @@ export const TopBar: React.FC<{
         </div>
 
         <div className="glass-chip">
-          <button className={`btn ${labelsVisible ? '' : 'active'}`} onClick={toggleLabels} style={{ border: 'none', background: 'transparent', boxShadow: 'none' }} title="Show / hide room banners">
+          <button
+            data-testid="labels-toggle-btn"
+            aria-pressed={labelsVisible}
+            className={`btn ${labelsVisible ? 'active' : ''}`}
+            onClick={toggleLabels}
+            style={{
+              border: 'none',
+              background: labelsVisible ? 'rgba(124, 58, 237, 0.86)' : 'transparent',
+              color: labelsVisible ? '#ffffff' : 'var(--charcoal-3)',
+              boxShadow: 'none',
+            }}
+            title={labelsVisible ? 'Hide room labels' : 'Show room labels'}
+          >
             <i className={`fa-solid ${labelsVisible ? 'fa-tags' : 'fa-eye-slash'} text-[11px]`}></i>
             <span>Labels</span>
           </button>
-          {viewMode === '2d' && toggleFullscreen2d && (
+          {toggleFullscreen2d && (
             <button
-              className={`btn ${fullscreen2d ? 'active' : ''}`}
+              data-testid="fullscreen-toggle-btn"
+              aria-label={fullscreen2d ? 'Exit Full Screen' : 'Full Screen'}
+              aria-pressed={fullscreen2d}
+              className={`btn btn-icon ${fullscreen2d ? 'active' : ''}`}
               onClick={toggleFullscreen2d}
-              style={{ border: 'none', background: fullscreen2d ? '#7c3aed' : 'transparent', color: fullscreen2d ? '#fff' : undefined, boxShadow: 'none' }}
-              title="Lock Full Screen Frame (F)"
+              style={{
+                border: 'none',
+                background: fullscreen2d ? '#7c3aed' : 'transparent',
+                color: fullscreen2d ? '#fff' : undefined,
+                boxShadow: 'none',
+              }}
+              title={fullscreen2d ? 'Exit Full Screen (F)' : 'Lock Full Screen Frame (F)'}
             >
               <i className={`fa-solid ${fullscreen2d ? 'fa-compress' : 'fa-expand'} text-[11px]`}></i>
-              <span>{fullscreen2d ? 'Exit' : 'Full Screen'}</span>
             </button>
           )}
           <button className={`btn ${fireActive ? 'active' : ''}`} onClick={toggleFire} style={{ border: 'none', background: 'transparent', boxShadow: 'none' }}>

@@ -378,7 +378,7 @@ export class OfficeScene extends Phaser.Scene {
     this.buildHelperBots();
     this.buildPlaques();
     this.buildLabels();
-    this.plaqueLayer?.setVisible(!this.plaquesForcedHidden);
+    this.plaqueLayer?.setVisible(this.state.labelsVisible && !this.plaquesForcedHidden);
 
     this.created = true;
 
@@ -634,7 +634,7 @@ export class OfficeScene extends Phaser.Scene {
         this.petManager?.getPetsSnapshot() ?? [],
         this.botManager?.getSnapshots() ?? [],
       );
-      const nextRoom = hit?.kind === 'room' ? hit.id : null;
+      const nextRoom = this.state.labelsVisible && hit?.kind === 'room' ? hit.id : null;
       if (nextRoom !== this.hoveredRoomId) {
         this.hoveredRoomId = nextRoom;
         this.drawHoverHighlight();
@@ -784,8 +784,11 @@ export class OfficeScene extends Phaser.Scene {
     if (!this.created) return;
     this.drawZones();
     this.labelLayer?.setVisible(next.labelsVisible);
-    // Architectural room plaques stay permanently visible in 2D unless explicitly hidden for parity tests
-    this.plaqueLayer?.setVisible(!this.plaquesForcedHidden);
+    this.plaqueLayer?.setVisible(next.labelsVisible && !this.plaquesForcedHidden);
+    if (!next.labelsVisible && this.hoveredRoomId !== null) {
+      this.hoveredRoomId = null;
+      this.drawHoverHighlight();
+    }
   }
 
   public setPlaquesVisible(visible: boolean): void {
