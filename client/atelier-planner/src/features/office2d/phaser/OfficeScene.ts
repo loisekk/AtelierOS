@@ -188,8 +188,17 @@ export class OfficeScene extends Phaser.Scene {
   };
   private outdoorTileLayer: Phaser.Tilemaps.TilemapLayer | null = null;
   private campusEntities: Phaser.GameObjects.GameObject[] = [];
+  private campusCanopies: Array<{
+    img: Phaser.GameObjects.Image;
+    baseX: number;
+    baseZ: number;
+    phase: number;
+    speed: number;
+    ampX: number;
+    ampZ: number;
+  }> = [];
   private campusLampGlows: Array<{ img: Phaser.GameObjects.Image; baseAlpha: number; phase: number }> = [];
-  private pondDetailsSprite: Phaser.GameObjects.Image | null = null;
+  private pondDetailsSprite: Phaser.GameObjects.Sprite | Phaser.GameObjects.Image | null = null;
   private exteriorImage: Phaser.GameObjects.Image | null = null;
   private floorLayerImages = new Map<FloorLayerId, Phaser.GameObjects.Image>();
   private architectureImage: Phaser.GameObjects.Image | null = null;
@@ -773,6 +782,27 @@ export class OfficeScene extends Phaser.Scene {
       }
     }
 
+    if (this.textures.exists('pond_water_sheet') && !this.anims.exists('pond_water_loop')) {
+      const pwt = this.textures.get('pond_water_sheet');
+      if (pwt) pwt.setFilter(Phaser.Textures.FilterMode.NEAREST);
+      this.anims.create({
+        key: 'pond_water_loop',
+        frames: this.anims.generateFrameNumbers('pond_water_sheet', { start: 0, end: 3 }),
+        frameRate: 2.2,
+        repeat: -1,
+      });
+    }
+    if (this.textures.exists('pond_koi_sheet') && !this.anims.exists('pond_koi_loop')) {
+      const pkt = this.textures.get('pond_koi_sheet');
+      if (pkt) pkt.setFilter(Phaser.Textures.FilterMode.NEAREST);
+      this.anims.create({
+        key: 'pond_koi_loop',
+        frames: this.anims.generateFrameNumbers('pond_koi_sheet', { start: 0, end: 3 }),
+        frameRate: 3.0,
+        repeat: -1,
+      });
+    }
+
     PetManager.registerAnimations(this);
   }
 
@@ -943,16 +973,40 @@ export class OfficeScene extends Phaser.Scene {
       }
     }
 
-    // 2. Modular Independent Campus Entities (Pond, Bridge, Kiosk, Benches, Lamps, Trunks, Canopies)
+    // 2. Modular Independent Campus Entities (Pond loops, Bridge, Kiosk, Benches, Lamps, Trunks, Canopies)
+    this.campusCanopies = [];
+    this.campusLampGlows = [];
     const entities = buildCampusEntities();
     for (const ent of entities) {
-      if (!this.textures.exists(ent.texture)) continue;
-      const tex = this.textures.get(ent.texture);
-      if (tex) tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
       const depth =
         ent.depthMode === 'ground'
           ? groundContactDepth(ent.z + ent.h * 0.35)
           : (ent.fixedDepth ?? DEPTH_BAND.ENTITY_MIN);
+
+      if (ent.texture === 'pond_water' && this.textures.exists('pond_water_sheet')) {
+        const sp = this.add.sprite(ent.x, ent.z, 'pond_water_sheet', 0)
+          .setDisplaySize(ent.w, ent.h)
+          .setDepth(depth)
+          .setAlpha(ent.alpha ?? 1);
+        if (this.anims.exists('pond_water_loop')) sp.play('pond_water_loop');
+        this.campusEntities.push(sp);
+        continue;
+      }
+
+      if (ent.texture === 'pond_lilies_koi' && this.textures.exists('pond_koi_sheet')) {
+        const sp = this.add.sprite(ent.x, ent.z, 'pond_koi_sheet', 0)
+          .setDisplaySize(ent.w, ent.h)
+          .setDepth(depth)
+          .setAlpha(ent.alpha ?? 1);
+        if (this.anims.exists('pond_koi_loop')) sp.play('pond_koi_loop');
+        this.pondDetailsSprite = sp;
+        this.campusEntities.push(sp);
+        continue;
+      }
+
+      if (!this.textures.exists(ent.texture)) continue;
+      const tex = this.textures.get(ent.texture);
+      if (tex) tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
       const img = this.add.image(ent.x, ent.z, ent.texture)
         .setDisplaySize(ent.w, ent.h)
         .setDepth(depth)
@@ -960,6 +1014,17 @@ export class OfficeScene extends Phaser.Scene {
 
       if (ent.texture === 'pond_lilies_koi') {
         this.pondDetailsSprite = img;
+      } else if (ent.depthMode === 'canopy') {
+        const seed = Math.abs(Math.round(ent.x * 17 + ent.z * 31));
+        this.campusCanopies.push({
+          img,
+          baseX: ent.x,
+          baseZ: ent.z,
+          phase: ((seed % 628) / 100),
+          speed: 1.05 + (seed % 7) * 0.08,
+          ampX: 0.065,
+          ampZ: 0.018,
+        });
       } else if (ent.depthMode === 'glow' && ent.lampPulsePhase !== undefined) {
         img.setBlendMode(Phaser.BlendModes.ADD);
         this.campusLampGlows.push({ img, baseAlpha: ent.alpha ?? 0.5, phase: ent.lampPulsePhase });
@@ -1394,23 +1459,26 @@ export class OfficeScene extends Phaser.Scene {
       return key;
     };
     const glowKey = mk(256, ctx => {
-      const g = ctx.createRadialGradient(128, 128, 8, 128, 128, 128);
-      g.addColorStop(0, 'rgba(167, 95, 255, 0.55)');
+      const g = ctx.createRadialGradient(128, 128, 10, 128, 128, 128);
+      g.addColorStop(0, 'rgba(232, 121, 249, 0.72)');
+      g.addColorStop(0.45, 'rgba(168, 85, 247, 0.34)');
+      g.addColorStop(0.78, 'rgba(95, 231, 242, 0.12)');
       g.addColorStop(1, 'rgba(167, 95, 255, 0)');
       ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 256);
     });
     const coreKey = mk(96, ctx => {
-      ctx.fillStyle = '#7F5BB2';
+      ctx.fillStyle = '#c026d3';
       ctx.beginPath(); ctx.arc(48, 48, 42, 0, TAU); ctx.fill();
-      ctx.fillStyle = 'rgba(241, 231, 216, 0.85)';
+      ctx.fillStyle = 'rgba(253, 230, 255, 0.9)';
       ctx.beginPath(); ctx.arc(48, 48, 18, 0, TAU); ctx.fill();
     });
     const dotKey = mk(16, ctx => {
-      ctx.fillStyle = '#C89BFF';
+      ctx.fillStyle = '#f472b6';
       ctx.beginPath(); ctx.arc(8, 8, 7, 0, TAU); ctx.fill();
     });
     this.brainGlow = this.add.image(BRAIN_ANCHOR_2D.x, BRAIN_ANCHOR_2D.z, glowKey).setDepth(3)
-      .setDisplaySize(ROTUNDA_R * 1.24, ROTUNDA_R * 1.24);
+      .setDisplaySize(ROTUNDA_R * 1.28, ROTUNDA_R * 1.28)
+      .setBlendMode(Phaser.BlendModes.ADD);
     this.brainCore = this.add.image(BRAIN_ANCHOR_2D.x, BRAIN_ANCHOR_2D.z, coreKey).setDepth(4)
       .setDisplaySize(ROTUNDA_R * 0.44, ROTUNDA_R * 0.44);
 
@@ -1865,12 +1933,17 @@ export class OfficeScene extends Phaser.Scene {
       this.deps.onHelperBotsUpdate?.(this.getHelperBotsSnapshot());
     }
 
-    // Outdoor subtle ambient animations (lamp warm flicker + pond koi shimmer)
+    // Outdoor ambient environmental loops (canopy wind sway, lamp warm flicker, pond ripple/koi sync)
+    for (const c of this.campusCanopies) {
+      const dx = Math.sin(t * c.speed + c.phase) * c.ampX;
+      const dz = Math.cos(t * c.speed * 0.72 + c.phase) * c.ampZ;
+      c.img.setPosition(c.baseX + dx, c.baseZ + dz);
+    }
     for (const glow of this.campusLampGlows) {
       glow.img.setAlpha(glow.baseAlpha * (0.88 + 0.12 * Math.sin(t * 2.4 + glow.phase)));
     }
     if (this.pondDetailsSprite) {
-      this.pondDetailsSprite.setAlpha(0.94 + 0.06 * Math.sin(t * 1.5));
+      this.pondDetailsSprite.setAlpha(0.95 + 0.05 * Math.sin(t * 1.5));
     }
 
     // hover/selection rings on agents
@@ -1901,16 +1974,16 @@ export class OfficeScene extends Phaser.Scene {
       }
     }
 
-    // Brain animations
+    // Brain animations & luminous neural orbital telemetry
     const active = this.state.brainActive;
-    const breathe = 1 + Math.sin(t * (active ? 4.2 : 1.2)) * (active ? 0.10 : 0.04);
+    const breathe = 1 + Math.sin(t * (active ? 4.2 : 1.6)) * (active ? 0.10 : 0.045);
     const base = ROTUNDA_R * 0.44;
     this.brainCore.setDisplaySize(base * breathe, base * breathe);
-    this.brainGlow.setAlpha(active ? 0.9 + 0.1 * Math.sin(t * 4.2) : 0.45);
+    this.brainGlow.setAlpha(active ? 0.85 + 0.15 * Math.sin(t * 4.2) : 0.56 + 0.14 * Math.sin(t * 1.9));
 
     if (this.brainPixelSprite) {
-      this.brainPixelSprite.anims.timeScale = active ? 1.6 : 0.8;
-      const pBreathe = 1 + Math.sin(t * (active ? 4.2 : 1.2)) * (active ? 0.08 : 0.03);
+      this.brainPixelSprite.anims.timeScale = active ? 1.6 : 0.85;
+      const pBreathe = 1 + Math.sin(t * (active ? 4.2 : 1.6)) * (active ? 0.08 : 0.035);
       const pBase = ROTUNDA_R * 0.64;
       this.brainPixelSprite.setDisplaySize(pBase * pBreathe, pBase * 0.94 * pBreathe);
     }
@@ -1919,21 +1992,29 @@ export class OfficeScene extends Phaser.Scene {
       this.neonClubSign.setAlpha(0.85 + 0.15 * Math.sin(t * 3));
     }
 
+    // Subtle multi-ring orbital telemetry in Brain Rotunda (soft ambient idle, energized when active)
+    const orbitSpeed = active ? 1.85 : 0.68;
+    const orbitAlpha = active ? 0.92 : 0.52;
+    for (let i = 0; i < this.brainDots.length; i++) {
+      const a = t * orbitSpeed + (i * TAU) / Math.max(1, this.brainDots.length);
+      this.brainDots[i].setPosition(
+        BRAIN_ANCHOR_2D.x + Math.cos(a) * ROTUNDA_R * 0.43,
+        BRAIN_ANCHOR_2D.z + Math.sin(a) * ROTUNDA_R * 0.43,
+      ).setVisible(true).setAlpha(orbitAlpha).setTint(i === 1 ? 0x5fe7f2 : i === 2 ? 0xf472b6 : 0xc89bff);
+    }
+    this.fx.lineStyle(0.032, 0xe879f9, active ? 0.36 : 0.16);
+    for (let i = 0; i < 14; i++) {
+      const a0 = t * (active ? 0.4 : 0.14) + (i / 14) * TAU;
+      this.fx.beginPath();
+      this.fx.arc(BRAIN_ANCHOR_2D.x, BRAIN_ANCHOR_2D.z, ROTUNDA_R * 0.43, a0, a0 + (TAU / 14) * 0.48);
+      this.fx.strokePath();
+    }
     if (active) {
-      for (let i = 0; i < 3; i++) {
-        const a = t * 1.7 + (i * TAU) / 3;
-        this.brainDots[i].setPosition(
-          BRAIN_ANCHOR_2D.x + Math.cos(a) * ROTUNDA_R * 0.40,
-          BRAIN_ANCHOR_2D.z + Math.sin(a) * ROTUNDA_R * 0.40,
-        ).setVisible(true).setTint(i === 1 ? 0x5FE7F2 : 0xC89BFF);
-      }
       const ph = (t * 0.9) % 1;
-      this.fx.lineStyle(0.03, 0xA75FFF, 0.5 * (1 - ph));
+      this.fx.lineStyle(0.035, 0xA75FFF, 0.5 * (1 - ph));
       this.fx.beginPath();
       this.fx.arc(BRAIN_ANCHOR_2D.x, BRAIN_ANCHOR_2D.z, (base / 2) * breathe + ph * ROTUNDA_R * 0.35, 0, TAU);
       this.fx.strokePath();
-    } else {
-      this.brainDots.forEach(d => d.setVisible(false));
     }
 
     // Label pills scaling & sync

@@ -633,8 +633,8 @@ export class HelperBotManager {
         vis.pill.setText(`${bot.name}${dot}`);
         vis.pill.setColor(stateDotColor(bot.state));
         vis.pill.setPosition(bot.x, bot.z - 1.15);
-        vis.pill.setScale(1 / Math.max(1, zoom));
-        vis.pill.setVisible(zoom >= 9.0 || bot.id === selectedBotId || bot.path.length > 0 || bot.state !== 'idle');
+        vis.pill.setScale(0.68 / Math.max(1, zoom));
+        vis.pill.setVisible(bot.id === selectedBotId || bot.path.length > 0 || bot.state !== 'idle' || zoom >= 24.0);
       }
 
       if (bot.path.length > 0 && (bot.id === selectedBotId || bot.state === 'navigating' || bot.state === 'returning_to_dock')) {
