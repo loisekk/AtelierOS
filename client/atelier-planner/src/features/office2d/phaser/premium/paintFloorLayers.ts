@@ -62,26 +62,31 @@ export interface WorldRect {
 
 /** Traces the exact v1 chamfered building floor interior polygon in logical pixel space */
 function traceChamferedBuildingPath(ctx: CanvasRenderingContext2D, ppu: number): void {
-  const { minX, maxX, minZ, southWingWallZ } = BOUNDS_2D;
+  const {
+    minX, minXUpper, westJogZ, maxX, maxXUpper, eastJogZ,
+    minZ, nwStepX, neStepX, northStepDrop, southWingWallZ,
+  } = BOUNDS_2D;
   ctx.beginPath();
-  ctx.moveTo(minX * ppu, (minZ + 0.85) * ppu);
-  ctx.lineTo(-20.85 * ppu, (minZ + 0.85) * ppu);
-  ctx.lineTo(-20.85 * ppu, minZ * ppu);
-  ctx.lineTo(23.05 * ppu, minZ * ppu);
-  ctx.lineTo(23.05 * ppu, (minZ + 0.85) * ppu);
-  ctx.lineTo(maxX * ppu, (minZ + 0.85) * ppu);
+  ctx.moveTo(minXUpper * ppu, (minZ + northStepDrop) * ppu);
+  ctx.lineTo(nwStepX * ppu, (minZ + northStepDrop) * ppu);
+  ctx.lineTo(nwStepX * ppu, minZ * ppu);
+  ctx.lineTo(neStepX * ppu, minZ * ppu);
+  ctx.lineTo(neStepX * ppu, (minZ + northStepDrop) * ppu);
+  ctx.lineTo(maxXUpper * ppu, (minZ + northStepDrop) * ppu);
+  ctx.lineTo(maxXUpper * ppu, eastJogZ * ppu);
+  ctx.lineTo(maxX * ppu, eastJogZ * ppu);
   ctx.lineTo(maxX * ppu, CHAMFER_SE_2D.z1 * ppu);
   ctx.lineTo(CHAMFER_SE_2D.x2 * ppu, southWingWallZ * ppu);
   ctx.lineTo(RECEPTION_ARCH_2D.sideXRight * ppu, southWingWallZ * ppu);
   ctx.lineTo(RECEPTION_ARCH_2D.sideXRight * ppu, RECEPTION_ARCH_2D.sideEndZ * ppu);
-  ctx.lineTo(RECEPTION_ARCH_2D.gateHalfW * ppu, RECEPTION_ARCH_2D.sideEndZ * ppu);
   ctx.lineTo(RECEPTION_ARCH_2D.gateHalfW * ppu, RECEPTION_ARCH_2D.gateZ * ppu);
   ctx.lineTo(-RECEPTION_ARCH_2D.gateHalfW * ppu, RECEPTION_ARCH_2D.gateZ * ppu);
-  ctx.lineTo(-RECEPTION_ARCH_2D.gateHalfW * ppu, RECEPTION_ARCH_2D.sideEndZ * ppu);
   ctx.lineTo(RECEPTION_ARCH_2D.sideXLeft * ppu, RECEPTION_ARCH_2D.sideEndZ * ppu);
   ctx.lineTo(RECEPTION_ARCH_2D.sideXLeft * ppu, southWingWallZ * ppu);
   ctx.lineTo(CHAMFER_SW_2D.x2 * ppu, southWingWallZ * ppu);
   ctx.lineTo(minX * ppu, CHAMFER_SW_2D.z1 * ppu);
+  ctx.lineTo(minX * ppu, westJogZ * ppu);
+  ctx.lineTo(minXUpper * ppu, westJogZ * ppu);
   ctx.closePath();
 }
 
@@ -274,11 +279,11 @@ export function buildFloorLayers(ppu: number, world: WorldRect): FloorLayerCanva
   // ── 1. Corridors & Transverse Passages (painted beneath room borders) ──
   const corridorMat = FLOOR_MATERIALS.wood_corridor;
   const corridorRects = [
-    { id: 'corridor_west', minX: -8.45, maxX: -5.25, minZ: -6.55, maxZ: BOUNDS_2D.southWingWallZ },
-    { id: 'corridor_east', minX: 5.25,  maxX: 8.35,  minZ: -6.55, maxZ: BOUNDS_2D.southWingWallZ },
+    { id: 'corridor_west', minX: -8.40, maxX: -5.30, minZ: -7.28, maxZ: BOUNDS_2D.southWingWallZ },
+    { id: 'corridor_east', minX: 5.30,  maxX: 8.50,  minZ: -7.28, maxZ: BOUNDS_2D.southWingWallZ },
     { id: 'passage_ch_mr', minX: -5.35, maxX: 5.35,  minZ: 2.15,  maxZ: 2.75 },
     // Spandrel corner floors outside the circular Brain Core rotunda
-    { id: 'brain_spandrels', minX: -8.40, maxX: 8.25, minZ: BOUNDS_2D.minZ, maxZ: -6.45 },
+    { id: 'brain_spandrels', minX: -8.35, maxX: 8.15, minZ: BOUNDS_2D.minZ, maxZ: -7.20 },
   ];
 
   for (const cr of corridorRects) {
@@ -297,8 +302,8 @@ export function buildFloorLayers(ppu: number, world: WorldRect): FloorLayerCanva
   l4.ctx.strokeStyle = corridorMat.ramp.seam;
   l4.ctx.lineWidth = 1;
   l4.ctx.beginPath();
-  l4.ctx.moveTo(-8.2 * LOGICAL_FLOOR_PPU, -6.7 * LOGICAL_FLOOR_PPU);
-  l4.ctx.lineTo(8.0 * LOGICAL_FLOOR_PPU, -6.7 * LOGICAL_FLOOR_PPU);
+  l4.ctx.moveTo(-8.2 * LOGICAL_FLOOR_PPU, -7.45 * LOGICAL_FLOOR_PPU);
+  l4.ctx.lineTo(8.0 * LOGICAL_FLOOR_PPU, -7.45 * LOGICAL_FLOOR_PPU);
   l4.ctx.stroke();
   l4.ctx.restore();
 
@@ -321,14 +326,14 @@ export function buildFloorLayers(ppu: number, world: WorldRect): FloorLayerCanva
           ctx.lineTo(wx * LOGICAL_FLOOR_PPU, wz * LOGICAL_FLOOR_PPU);
         }
         ctx.lineTo(RECEPTION_ARCH_2D.sideXRight * LOGICAL_FLOOR_PPU, RECEPTION_ARCH_2D.sideEndZ * LOGICAL_FLOOR_PPU);
-        ctx.lineTo(RECEPTION_ARCH_2D.gateHalfW * LOGICAL_FLOOR_PPU, RECEPTION_ARCH_2D.sideEndZ * LOGICAL_FLOOR_PPU);
+        ctx.lineTo(4.2 * LOGICAL_FLOOR_PPU, 19.7 * LOGICAL_FLOOR_PPU);
         ctx.lineTo(RECEPTION_ARCH_2D.gateHalfW * LOGICAL_FLOOR_PPU, RECEPTION_ARCH_2D.gateZ * LOGICAL_FLOOR_PPU);
         ctx.lineTo(-RECEPTION_ARCH_2D.gateHalfW * LOGICAL_FLOOR_PPU, RECEPTION_ARCH_2D.gateZ * LOGICAL_FLOOR_PPU);
-        ctx.lineTo(-RECEPTION_ARCH_2D.gateHalfW * LOGICAL_FLOOR_PPU, RECEPTION_ARCH_2D.sideEndZ * LOGICAL_FLOOR_PPU);
+        ctx.lineTo(-4.2 * LOGICAL_FLOOR_PPU, 19.7 * LOGICAL_FLOOR_PPU);
       } else if (room.id === 'meeting_room') {
         ctx.moveTo(b.minX * LOGICAL_FLOOR_PPU, b.minZ * LOGICAL_FLOOR_PPU);
         ctx.lineTo(b.maxX * LOGICAL_FLOOR_PPU, b.minZ * LOGICAL_FLOOR_PPU);
-        ctx.lineTo(b.maxX * LOGICAL_FLOOR_PPU, 13.4 * LOGICAL_FLOOR_PPU);
+        ctx.lineTo(b.maxX * LOGICAL_FLOOR_PPU, 12.6 * LOGICAL_FLOOR_PPU);
         const steps = 20;
         for (let i = steps; i >= 0; i--) {
           const wx = b.minX + ((b.maxX - b.minX) * i) / steps;
@@ -389,8 +394,8 @@ export function buildFloorLayers(ppu: number, world: WorldRect): FloorLayerCanva
       // Layer 03: Reception Atelier Triangle Emblem centered in vestibule
       if (ov.hasAtelierEmblem) {
         const emblem = buildReceptionEmblemTile();
-        const ex = Math.round(0.0 * LOGICAL_FLOOR_PPU - emblem.width / 2);
-        const ez = Math.round(18.30 * LOGICAL_FLOOR_PPU - emblem.height / 2);
+        const ex = Math.round(-0.02 * LOGICAL_FLOOR_PPU - emblem.width / 2);
+        const ez = Math.round(18.45 * LOGICAL_FLOOR_PPU - emblem.height / 2);
         l3.ctx.drawImage(emblem, ex, ez);
       }
 
@@ -484,18 +489,21 @@ export function buildFloorLayers(ppu: number, world: WorldRect): FloorLayerCanva
     l5.ctx.fillRect(rx, rz, 7, rh);
   }
 
-  // ── 3. CEO Brain Core Rotunda Floor (Circular Dais + Outer Console Ring) ──
+  // ── 3. CEO Brain Core Rotunda Floor (Elliptical Perspective Dais + Console Ring) ──
   const rotBounds = {
-    minX: -8.35,
-    maxX: 8.20,
+    minX: -8.32,
+    maxX: 8.15,
     minZ: BOUNDS_2D.minZ,
     maxZ: ROTUNDA_2D.southClipZ,
   };
   const rotundaBuffers = buildRotundaFloorBuffers(
     ROTUNDA_2D.cx,
     ROTUNDA_2D.cz,
-    ROTUNDA_2D.rOuter - ROTUNDA_2D.rWallThickness,
-    ROTUNDA_2D.rDais,
+    ROTUNDA_2D.rxOuter - ROTUNDA_2D.rWallThickness,
+    ROTUNDA_2D.ryOuter - ROTUNDA_2D.rWallThickness * 0.92,
+    ROTUNDA_2D.rxDais,
+    ROTUNDA_2D.ryDais,
+    ROTUNDA_2D.daisCz,
     rotBounds,
   );
   const rotX = Math.round(rotBounds.minX * LOGICAL_FLOOR_PPU);

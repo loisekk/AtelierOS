@@ -113,9 +113,9 @@ def run():
                 const bridgeWalkable = s.isWorldPointWalkable(35.8, -7.05);
                 const kioskBlocked = !s.isWorldPointWalkable(-31.1, 0.7);
                 const doorBefore = s.getDoorStates()['door_hw_agent'];
-                const blockedWhileDefault = !s.isWorldPointWalkable(-14.80, -7.75);
+                const blockedWhileDefault = !s.isWorldPointWalkable(-12.625, -8.15);
                 const toggled = s.toggleDoor('door_hw_agent');
-                const blockedAfterToggle = !s.isWorldPointWalkable(-14.80, -7.75);
+                const blockedAfterToggle = !s.isWorldPointWalkable(-12.625, -8.15);
                 s.toggleDoor('door_hw_agent'); // restore default open/closed state
 
                 const pixelArt = Boolean(s.game.config.pixelArt);

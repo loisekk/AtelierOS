@@ -1,16 +1,14 @@
-/** ── Premium sheet painter (Reference A Reconstruction) ───────────────────
- *  Strictly aligned with AtelierOS Pixel 2d.png:
- *    1. Dark slate background (#201F2B) matching application shell
- *    2. Exterior landscaping: lush pixel-art tree groves, shrubs, cobblestone
- *       courtyard, and grand limestone entrance stairs
- *    3. Beveled 45-degree chamfers at southwest and southeast corners
- *    4. Rich, warm per-room floors: authentic oak planks, tile, and carpet
- *    5. High-tech violet CEO Brain rotunda with concentric purple rings and spokes
- *    6. Two-face extruded stone walls with warm sandstone coping and decorative piers
- *    7. Clean doorway portals into the longitudinal corridor spine
- *
- *  Furniture is rendered exclusively by the Phaser sprite layer from canonical
- *  hybrid assets, avoiding duplicate or misaligned 3D procedural shapes. */
+/** ── Premium sheet painter (AtelierOS Pixel 2d-v1 Reconstruction) ──────────
+ *  Strictly aligned with AtelierOS Pixel 2d-v1.png:
+ *    1. Foundation slab & drop shadows beneath chamfered campus footprint
+ *    2. 5-layer pixel-art room & corridor floors
+ *    3. Doorway thresholds & corridor north terrace steps
+ *    4. Multi-tier south facade plinths with recessed basement windows
+ *    5. Two-face extruded sandstone walls (`0.72u` vertical elevation)
+ *       with NW/NE corner jogs, outward West/East mid-wall jogs, and
+ *       north roof buttresses + cornices
+ *    6. Elliptical perspective-matched CEO Brain Core rotunda & concave
+ *       niche wall + Reception arched dome & stepped forecourt balustrades */
 
 import type { PlacedItemMeta } from '../../../ai-agents/types';
 import {
@@ -20,6 +18,9 @@ import {
   CHAMFER_SW_2D,
   CHAMFER_SE_2D,
   EXTERIOR_STAIRS_2D,
+  NORTH_BUTTRESSES_2D,
+  NORTH_CORNICES_2D,
+  ENV_T,
 } from './planGeometry';
 import {
   drawWallSegment,
@@ -32,6 +33,7 @@ import {
   drawExteriorSideStaircase,
   drawCorridorStepTransition,
   drawFoundationSlab,
+  drawNorthRoofCorniceAndButtresses,
   WALL_HEIGHT,
 } from './architecturalComponents';
 import { buildFloorLayers, compositeFloorLayersToContext } from './paintFloorLayers';
@@ -45,10 +47,6 @@ export interface LayeredPlanRender {
   architectureCanvas: HTMLCanvasElement;
 }
 
-// ════════════════════════════════════════════════════════════════════
-// 6-LAYER ARCHITECTURAL + 5-LAYER FLOOR ASSEMBLY
-// ════════════════════════════════════════════════════════════════════
-
 export function paintExteriorAndFoundation(
   ctx: CanvasRenderingContext2D,
   ppu: number,
@@ -57,7 +55,6 @@ export function paintExteriorAndFoundation(
   const W = Math.round(world.w * ppu);
   const H = Math.round(world.h * ppu);
 
-  // Leave canvas transparent so Phaser TilemapLayer & outdoor campus sprites render cleanly underneath
   ctx.clearRect(0, 0, W, H);
 
   ctx.save();
@@ -68,8 +65,6 @@ export function paintExteriorAndFoundation(
     BOUNDS_2D.maxX,
     BOUNDS_2D.minZ,
     BOUNDS_2D.southWingWallZ,
-    3.20,
-    3.45,
   );
   ctx.restore();
 }
@@ -90,19 +85,21 @@ export function paintArchitectureOverlay(
       drawDoorwayThreshold(ctx, d, w);
     }
   }
-  drawCorridorStepTransition(ctx, -7.65, -5.45, -6.48, 3);
-  drawCorridorStepTransition(ctx, 5.45, 7.75, -6.48, 3);
+  drawCorridorStepTransition(ctx, -7.45, -5.65, -6.75, 4);
+  drawCorridorStepTransition(ctx, 5.65, 7.50, -6.75, 4);
 
-  // ── LAYER 04 & 05 (Arch): Wall Structures, Bevels, South Plinth, Arch & Rotunda ─
-  // South plinth facades beneath SW chamfer, west wing, SE chamfer, east wing
-  drawSouthFacadePlinth(ctx, CHAMFER_SW_2D.x1, CHAMFER_SW_2D.z1, CHAMFER_SW_2D.x2, CHAMFER_SW_2D.z2, 1.95, 2);
-  drawSouthFacadePlinth(ctx, CHAMFER_SW_2D.x2, CHAMFER_SW_2D.z2, -9.85, BOUNDS_2D.southWingWallZ, 1.95, 3);
-  drawSouthFacadePlinth(ctx, 9.80, BOUNDS_2D.southWingWallZ, CHAMFER_SE_2D.x2, CHAMFER_SE_2D.z2, 1.95, 3);
-  drawSouthFacadePlinth(ctx, CHAMFER_SE_2D.x2, CHAMFER_SE_2D.z2, CHAMFER_SE_2D.x1, CHAMFER_SE_2D.z1, 1.95, 2);
+  // ── LAYER 04 & 05 (Arch): North Cornices, South Plinths, Walls, Bevels, Arch & Rotunda ─
+  drawNorthRoofCorniceAndButtresses(ctx, NORTH_CORNICES_2D, NORTH_BUTTRESSES_2D);
+
+  // Multi-tier south plinth facades beneath SW chamfer, west wing, SE chamfer, east wing
+  drawSouthFacadePlinth(ctx, CHAMFER_SW_2D.x1, CHAMFER_SW_2D.z1, CHAMFER_SW_2D.x2, CHAMFER_SW_2D.z2, 2.65, 2);
+  drawSouthFacadePlinth(ctx, CHAMFER_SW_2D.x2, CHAMFER_SW_2D.z2, -9.82, BOUNDS_2D.southWingWallZ, 2.65, 4);
+  drawSouthFacadePlinth(ctx, 9.78, BOUNDS_2D.southWingWallZ, CHAMFER_SE_2D.x2, CHAMFER_SE_2D.z2, 2.65, 4);
+  drawSouthFacadePlinth(ctx, CHAMFER_SE_2D.x2, CHAMFER_SE_2D.z2, CHAMFER_SE_2D.x1, CHAMFER_SE_2D.z1, 2.65, 2);
 
   // Stepped corner wing walls closing NW/NE jogs cleanly
-  drawWallSegment(ctx, { axis: 'z', at: -20.85, from: BOUNDS_2D.minZ, to: BOUNDS_2D.minZ + 0.85, t: 0.48, doors: [] }, WALL_HEIGHT);
-  drawWallSegment(ctx, { axis: 'z', at: 23.05, from: BOUNDS_2D.minZ, to: BOUNDS_2D.minZ + 0.85, t: 0.48, doors: [] }, WALL_HEIGHT);
+  drawWallSegment(ctx, { axis: 'z', at: BOUNDS_2D.nwStepX, from: BOUNDS_2D.minZ, to: BOUNDS_2D.minZ + BOUNDS_2D.northStepDrop, t: ENV_T, doors: [] }, WALL_HEIGHT);
+  drawWallSegment(ctx, { axis: 'z', at: BOUNDS_2D.neStepX, from: BOUNDS_2D.minZ, to: BOUNDS_2D.minZ + BOUNDS_2D.northStepDrop, t: ENV_T, doors: [] }, WALL_HEIGHT);
 
   const sortedWalls = [...plan.walls].sort((a, b) => a.at - b.at);
   for (const w of sortedWalls) {
@@ -115,7 +112,7 @@ export function paintArchitectureOverlay(
     CHAMFER_SW_2D.z1,
     CHAMFER_SW_2D.x2,
     CHAMFER_SW_2D.z2,
-    0.48,
+    ENV_T,
     WALL_HEIGHT,
   );
   drawBeveledCornerWall(
@@ -124,11 +121,11 @@ export function paintArchitectureOverlay(
     CHAMFER_SE_2D.z1,
     CHAMFER_SE_2D.x2,
     CHAMFER_SE_2D.z2,
-    0.48,
+    ENV_T,
     WALL_HEIGHT,
   );
 
-  // Reception Concave Arched North Wall + Twin Exterior Flanking Staircases
+  // Reception Concave Arched North Dome, Stepped Forecourt & Twin Exterior Staircases
   drawReceptionArchedWall(ctx, WALL_HEIGHT);
   drawExteriorSideStaircase(
     ctx,
@@ -145,14 +142,15 @@ export function paintArchitectureOverlay(
     EXTERIOR_STAIRS_2D.east.maxZ,
   );
 
-  // True circular radial CEO Brain Core Rotunda
+  // Elliptical perspective-matched CEO Brain Core Rotunda
   drawRotundaWall(
     ctx,
     ROTUNDA_2D.cx,
     ROTUNDA_2D.cz,
-    ROTUNDA_2D.rOuter,
+    ROTUNDA_2D.rxOuter,
     ROTUNDA_2D.rWallThickness,
     WALL_HEIGHT,
+    ROTUNDA_2D.ryOuter,
   );
 
   // ── LAYER 06 (Arch): Structural Columns & Piers ─────────────────────
@@ -188,7 +186,7 @@ export function paintLayeredPlan(
 
 export function paintPremiumPlan(
   ctx: CanvasRenderingContext2D,
-  _items: PlacedItemMeta[], // Unused: 3D procedural furniture disabled in 2D
+  _items: PlacedItemMeta[],
   ppu: number,
   world: PlanWorldRect,
 ): void {
@@ -196,6 +194,3 @@ export function paintPremiumPlan(
   compositeFloorLayersToContext(ctx, ppu, world);
   paintArchitectureOverlay(ctx, ppu, world);
 }
-
-// Ground surface outside building is rendered via Phaser TilemapLayer in OfficeScene.ts (Stage C).
-

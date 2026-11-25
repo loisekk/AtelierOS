@@ -7,10 +7,10 @@
       "id": "home_workspace",
       "name": "Home Workspace",
       "bounds": {
-        "minX": -22.35,
-        "maxX": -8.35,
-        "minZ": -20.45,
-        "maxZ": -7.75
+        "minX": -22.05,
+        "maxX": -8.32,
+        "minZ": -20.6,
+        "maxZ": -8.15
       },
       "objectCount": 20,
       "objects": [
@@ -241,10 +241,10 @@
       "id": "brain_chamber",
       "name": "CEO Brain Core",
       "bounds": {
-        "minX": -8.35,
-        "maxX": 8.2,
-        "minZ": -20.45,
-        "maxZ": -6.48
+        "minX": -8.32,
+        "maxX": 8.15,
+        "minZ": -20.6,
+        "maxZ": -7.28
       },
       "objectCount": 16,
       "objects": [
@@ -253,7 +253,7 @@
           "asset": "ceo_brain_large",
           "name": "Prominent Pixel-Art CEO Brain",
           "x": -0.05,
-          "z": -13.6,
+          "z": -13.45,
           "width": 4.8,
           "height": 4.5,
           "depth": 5,
@@ -265,9 +265,9 @@
           "asset": "v1_brain_north_arc",
           "name": "Curved North Console Arc",
           "x": -0.05,
-          "z": -17.0,
-          "width": 9.4,
-          "height": 3.7,
+          "z": -17.65,
+          "width": 9.2,
+          "height": 2.6,
           "depth": 2,
           "role": "wall_art"
         },
@@ -276,7 +276,7 @@
           "asset": "v1_brain_front_console",
           "name": "Operator Foreground Cockpit",
           "x": -0.05,
-          "z": -9.5,
+          "z": -9.85,
           "width": 4.7,
           "height": 1.9,
           "depth": 4,
@@ -287,7 +287,7 @@
           "asset": "chair_office_up",
           "name": "Operator High-Back Chair",
           "x": -0.05,
-          "z": -8.75,
+          "z": -9.05,
           "width": 1.05,
           "height": 1.15,
           "depth": 4,
@@ -431,10 +431,10 @@
       "id": "showcase",
       "name": "Workspace Showcase",
       "bounds": {
-        "minX": 8.2,
-        "maxX": 24.55,
-        "minZ": -20.45,
-        "maxZ": -7.42
+        "minX": 8.15,
+        "maxX": 24.0,
+        "minZ": -20.6,
+        "maxZ": -7.45
       },
       "objectCount": 27,
       "objects": [
@@ -741,10 +741,10 @@
       "id": "agent_space",
       "name": "Agent Space",
       "bounds": {
-        "minX": -22.35,
+        "minX": -22.55,
         "maxX": -7.75,
-        "minZ": -7.75,
-        "maxZ": 4.3
+        "minZ": -8.15,
+        "maxZ": 4.25
       },
       "objectCount": 17,
       "objects": [
@@ -943,7 +943,7 @@
       "bounds": {
         "minX": -5.35,
         "maxX": 5.35,
-        "minZ": -6.48,
+        "minZ": -7.28,
         "maxZ": 2.45
       },
       "objectCount": 11,
@@ -1075,10 +1075,10 @@
       "id": "office_floor",
       "name": "Office Floor",
       "bounds": {
-        "minX": 7.85,
+        "minX": 7.8,
         "maxX": 24.55,
-        "minZ": -7.42,
-        "maxZ": 3.62
+        "minZ": -7.45,
+        "maxZ": 3.55
       },
       "objectCount": 25,
       "objects": [
@@ -1363,10 +1363,10 @@
       "id": "knowledge_hub",
       "name": "Knowledge Hub",
       "bounds": {
-        "minX": -22.35,
-        "maxX": -8.35,
-        "minZ": 4.3,
-        "maxZ": 17.2
+        "minX": -22.55,
+        "maxX": -8.32,
+        "minZ": 4.25,
+        "maxZ": 17.15
       },
       "objectCount": 17,
       "objects": [
@@ -1566,7 +1566,7 @@
         "minX": -5.35,
         "maxX": 5.35,
         "minZ": 2.45,
-        "maxZ": 11.65
+        "maxZ": 12.15
       },
       "objectCount": 17,
       "objects": [
@@ -1763,10 +1763,10 @@
       "id": "ai_club",
       "name": "AI Club Lounge",
       "bounds": {
-        "minX": 8.2,
+        "minX": 8.42,
         "maxX": 24.55,
-        "minZ": 3.62,
-        "maxZ": 17.2
+        "minZ": 3.55,
+        "maxZ": 17.15
       },
       "objectCount": 19,
       "objects": [
@@ -1986,10 +1986,10 @@
       "id": "reception",
       "name": "Reception",
       "bounds": {
-        "minX": -6.5,
-        "maxX": 6.45,
-        "minZ": 11.6,
-        "maxZ": 20.55
+        "minX": -6.32,
+        "maxX": 6.28,
+        "minZ": 11.05,
+        "maxZ": 21.85
       },
       "objectCount": 8,
       "objects": [
@@ -1997,8 +1997,8 @@
           "id": "rec_back_wall",
           "asset": "v1_reception_back_wall",
           "name": "Reception Gallery & Boxwoods",
-          "x": -0.05,
-          "z": 13.9,
+          "x": -0.02,
+          "z": 13.7,
           "width": 3.6,
           "height": 1.1,
           "depth": 2,
@@ -2008,7 +2008,7 @@
           "id": "rec_desk_arc",
           "asset": "v1_reception_crescent",
           "name": "Crescent Greeting Counter",
-          "x": -0.05,
+          "x": -0.02,
           "z": 15.95,
           "width": 5.5,
           "height": 2.7,
@@ -2019,7 +2019,7 @@
           "id": "rec_chair",
           "asset": "chair_office_down",
           "name": "Concierge Swivel Chair",
-          "x": -0.05,
+          "x": -0.02,
           "z": 15.1,
           "width": 0.85,
           "height": 0.9,
@@ -2030,8 +2030,8 @@
           "id": "rec_floor_medallion",
           "asset": "reception_floor_medallion",
           "name": "Atelier Shield Emblem (Floor)",
-          "x": -0.05,
-          "z": 17.85,
+          "x": -0.02,
+          "z": 18.45,
           "width": 2.4,
           "height": 2.0,
           "depth": 1,
@@ -2041,8 +2041,8 @@
           "id": "rec_urn_planter_w",
           "asset": "v1_potted_ficus",
           "name": "Entrance Ficus West",
-          "x": -4.2,
-          "z": 14.1,
+          "x": -4.55,
+          "z": 14.3,
           "width": 1.2,
           "height": 1.65,
           "depth": 3,
@@ -2052,8 +2052,8 @@
           "id": "rec_urn_planter_e",
           "asset": "v1_potted_ficus",
           "name": "Entrance Ficus East",
-          "x": 4.1,
-          "z": 14.1,
+          "x": 4.5,
+          "z": 14.3,
           "width": 1.2,
           "height": 1.65,
           "depth": 3,
@@ -2063,10 +2063,10 @@
           "id": "rec_shrub_sw",
           "asset": "v1_potted_bush",
           "name": "Step Planter West",
-          "x": -4.2,
-          "z": 17.8,
-          "width": 1.1,
-          "height": 1.4,
+          "x": -4.65,
+          "z": 18.8,
+          "width": 1.0,
+          "height": 1.25,
           "depth": 3,
           "role": "decor"
         },
@@ -2074,10 +2074,10 @@
           "id": "rec_shrub_se",
           "asset": "v1_potted_bush",
           "name": "Step Planter East",
-          "x": 4.1,
-          "z": 17.8,
-          "width": 1.1,
-          "height": 1.4,
+          "x": 4.6,
+          "z": 18.8,
+          "width": 1.0,
+          "height": 1.25,
           "depth": 3,
           "role": "decor"
         }

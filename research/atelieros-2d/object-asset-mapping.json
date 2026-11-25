@@ -313,7 +313,7 @@
       "sourceAssetPath": "assets/pixel-world/effects/ceo_brain_large.png",
       "placement": {
         "x": -0.05,
-        "z": -13.6,
+        "z": -13.45,
         "w": 4.8,
         "h": 4.5
       },
@@ -328,9 +328,9 @@
       "sourceAssetPath": "assets/pixel-world/furniture/v1_brain_north_arc.png",
       "placement": {
         "x": -0.05,
-        "z": -17.0,
-        "w": 9.4,
-        "h": 3.7
+        "z": -17.65,
+        "w": 9.2,
+        "h": 2.6
       },
       "matchStatus": "v1_exact"
     },
@@ -343,7 +343,7 @@
       "sourceAssetPath": "assets/pixel-world/furniture/v1_brain_front_console.png",
       "placement": {
         "x": -0.05,
-        "z": -9.5,
+        "z": -9.85,
         "w": 4.7,
         "h": 1.9
       },
@@ -358,7 +358,7 @@
       "sourceAssetPath": "assets/pixel-world/furniture/chair_office_up.png",
       "placement": {
         "x": -0.05,
-        "z": -8.75,
+        "z": -9.05,
         "w": 1.05,
         "h": 1.15
       },
@@ -2547,8 +2547,8 @@
       "selectedAssetId": "v1_reception_back_wall",
       "sourceAssetPath": "assets/pixel-world/furniture/v1_reception_back_wall.png",
       "placement": {
-        "x": -0.05,
-        "z": 13.9,
+        "x": -0.02,
+        "z": 13.7,
         "w": 3.6,
         "h": 1.1
       },
@@ -2562,7 +2562,7 @@
       "selectedAssetId": "v1_reception_crescent",
       "sourceAssetPath": "assets/pixel-world/furniture/v1_reception_crescent.png",
       "placement": {
-        "x": -0.05,
+        "x": -0.02,
         "z": 15.95,
         "w": 5.5,
         "h": 2.7
@@ -2577,7 +2577,7 @@
       "selectedAssetId": "chair_office_down",
       "sourceAssetPath": "assets/pixel-world/furniture/chair_office_down.png",
       "placement": {
-        "x": -0.05,
+        "x": -0.02,
         "z": 15.1,
         "w": 0.85,
         "h": 0.9
@@ -2592,8 +2592,8 @@
       "selectedAssetId": "reception_floor_medallion",
       "sourceAssetPath": "assets/pixel-world/furniture/reception_floor_medallion.png",
       "placement": {
-        "x": -0.05,
-        "z": 17.85,
+        "x": -0.02,
+        "z": 18.45,
         "w": 2.4,
         "h": 2.0
       },
@@ -2607,8 +2607,8 @@
       "selectedAssetId": "v1_potted_ficus",
       "sourceAssetPath": "assets/pixel-world/furniture/v1_potted_ficus.png",
       "placement": {
-        "x": -4.2,
-        "z": 14.1,
+        "x": -4.55,
+        "z": 14.3,
         "w": 1.2,
         "h": 1.65
       },
@@ -2622,8 +2622,8 @@
       "selectedAssetId": "v1_potted_ficus",
       "sourceAssetPath": "assets/pixel-world/furniture/v1_potted_ficus.png",
       "placement": {
-        "x": 4.1,
-        "z": 14.1,
+        "x": 4.5,
+        "z": 14.3,
         "w": 1.2,
         "h": 1.65
       },
@@ -2637,10 +2637,10 @@
       "selectedAssetId": "v1_potted_bush",
       "sourceAssetPath": "assets/pixel-world/furniture/v1_potted_bush.png",
       "placement": {
-        "x": -4.2,
-        "z": 17.8,
-        "w": 1.1,
-        "h": 1.4
+        "x": -4.65,
+        "z": 18.8,
+        "w": 1.0,
+        "h": 1.25
       },
       "matchStatus": "v1_exact"
     },
@@ -2652,10 +2652,10 @@
       "selectedAssetId": "v1_potted_bush",
       "sourceAssetPath": "assets/pixel-world/furniture/v1_potted_bush.png",
       "placement": {
-        "x": 4.1,
-        "z": 17.8,
-        "w": 1.1,
-        "h": 1.4
+        "x": 4.6,
+        "z": 18.8,
+        "w": 1.0,
+        "h": 1.25
       },
       "matchStatus": "v1_exact"
     }

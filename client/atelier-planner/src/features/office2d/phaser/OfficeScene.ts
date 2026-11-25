@@ -37,11 +37,11 @@ export interface Office2DAppState {
 }
 
 const TAU = Math.PI * 2;
-const ROTUNDA_R = ROTUNDA_2D.rOuter; // 7.45
+const ROTUNDA_R = ROTUNDA_2D.rOuter; // 7.55
 const ZOOM_MIN = 8.0;
 const ZOOM_MAX = 45.0;
-const BRAIN_ANCHOR_2D = { x: ROTUNDA_2D.cx, z: ROTUNDA_2D.cz }; // -0.05, -13.45
-const MEETING_ANCHOR_2D = { x: 0.0, z: 7.0 };
+const BRAIN_ANCHOR_2D = { x: ROTUNDA_2D.cx, z: ROTUNDA_2D.daisCz }; // -0.05, -13.38
+const MEETING_ANCHOR_2D = { x: 0.0, z: 7.4 };
 const CAMPUS_CENTER_X = (CAMPUS_WORLD.minX + CAMPUS_WORLD.maxX) / 2; // 1.825
 const CAMPUS_CENTER_Z = (CAMPUS_WORLD.minZ + CAMPUS_WORLD.maxZ) / 2; // 2.025
 
@@ -558,8 +558,10 @@ export class OfficeScene extends Phaser.Scene {
       const texKey = doorAssetLibrary.getTextureKeyForDoor(d, isOpen);
       const sprite = this.add.image(d.x, d.z, texKey)
         .setDisplaySize(d.width, d.height)
-        .setOrigin(0.5, d.kind === 'side_portal' ? 0.5 : 0.54);
-      if (d.kind !== 'side_portal') {
+        .setOrigin(0.5, d.kind === 'side_portal' ? 0.5 : 0.42);
+      if (d.kind === 'side_portal') {
+        sprite.setAlpha(0.0); // keep logical portal state while preserving continuous masonry corridor walls
+      } else {
         sprite.setInteractive({ useHandCursor: true });
       }
       this.doorSprites.set(d.id, sprite);

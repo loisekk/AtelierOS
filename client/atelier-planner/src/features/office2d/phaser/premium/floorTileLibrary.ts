@@ -505,12 +505,15 @@ export const floorTileLibrary = new FloorTileLibrary();
 
 // ── Specialized Composite Pixel Buffers (Brain Core & Reception) ────────
 
-/** Generates the 5-layer pixel buffers for the circular CEO Brain Core dais */
+/** Generates the 5-layer pixel buffers for the elliptical perspective CEO Brain Core dais */
 export function buildRotundaFloorBuffers(
   cx: number,
   cz: number,
-  rWallInner: number,
-  rDais: number,
+  rxWallInner: number,
+  ryWallInner: number,
+  rxDais: number,
+  ryDais: number,
+  daisCz: number,
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number },
 ): {
   layer01: HTMLCanvasElement;
@@ -540,27 +543,29 @@ export function buildRotundaFloorBuffers(
   const ringGlowBright = hexToRgb('#F4C8FF');
   const coreViolet = hexToRgb('#BA66EF');
 
-  const rDaisRimOuter = rDais + 0.25;
-  const rDaisRimInner = rDais - 0.14;
+  const rimScaleOuter = 1.05;
+  const rimScaleInner = 0.96;
 
   for (let py = 0; py < heightPx; py++) {
     const wz = bounds.minZ + (py + 0.5) / TILE_PX;
     for (let px = 0; px < widthPx; px++) {
       const wx = bounds.minX + (px + 0.5) / TILE_PX;
       const dx = wx - cx;
-      const dz = wz - cz;
-      const r = Math.hypot(dx, dz);
+      const dzWall = wz - cz;
+      const wallNorm = Math.hypot(dx / rxWallInner, dzWall / ryWallInner);
+      if (wallNorm > 1.0) continue;
 
-      if (r > rWallInner) continue;
+      const dzDais = wz - daisCz;
+      const daisNorm = Math.hypot(dx / rxDais, dzDais / ryDais);
 
-      const angle = Math.atan2(dz, dx); // [-PI, PI]
+      const angle = Math.atan2(dzWall / ryWallInner, dx / rxWallInner);
       const segAngle = ((angle + Math.PI) / (Math.PI * 2)) * 28;
       const segIdx = Math.floor(segAngle);
       const isRadialJoint = Math.abs(segAngle - Math.round(segAngle)) < 0.055;
 
       // Layer 01: Base material
-      if (r <= rDaisRimInner) {
-        const coreT = Math.max(0, 1 - r / rDaisRimInner);
+      if (daisNorm <= rimScaleInner) {
+        const coreT = Math.max(0, 1 - daisNorm / rimScaleInner);
         const baseColor = mixRgb(daisRamp.deepSeam, daisRamp.base, 0.48 + 0.52 * coreT);
         l1.set(px, py, baseColor);
 
@@ -571,8 +576,8 @@ export function buildRotundaFloorBuffers(
         const ly = py % 8;
         const tileHash = hashInt(tileX, tileY, 404) % 4;
         let paver = tileHash === 0 ? daisRamp.base : tileHash === 1 ? daisRamp.alt : tileHash === 2 ? daisRamp.light : daisRamp.shadow;
-        if (r < 3.4) {
-          paver = mixRgb(paver, coreViolet, (1 - r / 3.4) * 0.48);
+        if (daisNorm < 0.78) {
+          paver = mixRgb(paver, coreViolet, (1 - daisNorm / 0.78) * 0.48);
         }
         if (lx === 0 || ly === 0) {
           l2.set(px, py, mixRgb(paver, daisRamp.seam, 0.30), 220);
@@ -580,25 +585,24 @@ export function buildRotundaFloorBuffers(
           l2.set(px, py, paver, 230);
         }
 
-        // Layer 03: Outer thin golden dotted/solid ring + inner concentric lavender rings (v1 brain.png)
-        if (Math.abs(r - 4.35) < 0.055) {
-          const isTick = (segIdx % 2 === 0) || Math.abs(r - 4.35) < 0.025;
-          if (isTick) l3.set(px, py, ringGold, 200);
+        // Layer 03: Outer golden ring + inner concentric glowing lavender rings
+        if (Math.abs(daisNorm - 0.88) < 0.015) {
+          const isTick = (segIdx % 2 === 0) || Math.abs(daisNorm - 0.88) < 0.008;
+          if (isTick) l3.set(px, py, ringGold, 205);
         }
-        const ringRadii = [3.15, 2.25];
-        for (let ri = 0; ri < ringRadii.length; ri++) {
-          const distToRing = Math.abs(r - ringRadii[ri]);
-          if (distToRing < 0.065) {
+        const ringFracs = [0.68, 0.48];
+        for (let ri = 0; ri < ringFracs.length; ri++) {
+          if (Math.abs(daisNorm - ringFracs[ri]) < 0.018) {
             const c = ri === 0 ? ringGlowSoft : ringGlowBright;
-            l3.set(px, py, c, ri === 0 ? 155 : 175);
+            l3.set(px, py, c, ri === 0 ? 160 : 185);
           }
         }
-        if (r > 1.25 && r < 4.28 && (Math.abs(dx) < 0.045 || Math.abs(dz) < 0.045)) {
+        if (daisNorm > 0.28 && daisNorm < 0.87 && (Math.abs(dx) < 0.045 || Math.abs(dzDais) < 0.045)) {
           l3.set(px, py, ringGlowSoft, 75);
         }
-      } else if (r <= rDaisRimOuter) {
+      } else if (daisNorm <= rimScaleOuter) {
         l1.set(px, py, ringRamp.base);
-        const rimT = (r - rDaisRimInner) / (rDaisRimOuter - rDaisRimInner);
+        const rimT = (daisNorm - rimScaleInner) / (rimScaleOuter - rimScaleInner);
         if (isRadialJoint) {
           l4.set(px, py, mixRgb(rimMid, rimShadow, 0.55), 225);
         } else if (rimT < 0.28) {
@@ -609,25 +613,26 @@ export function buildRotundaFloorBuffers(
           l4.set(px, py, rimShadow, 230);
         }
       } else {
-        // Outer curved console gallery ring (rDaisRimOuter .. rWallInner)
+        // Outer curved console gallery ring between dais rim and concave inner wall
         l1.set(px, py, ringRamp.base);
-        const band = r > (rDaisRimOuter + rWallInner) * 0.5 ? 1 : 0;
+        const ringBandT = (daisNorm - rimScaleOuter) / Math.max(0.1, 1.45 - rimScaleOuter);
+        const band = ringBandT > 0.5 ? 1 : 0;
         const blockHash = (segIdx + band) % 3;
         const col = blockHash === 0 ? ringRamp.base : blockHash === 1 ? ringRamp.alt : ringRamp.light;
-        if (isRadialJoint || Math.abs(r - (rDaisRimOuter + rWallInner) * 0.5) < 0.045) {
+        if (isRadialJoint || Math.abs(ringBandT - 0.5) < 0.03) {
           l2.set(px, py, ringRamp.seam, 235);
         } else {
           l2.set(px, py, col, 235);
         }
-        if (r < rDaisRimOuter + 0.35) {
-          const sh = 1 - (r - rDaisRimOuter) / 0.35;
+        if (daisNorm < rimScaleOuter + 0.08) {
+          const sh = 1 - (daisNorm - rimScaleOuter) / 0.08;
           l5.set(px, py, [22, 14, 24], Math.round(sh * 95));
         }
       }
 
-      if (r > rWallInner - 0.55) {
-        const wallSh = (r - (rWallInner - 0.55)) / 0.55;
-        l5.blend(px, py, [24, 15, 22], wallSh * 0.24);
+      if (wallNorm > 0.90) {
+        const wallSh = (wallNorm - 0.90) / 0.10;
+        l5.blend(px, py, [24, 15, 22], wallSh * 0.26);
       }
     }
   }

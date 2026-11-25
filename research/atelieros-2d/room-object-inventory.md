@@ -30,10 +30,10 @@
 ## CEO Brain Core (`brain_chamber`) — 16 objects
 | ID | Name | Asset | Pos `(X, Z)` | Size `(W x H)` | Role |
 | :--- | :--- | :--- | :---: | :---: | :--- |
-| `brain_core_hd` | Prominent Pixel-Art CEO Brain | `ceo_brain_large` | `(-0.05, -13.6)` | `4.8x4.5` | `centerpiece` |
-| `brain_north_arc` | Curved North Console Arc | `v1_brain_north_arc` | `(-0.05, -17.0)` | `9.4x3.7` | `wall_art` |
-| `brain_front_console` | Operator Foreground Cockpit | `v1_brain_front_console` | `(-0.05, -9.5)` | `4.7x1.9` | `workstation:controller` |
-| `brain_op_chair` | Operator High-Back Chair | `chair_office_up` | `(-0.05, -8.75)` | `1.05x1.15` | `seating` |
+| `brain_core_hd` | Prominent Pixel-Art CEO Brain | `ceo_brain_large` | `(-0.05, -13.45)` | `4.8x4.5` | `centerpiece` |
+| `brain_north_arc` | Curved North Console Arc | `v1_brain_north_arc` | `(-0.05, -17.65)` | `9.2x2.6` | `wall_art` |
+| `brain_front_console` | Operator Foreground Cockpit | `v1_brain_front_console` | `(-0.05, -9.85)` | `4.7x1.9` | `workstation:controller` |
+| `brain_op_chair` | Operator High-Back Chair | `chair_office_up` | `(-0.05, -9.05)` | `1.05x1.15` | `seating` |
 | `brain_console_w` | West Rim Terminal | `v1_brain_side_console` | `(-5.45, -13.6)` | `1.35x1.55` | `telemetry` |
 | `brain_console_e` | East Rim Terminal | `v1_brain_side_console` | `(5.35, -13.6)` | `1.35x1.55` | `telemetry` |
 | `brain_beacon_nw` | Amber Pylon SW | `v1_brain_beacon` | `(-4.6, -10.2)` | `1.2x1.35` | `telemetry` |
@@ -211,11 +211,11 @@
 ## Reception (`reception`) — 8 objects
 | ID | Name | Asset | Pos `(X, Z)` | Size `(W x H)` | Role |
 | :--- | :--- | :--- | :---: | :---: | :--- |
-| `rec_back_wall` | Reception Gallery & Boxwoods | `v1_reception_back_wall` | `(-0.05, 13.9)` | `3.6x1.1` | `wall_art` |
-| `rec_desk_arc` | Crescent Greeting Counter | `v1_reception_crescent` | `(-0.05, 15.95)` | `5.5x2.7` | `workstation:receptionist` |
-| `rec_chair` | Concierge Swivel Chair | `chair_office_down` | `(-0.05, 15.1)` | `0.85x0.9` | `seating` |
-| `rec_floor_medallion` | Atelier Shield Emblem (Floor) | `reception_floor_medallion` | `(-0.05, 17.85)` | `2.4x2.0` | `floor_art` |
-| `rec_urn_planter_w` | Entrance Ficus West | `v1_potted_ficus` | `(-4.2, 14.1)` | `1.2x1.65` | `decor` |
-| `rec_urn_planter_e` | Entrance Ficus East | `v1_potted_ficus` | `(4.1, 14.1)` | `1.2x1.65` | `decor` |
-| `rec_shrub_sw` | Step Planter West | `v1_potted_bush` | `(-4.2, 17.8)` | `1.1x1.4` | `decor` |
-| `rec_shrub_se` | Step Planter East | `v1_potted_bush` | `(4.1, 17.8)` | `1.1x1.4` | `decor` |
+| `rec_back_wall` | Reception Gallery & Boxwoods | `v1_reception_back_wall` | `(-0.02, 13.7)` | `3.6x1.1` | `wall_art` |
+| `rec_desk_arc` | Crescent Greeting Counter | `v1_reception_crescent` | `(-0.02, 15.95)` | `5.5x2.7` | `workstation:receptionist` |
+| `rec_chair` | Concierge Swivel Chair | `chair_office_down` | `(-0.02, 15.1)` | `0.85x0.9` | `seating` |
+| `rec_floor_medallion` | Atelier Shield Emblem (Floor) | `reception_floor_medallion` | `(-0.02, 18.45)` | `2.4x2.0` | `floor_art` |
+| `rec_urn_planter_w` | Entrance Ficus West | `v1_potted_ficus` | `(-4.55, 14.3)` | `1.2x1.65` | `decor` |
+| `rec_urn_planter_e` | Entrance Ficus East | `v1_potted_ficus` | `(4.5, 14.3)` | `1.2x1.65` | `decor` |
+| `rec_shrub_sw` | Step Planter West | `v1_potted_bush` | `(-4.65, 18.8)` | `1.0x1.25` | `decor` |
+| `rec_shrub_se` | Step Planter East | `v1_potted_bush` | `(4.6, 18.8)` | `1.0x1.25` | `decor` |

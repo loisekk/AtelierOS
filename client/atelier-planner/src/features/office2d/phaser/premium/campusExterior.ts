@@ -208,7 +208,7 @@ export function buildCampusTilemapData(): number[][] {
       const h = hashCell(c, r, 19);
 
       // 1. Central cream-sandstone Reception Plaza south approach
-      if (Math.abs(x) <= 2.95 && z >= 20.0 && z <= 28.0) {
+      if (Math.abs(x) <= 2.15 && z >= 21.3 && z <= 28.0) {
         const idx = (c + r) % 3;
         row.push(idx === 0 ? OUTDOOR_TILE.PLAZA_A : idx === 1 ? OUTDOOR_TILE.PLAZA_B : OUTDOOR_TILE.PLAZA_C);
         continue;
@@ -296,8 +296,8 @@ export function buildCampusEntities(): CampusEntityDef[] {
 
   // 3. Facade Raised Flowerbeds & South Hedge Perimeter
   out.push(
-    { id: 'campus_flowerbed_sw', texture: 'flowerbed_planter', x: -14.7, z: 21.1, w: 6.6, h: 1.9, depthMode: 'ground' },
-    { id: 'campus_flowerbed_se', texture: 'flowerbed_planter', x: 14.7, z: 21.1, w: 6.6, h: 1.9, depthMode: 'ground' },
+    { id: 'campus_flowerbed_sw', texture: 'flowerbed_planter', x: -14.7, z: 21.6, w: 6.8, h: 1.9, depthMode: 'ground' },
+    { id: 'campus_flowerbed_se', texture: 'flowerbed_planter', x: 14.7, z: 21.6, w: 6.8, h: 1.9, depthMode: 'ground' },
   );
   for (const [id, hx] of [
     ['hedge_sw_1', -24.0], ['hedge_sw_2', -19.2], ['hedge_sw_3', -14.4], ['hedge_sw_4', -9.6], ['hedge_sw_5', -5.1],
@@ -319,10 +319,10 @@ export function buildCampusEntities(): CampusEntityDef[] {
 
   // 5. Outdoor Lamp Posts + Warm Glowing Halo Overlays
   const lamps: Array<{ id: string; mode: 'amber' | 'white'; x: number; z: number; phase: number }> = [
-    { id: 'lamp_rec_in_w', mode: 'amber', x: -3.1, z: 16.9, phase: 0.0 },
-    { id: 'lamp_rec_in_e', mode: 'amber', x: 3.0, z: 16.9, phase: 1.2 },
-    { id: 'lamp_rec_out_w', mode: 'amber', x: -3.8, z: 19.6, phase: 0.6 },
-    { id: 'lamp_rec_out_e', mode: 'amber', x: 3.7, z: 19.6, phase: 1.9 },
+    { id: 'lamp_rec_in_w', mode: 'amber', x: -5.35, z: 16.4, phase: 0.0 },
+    { id: 'lamp_rec_in_e', mode: 'amber', x: 5.30, z: 16.4, phase: 1.2 },
+    { id: 'lamp_rec_out_w', mode: 'amber', x: -5.15, z: 20.6, phase: 0.6 },
+    { id: 'lamp_rec_out_e', mode: 'amber', x: 5.10, z: 20.6, phase: 1.9 },
     { id: 'lamp_w_north', mode: 'white', x: -27.2, z: -7.2, phase: 0.4 },
     { id: 'lamp_w_mid_1', mode: 'white', x: -27.2, z: 12.8, phase: 1.4 },
     { id: 'lamp_w_mid_2', mode: 'white', x: -27.2, z: 15.2, phase: 2.2 },

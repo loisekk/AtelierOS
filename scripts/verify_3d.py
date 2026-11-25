@@ -7,7 +7,8 @@ with sync_playwright() as p:
     errors = []
     page.on('pageerror', lambda err: errors.append(str(err)))
     print("Navigating to http://localhost:5173...")
-    page.goto('http://localhost:5173', wait_until='networkidle')
+    page.goto('http://localhost:5173', wait_until='domcontentloaded', timeout=30000)
+    page.wait_for_selector('canvas', timeout=15000)
     time.sleep(2)
     # Check 3D mode button
     btn_3d = page.locator("button:has-text('3D')").first

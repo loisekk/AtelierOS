@@ -2,12 +2,13 @@
  *  Derived directly from AtelierOS Pixel 2d-v1.png (1522 x 1033 px) at
  *  originPx = (724.5, 480.0), scale = 20.0 px per world unit.
  *
- *  Encodes:
- *    · Complete outdoor campus bounds (76.10u x 51.65u, exact 1522:1033 aspect)
- *    · Authentic non-uniform room proportions & staggered interior dividers
- *    · True circular CEO Brain Core rotunda (rOuter = 7.55u clipped cleanly at N/S)
- *    · Concave arched Reception north dome (rArch = 8.55u) & twin exterior stairs
- *    · Complete architectural DoorDef registry + collision bounds + navigation graph */
+ *  Phase D — Problem 01 Architectural Blueprint Fidelity:
+ *    · Exact outer building silhouette including NW/NE corner jogs, upper-to-mid
+ *      outward West/East side wall jogs, and north roof buttress cornices
+ *    · Exact 10-room proportions, 0.56u–0.62u coping walls, and ~1.5u spine corridors
+ *    · Elliptical perspective-matched CEO Brain Core rotunda & concave niche wall
+ *    · Concave arched Reception dome, stepped entrance balustrade & twin stairs
+ *    · Exact 8 visible arched doorway positions + 10 logical corridor portals */
 
 export interface RoomZone {
   id: string;
@@ -28,6 +29,20 @@ export interface PillarDef {
   z: number;
   size: number;
   type?: 'corner' | 'junction' | 'door_jamb' | 'rotunda' | 'facade';
+}
+
+export interface ButtressDef {
+  x: number;
+  zTop: number;
+  zBot: number;
+  width: number;
+}
+
+export interface CorniceDef {
+  fromX: number;
+  toX: number;
+  zTop: number;
+  zBot: number;
 }
 
 export interface WallSeg {
@@ -84,86 +99,111 @@ export const CAMPUS_WORLD = {
 } as const;
 
 export const BOUNDS_2D = {
-  minX: -22.35,
+  minX: -22.55,
+  minXUpper: -22.05,
+  westJogZ: -12.40,
   maxX: 24.55,
-  minZ: -20.45,
-  maxZ: 20.55,
-  southWingWallZ: 17.20,
-  southPlinthBottomZ: 19.35,
+  maxXUpper: 24.00,
+  eastJogZ: -11.60,
+  minZ: -20.60,
+  nwStepX: -19.70,
+  neStepX: 22.10,
+  northStepDrop: 0.72,
+  maxZ: 21.85,
+  southWingWallZ: 17.15,
+  southPlinthBottomZ: 20.50,
 } as const;
 
 export const CHAMFER_SW_2D = {
-  x1: -22.35,
-  z1: 13.75,
+  x1: -22.55,
+  z1: 13.45,
   x2: -19.15,
-  z2: 17.20,
+  z2: 17.15,
 } as const;
 
 export const CHAMFER_SE_2D = {
   x1: 24.55,
-  z1: 13.75,
-  x2: 21.35,
-  z2: 17.20,
+  z1: 13.50,
+  x2: 21.15,
+  z2: 17.15,
 } as const;
 
 export const EXTERIOR_STAIRS_2D = {
-  west: { minX: -9.85, maxX: -7.85, minZ: 17.20, maxZ: 20.55 },
-  east: { minX: 7.80, maxX: 9.80, minZ: 17.20, maxZ: 20.55 },
+  west: { minX: -9.82, maxX: -8.02, minZ: 17.15, maxZ: 22.15 },
+  east: { minX: 7.98, maxX: 9.78, minZ: 17.15, maxZ: 22.15 },
 } as const;
+
+export const NORTH_BUTTRESSES_2D: ButtressDef[] = [
+  { x: -16.00, zTop: -21.80, zBot: -19.60, width: 0.72 },
+  { x: -12.25, zTop: -21.80, zBot: -19.60, width: 0.72 },
+  { x: 14.20, zTop: -21.80, zBot: -19.60, width: 0.72 },
+  { x: 18.80, zTop: -21.80, zBot: -19.60, width: 0.72 },
+];
+
+export const NORTH_CORNICES_2D: CorniceDef[] = [
+  { fromX: -16.00, toX: -12.25, zTop: -21.55, zBot: -20.60 },
+  { fromX: 14.20, toX: 18.80, zTop: -21.55, zBot: -20.60 },
+];
 
 export const ROTUNDA_2D = {
   cx: -0.05,
-  cz: -13.45,
-  rOuter: 7.45,
-  rWallThickness: 0.48,
-  rDais: 4.95,
+  cz: -13.80,
+  rOuter: 7.55,
+  rxOuter: 7.55,
+  ryOuter: 6.50,
+  rWallThickness: 0.66,
+  rDais: 4.30,
+  rxDais: 4.30,
+  ryDais: 3.30,
+  daisCz: -13.38,
   rCore: 2.55,
   northClipZ: -20.45,
-  southClipZ: -6.48,
+  southClipZ: -7.28,
 } as const;
 
 export const RECEPTION_ARCH_2D = {
-  cx: 0.0,
-  cz: 20.15,
-  archRadius: 8.55,
-  sideXLeft: -6.50,
-  sideXRight: 6.45,
-  shoulderZ: 14.60,
-  sideEndZ: 19.30,
-  gateHalfW: 3.10,
-  gateZ: 20.50,
-  thickness: 0.44,
+  cx: -0.02,
+  cz: 20.29,
+  rxArch: 9.19,
+  ryArch: 9.19,
+  archRadius: 9.19,
+  sideXLeft: -6.32,
+  sideXRight: 6.28,
+  shoulderZ: 13.60,
+  sideEndZ: 18.85,
+  gateHalfW: 2.35,
+  gateZ: 21.35,
+  thickness: 0.56,
 } as const;
 
-/** Computes the Z coordinate along Reception's curved north wall at world X */
+/** Computes the Z coordinate along Reception's concave north elliptical arch at world X */
 export function receptionArchZAtX(x: number): number {
-  const dx = x - RECEPTION_ARCH_2D.cx;
-  const r2 = RECEPTION_ARCH_2D.archRadius * RECEPTION_ARCH_2D.archRadius;
-  return RECEPTION_ARCH_2D.cz - Math.sqrt(Math.max(0, r2 - dx * dx));
+  const nx = Math.min(1, Math.abs(x - RECEPTION_ARCH_2D.cx) / RECEPTION_ARCH_2D.rxArch);
+  return RECEPTION_ARCH_2D.cz - RECEPTION_ARCH_2D.ryArch * Math.sqrt(Math.max(0, 1 - nx * nx));
 }
 
 // 10 reference rooms strictly aligned with AtelierOS Pixel 2d-v1.png
 export const ROOM_ZONES_2D: RoomZone[] = [
   // West Column
-  { id: 'home_workspace', label: 'Home Workspace',     minX: -22.35, maxX: -8.35, minZ: -20.45, maxZ: -7.75 },
-  { id: 'agent_space',    label: 'Agent Space',        minX: -22.35, maxX: -7.75, minZ: -7.75,  maxZ: 4.30 },
-  { id: 'knowledge_hub',  label: 'Knowledge Hub',      minX: -22.35, maxX: -8.35, minZ: 4.30,   maxZ: 17.20 },
+  { id: 'home_workspace', label: 'Home Workspace',     minX: -22.05, maxX: -8.32, minZ: -20.60, maxZ: -8.15 },
+  { id: 'agent_space',    label: 'Agent Space',        minX: -22.55, maxX: -7.75, minZ: -8.15,  maxZ: 4.25 },
+  { id: 'knowledge_hub',  label: 'Knowledge Hub',      minX: -22.55, maxX: -8.32, minZ: 4.25,   maxZ: 17.15 },
 
   // Center Column
-  { id: 'brain_chamber',  label: 'CEO Brain Core',     minX: -8.35,  maxX: 8.20,  minZ: -20.45, maxZ: -6.48 },
-  { id: 'command_hub',    label: 'Command Hub',        minX: -5.35,  maxX: 5.35,  minZ: -6.48,  maxZ: 2.45 },
-  { id: 'meeting_room',   label: 'Meeting Room',       minX: -5.35,  maxX: 5.35,  minZ: 2.45,   maxZ: 11.65 },
-  { id: 'reception',      label: 'Reception',          minX: -6.50,  maxX: 6.45,  minZ: 11.60,  maxZ: 20.55 },
+  { id: 'brain_chamber',  label: 'CEO Brain Core',     minX: -8.32,  maxX: 8.15,  minZ: -20.60, maxZ: -7.28 },
+  { id: 'command_hub',    label: 'Command Hub',        minX: -5.35,  maxX: 5.35,  minZ: -7.28,  maxZ: 2.45 },
+  { id: 'meeting_room',   label: 'Meeting Room',       minX: -5.35,  maxX: 5.35,  minZ: 2.45,   maxZ: 12.15 },
+  { id: 'reception',      label: 'Reception',          minX: -6.32,  maxX: 6.28,  minZ: 11.05,  maxZ: 21.85 },
 
   // East Column
-  { id: 'showcase',       label: 'Workspace Showcase', minX: 8.20,   maxX: 24.55, minZ: -20.45, maxZ: -7.42 },
-  { id: 'office_floor',   label: 'Office Floor',       minX: 7.85,   maxX: 24.55, minZ: -7.42,  maxZ: 3.62 },
-  { id: 'ai_club',        label: 'AI Club Lounge',     minX: 8.20,   maxX: 24.55, minZ: 3.62,   maxZ: 17.20 },
+  { id: 'showcase',       label: 'Workspace Showcase', minX: 8.15,   maxX: 24.00, minZ: -20.60, maxZ: -7.45 },
+  { id: 'office_floor',   label: 'Office Floor',       minX: 7.80,   maxX: 24.55, minZ: -7.45,  maxZ: 3.55 },
+  { id: 'ai_club',        label: 'AI Club Lounge',     minX: 8.42,   maxX: 24.55, minZ: 3.55,   maxZ: 17.15 },
 ];
 
 export const CORRIDOR_ZONES_2D: RoomZone[] = [
-  { id: 'corridor_west', label: 'West Spine Corridor', minX: -8.35, maxX: -5.35, minZ: -6.48, maxZ: 17.20 },
-  { id: 'corridor_east', label: 'East Spine Corridor', minX: 5.35,  maxX: 8.20,  minZ: -6.48, maxZ: 17.20 },
+  { id: 'corridor_west', label: 'West Spine Corridor', minX: -8.32, maxX: -5.35, minZ: -7.28, maxZ: 17.15 },
+  { id: 'corridor_east', label: 'East Spine Corridor', minX: 5.35,  maxX: 8.42,  minZ: -7.28, maxZ: 17.15 },
 ];
 
 // Preserved for 3D backwards compatibility
@@ -174,26 +214,26 @@ export const ROTUNDA = {
   rDais: ROTUNDA_2D.rDais,
 };
 
-export const ENV_T = 0.48; // exterior coping wall thickness
-export const INT_T = 0.36; // interior dividing wall thickness
+export const ENV_T = 0.62; // exterior sandstone coping thickness
+export const INT_T = 0.56; // interior dividing wall coping thickness
 
 export const DOOR_DEFS_2D: DoorDef[] = [
-  // Primary visible front-facing arched wooden doors (from AtelierOS Pixel 2d-v1.png)
+  // 8 visible arched wooden doors directly measured from AtelierOS Pixel 2d-v1.png
   {
     id: 'door_rec_entrance',
     label: 'Reception Main Entrance',
     fromRoom: 'exterior_plaza',
     toRoom: 'reception',
     axis: 'x',
-    x: 0.0,
+    x: -0.02,
     z: RECEPTION_ARCH_2D.gateZ,
     facing: 'south',
     kind: 'double',
-    width: 2.50,
-    height: 1.55,
+    width: 2.75,
+    height: 2.10,
     defaultState: 'closed',
-    collisionBounds: { minX: -1.25, maxX: 1.25, minZ: 19.9, maxZ: 21.1 },
-    interactionPoint: { x: 0.0, z: 19.65 },
+    collisionBounds: { minX: -1.40, maxX: 1.36, minZ: 20.65, maxZ: 22.10 },
+    interactionPoint: { x: -0.02, z: 20.20 },
     navEdge: ['exterior_plaza', 'reception'],
   },
   {
@@ -202,15 +242,15 @@ export const DOOR_DEFS_2D: DoorDef[] = [
     fromRoom: 'reception',
     toRoom: 'meeting_room',
     axis: 'x',
-    x: 0.0,
-    z: 11.66,
+    x: -0.02,
+    z: 11.15,
     facing: 'south',
     kind: 'single',
-    width: 2.15,
-    height: 1.45,
+    width: 2.20,
+    height: 1.95,
     defaultState: 'closed',
-    collisionBounds: { minX: -1.08, maxX: 1.08, minZ: 11.15, maxZ: 12.2 },
-    interactionPoint: { x: 0.0, z: 12.45 },
+    collisionBounds: { minX: -1.12, maxX: 1.08, minZ: 10.65, maxZ: 11.75 },
+    interactionPoint: { x: -0.02, z: 12.15 },
     navEdge: ['reception', 'meeting_room'],
   },
   {
@@ -219,15 +259,15 @@ export const DOOR_DEFS_2D: DoorDef[] = [
     fromRoom: 'meeting_room',
     toRoom: 'command_hub',
     axis: 'x',
-    x: 0.0,
+    x: -0.02,
     z: 2.45,
     facing: 'south',
     kind: 'single',
-    width: 2.15,
-    height: 1.45,
+    width: 2.20,
+    height: 1.90,
     defaultState: 'closed',
-    collisionBounds: { minX: -1.08, maxX: 1.08, minZ: 1.95, maxZ: 3.05 },
-    interactionPoint: { x: 0.0, z: 3.25 },
+    collisionBounds: { minX: -1.12, maxX: 1.08, minZ: 1.90, maxZ: 3.10 },
+    interactionPoint: { x: -0.02, z: 3.35 },
     navEdge: ['meeting_room', 'command_hub'],
   },
   {
@@ -236,15 +276,15 @@ export const DOOR_DEFS_2D: DoorDef[] = [
     fromRoom: 'command_hub',
     toRoom: 'brain_chamber',
     axis: 'x',
-    x: 0.0,
-    z: -6.48,
+    x: -0.02,
+    z: -7.35,
     facing: 'south',
     kind: 'single',
     width: 2.25,
-    height: 1.50,
+    height: 1.90,
     defaultState: 'closed',
-    collisionBounds: { minX: -1.12, maxX: 1.12, minZ: -7.0, maxZ: -5.9 },
-    interactionPoint: { x: 0.0, z: -5.70 },
+    collisionBounds: { minX: -1.14, maxX: 1.10, minZ: -7.85, maxZ: -6.75 },
+    interactionPoint: { x: -0.02, z: -6.45 },
     navEdge: ['command_hub', 'brain_chamber'],
   },
   {
@@ -253,15 +293,15 @@ export const DOOR_DEFS_2D: DoorDef[] = [
     fromRoom: 'home_workspace',
     toRoom: 'agent_space',
     axis: 'x',
-    x: -14.80,
-    z: -7.75,
+    x: -12.625,
+    z: -8.15,
     facing: 'south',
     kind: 'single',
     width: 2.20,
-    height: 1.45,
+    height: 1.90,
     defaultState: 'closed',
-    collisionBounds: { minX: -15.90, maxX: -13.70, minZ: -8.25, maxZ: -7.20 },
-    interactionPoint: { x: -14.80, z: -6.95 },
+    collisionBounds: { minX: -13.72, maxX: -11.52, minZ: -8.70, maxZ: -7.55 },
+    interactionPoint: { x: -12.625, z: -7.25 },
     navEdge: ['home_workspace', 'agent_space'],
   },
   {
@@ -270,15 +310,15 @@ export const DOOR_DEFS_2D: DoorDef[] = [
     fromRoom: 'agent_space',
     toRoom: 'knowledge_hub',
     axis: 'x',
-    x: -14.60,
-    z: 4.30,
+    x: -10.925,
+    z: 4.25,
     facing: 'south',
     kind: 'single',
     width: 2.20,
-    height: 1.45,
+    height: 1.90,
     defaultState: 'closed',
-    collisionBounds: { minX: -15.70, maxX: -13.50, minZ: 3.75, maxZ: 4.85 },
-    interactionPoint: { x: -14.60, z: 5.15 },
+    collisionBounds: { minX: -12.02, maxX: -9.82, minZ: 3.70, maxZ: 4.85 },
+    interactionPoint: { x: -10.925, z: 5.15 },
     navEdge: ['agent_space', 'knowledge_hub'],
   },
   {
@@ -287,15 +327,15 @@ export const DOOR_DEFS_2D: DoorDef[] = [
     fromRoom: 'showcase',
     toRoom: 'office_floor',
     axis: 'x',
-    x: 16.35,
-    z: -7.42,
+    x: 15.075,
+    z: -7.45,
     facing: 'south',
     kind: 'single',
-    width: 2.15,
-    height: 1.45,
+    width: 2.20,
+    height: 1.90,
     defaultState: 'closed',
-    collisionBounds: { minX: 15.27, maxX: 17.43, minZ: -7.95, maxZ: -6.88 },
-    interactionPoint: { x: 16.35, z: -6.60 },
+    collisionBounds: { minX: 13.98, maxX: 16.18, minZ: -8.00, maxZ: -6.85 },
+    interactionPoint: { x: 15.075, z: -6.55 },
     navEdge: ['showcase', 'office_floor'],
   },
   {
@@ -304,19 +344,19 @@ export const DOOR_DEFS_2D: DoorDef[] = [
     fromRoom: 'office_floor',
     toRoom: 'ai_club',
     axis: 'x',
-    x: 15.75,
-    z: 3.62,
+    x: 16.175,
+    z: 3.55,
     facing: 'south',
     kind: 'single',
-    width: 2.15,
-    height: 1.45,
+    width: 2.20,
+    height: 1.90,
     defaultState: 'closed',
-    collisionBounds: { minX: 14.67, maxX: 16.83, minZ: 3.08, maxZ: 4.18 },
-    interactionPoint: { x: 15.75, z: 4.45 },
+    collisionBounds: { minX: 15.08, maxX: 17.28, minZ: 3.00, maxZ: 4.15 },
+    interactionPoint: { x: 16.175, z: 4.45 },
     navEdge: ['office_floor', 'ai_club'],
   },
 
-  // Corridor side-portal doors & architectural passages ensuring full 10-room navigation
+  // Logical corridor circulation portals (flush architectural passages; no visual coping breaks)
   {
     id: 'door_corr_w_agent',
     label: 'West Corridor to Agent Space Portal',
@@ -328,9 +368,9 @@ export const DOOR_DEFS_2D: DoorDef[] = [
     facing: 'east',
     kind: 'side_portal',
     width: 0.42,
-    height: 1.75,
+    height: 1.65,
     defaultState: 'open',
-    collisionBounds: { minX: -8.05, maxX: -7.45, minZ: -2.68, maxZ: -0.92 },
+    collisionBounds: { minX: -8.05, maxX: -7.45, minZ: -2.65, maxZ: -0.95 },
     interactionPoint: { x: -6.70, z: -1.80 },
     navEdge: ['corridor_west', 'agent_space'],
   },
@@ -340,14 +380,14 @@ export const DOOR_DEFS_2D: DoorDef[] = [
     fromRoom: 'corridor_west',
     toRoom: 'knowledge_hub',
     axis: 'z',
-    x: -8.35,
+    x: -8.32,
     z: 10.60,
     facing: 'east',
     kind: 'side_portal',
     width: 0.42,
-    height: 1.75,
+    height: 1.65,
     defaultState: 'open',
-    collisionBounds: { minX: -8.65, maxX: -8.05, minZ: 9.72, maxZ: 11.48 },
+    collisionBounds: { minX: -8.62, maxX: -8.02, minZ: 9.75, maxZ: 11.45 },
     interactionPoint: { x: -7.20, z: 10.60 },
     navEdge: ['corridor_west', 'knowledge_hub'],
   },
@@ -362,9 +402,9 @@ export const DOOR_DEFS_2D: DoorDef[] = [
     facing: 'west',
     kind: 'side_portal',
     width: 0.42,
-    height: 1.75,
+    height: 1.65,
     defaultState: 'open',
-    collisionBounds: { minX: -5.65, maxX: -5.05, minZ: -2.68, maxZ: -0.92 },
+    collisionBounds: { minX: -5.65, maxX: -5.05, minZ: -2.65, maxZ: -0.95 },
     interactionPoint: { x: -6.20, z: -1.80 },
     navEdge: ['corridor_west', 'command_hub'],
   },
@@ -379,9 +419,9 @@ export const DOOR_DEFS_2D: DoorDef[] = [
     facing: 'west',
     kind: 'side_portal',
     width: 0.42,
-    height: 1.75,
+    height: 1.65,
     defaultState: 'open',
-    collisionBounds: { minX: -5.65, maxX: -5.05, minZ: 6.52, maxZ: 8.28 },
+    collisionBounds: { minX: -5.65, maxX: -5.05, minZ: 6.55, maxZ: 8.25 },
     interactionPoint: { x: -6.20, z: 7.40 },
     navEdge: ['corridor_west', 'meeting_room'],
   },
@@ -391,15 +431,15 @@ export const DOOR_DEFS_2D: DoorDef[] = [
     fromRoom: 'corridor_west',
     toRoom: 'reception',
     axis: 'z',
-    x: -6.50,
-    z: 16.00,
+    x: -6.32,
+    z: 15.80,
     facing: 'west',
     kind: 'side_portal',
     width: 0.48,
-    height: 1.70,
+    height: 1.65,
     defaultState: 'open',
-    collisionBounds: { minX: -6.80, maxX: -6.20, minZ: 15.15, maxZ: 16.85 },
-    interactionPoint: { x: -7.15, z: 16.00 },
+    collisionBounds: { minX: -6.62, maxX: -6.02, minZ: 14.95, maxZ: 16.65 },
+    interactionPoint: { x: -7.10, z: 15.80 },
     navEdge: ['corridor_west', 'reception'],
   },
   {
@@ -408,14 +448,14 @@ export const DOOR_DEFS_2D: DoorDef[] = [
     fromRoom: 'corridor_east',
     toRoom: 'office_floor',
     axis: 'z',
-    x: 7.85,
+    x: 7.80,
     z: -1.80,
     facing: 'west',
     kind: 'side_portal',
     width: 0.42,
-    height: 1.75,
+    height: 1.65,
     defaultState: 'open',
-    collisionBounds: { minX: 7.55, maxX: 8.15, minZ: -2.68, maxZ: -0.92 },
+    collisionBounds: { minX: 7.50, maxX: 8.10, minZ: -2.65, maxZ: -0.95 },
     interactionPoint: { x: 6.80, z: -1.80 },
     navEdge: ['corridor_east', 'office_floor'],
   },
@@ -425,14 +465,14 @@ export const DOOR_DEFS_2D: DoorDef[] = [
     fromRoom: 'corridor_east',
     toRoom: 'ai_club',
     axis: 'z',
-    x: 8.20,
+    x: 8.42,
     z: 10.60,
     facing: 'west',
     kind: 'side_portal',
     width: 0.42,
-    height: 1.75,
+    height: 1.65,
     defaultState: 'open',
-    collisionBounds: { minX: 7.90, maxX: 8.50, minZ: 9.72, maxZ: 11.48 },
+    collisionBounds: { minX: 8.12, maxX: 8.72, minZ: 9.75, maxZ: 11.45 },
     interactionPoint: { x: 7.10, z: 10.60 },
     navEdge: ['corridor_east', 'ai_club'],
   },
@@ -447,9 +487,9 @@ export const DOOR_DEFS_2D: DoorDef[] = [
     facing: 'east',
     kind: 'side_portal',
     width: 0.42,
-    height: 1.75,
+    height: 1.65,
     defaultState: 'open',
-    collisionBounds: { minX: 5.05, maxX: 5.65, minZ: -2.68, maxZ: -0.92 },
+    collisionBounds: { minX: 5.05, maxX: 5.65, minZ: -2.65, maxZ: -0.95 },
     interactionPoint: { x: 6.20, z: -1.80 },
     navEdge: ['corridor_east', 'command_hub'],
   },
@@ -464,9 +504,9 @@ export const DOOR_DEFS_2D: DoorDef[] = [
     facing: 'east',
     kind: 'side_portal',
     width: 0.42,
-    height: 1.75,
+    height: 1.65,
     defaultState: 'open',
-    collisionBounds: { minX: 5.05, maxX: 5.65, minZ: 6.52, maxZ: 8.28 },
+    collisionBounds: { minX: 5.05, maxX: 5.65, minZ: 6.55, maxZ: 8.25 },
     interactionPoint: { x: 6.20, z: 7.40 },
     navEdge: ['corridor_east', 'meeting_room'],
   },
@@ -476,15 +516,15 @@ export const DOOR_DEFS_2D: DoorDef[] = [
     fromRoom: 'corridor_east',
     toRoom: 'reception',
     axis: 'z',
-    x: 6.45,
-    z: 16.00,
+    x: 6.28,
+    z: 15.80,
     facing: 'east',
     kind: 'side_portal',
     width: 0.48,
-    height: 1.70,
+    height: 1.65,
     defaultState: 'open',
-    collisionBounds: { minX: 6.15, maxX: 6.75, minZ: 15.15, maxZ: 16.85 },
-    interactionPoint: { x: 7.10, z: 16.00 },
+    collisionBounds: { minX: 5.98, maxX: 6.58, minZ: 14.95, maxZ: 16.65 },
+    interactionPoint: { x: 7.05, z: 15.80 },
     navEdge: ['corridor_east', 'reception'],
   },
 ];
@@ -496,76 +536,63 @@ export function computePlanGeometry(): PlanGeometry {
 
   const walls: WallSeg[] = [
     // ── Exterior North Wall (with stepped NW/NE corner jogs matching v1) ──
-    { axis: 'x', at: BOUNDS_2D.minZ, from: -20.85, to: 23.05, t: ENV_T, doors: [], exterior: true },
-    { axis: 'x', at: BOUNDS_2D.minZ + 0.85, from: BOUNDS_2D.minX, to: -20.85, t: ENV_T, doors: [], exterior: true },
-    { axis: 'x', at: BOUNDS_2D.minZ + 0.85, from: 23.05, to: BOUNDS_2D.maxX, t: ENV_T, doors: [], exterior: true },
+    { axis: 'x', at: BOUNDS_2D.minZ, from: BOUNDS_2D.nwStepX, to: BOUNDS_2D.neStepX, t: ENV_T, doors: [], exterior: true },
+    { axis: 'x', at: BOUNDS_2D.minZ + BOUNDS_2D.northStepDrop, from: BOUNDS_2D.minXUpper, to: BOUNDS_2D.nwStepX, t: ENV_T, doors: [], exterior: true },
+    { axis: 'x', at: BOUNDS_2D.minZ + BOUNDS_2D.northStepDrop, from: BOUNDS_2D.neStepX, to: BOUNDS_2D.maxXUpper, t: ENV_T, doors: [], exterior: true },
 
-    // ── Exterior West & East Walls (stopping cleanly at 45° chamfer tops) ─
-    { axis: 'z', at: BOUNDS_2D.minX, from: BOUNDS_2D.minZ + 0.85, to: CHAMFER_SW_2D.z1, t: ENV_T, doors: [], exterior: true },
-    { axis: 'z', at: BOUNDS_2D.maxX, from: BOUNDS_2D.minZ + 0.85, to: CHAMFER_SE_2D.z1, t: ENV_T, doors: [], exterior: true },
+    // ── Exterior West & East Walls (with outward mid-building jogs down to chamfers) ─
+    { axis: 'z', at: BOUNDS_2D.minXUpper, from: BOUNDS_2D.minZ + BOUNDS_2D.northStepDrop, to: BOUNDS_2D.westJogZ, t: ENV_T, doors: [], exterior: true },
+    { axis: 'x', at: BOUNDS_2D.westJogZ, from: BOUNDS_2D.minX, to: BOUNDS_2D.minXUpper, t: ENV_T, doors: [], exterior: true },
+    { axis: 'z', at: BOUNDS_2D.minX, from: BOUNDS_2D.westJogZ, to: CHAMFER_SW_2D.z1, t: ENV_T, doors: [], exterior: true },
+
+    { axis: 'z', at: BOUNDS_2D.maxXUpper, from: BOUNDS_2D.minZ + BOUNDS_2D.northStepDrop, to: BOUNDS_2D.eastJogZ, t: ENV_T, doors: [], exterior: true },
+    { axis: 'x', at: BOUNDS_2D.eastJogZ, from: BOUNDS_2D.maxXUpper, to: BOUNDS_2D.maxX, t: ENV_T, doors: [], exterior: true },
+    { axis: 'z', at: BOUNDS_2D.maxX, from: BOUNDS_2D.eastJogZ, to: CHAMFER_SE_2D.z1, t: ENV_T, doors: [], exterior: true },
 
     // ── Exterior Wing South Walls (Knowledge Hub & AI Club) ────────────────
-    { axis: 'x', at: BOUNDS_2D.southWingWallZ, from: CHAMFER_SW_2D.x2, to: -8.35, t: ENV_T, doors: [], exterior: true },
-    { axis: 'x', at: BOUNDS_2D.southWingWallZ, from: 8.20, to: CHAMFER_SE_2D.x2, t: ENV_T, doors: [], exterior: true },
+    { axis: 'x', at: BOUNDS_2D.southWingWallZ, from: CHAMFER_SW_2D.x2, to: -8.32, t: ENV_T, doors: [], exterior: true },
+    { axis: 'x', at: BOUNDS_2D.southWingWallZ, from: 8.42, to: CHAMFER_SE_2D.x2, t: ENV_T, doors: [], exterior: true },
 
-    // ── Reception Side Piers & Stepped Front Gate Wall ─────────────────────
-    {
-      axis: 'z', at: RECEPTION_ARCH_2D.sideXLeft, from: RECEPTION_ARCH_2D.shoulderZ, to: RECEPTION_ARCH_2D.sideEndZ, t: ENV_T,
-      doors: [{ at: 16.00, half: 0.85 }], exterior: true,
-    },
-    {
-      axis: 'z', at: RECEPTION_ARCH_2D.sideXRight, from: RECEPTION_ARCH_2D.shoulderZ, to: RECEPTION_ARCH_2D.sideEndZ, t: ENV_T,
-      doors: [{ at: 16.00, half: 0.85 }], exterior: true,
-    },
-    // Inner terrace wing turns & main entrance portico wall
-    { axis: 'x', at: RECEPTION_ARCH_2D.sideEndZ, from: RECEPTION_ARCH_2D.sideXLeft, to: -RECEPTION_ARCH_2D.gateHalfW, t: ENV_T, doors: [], exterior: true },
-    { axis: 'x', at: RECEPTION_ARCH_2D.sideEndZ, from: RECEPTION_ARCH_2D.gateHalfW, to: RECEPTION_ARCH_2D.sideXRight, t: ENV_T, doors: [], exterior: true },
-    { axis: 'z', at: -RECEPTION_ARCH_2D.gateHalfW, from: RECEPTION_ARCH_2D.sideEndZ, to: RECEPTION_ARCH_2D.gateZ, t: ENV_T, doors: [], exterior: true },
-    { axis: 'z', at: RECEPTION_ARCH_2D.gateHalfW, from: RECEPTION_ARCH_2D.sideEndZ, to: RECEPTION_ARCH_2D.gateZ, t: ENV_T, doors: [], exterior: true },
+    // ── Reception Side Piers & Portico Gate Wall ───────────────────────────
+    { axis: 'z', at: RECEPTION_ARCH_2D.sideXLeft, from: RECEPTION_ARCH_2D.shoulderZ, to: RECEPTION_ARCH_2D.sideEndZ, t: ENV_T, doors: [], exterior: true },
+    { axis: 'z', at: RECEPTION_ARCH_2D.sideXRight, from: RECEPTION_ARCH_2D.shoulderZ, to: RECEPTION_ARCH_2D.sideEndZ, t: ENV_T, doors: [], exterior: true },
     {
       axis: 'x', at: RECEPTION_ARCH_2D.gateZ, from: -RECEPTION_ARCH_2D.gateHalfW, to: RECEPTION_ARCH_2D.gateHalfW, t: ENV_T,
-      doors: [{ at: 0.0, half: 1.25 }], exterior: true,
+      doors: [{ at: -0.02, half: 1.38 }], exterior: true,
     },
 
-    // ── Wing <-> Central Corridor Vertical Dividers ────────────────────────
-    // West Wing (steps slightly east to -7.75 along Agent Space!)
-    { axis: 'z', at: -8.35, from: BOUNDS_2D.minZ, to: -7.75, t: INT_T, doors: [] },
-    { axis: 'z', at: -7.75, from: -7.75, to: 4.30, t: INT_T, doors: [{ at: -1.80, half: 0.88 }] },
-    { axis: 'z', at: -8.35, from: 4.30, to: 17.20, t: INT_T, doors: [{ at: 10.60, half: 0.88 }] },
-    { axis: 'x', at: -7.75, from: -8.35, to: -7.75, t: INT_T, doors: [] },
-    { axis: 'x', at: 4.30, from: -8.35, to: -7.75, t: INT_T, doors: [] },
+    // ── Wing <-> Central Corridor Vertical Dividers (clean solid masonry matching v1) ──
+    { axis: 'z', at: -8.32, from: BOUNDS_2D.minZ, to: -8.15, t: INT_T, doors: [] },
+    { axis: 'z', at: -7.75, from: -8.15, to: 4.25, t: INT_T, doors: [] },
+    { axis: 'z', at: -8.32, from: 4.25, to: 17.15, t: INT_T, doors: [] },
+    { axis: 'x', at: -8.15, from: -8.32, to: -7.75, t: INT_T, doors: [] },
+    { axis: 'x', at: 4.25, from: -8.32, to: -7.75, t: INT_T, doors: [] },
 
-    // East Wing (steps slightly west to 7.85 along Office Floor!)
-    { axis: 'z', at: 8.20, from: BOUNDS_2D.minZ, to: -7.42, t: INT_T, doors: [] },
-    { axis: 'z', at: 7.85, from: -7.42, to: 3.62, t: INT_T, doors: [{ at: -1.80, half: 0.88 }] },
-    { axis: 'z', at: 8.20, from: 3.62, to: 17.20, t: INT_T, doors: [{ at: 10.60, half: 0.88 }] },
-    { axis: 'x', at: -7.42, from: 7.85, to: 8.20, t: INT_T, doors: [] },
-    { axis: 'x', at: 3.62, from: 7.85, to: 8.20, t: INT_T, doors: [] },
+    { axis: 'z', at: 8.15, from: BOUNDS_2D.minZ, to: -7.45, t: INT_T, doors: [] },
+    { axis: 'z', at: 7.80, from: -7.45, to: 3.55, t: INT_T, doors: [] },
+    { axis: 'z', at: 8.42, from: 3.55, to: 17.15, t: INT_T, doors: [] },
+    { axis: 'x', at: -7.45, from: 7.80, to: 8.15, t: INT_T, doors: [] },
+    { axis: 'x', at: 3.55, from: 7.80, to: 8.42, t: INT_T, doors: [] },
 
     // ── Central Column Corridor Walls (x = -5.35 & x = 5.35) ───────────────
-    {
-      axis: 'z', at: -5.35, from: -6.48, to: 13.05, t: INT_T,
-      doors: [{ at: -1.80, half: 0.88 }, { at: 7.40, half: 0.88 }],
-    },
-    {
-      axis: 'z', at: 5.35, from: -6.48, to: 13.05, t: INT_T,
-      doors: [{ at: -1.80, half: 0.88 }, { at: 7.40, half: 0.88 }],
-    },
+    { axis: 'z', at: -5.35, from: -7.28, to: 12.15, t: INT_T, doors: [] },
+    { axis: 'z', at: 5.35, from: -7.28, to: 12.15, t: INT_T, doors: [] },
 
-    // ── Horizontal Room Dividing Walls (with real wooden doors) ────────────
-    // West wing
-    { axis: 'x', at: -7.75, from: BOUNDS_2D.minX, to: -8.35, t: INT_T, doors: [{ at: -14.80, half: 1.10 }] },
-    { axis: 'x', at: 4.30,  from: BOUNDS_2D.minX, to: -7.75, t: INT_T, doors: [{ at: -14.60, half: 1.10 }] },
+    // ── Horizontal Room Dividing Walls (with exact arched doorways) ────────
+    { axis: 'x', at: -8.15, from: BOUNDS_2D.minX, to: -8.32, t: INT_T, doors: [{ at: -12.625, half: 1.10 }] },
+    { axis: 'x', at: 4.25,  from: BOUNDS_2D.minX, to: -7.75, t: INT_T, doors: [{ at: -10.925, half: 1.10 }] },
 
-    // East wing
-    { axis: 'x', at: -7.42, from: 8.20, to: BOUNDS_2D.maxX, t: INT_T, doors: [{ at: 16.35, half: 1.08 }] },
-    { axis: 'x', at: 3.62,  from: 7.85, to: BOUNDS_2D.maxX, t: INT_T, doors: [{ at: 15.75, half: 1.08 }] },
+    { axis: 'x', at: -7.45, from: 8.15, to: BOUNDS_2D.maxX, t: INT_T, doors: [{ at: 15.075, half: 1.10 }] },
+    { axis: 'x', at: 3.55,  from: 7.80, to: BOUNDS_2D.maxX, t: INT_T, doors: [{ at: 16.175, half: 1.10 }] },
 
-    // Center column (Brain <-> Command hub wall spans Brain spandrel box -8.35..8.20 leaving corridor stairs clear)
-    { axis: 'x', at: -6.48, from: -8.35, to: -7.65, t: INT_T, doors: [] },
-    { axis: 'x', at: -6.48, from: -5.35, to: 5.35,  t: INT_T, doors: [{ at: 0.0, half: 1.12 }] },
-    { axis: 'x', at: -6.48, from: 7.65,  to: 8.20,  t: INT_T, doors: [] },
-    { axis: 'x', at: 2.45,  from: -5.35, to: 5.35,  t: INT_T, doors: [{ at: 0.0, half: 1.08 }] },
+    // Center column horizontal walls
+    { axis: 'x', at: -7.28, from: -8.32, to: -7.50, t: INT_T, doors: [] },
+    { axis: 'x', at: -7.28, from: -5.35, to: 5.35,  t: INT_T, doors: [{ at: -0.02, half: 1.12 }] },
+    { axis: 'x', at: -7.28, from: 7.45,  to: 8.15,  t: INT_T, doors: [] },
+    { axis: 'x', at: 2.45,  from: -5.35, to: 5.35,  t: INT_T, doors: [{ at: -0.02, half: 1.10 }] },
+    // Meeting Room south shoulders flanking the Reception dome curve
+    { axis: 'x', at: 12.15, from: -5.35, to: -3.25, t: INT_T, doors: [] },
+    { axis: 'x', at: 12.15, from: 3.25,  to: 5.35,  t: INT_T, doors: [] },
   ];
 
   cached = {
@@ -580,58 +607,70 @@ export function computePlanGeometry(): PlanGeometry {
 
 export const STRUCTURAL_PILLARS_2D: PillarDef[] = [
   // ── Outer Envelope Corners, Stepped Jogs & Chamfers ────────────────────
-  { x: -20.85, z: BOUNDS_2D.minZ, size: 0.62, type: 'corner' },
-  { x: -22.35, z: BOUNDS_2D.minZ + 0.85, size: 0.60, type: 'corner' },
-  { x: 23.05,  z: BOUNDS_2D.minZ, size: 0.62, type: 'corner' },
-  { x: BOUNDS_2D.maxX, z: BOUNDS_2D.minZ + 0.85, size: 0.60, type: 'corner' },
-  { x: -0.05,  z: BOUNDS_2D.minZ, size: 0.64, type: 'rotunda' }, // North Brain Keystone Pier
+  { x: BOUNDS_2D.nwStepX, z: BOUNDS_2D.minZ, size: 0.68, type: 'corner' },
+  { x: BOUNDS_2D.minXUpper, z: BOUNDS_2D.minZ + BOUNDS_2D.northStepDrop, size: 0.66, type: 'corner' },
+  { x: BOUNDS_2D.neStepX, z: BOUNDS_2D.minZ, size: 0.68, type: 'corner' },
+  { x: BOUNDS_2D.maxXUpper, z: BOUNDS_2D.minZ + BOUNDS_2D.northStepDrop, size: 0.66, type: 'corner' },
+  { x: BOUNDS_2D.minX, z: BOUNDS_2D.westJogZ, size: 0.64, type: 'corner' },
+  { x: BOUNDS_2D.maxX, z: BOUNDS_2D.eastJogZ, size: 0.64, type: 'corner' },
+
+  // North Brain Keystone Pier & South Flanking Rotunda Piers
+  { x: -0.05, z: BOUNDS_2D.minZ + 0.16, size: 0.78, type: 'rotunda' },
+  { x: -2.18, z: ROTUNDA_2D.southClipZ, size: 0.70, type: 'rotunda' },
+  { x: 2.12,  z: ROTUNDA_2D.southClipZ, size: 0.70, type: 'rotunda' },
 
   // West & East exterior wall T-junctions
-  { x: BOUNDS_2D.minX, z: -7.75, size: 0.56, type: 'junction' },
-  { x: BOUNDS_2D.minX, z: 4.30,  size: 0.56, type: 'junction' },
-  { x: BOUNDS_2D.maxX, z: -7.42, size: 0.56, type: 'junction' },
-  { x: BOUNDS_2D.maxX, z: 3.62,  size: 0.56, type: 'junction' },
+  { x: BOUNDS_2D.minX, z: -8.15, size: 0.66, type: 'junction' },
+  { x: BOUNDS_2D.minX, z: 4.25,  size: 0.66, type: 'junction' },
+  { x: BOUNDS_2D.maxX, z: -7.45, size: 0.66, type: 'junction' },
+  { x: BOUNDS_2D.maxX, z: 3.55,  size: 0.66, type: 'junction' },
 
   // SW & SE 45-degree chamfer corner piers
-  { x: CHAMFER_SW_2D.x1, z: CHAMFER_SW_2D.z1, size: 0.60, type: 'corner' },
-  { x: CHAMFER_SW_2D.x2, z: CHAMFER_SW_2D.z2, size: 0.60, type: 'corner' },
-  { x: CHAMFER_SE_2D.x1, z: CHAMFER_SE_2D.z1, size: 0.60, type: 'corner' },
-  { x: CHAMFER_SE_2D.x2, z: CHAMFER_SE_2D.z2, size: 0.60, type: 'corner' },
+  { x: CHAMFER_SW_2D.x1, z: CHAMFER_SW_2D.z1, size: 0.68, type: 'corner' },
+  { x: CHAMFER_SW_2D.x2, z: CHAMFER_SW_2D.z2, size: 0.68, type: 'corner' },
+  { x: CHAMFER_SE_2D.x1, z: CHAMFER_SE_2D.z1, size: 0.68, type: 'corner' },
+  { x: CHAMFER_SE_2D.x2, z: CHAMFER_SE_2D.z2, size: 0.68, type: 'corner' },
 
-  // Wing south buttresses & stair flanking piers
-  { x: -13.60, z: BOUNDS_2D.southWingWallZ, size: 0.56, type: 'facade' },
-  { x: -8.35,  z: BOUNDS_2D.southWingWallZ, size: 0.60, type: 'corner' },
-  { x: 8.20,   z: BOUNDS_2D.southWingWallZ, size: 0.60, type: 'corner' },
-  { x: 14.20,  z: BOUNDS_2D.southWingWallZ, size: 0.56, type: 'facade' },
+  // Wing south facade pilasters & stair flanking piers
+  { x: -13.55, z: BOUNDS_2D.southWingWallZ, size: 0.66, type: 'facade' },
+  { x: -8.32,  z: BOUNDS_2D.southWingWallZ, size: 0.68, type: 'corner' },
+  { x: 8.42,   z: BOUNDS_2D.southWingWallZ, size: 0.68, type: 'corner' },
+  { x: 13.40,  z: BOUNDS_2D.southWingWallZ, size: 0.66, type: 'facade' },
 
   // ── Brain / Wing North & Corridor Junction Piers ──────────────────────
-  { x: -8.35, z: BOUNDS_2D.minZ, size: 0.58, type: 'junction' },
-  { x: 8.20,  z: BOUNDS_2D.minZ, size: 0.58, type: 'junction' },
-  { x: -8.35, z: -7.75, size: 0.52, type: 'junction' },
-  { x: -7.75, z: -6.48, size: 0.52, type: 'junction' },
-  { x: -7.75, z: 4.30,  size: 0.52, type: 'junction' },
-  { x: -8.35, z: 4.30,  size: 0.50, type: 'junction' },
+  { x: -8.32, z: BOUNDS_2D.minZ, size: 0.66, type: 'junction' },
+  { x: 8.15,  z: BOUNDS_2D.minZ, size: 0.66, type: 'junction' },
+  { x: -8.32, z: -8.15, size: 0.64, type: 'junction' },
+  { x: -7.75, z: -7.28, size: 0.62, type: 'junction' },
+  { x: -7.75, z: 4.25,  size: 0.62, type: 'junction' },
+  { x: -8.32, z: 4.25,  size: 0.60, type: 'junction' },
 
-  { x: 8.20, z: -7.42, size: 0.52, type: 'junction' },
-  { x: 7.85, z: -6.48, size: 0.52, type: 'junction' },
-  { x: 7.85, z: 3.62,  size: 0.52, type: 'junction' },
-  { x: 8.20, z: 3.62,  size: 0.50, type: 'junction' },
+  { x: 8.15, z: -7.45, size: 0.64, type: 'junction' },
+  { x: 7.80, z: -7.28, size: 0.62, type: 'junction' },
+  { x: 7.80, z: 3.55,  size: 0.62, type: 'junction' },
+  { x: 8.42, z: 3.55,  size: 0.60, type: 'junction' },
+
+  // Mid-corridor stone pilasters matching Reference v1
+  { x: -7.75, z: -3.20, size: 0.62, type: 'facade' },
+  { x: -8.32, z: 9.80,  size: 0.62, type: 'facade' },
+  { x: 7.80,  z: -2.30, size: 0.62, type: 'facade' },
+  { x: 8.42,  z: 4.80,  size: 0.62, type: 'facade' },
 
   // ── Center Column Spine Piers ──────────────────────────────────────────
-  { x: -5.35, z: -6.48, size: 0.54, type: 'junction' },
-  { x: 5.35,  z: -6.48, size: 0.54, type: 'junction' },
-  { x: -5.35, z: 2.45,  size: 0.50, type: 'junction' },
-  { x: 5.35,  z: 2.45,  size: 0.50, type: 'junction' },
-  { x: -5.35, z: 12.60, size: 0.50, type: 'junction' },
-  { x: 5.35,  z: 12.60, size: 0.50, type: 'junction' },
+  { x: -5.35, z: -7.28, size: 0.64, type: 'junction' },
+  { x: 5.35,  z: -7.28, size: 0.64, type: 'junction' },
+  { x: -5.35, z: 2.45,  size: 0.62, type: 'junction' },
+  { x: 5.35,  z: 2.45,  size: 0.62, type: 'junction' },
+  { x: -5.35, z: 12.15, size: 0.62, type: 'junction' },
+  { x: 5.35,  z: 12.15, size: 0.62, type: 'junction' },
 
   // ── Reception Arch & Main Entrance Gate Pillars ────────────────────────
-  { x: RECEPTION_ARCH_2D.sideXLeft,  z: RECEPTION_ARCH_2D.shoulderZ, size: 0.56, type: 'corner' },
-  { x: RECEPTION_ARCH_2D.sideXRight, z: RECEPTION_ARCH_2D.shoulderZ, size: 0.56, type: 'corner' },
-  { x: RECEPTION_ARCH_2D.sideXLeft,  z: RECEPTION_ARCH_2D.sideEndZ,  size: 0.54, type: 'corner' },
-  { x: RECEPTION_ARCH_2D.sideXRight, z: RECEPTION_ARCH_2D.sideEndZ,  size: 0.54, type: 'corner' },
-  { x: -RECEPTION_ARCH_2D.gateHalfW, z: RECEPTION_ARCH_2D.gateZ, size: 0.58, type: 'corner' },
-  { x: RECEPTION_ARCH_2D.gateHalfW,  z: RECEPTION_ARCH_2D.gateZ, size: 0.58, type: 'corner' },
-  { x: -1.35, z: RECEPTION_ARCH_2D.gateZ, size: 0.52, type: 'door_jamb' },
-  { x: 1.35,  z: RECEPTION_ARCH_2D.gateZ, size: 0.52, type: 'door_jamb' },
+  { x: RECEPTION_ARCH_2D.sideXLeft,  z: RECEPTION_ARCH_2D.shoulderZ, size: 0.64, type: 'corner' },
+  { x: RECEPTION_ARCH_2D.sideXRight, z: RECEPTION_ARCH_2D.shoulderZ, size: 0.64, type: 'corner' },
+  { x: RECEPTION_ARCH_2D.sideXLeft,  z: RECEPTION_ARCH_2D.sideEndZ,  size: 0.62, type: 'corner' },
+  { x: RECEPTION_ARCH_2D.sideXRight, z: RECEPTION_ARCH_2D.sideEndZ,  size: 0.62, type: 'corner' },
+  { x: -RECEPTION_ARCH_2D.gateHalfW, z: RECEPTION_ARCH_2D.gateZ, size: 0.62, type: 'corner' },
+  { x: RECEPTION_ARCH_2D.gateHalfW,  z: RECEPTION_ARCH_2D.gateZ, size: 0.62, type: 'corner' },
+  { x: -1.45, z: RECEPTION_ARCH_2D.gateZ, size: 0.58, type: 'door_jamb' },
+  { x: 1.41,  z: RECEPTION_ARCH_2D.gateZ, size: 0.58, type: 'door_jamb' },
 ];

@@ -1,8 +1,8 @@
 /** ── Pixel-Art Wooden Door Asset Library, State Manager & Circulation Graph ──
  *  Builds reusable integer pixel-art wooden doors (arched single, arched double
  *  entrance, and vertical corridor side portals) with open & closed states,
- *  doorframes, lintels, hinges, brass handles, thresholds, collision bounds,
- *  and BFS logical circulation verification across all 10 rooms. */
+ *  chamfered stone arch frames, lintels, hinges, brass handles, thresholds,
+ *  collision bounds, and BFS logical circulation verification across all 10 rooms. */
 
 import { P2 } from './palette';
 import { DOOR_DEFS_2D, computePlanGeometry } from './planGeometry';
@@ -68,8 +68,8 @@ class PixelDoorBuffer {
 }
 
 function renderArchedWoodDoor(doubleLeaf: boolean, isOpen: boolean): HTMLCanvasElement {
-  const W = doubleLeaf ? 42 : 36;
-  const H = doubleLeaf ? 30 : 28;
+  const W = doubleLeaf ? 48 : 40;
+  const H = doubleLeaf ? 38 : 36;
   const buf = new PixelDoorBuffer(W, H);
 
   const line = hexToRgb(P2.doors.frameLine);
@@ -86,19 +86,18 @@ function renderArchedWoodDoor(doubleLeaf: boolean, isOpen: boolean): HTMLCanvasE
   const sillDark = hexToRgb(P2.walls.thresholdDark);
 
   const cx = (W - 1) / 2;
-  const jambL = 4;
-  const jambR = W - 5;
+  const jambL = 3;
+  const jambR = W - 4;
   const innerL = 7;
   const innerR = W - 8;
-  const archApexY = 3;
-  const springY = 12;
+  const archApexY = 2;
+  const springY = 14;
   const bottomY = H - 3;
 
   // Threshold sill apron beneath door
   buf.fillRect(jambL - 1, bottomY + 1, jambR - jambL + 3, 2, sillDark);
   buf.fillRect(jambL, bottomY, jambR - jambL + 1, 2, sill);
 
-  // Draw stone arch ring + vertical jambs
   const archRx = (jambR - jambL) / 2;
   const archRy = springY - archApexY;
   for (let y = 1; y < bottomY; y++) {
@@ -118,7 +117,6 @@ function renderArchedWoodDoor(doubleLeaf: boolean, isOpen: boolean): HTMLCanvasE
 
       if (!insideOuter) continue;
 
-      // Stone frame + bevel + black outline
       if (!insideInner) {
         const isTopBorder = y <= springY && Math.abs((x - cx) / archRx) ** 2 + ((springY - y) / archRy) ** 2 > 0.78;
         const isEdge = x === jambL || x === jambR || isTopBorder;
@@ -132,9 +130,7 @@ function renderArchedWoodDoor(doubleLeaf: boolean, isOpen: boolean): HTMLCanvasE
         continue;
       }
 
-      // Inside doorway opening
       if (isOpen) {
-        // Clear open walk passage with warm stone floor & swung door slab at jamb
         const inSwungLeft = x >= innerL && x <= innerL + 2 && y >= springY - 2;
         const inSwungRight = doubleLeaf && x <= innerR && x >= innerR - 2 && y >= springY - 2;
         if (inSwungLeft || inSwungRight) {
@@ -147,13 +143,12 @@ function renderArchedWoodDoor(doubleLeaf: boolean, isOpen: boolean): HTMLCanvasE
         continue;
       }
 
-      // Closed wooden door leaf planks
-      const midSeam = Math.abs(x - cx) < 0.75;
+      const midSeam = Math.abs(x - cx) < 0.80;
       const isLeftJamb = x === innerL;
       const isRightJamb = x === innerR;
       const isTopRecess =
         y < springY &&
-        Math.abs(x - cx) ** 2 / (((innerR - innerL) / 2) ** 2) + ((springY - y) / archRy) ** 2 > 0.76;
+        Math.abs(x - cx) ** 2 / (((innerR - innerL) / 2) ** 2) + ((springY - y) / archRy) ** 2 > 0.78;
 
       if (isLeftJamb || isRightJamb || isTopRecess || midSeam || y === bottomY - 1) {
         buf.set(x, y, woodDark);
@@ -164,14 +159,13 @@ function renderArchedWoodDoor(doubleLeaf: boolean, isOpen: boolean): HTMLCanvasE
           buf.set(x, y, woodShadow);
         } else {
           const isInsetPanel =
-            (y >= springY - 1 && y <= springY + 4 && !midSeam && Math.abs(x - cx) > 2.2) ||
-            (y >= bottomY - 6 && y <= bottomY - 3 && Math.abs(x - cx) > 2.2);
+            (y >= springY - 1 && y <= springY + 5 && !midSeam && Math.abs(x - cx) > 2.4) ||
+            (y >= bottomY - 7 && y <= bottomY - 3 && Math.abs(x - cx) > 2.4);
           if (plankIdx % 2 === 0) {
             buf.set(x, y, isInsetPanel ? woodShadow : woodLight);
           } else {
             buf.set(x, y, isInsetPanel ? woodShadow : woodMid);
           }
-          // Upper plank sunlight edge
           if (y === springY - 2 || x === innerL + 1) {
             buf.set(x, y, woodHi);
           }
@@ -181,10 +175,8 @@ function renderArchedWoodDoor(doubleLeaf: boolean, isOpen: boolean): HTMLCanvasE
   }
 
   if (!isOpen) {
-    // Horizontal iron strap hinge bar + rivets across middle
     const strapY = Math.round((springY + bottomY) * 0.56);
     buf.fillRect(innerL + 1, strapY, innerR - innerL - 1, 2, iron);
-    // Side iron hinges
     buf.fillRect(innerL, springY + 2, 2, 2, iron);
     buf.fillRect(innerL, bottomY - 5, 2, 2, iron);
     if (doubleLeaf) {
@@ -192,7 +184,6 @@ function renderArchedWoodDoor(doubleLeaf: boolean, isOpen: boolean): HTMLCanvasE
       buf.fillRect(innerR - 1, bottomY - 5, 2, 2, iron);
     }
 
-    // Center brass latch / twin ring handles
     const midX = Math.floor(cx);
     if (doubleLeaf) {
       buf.fillRect(midX - 2, strapY - 1, 2, 3, brass);
@@ -206,31 +197,25 @@ function renderArchedWoodDoor(doubleLeaf: boolean, isOpen: boolean): HTMLCanvasE
 }
 
 function renderSidePortalDoor(isOpen: boolean): HTMLCanvasElement {
+  // Subtle flush sandstone pilaster cap so vertical corridor walls match AtelierOS Pixel 2d-v1.png
   const W = 12;
   const H = 28;
   const buf = new PixelDoorBuffer(W, H);
   const frame = hexToRgb(P2.walls.line);
+  const coping = hexToRgb(P2.walls.top);
+  const side = hexToRgb(P2.walls.side);
   const sill = hexToRgb(P2.walls.threshold);
-  const wood = hexToRgb(P2.doors.woodMid);
-  const woodDark = hexToRgb(P2.doors.woodDark);
-  const trim = hexToRgb(P2.doors.archStone);
 
-  // Top & bottom door jamb caps + threshold
-  buf.fillRect(2, 0, 8, 3, trim);
-  buf.fillRect(2, 0, 8, 1, frame);
-  buf.fillRect(2, H - 3, 8, 3, trim);
-  buf.fillRect(2, H - 1, 8, 1, frame);
-  buf.fillRect(3, 3, 6, H - 6, sill);
-
-  if (isOpen) {
-    // Swung door leaf protruding slightly east/west leaving wide open sill
-    buf.fillRect(2, 3, 8, 2, woodDark);
-    buf.fillRect(3, 3, 6, 2, wood);
+  if (!isOpen) {
+    buf.fillRect(3, 2, 6, H - 4, side);
+    buf.fillRect(2, 2, 7, 1, frame);
+    buf.fillRect(2, H - 3, 7, 1, frame);
+    buf.fillRect(4, 4, 4, H - 8, coping);
   } else {
-    buf.fillRect(4, 3, 4, H - 6, woodDark);
-    buf.fillRect(5, 4, 2, H - 8, wood);
+    buf.fillRect(4, 1, 4, 2, coping);
+    buf.fillRect(4, H - 3, 4, 2, coping);
+    buf.fillRect(5, 3, 2, H - 6, sill, 90);
   }
-
   return buf.toCanvas();
 }
 
