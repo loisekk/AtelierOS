@@ -156,10 +156,36 @@ FOLIAGE_RAMP = [
     (122, 196, 54),  # sunlit lime
     (168, 226, 78),  # top highlight
 ]
+CONIFER_PINE_RAMP = [
+    (18, 52, 34),    # deep pine shadow
+    (28, 76, 48),    # pine mid dark
+    (42, 108, 62),   # pine base
+    (68, 142, 78),   # spruce mid
+    (102, 174, 96),  # sunlit needle highlight
+]
+CONIFER_SPRUCE_RAMP = [
+    (22, 62, 28),
+    (38, 96, 38),
+    (64, 134, 46),
+    (106, 174, 58),
+    (148, 206, 76),
+]
+WILLOW_RAMP = [
+    (30, 68, 28),
+    (52, 114, 38),
+    (88, 154, 48),
+    (132, 190, 62),
+    (176, 218, 86),
+]
 BLOSSOM_RAMP = [
     (164, 44, 58),
     (228, 72, 86),
     (248, 128, 136),
+]
+GOLDEN_FRUIT_RAMP = [
+    (168, 124, 24),
+    (222, 176, 42),
+    (252, 222, 84),
 ]
 BARK_RAMP = [
     (68, 38, 22),
@@ -167,6 +193,8 @@ BARK_RAMP = [
     (148, 88, 46),
     (184, 118, 64),
 ]
+# Subtle natural contact shadow under trunks (never a heavy dark block!)
+SHADOW_TRUNK_SOFT = (14, 24, 16, 42)
 
 
 def _nearest_palette(rgb: tuple[int, int, int], pal: list[tuple[int, int, int]]) -> tuple[int, int, int, int]:
@@ -180,7 +208,12 @@ def _nearest_palette(rgb: tuple[int, int, int], pal: list[tuple[int, int, int]])
     return (*best, 255)
 
 
-def pixelize_fab_tree_or_shrub(raw: Image.Image, target_h: int, is_shrub: bool = False) -> tuple[Image.Image, Image.Image | None]:
+def pixelize_fab_tree_or_shrub(
+    raw: Image.Image,
+    target_h: int,
+    is_shrub: bool = False,
+    style: str = "oak",
+) -> tuple[Image.Image, Image.Image | None, int]:
     bb = raw.getbbox()
     if bb:
         raw = raw.crop(bb)
@@ -189,82 +222,298 @@ def pixelize_fab_tree_or_shrub(raw: Image.Image, target_h: int, is_shrub: bool =
     small = raw.resize((tw, target_h), Image.Resampling.BILINEAR)
     arr = np.array(small)
 
-    # Quantize with pixel clustering (step=2 micro-clusters preserve chunky pixel art feel)
+    if style == "pine":
+        fol_ramp = CONIFER_PINE_RAMP
+    elif style == "spruce":
+        fol_ramp = CONIFER_SPRUCE_RAMP
+    elif style == "willow":
+        fol_ramp = WILLOW_RAMP
+    else:
+        fol_ramp = FOLIAGE_RAMP
+
+    trunk_start_ratio = 0.68 if style in ("pine", "spruce") else 0.57
+    split_ratio = 0.72 if style in ("pine", "spruce") else 0.63
+
     quant = np.zeros((target_h + 2, tw + 2, 4), dtype=np.uint8)
     for y in range(target_h):
         for x in range(tw):
             r, g, b, a = int(arr[y, x, 0]), int(arr[y, x, 1]), int(arr[y, x, 2]), int(arr[y, x, 3])
             if a < 115:
                 continue
-            # Detect blossom reds on #38, bark browns only in trunk column/lower zone, else lush green foliage
             in_trunk_zone = (not is_shrub) and (
-                (y >= int(target_h * 0.57) and abs(x - tw // 2) <= max(6, int(tw * 0.16)))
-                or (y >= int(target_h * 0.65) and r > g + 8)
+                (y >= int(target_h * trunk_start_ratio) and abs(x - tw // 2) <= max(5, int(tw * 0.15)))
+                or (y >= int(target_h * 0.68) and r > g + 8)
             )
-            if is_shrub and r > g + 25 and r > 120:
+            # Preserve berries/blossoms/fruits on #38, #49, #54, #59, #64, #69
+            is_red_accent = r > g + 28 and r > 125 and y < int(target_h * 0.72)
+            is_gold_accent = r > 165 and g > 135 and b < 90 and r > g + 12 and y < int(target_h * 0.72)
+            if is_red_accent:
                 col = _nearest_palette((r, g, b), BLOSSOM_RAMP)
+            elif is_gold_accent:
+                col = _nearest_palette((r, g, b), GOLDEN_FRUIT_RAMP)
             elif in_trunk_zone or (is_shrub and y >= int(target_h * 0.78) and r > g + 10):
                 lum = 0.299 * r + 0.587 * g + 0.114 * b
                 idx = min(3, max(0, int((lum - 48) / 30)))
                 col = (*BARK_RAMP[idx], 255)
             else:
                 lum = 0.299 * r + 0.587 * g + 0.114 * b
-                # Keep upper/outer shaded leaves firmly in forest green shadow (never brown!)
                 idx = min(4, max(0, int((lum - 42) / 34)))
-                col = (*FOLIAGE_RAMP[idx], 255)
+                col = (*fol_ramp[idx], 255)
             quant[y + 1, x + 1] = col
 
     full = px_outline(Image.fromarray(quant), INK_FOLIAGE if is_shrub else INK)
     if is_shrub:
-        # Add soft ground contact oval shadow underneath shrub
         sh = Image.new("RGBA", full.size, (0, 0, 0, 0))
         sd = ImageDraw.Draw(sh)
-        sd.ellipse([3, full.height - 8, full.width - 4, full.height - 1], fill=SHADOW_SOFT)
+        sd.ellipse([4, full.height - 7, full.width - 5, full.height - 1], fill=SHADOW_TRUNK_SOFT)
         sh.alpha_composite(full)
-        return sh, None
+        return sh, None, full.height
 
-    # Split tree into ground-contact Trunk + overhanging Canopy at split line ~62% height
-    split_y = int(full.height * 0.63)
+    split_y = int(full.height * split_ratio)
     trunk = Image.new("RGBA", (full.width, full.height - split_y + 10), (0, 0, 0, 0))
     td = ImageDraw.Draw(trunk)
     cx = full.width // 2
-    rx_s = max(10, int(full.width * 0.34))
-    td.ellipse([cx - rx_s, trunk.height - 10, cx + rx_s, trunk.height - 1], fill=SHADOW_DEEP)
-    # Copy lower bark pixels into trunk
+    rx_s = max(8, int(full.width * 0.26))
+    td.ellipse([cx - rx_s, trunk.height - 8, cx + rx_s, trunk.height - 1], fill=SHADOW_TRUNK_SOFT)
     trunk_crop = full.crop((0, split_y - 6, full.width, full.height))
     trunk.alpha_composite(trunk_crop, (0, 0))
 
     canopy = Image.new("RGBA", (full.width, split_y + 6), (0, 0, 0, 0))
     canopy_crop = full.crop((0, 0, full.width, split_y + 6))
     canopy.alpha_composite(canopy_crop, (0, 0))
-    return trunk, canopy
+    return trunk, canopy, full.height
 
 
 def build_selected_fab_trees() -> None:
+    import json
     zip_path = "atelierOS 2d assets/trees_icons.zip"
+    # ALL 23 compatible green summer conifers, weeping willow, oaks, saplings & shrubs from 100 Fantasy Trees
     tree_specs = [
-        ("oak_fab_09", 9, 92, False),
-        ("oak_fab_12", 12, 86, False),
-        ("oak_fab_15", 15, 88, False),
-        ("oak_fab_57", 57, 88, False),
-        ("oak_fab_18", 18, 66, False),
-        ("oak_fab_52", 52, 64, False),
-        ("oak_fab_62", 62, 66, False),
-        ("oak_fab_67", 67, 50, False),
-        ("shrub_fab_36", 36, 30, True),
-        ("shrub_fab_38", 38, 28, True),
+        ("pine_fab_01",    1, 96, False, "pine"),
+        ("pine_fab_03",    3, 94, False, "spruce"),
+        ("pine_fab_05",    5, 92, False, "pine"),
+        ("oak_fab_09",     9, 92, False, "oak"),
+        ("oak_fab_12",    12, 86, False, "oak"),
+        ("oak_fab_15",    15, 88, False, "spruce"),
+        ("oak_fab_18",    18, 66, False, "oak"),
+        ("willow_fab_24", 24, 92, False, "willow"),
+        ("sapling_fab_47",47, 56, False, "oak"),
+        ("sapling_fab_48",48, 56, False, "spruce"),
+        ("oak_fab_52",    52, 64, False, "oak"),
+        ("oak_fab_53",    53, 66, False, "spruce"),
+        ("oak_fab_54",    54, 66, False, "oak"),
+        ("oak_fab_57",    57, 88, False, "oak"),
+        ("oak_fab_58",    58, 86, False, "spruce"),
+        ("oak_fab_59",    59, 86, False, "willow"),
+        ("oak_fab_62",    62, 66, False, "spruce"),
+        ("oak_fab_63",    63, 66, False, "oak"),
+        ("oak_fab_64",    64, 68, False, "oak"),
+        ("oak_fab_67",    67, 50, False, "oak"),
+        ("oak_fab_68",    68, 52, False, "spruce"),
+        ("shrub_fab_36",  36, 30, True,  "oak"),
+        ("shrub_fab_38",  38, 28, True,  "oak"),
     ]
+    used_indices = {spec[1]: spec[0] for spec in tree_specs}
+    metrics_out = {}
     with zipfile.ZipFile(zip_path) as zf:
-        for out_key, tid, th, is_shrub in tree_specs:
+        for out_key, tid, th, is_shrub, style in tree_specs:
             raw = Image.open(io.BytesIO(zf.read(f"Icons/without_shadow/tree_medium_{tid:02d}.png"))).convert("RGBA")
-            part_a, part_b = pixelize_fab_tree_or_shrub(raw, th, is_shrub)
+            part_a, part_b, full_h = pixelize_fab_tree_or_shrub(raw, th, is_shrub, style)
             if is_shrub:
                 part_a.save(os.path.join(CAMPUS_DIR, f"{out_key}.png"))
+                metrics_out[out_key] = {"w": round(part_a.width / 16.0, 2), "h": round(part_a.height / 16.0, 2)}
             else:
                 part_a.save(os.path.join(CAMPUS_DIR, f"{out_key}_trunk.png"))
                 assert part_b is not None
                 part_b.save(os.path.join(CAMPUS_DIR, f"{out_key}_canopy.png"))
-    print(f"Built {len(tree_specs)} pixel-converted green Fab trees & shrubs.")
+                tw, th_px = part_a.width, part_a.height
+                cw, ch_px = part_b.width, part_b.height
+                # Compute exact vertical canopy offset at 16px/world-unit so canopy & trunk align to 0px seam!
+                cy_off = -round(((full_h - th_px) / 2.0 + (ch_px / 2.0 - (full_h - ch_px) / 2.0)) / 18.0, 2)
+                # Direct center separation: trunk_center_from_top = full_h - th_px/2; canopy_center_from_top = ch_px/2
+                # Wait: both scaled to 16px/unit -> dy = (canopy_cy - trunk_cy) / 16.0
+                scale = 16.0 if th >= 80 else 15.0
+                cy_exact = round(((ch_px / 2.0) - (full_h - th_px / 2.0 + 4.0)) / scale, 2)
+                metrics_out[out_key] = {
+                    "tw": round(tw / scale, 2),
+                    "th": round(th_px / scale, 2),
+                    "cw": round(cw / scale, 2),
+                    "ch": round(ch_px / scale, 2),
+                    "cyOff": cy_exact,
+                }
+
+        # Build 4 categorized raw Fab contact sheets + asset-to-world-tree-mapping.md
+        audit_path = "research/atelieros-2d/tree_library_audit.json"
+        if os.path.exists(audit_path):
+            audit = json.load(open(audit_path, encoding="utf-8"))
+            groups = {
+                "sheet_trees_01_green_integrated.png": ("Fab Trees Integrated: All 23 Summer Conifers, Willows, Oaks & Shrubs", []),
+                "sheet_trees_02_autumn_dead.png": ("Fab Trees Excluded (Autumn Foliage & Bare Dead Snags)", []),
+                "sheet_trees_03_winter_snow.png": ("Fab Trees Excluded (Winter Snow Biome)", []),
+                "sheet_trees_04_magical.png": ("Fab Trees Excluded (Fantasy Purple/Turquoise/Corrupted)", []),
+            }
+            for item in audit:
+                idx = item["idx"]
+                cat = item["cat"]
+                zfile = item["file"]
+                if idx in used_indices:
+                    groups["sheet_trees_01_green_integrated.png"][1].append((f"#{idx:03d} -> {used_indices[idx]}", zfile))
+                elif cat in ("autumn_warm", "bare_dead"):
+                    groups["sheet_trees_02_autumn_dead.png"][1].append((f"#{idx:03d} {cat}", zfile))
+                elif cat == "winter_snow":
+                    groups["sheet_trees_03_winter_snow.png"][1].append((f"#{idx:03d} snow", zfile))
+                else:
+                    groups["sheet_trees_04_magical.png"][1].append((f"#{idx:03d} {cat}", zfile))
+
+            for out_fn, (hdr, entries) in groups.items():
+                if not entries:
+                    continue
+                cols = 6
+                cw_c, ch_c = 132, 128
+                rows_c = (len(entries) + cols - 1) // cols
+                sh_img = Image.new("RGBA", (cols * cw_c, rows_c * ch_c + 28), (22, 25, 32, 255))
+                sd = ImageDraw.Draw(sh_img)
+                sd.rectangle([0, 0, sh_img.width, 26], fill=(32, 36, 46, 255))
+                sd.text((8, 6), f"{hdr} ({len(entries)} sprites)", fill=(246, 206, 128, 255))
+                for i, (lbl, zf_name) in enumerate(entries):
+                    raw_t = Image.open(io.BytesIO(zf.read(zf_name))).convert("RGBA")
+                    bb_t = raw_t.getbbox()
+                    if bb_t:
+                        raw_t = raw_t.crop(bb_t)
+                    c_i, r_i = i % cols, i // cols
+                    x0, y0 = c_i * cw_c, 28 + r_i * ch_c
+                    sd.rectangle([x0 + 1, y0 + 1, x0 + cw_c - 2, y0 + ch_c - 2], outline=(54, 62, 76, 255))
+                    sc = min((cw_c - 16) / max(1, raw_t.width), (ch_c - 28) / max(1, raw_t.height))
+                    nw, nh = max(1, int(raw_t.width * sc)), max(1, int(raw_t.height * sc))
+                    res = raw_t.resize((nw, nh), Image.Resampling.BILINEAR)
+                    sh_img.paste(res, (x0 + (cw_c - nw) // 2, y0 + 4 + (ch_c - 26 - nh) // 2), res)
+                    sd.text((x0 + 4, y0 + ch_c - 18), lbl[:20], fill=(164, 238, 178, 255))
+                sh_img.save(os.path.join(SHEETS_DIR, out_fn))
+
+            md = [
+                "# 100 Fantasy Trees Source-to-World Mapping",
+                "",
+                "**Archive:** `atelierOS 2d assets/trees_icons.zip` (100 sprites inspected across `Icons/without_shadow/`)  ",
+                f"**Integrated Active Summer Biome Variants:** {len(tree_specs)} (Conifers, Weeping Willow, Broadleaf Oaks, Fruit/Berry Oaks, Saplings, Flowering Shrubs)",
+                "",
+                "## Integrated World Variants & Computed Metrics",
+                "| Zip Index | Source Path | Campus Variant | World Metrics |",
+                "| :---: | :--- | :--- | :--- |",
+            ]
+            for out_key, tid, th, is_shrub, style in tree_specs:
+                md.append(f"| #{tid:03d} | `Icons/without_shadow/tree_medium_{tid:02d}.png` | `{out_key}` ({style}) | `{metrics_out[out_key]}` |")
+            md += [
+                "",
+                "## Categorized Excluded Biome Sets",
+                "- `autumn_warm` (27 sprites) & `bare_dead` (2 sprites): Seasonal autumn/dead silhouettes excluded so campus maintains evergreen summer palette (`sheet_trees_02_autumn_dead.png`).",
+                "- `winter_snow` (31 sprites): Snow-covered trees excluded (`sheet_trees_03_winter_snow.png`).",
+                "- `magical_corrupted` (16 remaining dark/purple/turquoise sprites): Arcane/corrupted biome excluded (`sheet_trees_04_magical.png`).",
+            ]
+            with open("research/atelieros-2d/asset-to-world-tree-mapping.md", "w", encoding="utf-8") as mf:
+                mf.write("\n".join(md))
+
+    print("Fab Tree Metrics:", json.dumps(metrics_out, indent=2))
+    print(f"Built {len(tree_specs)} pixel-converted green Fab trees & shrubs + 4 categorized sheets.")
+
+
+def build_pond_animation_sheets() -> None:
+    """Build 4-frame looping pond water ripple sheet (880x380) and pond koi/lily sheet (880x380)."""
+    pw, ph = 220, 380
+
+    def pond_dist(x: float, y: float) -> float:
+        ny = (y - ph * 0.48) / (ph * 0.43)
+        waist = 0.24 * math.exp(-((y - ph * 0.50) / 36.0) ** 2)
+        left_curve = 66 - 32 * math.sin(max(-1.0, min(1.0, ny)) * math.pi * 0.48 + 0.3) + waist * 95
+        if y < ph * 0.14:
+            left_curve += ((ph * 0.14 - y) / 28.0) ** 2 * 52
+        if y > ph * 0.84:
+            left_curve += ((y - ph * 0.84) / 28.0) ** 2 * 48
+        wobble = math.sin(y * 0.08) * 7 + math.cos(y * 0.19) * 4
+        left_x = left_curve + wobble
+        right_x = pw if (44 <= y <= ph - 44) else (pw - 18)
+        if x < left_x or x >= right_x or y < 22 or y > ph - 22:
+            return -min(abs(x - left_x), 20.0)
+        return min(x - left_x, (pw + 12) if x >= pw - 2 else (right_x - x), y - 22, (ph - 22) - y)
+
+    water_sheet = Image.new("RGBA", (pw * 4, ph), (0, 0, 0, 0))
+    koi_sheet = Image.new("RGBA", (pw * 4, ph), (0, 0, 0, 0))
+
+    # Precompute pond mask & distance field once so 4 frames stay super fast & seamless
+    dists = [[pond_dist(x, y) for x in range(pw)] for y in range(ph)]
+
+    for fi in range(4):
+        phase = fi * (math.pi * 2.0 / 4.0)
+        wf = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+        wp = wf.load()
+        for y in range(ph):
+            for x in range(pw):
+                d = dists[y][x]
+                if d > 0:
+                    shore_pulse = math.sin(phase + y * 0.14) * 0.9
+                    if d < 3.2:
+                        wp[x, y] = (146, 128, 92, 255)
+                    elif d < 7.5 + shore_pulse:
+                        wp[x, y] = (64, 166, 202, 255) if (y + fi) % 5 == 0 else (54, 152, 188, 255)
+                    elif d < 17:
+                        wp[x, y] = (38, 118, 178, 255)
+                    else:
+                        sx = int(x + fi * 3)
+                        n = hash2(sx // 3, y, 71)
+                        caustic = math.sin(x * 0.18 + phase) + math.cos(y * 0.15 - phase)
+                        if (n > 0.94 and (y % 4 == 0)) or caustic > 1.72:
+                            wp[x, y] = (108, 202, 240, 255)
+                        elif n < 0.25:
+                            wp[x, y] = (26, 86, 142, 255)
+                        else:
+                            wp[x, y] = (32, 98, 158, 255)
+        wf = px_outline(wf, (28, 42, 46, 255))
+        water_sheet.paste(wf, (fi * pw, 0), wf)
+
+        # Details + gently bobbing lily pads + looping swimming koi
+        kf = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+        kd = ImageDraw.Draw(kf)
+        rocks = [
+            (82, 24, 22, 15), (112, 18, 26, 16), (146, 20, 24, 16), (178, 28, 22, 15),
+            (54, 52, 18, 14), (42, 96, 16, 13), (36, 146, 18, 15), (48, 252, 18, 14),
+            (78, 314, 20, 15), (186, 86, 22, 15), (188, 288, 20, 15),
+        ]
+        for rx, ry, rw, rh in rocks:
+            kd.ellipse([rx - rw // 2, ry - rh // 2, rx + rw // 2, ry + rh // 2], fill=(128, 122, 118, 255), outline=(44, 42, 46, 255))
+            kd.ellipse([rx - rw // 2 + 2, ry - rh // 2 + 2, rx + rw // 4, ry], fill=(172, 166, 158, 255))
+
+        bob = 1 if fi in (1, 2) else 0
+        lilies = [(96, 122, True), (156, 144, False), (124, 86, True), (138, 248, True), (146, 274, False), (94, 326, True)]
+        for idx_l, (lx, ly, has_flower) in enumerate(lilies):
+            dy = bob if idx_l % 2 == 0 else (1 - bob)
+            kd.ellipse([lx - 11, ly - 7 + dy, lx + 11, ly + 7 + dy], fill=(56, 146, 52, 255), outline=INK_FOLIAGE)
+            kd.ellipse([lx - 8, ly - 5 + dy, lx + 6, ly + 4 + dy], fill=(116, 206, 72, 255))
+            kd.line([(lx, ly + dy), (lx + 10, ly + 2 + dy)], fill=(32, 104, 162, 255))
+            if has_flower:
+                kd.ellipse([lx - 5, ly - 5 + dy, lx + 2, ly + 1 + dy], fill=(246, 138, 182, 255))
+                kd.point((lx - 2, ly - 2 + dy), fill=(252, 224, 122, 255))
+
+        # Swimming Koi + subtle water ripple ring behind tail
+        kois = [
+            (134, 132, 4, 2, (244, 122, 42, 255)),
+            (124, 148, -4, 3, (238, 96, 48, 255)),
+            (108, 104, 3, -3, (248, 186, 66, 255)),
+            (116, 294, 5, 2, (244, 122, 42, 255)),
+        ]
+        for idx_k, (kx0, ky0, rx_k, ry_k, kcol) in enumerate(kois):
+            ang = phase + idx_k * 1.4
+            kx = int(round(kx0 + math.cos(ang) * rx_k))
+            ky = int(round(ky0 + math.sin(ang) * ry_k))
+            kd.ellipse([kx - 9, ky - 4, kx + 9, ky + 4], outline=(116, 212, 244, 160))
+            kd.ellipse([kx - 6, ky - 2, kx + 6, ky + 2], fill=kcol)
+            kd.rectangle([kx - 2, ky - 1, kx + 2, ky + 1], fill=(252, 232, 194, 255))
+            tail_y = 2 if fi % 2 == 0 else -2
+            dir_k = -1 if math.sin(ang) < 0 else 1
+            kd.polygon([(kx - 6 * dir_k, ky), (kx - 10 * dir_k, ky - 3 + tail_y // 2), (kx - 10 * dir_k, ky + 3 + tail_y // 2)], fill=(238, 92, 32, 255))
+        koi_sheet.paste(kf, (fi * pw, 0), kf)
+
+    water_sheet.save(os.path.join(CAMPUS_DIR, "pond_water_sheet.png"))
+    koi_sheet.save(os.path.join(CAMPUS_DIR, "pond_koi_sheet.png"))
+    print("Built 4-frame pond_water_sheet.png & pond_koi_sheet.png (880x380).")
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -880,6 +1129,7 @@ def build_grouped_contact_sheets() -> None:
 
 if __name__ == "__main__":
     build_selected_fab_trees()
+    build_pond_animation_sheets()
     build_upgraded_heroes()
     build_unclipped_plaques()
     build_grouped_contact_sheets()

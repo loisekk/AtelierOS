@@ -214,11 +214,24 @@ export class OfficeScene extends Phaser.Scene {
     this.load.spritesheet('p2_ai_bot_sheet', '/assets/pixel-world/furniture/p2_ai_bot_sheet.png', {
       frameWidth: 32, frameHeight: 32,
     });
-    this.load.spritesheet('pet_cat_ginger', '/assets/pixel-world/pets/pet_cat_ginger.png', {
-      frameWidth: 32, frameHeight: 32,
+    for (const petSheet of [
+      'pet_cat_ginger',
+      'pet_cat_calico',
+      'pet_dog_office',
+      'pet_dog_husky',
+      'wildlife_sparrow',
+      'wildlife_duck',
+      'wildlife_squirrel',
+    ]) {
+      this.load.spritesheet(petSheet, `/assets/pixel-world/pets/${petSheet}.png`, {
+        frameWidth: 32, frameHeight: 32,
+      });
+    }
+    this.load.spritesheet('pond_water_sheet', '/assets/pixel-world/campus/pond_water_sheet.png', {
+      frameWidth: 220, frameHeight: 380,
     });
-    this.load.spritesheet('pet_dog_office', '/assets/pixel-world/pets/pet_dog_office.png', {
-      frameWidth: 32, frameHeight: 32,
+    this.load.spritesheet('pond_koi_sheet', '/assets/pixel-world/campus/pond_koi_sheet.png', {
+      frameWidth: 220, frameHeight: 380,
     });
     loadImg('ai_club_neon', '/assets/pixel-world/effects/ai_club_neon.png');
     loadImg('ceo_brain_large', '/assets/pixel-world/effects/ceo_brain_large.png');
@@ -467,8 +480,14 @@ export class OfficeScene extends Phaser.Scene {
       if (botTex) botTex.setFilter(Phaser.Textures.FilterMode.NEAREST);
       const botAnims = [
         { key: 'bot_idle', start: 0, end: 3, frameRate: 4 },
-        { key: 'bot_work', start: 4, end: 7, frameRate: 6 },
-        { key: 'bot_celebrate', start: 8, end: 11, frameRate: 6 },
+        { key: 'bot_walk_down', start: 4, end: 7, frameRate: 7 },
+        { key: 'bot_walk_up', start: 8, end: 11, frameRate: 7 },
+        { key: 'bot_walk_left', start: 12, end: 15, frameRate: 7 },
+        { key: 'bot_walk_right', start: 16, end: 19, frameRate: 7 },
+        { key: 'bot_assist', start: 20, end: 23, frameRate: 6 },
+        { key: 'bot_work', start: 20, end: 23, frameRate: 6 },
+        { key: 'bot_deliver', start: 24, end: 27, frameRate: 6 },
+        { key: 'bot_celebrate', start: 28, end: 31, frameRate: 6 },
       ];
       for (const ba of botAnims) {
         if (!this.anims.exists(ba.key)) {
@@ -492,7 +511,7 @@ export class OfficeScene extends Phaser.Scene {
       const cTex = this.textures.get(texKey);
       if (cTex) cTex.setFilter(Phaser.Textures.FilterMode.NEAREST);
 
-      const animDefs = [
+      const animDefs: Array<{ key: string; start: number; end: number; frameRate: number; repeat?: number }> = [
         { key: `${c}_idle`, start: 0, end: 3, frameRate: 4 },
         { key: `${c}_walk_down`, start: 4, end: 7, frameRate: 7 },
         { key: `${c}_walk_up`, start: 8, end: 11, frameRate: 7 },
@@ -505,6 +524,8 @@ export class OfficeScene extends Phaser.Scene {
         { key: `${c}_sit`, start: 36, end: 39, frameRate: 3 },
         { key: `${c}_celebrate`, start: 40, end: 43, frameRate: 6 },
         { key: `${c}_type_up`, start: 44, end: 47, frameRate: 6 },
+        { key: `${c}_sit_down`, start: 48, end: 51, frameRate: 9, repeat: 0 },
+        { key: `${c}_stand_up`, start: 52, end: 55, frameRate: 9, repeat: 0 },
       ];
 
       for (const a of animDefs) {
@@ -513,7 +534,7 @@ export class OfficeScene extends Phaser.Scene {
             key: a.key,
             frames: this.anims.generateFrameNumbers(texKey, { start: a.start, end: a.end }),
             frameRate: a.frameRate,
-            repeat: -1,
+            repeat: a.repeat ?? -1,
           });
         }
       }
@@ -941,8 +962,12 @@ export class OfficeScene extends Phaser.Scene {
       const tex = this.textures.get(texKey);
       if (tex) tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
 
-      const img = this.add.image(item.x, item.z, texKey)
+      const originX = item.anchorX ?? 0.5;
+      const originY = item.anchorY ?? (role === 'floor_art' || role === 'rug' ? 0.5 : 0.85);
+      const visualZ = item.z + (originY - 0.5) * item.height;
+      const img = this.add.image(item.x, visualZ, texKey)
         .setDisplaySize(item.width, item.height)
+        .setOrigin(originX, originY)
         .setDepth(depth)
         .setAlpha(alpha);
       if (item.rotation) img.setAngle(item.rotation);
@@ -1256,7 +1281,8 @@ export class OfficeScene extends Phaser.Scene {
         const seat = pickUniqueSeat(matchedRole);
         if (seat) {
           activeRoles.add(matchedRole);
-          return { ...a, x: seat.x, z: seat.z, seated: true, status: atBootGate ? 'idle' as const : a.status };
+          const facing = this.workstationMap[matchedRole]?.facing as Agent2D['facing'];
+          return { ...a, x: seat.x, z: seat.z, seated: true, facing, status: atBootGate ? 'idle' as const : a.status };
         }
       }
       return a;

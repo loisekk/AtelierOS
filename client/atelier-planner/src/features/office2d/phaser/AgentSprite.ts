@@ -70,6 +70,8 @@ export class AgentSprite {
   private isPixelSprite = false;
   private charKey = 'engineering';
   private currentAnimKey = '';
+  private wasSeated = false;
+  private seatTransitionEndMs = 0;
 
   constructor(scene: Phaser.Scene, a: Agent2D) {
     this.scene = scene;
@@ -147,18 +149,34 @@ export class AgentSprite {
     const moving = !a.seated && dist > 0.004;
 
     if (this.isPixelSprite && this.glyph instanceof Phaser.GameObjects.Sprite) {
+      const now = this.scene.time.now;
+      if (a.seated && !this.wasSeated && this.scene.anims.exists(`${this.charKey}_sit_down`)) {
+        this.glyph.play(`${this.charKey}_sit_down`, true);
+        this.currentAnimKey = `${this.charKey}_sit_down`;
+        this.seatTransitionEndMs = now + 420;
+      } else if (!a.seated && this.wasSeated && this.scene.anims.exists(`${this.charKey}_stand_up`)) {
+        this.glyph.play(`${this.charKey}_stand_up`, true);
+        this.currentAnimKey = `${this.charKey}_stand_up`;
+        this.seatTransitionEndMs = now + 380;
+      }
+      this.wasSeated = a.seated;
+
       let desiredAnim: string;
+      const facingUp = a.facing === 'up' || a.facing === 'north';
       if (moving) {
+        this.seatTransitionEndMs = 0;
         if (Math.abs(dx) > Math.abs(dz)) {
           desiredAnim = dx > 0 ? `${this.charKey}_walk_right` : `${this.charKey}_walk_left`;
         } else {
           desiredAnim = dz > 0 ? `${this.charKey}_walk_down` : `${this.charKey}_walk_up`;
         }
+      } else if (now < this.seatTransitionEndMs) {
+        desiredAnim = this.currentAnimKey;
       } else if (a.seated) {
-        const st = a.status ?? 'idle';
+        const st: string = a.status ?? 'idle';
         if (st === 'working') {
-          desiredAnim = `${this.charKey}_type`;
-        } else if (st === 'waiting') {
+          desiredAnim = facingUp ? `${this.charKey}_type_up` : `${this.charKey}_type`;
+        } else if (st === 'waiting' || st === 'thinking') {
           desiredAnim = `${this.charKey}_think`;
         } else if (st === 'celebrate') {
           desiredAnim = `${this.charKey}_celebrate`;
@@ -168,12 +186,12 @@ export class AgentSprite {
           desiredAnim = `${this.charKey}_sit`;
         }
       } else {
-        const st = a.status ?? 'idle';
+        const st: string = a.status ?? 'idle';
         if (st === 'celebrate') {
           desiredAnim = `${this.charKey}_celebrate`;
-        } else if (st === 'waiting') {
+        } else if (st === 'waiting' || st === 'thinking') {
           desiredAnim = `${this.charKey}_think`;
-        } else if (st === 'working') {
+        } else if (st === 'working' || st === 'interacting') {
           desiredAnim = `${this.charKey}_interact`;
         } else {
           desiredAnim = `${this.charKey}_idle`;

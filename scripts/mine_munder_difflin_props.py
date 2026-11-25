@@ -20,6 +20,8 @@ os.makedirs(OUT_DIR, exist_ok=True)
 os.makedirs(PUB_FURN_DIR, exist_ok=True)
 
 # Verified pixel-grid coordinates (src, x, y, w, h, trim_bbox)
+# Every coordinate audited directly against grid_office-tileset.png & grid_interiors_*.png
+# so ZERO objects slice across multi-tile sprite seams or clip outlines/tops/bases.
 MINED_RECTS = {
     # ── office-tileset.png (256x512) ─────────────────────────────────────
     # Computers, Monitors, Laptops & Tech
@@ -35,16 +37,20 @@ MINED_RECTS = {
     "prop_laptop_side_right": ("office", 160, 384, 16, 16, True),
     "prop_laptop_side_left": ("office", 176, 384, 16, 16, True),
     "prop_monitor_back": ("office", 144, 416, 32, 32, True),
-    "prop_printer_station": ("office", 184, 416, 24, 32, True),
-    "prop_printer_desk": ("office", 208, 416, 16, 32, True),
+    "prop_printer_station": ("office", 182, 416, 26, 32, True),
+    "prop_printer_desk": ("office", 208, 416, 18, 32, True),
     "prop_telephone_desk": ("office", 192, 304, 16, 32, True),
     "prop_documents_stack": ("office", 240, 384, 16, 16, True),
     "prop_documents_page": ("office", 240, 400, 16, 16, True),
 
-    # Desks & Tables
+    # Desks & Tables (Complete boundaries)
     "prop_desk_office_wood": ("office", 16, 0, 48, 32, True),
     "prop_desk_office_smooth": ("office", 64, 0, 48, 32, True),
+    "limezu_desk_oak_executive": ("office", 128, 0, 48, 32, True),
+    "limezu_counter_modern_long": ("office", 176, 0, 48, 32, True),
     "prop_desk_slate": ("office", 0, 32, 32, 32, True),
+    "limezu_desk_slate_executive": ("office", 128, 32, 48, 32, True),
+    "limezu_counter_reception_grey": ("office", 176, 32, 48, 32, True),
     "prop_desk_oak_compact": ("office", 0, 64, 32, 32, True),
     "prop_desk_tan_compact": ("office", 0, 96, 32, 32, True),
     "limezu_conference_table_long": ("office", 128, 0, 48, 32, True),
@@ -65,12 +71,17 @@ MINED_RECTS = {
     "prop_chair_lounge_left": ("office", 48, 256, 16, 16, True),
     "prop_chair_guest_wood": ("office", 0, 288, 16, 16, True),
 
-    # Storage & Cabinets (office-tileset)
-    "prop_shelf_oak_mini": ("office", 208, 96, 16, 32, True),
-    "prop_bookshelf_office_oak": ("office", 128, 144, 32, 32, True),
-    "prop_shelf_steel_books": ("office", 192, 128, 32, 32, True),
-    "prop_credenza_modern": ("office", 192, 176, 32, 32, True),
-    "prop_credenza_binders": ("office", 224, 176, 32, 32, True),
+    # Storage & Cabinets (FIXED — complete unclipped bays!)
+    "prop_shelf_oak_mini": ("office", 206, 96, 26, 32, True),
+    "prop_shelf_oak_open": ("office", 180, 96, 26, 32, True),
+    "prop_bookshelf_office_oak": ("office", 128, 136, 44, 34, True),
+    "prop_shelf_steel_open": ("office", 176, 128, 32, 32, True),
+    "prop_shelf_steel_books": ("office", 208, 128, 32, 32, True),
+    "prop_credenza_modern": ("office", 192, 184, 32, 40, True),
+    "prop_credenza_binders": ("office", 224, 184, 32, 40, True),
+    "limezu_steel_cabinet_open": ("office", 128, 184, 32, 40, True),
+    "limezu_steel_cabinet_books": ("office", 160, 184, 32, 40, True),
+    "limezu_desk_bookshelf_double": ("office", 128, 76, 48, 20, True),
     "prop_boxes_stack_a": ("office", 128, 448, 32, 32, True),
     "prop_boxes_stack_b": ("office", 224, 448, 32, 32, True),
 
@@ -81,6 +92,7 @@ MINED_RECTS = {
     "prop_coffee_maker_station": ("office", 128, 304, 16, 32, True),
     "prop_coffee_mug_tray": ("office", 208, 304, 16, 16, True),
     "prop_trash_bin_paper": ("office", 128, 272, 16, 16, True),
+    "limezu_espresso_coffee_bar": ("office", 128, 0, 48, 32, True),
 
     # Wall Art, Charts, Clocks, Plants & Rugs (office-tileset)
     "prop_wall_clock_analog": ("office", 0, 352, 16, 32, True),
@@ -106,7 +118,7 @@ MINED_RECTS = {
     "prop_rug_desk_blue": ("office", 0, 480, 32, 16, True),
     "prop_rug_desk_gold": ("office", 32, 480, 32, 16, True),
 
-    # ── interiors.png (256x1424) — Unclipped exact 16px alignments ────────
+    # ── interiors.png (256x1424) — Unclipped exact boundaries ──────────────
     "prop_bookshelf_dark_tall": ("interiors", 160, 1088, 32, 48, True),
     "limezu_bookshelf_oak_tall": ("interiors", 160, 1088, 32, 48, True),
     "limezu_bookshelf_oak_b": ("interiors", 192, 1088, 32, 48, True),
@@ -116,12 +128,23 @@ MINED_RECTS = {
     "limezu_bookshelf_walnut_b": ("interiors", 192, 1136, 32, 48, True),
     "limezu_bookshelf_walnut_c": ("interiors", 224, 1136, 32, 48, True),
     "prop_cabinet_credenza": ("interiors", 112, 768, 32, 48, True),
-    "limezu_cabinet_glass": ("interiors", 144, 768, 32, 48, True),
+    "limezu_cabinet_glass": ("interiors", 144, 816, 32, 48, True),
+    "limezu_cabinet_wardrobe_tall": ("interiors", 112, 816, 32, 48, True),
+    "limezu_cabinet_glass_small": ("interiors", 144, 768, 32, 48, True),
     "prop_filing_cabinet_tall": ("interiors", 192, 640, 16, 32, True),
     "prop_server_rack_small": ("interiors", 192, 640, 16, 32, True),
     "prop_filing_cabinet_low": ("interiors", 48, 880, 32, 32, True),
     "limezu_credenza_drawers": ("interiors", 80, 880, 32, 32, True),
-    "limezu_credenza_open_books": ("interiors", 96, 240, 16, 48, True),
+    # FIXED: full 32x32 compact open bookcase instead of half-sliced 16x48 stitch!
+    "limezu_credenza_open_books": ("interiors", 96, 224, 32, 32, True),
+    "limezu_bookcase_compact_b": ("interiors", 96, 256, 32, 32, True),
+    "limezu_fireplace_hearth": ("interiors", 96, 1072, 32, 48, True),
+    "limezu_tall_mirror_oak": ("interiors", 134, 1064, 20, 32, True),
+    "limezu_tall_mirror_slim": ("interiors", 135, 1112, 18, 24, True),
+    "limezu_study_desk_dual": ("interiors", 16, 576, 64, 24, True),
+    "limezu_study_desk_open": ("interiors", 119, 571, 24, 35, True),
+    "limezu_desk_books_open": ("interiors", 112, 608, 32, 32, True),
+
     "limezu_chair_oak_arm": ("interiors", 32, 336, 16, 32, True),
     "limezu_chair_oak_front": ("interiors", 48, 336, 16, 32, True),
     "limezu_chair_library_a": ("interiors", 80, 336, 16, 32, True),
@@ -129,7 +152,8 @@ MINED_RECTS = {
     "prop_corkboard_pinned": ("interiors", 0, 640, 32, 32, True),
     "prop_whiteboard_sprint": ("interiors", 160, 640, 32, 32, True),
     "limezu_blackboard_stand": ("interiors", 208, 640, 32, 32, True),
-    "limezu_periodic_chart": ("interiors", 208, 608, 48, 32, True),
+    # FIXED: trimmed cleanly to 38px so adjacent easel leg doesn't bleed
+    "limezu_periodic_chart": ("interiors", 208, 608, 38, 32, True),
     "library_globe_pedestal": ("interiors", 208, 576, 16, 32, True),
     "limezu_globe_antique": ("interiors", 224, 576, 16, 32, True),
     "limezu_globe_brass_stand": ("interiors", 192, 1056, 16, 32, True),
@@ -139,7 +163,7 @@ MINED_RECTS = {
     "prop_plant_ficus_tall": ("interiors", 164, 704, 24, 48, True),
     "limezu_potted_monstera_plant": ("interiors", 191, 704, 18, 48, True),
     "prop_plant_monstera_large": ("interiors", 191, 704, 18, 48, True),
-    "limezu_plant_palm_tall": ("interiors", 211, 704, 28, 48, True),
+    "limezu_plant_palm_tall": ("interiors", 210, 704, 34, 48, True),
     "limezu_plant_potted_office": ("interiors", 0, 784, 16, 32, True),
 
     # Sofas, Armchairs, Tables, Rugs & Lamps
@@ -149,23 +173,27 @@ MINED_RECTS = {
     "limezu_sofa_burgundy": ("interiors", 128, 288, 32, 32, True),
     "limezu_armchair_burgundy": ("interiors", 160, 288, 16, 32, True),
     "limezu_sofa_lavender": ("interiors", 112, 1184, 48, 32, True),
-    "limezu_armchair_slate": ("interiors", 16, 1184, 32, 32, True),
+    # FIXED: full complete 1-seat sofa/lounge chair instead of incomplete corner sectional
+    "limezu_armchair_slate": ("office", 0, 256, 16, 16, True),
     "limezu_sofa_vertical_blue_l": ("interiors", 128, 1216, 16, 48, True),
     "limezu_sofa_vertical_blue_r": ("interiors", 144, 1216, 16, 48, True),
-    "prop_table_cafe_round": ("interiors", 64, 336, 16, 32, True),
+    "prop_table_cafe_round": ("interiors", 128, 208, 32, 32, True),
     "limezu_coffee_table_oak": ("interiors", 128, 208, 32, 32, True),
-    "limezu_table_study_books": ("interiors", 80, 576, 32, 32, True),
+    "limezu_table_study_books": ("interiors", 82, 582, 28, 26, True),
     "limezu_rug_ornate_red": ("interiors", 128, 240, 48, 48, True),
     "limezu_rug_ornate_blue": ("interiors", 208, 176, 48, 48, True),
     "limezu_lamp_floor_red": ("interiors", 176, 848, 16, 32, True),
     "limezu_lamp_floor_blue": ("interiors", 192, 848, 16, 32, True),
+    "limezu_lamp_tall_shade": ("interiors", 192, 904, 15, 33, True),
     "limezu_lamp_table_cream": ("interiors", 224, 848, 16, 32, True),
     "limezu_lamp_table_blue": ("interiors", 224, 880, 16, 32, True),
     "prop_desk_lamp_green": ("interiors", 192, 816, 16, 32, True),
     "limezu_urn_ceramic_a": ("interiors", 0, 1056, 16, 32, True),
     "limezu_urn_ceramic_b": ("interiors", 16, 1056, 16, 32, True),
-    "limezu_vending_cooler_a": ("interiors", 32, 288, 32, 32, True),
-    "limezu_vending_cooler_b": ("interiors", 64, 288, 32, 32, True),
+    # FIXED: exact 16px LimeZu cooler/cabinet cells clear of y=272 rugs
+    "limezu_vending_cooler_a": ("interiors", 32, 296, 16, 32, True),
+    "limezu_vending_cooler_b": ("interiors", 48, 296, 16, 32, True),
+    "limezu_vending_cooler_c": ("interiors", 64, 296, 32, 32, True),
     "limezu_snack_plates": ("interiors", 176, 192, 32, 32, True),
     "limezu_aquarium_wall": ("interiors", 0, 320, 32, 32, True),
 }

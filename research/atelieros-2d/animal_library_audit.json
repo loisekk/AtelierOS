@@ -1,0 +1,433 @@
+{
+  "integrated_topdown_sprites": [
+    "pet_cat_ginger.png",
+    "pet_cat_calico.png",
+    "pet_dog_office.png",
+    "pet_dog_husky.png",
+    "wildlife_sparrow.png",
+    "wildlife_duck.png",
+    "wildlife_squirrel.png"
+  ],
+  "external_archives_inspected": [
+    {
+      "pack": "frostdog_fab_v10.zip",
+      "file": "FrostDog/Legacy_Original_Edition/Sprites/Idle/Char0001.png",
+      "species": "dog",
+      "perspective": "side-scroller",
+      "status": "adapted_to_topdown_husky"
+    },
+    {
+      "pack": "frostdog_fab_v10.zip",
+      "file": "FrostDog/Legacy_Original_Edition/Sprites/Idle/Char0002.png",
+      "species": "dog",
+      "perspective": "side-scroller",
+      "status": "adapted_to_topdown_husky"
+    },
+    {
+      "pack": "frostdog_fab_v10.zip",
+      "file": "FrostDog/Legacy_Original_Edition/Sprites/Idle/Char0003.png",
+      "species": "dog",
+      "perspective": "side-scroller",
+      "status": "adapted_to_topdown_husky"
+    },
+    {
+      "pack": "frostdog_fab_v10.zip",
+      "file": "FrostDog/Legacy_Original_Edition/Sprites/Idle/Char0004.png",
+      "species": "dog",
+      "perspective": "side-scroller",
+      "status": "adapted_to_topdown_husky"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Aurora Dino/Hurt/AuroraDino0010.png",
+      "species": "Aurora Dino",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Aurora Dino/Hurt/AuroraDino0011.png",
+      "species": "Aurora Dino",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Aurora Dino/Hurt/AuroraDino0012.png",
+      "species": "Aurora Dino",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Aurora Dino/Hurt/AuroraDino0013.png",
+      "species": "Aurora Dino",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Aurora Dino/Hurt/AuroraDino0014.png",
+      "species": "Aurora Dino",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Aurora Dino/Idle/AuroraDino0001.png",
+      "species": "Aurora Dino",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Aurora Dino/Idle/AuroraDino0002.png",
+      "species": "Aurora Dino",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Aurora Dino/Idle/AuroraDino0003.png",
+      "species": "Aurora Dino",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Aurora Dino/Idle/AuroraDino0004.png",
+      "species": "Aurora Dino",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Aurora Dino/Idle/AuroraDino0005.png",
+      "species": "Aurora Dino",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Aurora Dino/Walk/AuroraDino0006.png",
+      "species": "Aurora Dino",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Aurora Dino/Walk/AuroraDino0007.png",
+      "species": "Aurora Dino",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Aurora Dino/Walk/AuroraDino0008.png",
+      "species": "Aurora Dino",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Aurora Dino/Walk/AuroraDino0009.png",
+      "species": "Aurora Dino",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Cute Forest Creature/Hurt/CuteForestCreature0010.png",
+      "species": "Cute Forest Creature",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Cute Forest Creature/Hurt/CuteForestCreature0011.png",
+      "species": "Cute Forest Creature",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Cute Forest Creature/Hurt/CuteForestCreature0012.png",
+      "species": "Cute Forest Creature",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Cute Forest Creature/Hurt/CuteForestCreature0013.png",
+      "species": "Cute Forest Creature",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Cute Forest Creature/Hurt/CuteForestCreature0014.png",
+      "species": "Cute Forest Creature",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Cute Forest Creature/Idle/CuteForestCreature0001.png",
+      "species": "Cute Forest Creature",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Cute Forest Creature/Idle/CuteForestCreature0002.png",
+      "species": "Cute Forest Creature",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Cute Forest Creature/Idle/CuteForestCreature0003.png",
+      "species": "Cute Forest Creature",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Cute Forest Creature/Idle/CuteForestCreature0004.png",
+      "species": "Cute Forest Creature",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Cute Forest Creature/Idle/CuteForestCreature0005.png",
+      "species": "Cute Forest Creature",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Cute Forest Creature/Walk/CuteForestCreature0006.png",
+      "species": "Cute Forest Creature",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Cute Forest Creature/Walk/CuteForestCreature0007.png",
+      "species": "Cute Forest Creature",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Cute Forest Creature/Walk/CuteForestCreature0008.png",
+      "species": "Cute Forest Creature",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Cute Forest Creature/Walk/CuteForestCreature0009.png",
+      "species": "Cute Forest Creature",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Deer/Hurt/Char20010.png",
+      "species": "Deer",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Deer/Hurt/Char20011.png",
+      "species": "Deer",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Deer/Hurt/Char20012.png",
+      "species": "Deer",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Deer/Hurt/Char20013.png",
+      "species": "Deer",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Deer/Hurt/Char20014.png",
+      "species": "Deer",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Deer/Idle/Char20001.png",
+      "species": "Deer",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Deer/Idle/Char20002.png",
+      "species": "Deer",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Deer/Idle/Char20003.png",
+      "species": "Deer",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Deer/Idle/Char20004.png",
+      "species": "Deer",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Deer/Idle/Char20005.png",
+      "species": "Deer",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Deer/Walk/Char20006.png",
+      "species": "Deer",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Deer/Walk/Char20007.png",
+      "species": "Deer",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Deer/Walk/Char20008.png",
+      "species": "Deer",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Deer/Walk/Char20009.png",
+      "species": "Deer",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Forest Bobcat/Hurt/ForestBobcat0010.png",
+      "species": "Forest Bobcat",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Forest Bobcat/Hurt/ForestBobcat0011.png",
+      "species": "Forest Bobcat",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Forest Bobcat/Hurt/ForestBobcat0012.png",
+      "species": "Forest Bobcat",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Forest Bobcat/Hurt/ForestBobcat0013.png",
+      "species": "Forest Bobcat",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Forest Bobcat/Hurt/ForestBobcat0014.png",
+      "species": "Forest Bobcat",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Forest Bobcat/Idle/ForestBobcat0001.png",
+      "species": "Forest Bobcat",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Forest Bobcat/Idle/ForestBobcat0002.png",
+      "species": "Forest Bobcat",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Forest Bobcat/Idle/ForestBobcat0003.png",
+      "species": "Forest Bobcat",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Forest Bobcat/Idle/ForestBobcat0004.png",
+      "species": "Forest Bobcat",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Forest Bobcat/Idle/ForestBobcat0005.png",
+      "species": "Forest Bobcat",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Forest Bobcat/Walk/ForestBobcat0006.png",
+      "species": "Forest Bobcat",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Forest Bobcat/Walk/ForestBobcat0007.png",
+      "species": "Forest Bobcat",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Forest Bobcat/Walk/ForestBobcat0008.png",
+      "species": "Forest Bobcat",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    },
+    {
+      "pack": "forest_sprite_friends_fab_v10.zip",
+      "file": "Forest_Sprite_Friends/Sprites/Forest Bobcat/Walk/ForestBobcat0009.png",
+      "species": "Forest Bobcat",
+      "perspective": "side-scroller",
+      "status": "incompatible_fantasy_or_sideview_inspected"
+    }
+  ]
+}

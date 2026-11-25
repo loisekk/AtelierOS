@@ -10,6 +10,7 @@ export interface Agent2D {
   x: number;            // world coords — renderer owns the world→screen transform
   z: number;
   seated: boolean;
+  facing?: 'up' | 'down' | 'left' | 'right' | 'north' | 'south' | 'east' | 'west';
 }
 
 /** Everything the 2D renderer needs for one frame. Items/selection/brain

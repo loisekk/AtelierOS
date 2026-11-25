@@ -14,8 +14,8 @@
       "placement": {
         "x": -15.35,
         "z": -14.8,
-        "w": 3.8,
-        "h": 3.2,
+        "w": 3.2,
+        "h": 3.6,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -76,10 +76,10 @@
       "selectedAssetId": "limezu_bookshelf_oak_tall",
       "sourceAssetPath": "assets/pixel-world/furniture/limezu_bookshelf_oak_tall.png",
       "placement": {
-        "x": -21.1,
+        "x": -21.05,
         "z": -17.3,
-        "w": 1.5,
-        "h": 2.2,
+        "w": 1.85,
+        "h": 1.95,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -94,8 +94,8 @@
       "placement": {
         "x": -20.9,
         "z": -14.0,
-        "w": 1.2,
-        "h": 2.5,
+        "w": 0.95,
+        "h": 2.55,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -109,9 +109,9 @@
       "sourceAssetPath": "assets/pixel-world/furniture/limezu_lamp_floor_red.png",
       "placement": {
         "x": -20.8,
-        "z": -15.65,
+        "z": -15.85,
         "w": 0.8,
-        "h": 1.35,
+        "h": 1.28,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -124,10 +124,10 @@
       "selectedAssetId": "limezu_bookshelf_scrolls",
       "sourceAssetPath": "assets/pixel-world/furniture/limezu_bookshelf_scrolls.png",
       "placement": {
-        "x": -21.05,
+        "x": -21.0,
         "z": -10.45,
-        "w": 1.6,
-        "h": 2.2,
+        "w": 1.85,
+        "h": 1.95,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -142,8 +142,8 @@
       "placement": {
         "x": -9.45,
         "z": -15.5,
-        "w": 1.5,
-        "h": 2.15,
+        "w": 1.85,
+        "h": 1.95,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -158,8 +158,8 @@
       "placement": {
         "x": -9.45,
         "z": -12.4,
-        "w": 1.5,
-        "h": 2.15,
+        "w": 1.85,
+        "h": 1.95,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -334,7 +334,7 @@
       "placement": {
         "x": -20.1,
         "z": -18.8,
-        "w": 1.25,
+        "w": 1.12,
         "h": 1.85,
         "rotation": 0.0
       },
@@ -364,7 +364,7 @@
       "selectedAssetId": "prop_plant_ficus_tall",
       "sourceAssetPath": "assets/pixel-world/furniture/prop_plant_ficus_tall.png",
       "placement": {
-        "x": -10.55,
+        "x": -10.75,
         "z": -13.1,
         "w": 1.1,
         "h": 1.75,
@@ -380,7 +380,7 @@
       "selectedAssetId": "limezu_potted_monstera_plant",
       "sourceAssetPath": "assets/pixel-world/furniture/limezu_potted_monstera_plant.png",
       "placement": {
-        "x": -10.55,
+        "x": -10.75,
         "z": -10.1,
         "w": 1.0,
         "h": 1.6,
@@ -622,7 +622,7 @@
       "placement": {
         "x": -6.85,
         "z": -18.9,
-        "w": 1.25,
+        "w": 1.12,
         "h": 1.85,
         "rotation": 0.0
       },
@@ -638,7 +638,7 @@
       "placement": {
         "x": 6.75,
         "z": -18.9,
-        "w": 1.25,
+        "w": 1.12,
         "h": 1.85,
         "rotation": 0.0
       },
@@ -654,7 +654,7 @@
       "placement": {
         "x": -6.85,
         "z": -8.05,
-        "w": 1.25,
+        "w": 1.12,
         "h": 1.85,
         "rotation": 0.0
       },
@@ -670,7 +670,7 @@
       "placement": {
         "x": 6.75,
         "z": -8.05,
-        "w": 1.25,
+        "w": 1.12,
         "h": 1.85,
         "rotation": 0.0
       },
@@ -782,8 +782,8 @@
       "placement": {
         "x": 22.75,
         "z": -14.2,
-        "w": 1.6,
-        "h": 1.15,
+        "w": 1.65,
+        "h": 0.9,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -798,8 +798,8 @@
       "placement": {
         "x": 22.9,
         "z": -11.9,
-        "w": 1.5,
-        "h": 2.2,
+        "w": 1.85,
+        "h": 1.95,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -1214,8 +1214,8 @@
       "placement": {
         "x": -17.3,
         "z": -6.45,
-        "w": 1.6,
-        "h": 1.3,
+        "w": 1.45,
+        "h": 1.55,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -1228,10 +1228,10 @@
       "selectedAssetId": "limezu_server_rack_dual",
       "sourceAssetPath": "assets/pixel-world/furniture/limezu_server_rack_dual.png",
       "placement": {
-        "x": -9.6,
+        "x": -10.25,
         "z": -6.1,
-        "w": 1.85,
-        "h": 1.65,
+        "w": 1.95,
+        "h": 1.42,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -1262,8 +1262,8 @@
       "placement": {
         "x": -21.45,
         "z": -3.2,
-        "w": 1.4,
-        "h": 2.2,
+        "w": 1.85,
+        "h": 1.95,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -1278,8 +1278,8 @@
       "placement": {
         "x": -21.45,
         "z": 0.35,
-        "w": 1.4,
-        "h": 2.2,
+        "w": 1.85,
+        "h": 1.95,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -1630,8 +1630,8 @@
       "placement": {
         "x": -21.25,
         "z": -6.5,
-        "w": 1.15,
-        "h": 1.75,
+        "w": 1.12,
+        "h": 1.8,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -1644,8 +1644,8 @@
       "selectedAssetId": "limezu_potted_monstera_plant",
       "sourceAssetPath": "assets/pixel-world/furniture/limezu_potted_monstera_plant.png",
       "placement": {
-        "x": -8.75,
-        "z": -6.5,
+        "x": -8.55,
+        "z": -6.4,
         "w": 0.95,
         "h": 1.55,
         "rotation": 0.0
@@ -1662,8 +1662,8 @@
       "placement": {
         "x": -21.2,
         "z": 2.75,
-        "w": 1.2,
-        "h": 1.75,
+        "w": 1.12,
+        "h": 1.8,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -2366,8 +2366,8 @@
       "placement": {
         "x": 23.35,
         "z": -2.55,
-        "w": 0.95,
-        "h": 1.65,
+        "w": 0.85,
+        "h": 1.7,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -2462,8 +2462,8 @@
       "placement": {
         "x": -18.2,
         "z": 6.6,
-        "w": 1.75,
-        "h": 2.2,
+        "w": 1.85,
+        "h": 1.95,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -2476,10 +2476,10 @@
       "selectedAssetId": "limezu_bookshelf_scrolls",
       "sourceAssetPath": "assets/pixel-world/furniture/limezu_bookshelf_scrolls.png",
       "placement": {
-        "x": -16.2,
+        "x": -16.1,
         "z": 6.6,
-        "w": 1.75,
-        "h": 2.2,
+        "w": 1.85,
+        "h": 1.95,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -2524,10 +2524,10 @@
       "selectedAssetId": "limezu_bookshelf_walnut_a",
       "sourceAssetPath": "assets/pixel-world/furniture/limezu_bookshelf_walnut_a.png",
       "placement": {
-        "x": -11.9,
+        "x": -11.8,
         "z": 6.6,
-        "w": 1.65,
-        "h": 2.2,
+        "w": 1.85,
+        "h": 1.95,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -2540,10 +2540,10 @@
       "selectedAssetId": "limezu_bookshelf_walnut_b",
       "sourceAssetPath": "assets/pixel-world/furniture/limezu_bookshelf_walnut_b.png",
       "placement": {
-        "x": -21.2,
+        "x": -21.25,
         "z": 10.4,
-        "w": 1.5,
-        "h": 2.15,
+        "w": 1.85,
+        "h": 1.95,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -2574,8 +2574,8 @@
       "placement": {
         "x": -18.1,
         "z": 10.15,
-        "w": 0.9,
-        "h": 1.2,
+        "w": 0.8,
+        "h": 1.24,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -2590,8 +2590,8 @@
       "placement": {
         "x": -18.1,
         "z": 12.65,
-        "w": 0.9,
-        "h": 1.2,
+        "w": 0.68,
+        "h": 1.28,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -2718,8 +2718,8 @@
       "placement": {
         "x": -16.8,
         "z": 14.35,
-        "w": 1.35,
-        "h": 1.3,
+        "w": 1.2,
+        "h": 1.38,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -3022,7 +3022,7 @@
       "placement": {
         "x": -4.45,
         "z": 7.25,
-        "w": 0.95,
+        "w": 0.85,
         "h": 1.7,
         "rotation": 0.0
       },
@@ -3214,8 +3214,8 @@
       "placement": {
         "x": 17.4,
         "z": 6.55,
-        "w": 1.2,
-        "h": 2.2,
+        "w": 1.85,
+        "h": 1.85,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -3310,8 +3310,8 @@
       "placement": {
         "x": 12.25,
         "z": 10.65,
-        "w": 2.4,
-        "h": 1.6,
+        "w": 2.15,
+        "h": 1.75,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -3390,8 +3390,8 @@
       "placement": {
         "x": 9.6,
         "z": 14.6,
-        "w": 1.45,
-        "h": 2.15,
+        "w": 1.85,
+        "h": 1.95,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -3582,8 +3582,8 @@
       "placement": {
         "x": -0.02,
         "z": 18.45,
-        "w": 2.4,
-        "h": 2.0,
+        "w": 2.2,
+        "h": 2.2,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -3630,8 +3630,8 @@
       "placement": {
         "x": -4.6,
         "z": 14.5,
-        "w": 1.2,
-        "h": 1.8,
+        "w": 1.12,
+        "h": 1.85,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -3646,8 +3646,8 @@
       "placement": {
         "x": 4.55,
         "z": 14.5,
-        "w": 1.2,
-        "h": 1.8,
+        "w": 1.12,
+        "h": 1.85,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -3662,8 +3662,8 @@
       "placement": {
         "x": -4.7,
         "z": 17.2,
-        "w": 1.05,
-        "h": 1.05,
+        "w": 0.98,
+        "h": 1.14,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
@@ -3678,8 +3678,8 @@
       "placement": {
         "x": 4.65,
         "z": 17.2,
-        "w": 1.05,
-        "h": 1.05,
+        "w": 0.98,
+        "h": 1.14,
         "rotation": 0.0
       },
       "matchStatus": "p2_reconstructed"
