@@ -14,7 +14,9 @@ export const TopBar: React.FC<{
   toggleListening: () => void;
   labelsVisible: boolean;
   toggleLabels: () => void;
-}> = ({ view, viewMode, setView, brandColor, setBrandColor, toggleFire, fireActive, openExport, openHelp, openSettings, openDispatch, isListening, toggleListening, labelsVisible, toggleLabels }) => {
+  fullscreen2d?: boolean;
+  toggleFullscreen2d?: () => void;
+}> = ({ view, viewMode, setView, brandColor, setBrandColor, toggleFire, fireActive, openExport, openHelp, openSettings, openDispatch, isListening, toggleListening, labelsVisible, toggleLabels, fullscreen2d = false, toggleFullscreen2d }) => {
   // Phase 14 — 2D is a PRESENTATION mode, not a camera rig: the button swaps
   // renderers; Office/CEO/Cmd are 3D rigs (clicking any of them from 2D
   // returns to 3D at that rig). 'top' (ortho dollhouse) remains a valid rig —
@@ -99,6 +101,17 @@ export const TopBar: React.FC<{
             <i className={`fa-solid ${labelsVisible ? 'fa-tags' : 'fa-eye-slash'} text-[11px]`}></i>
             <span>Labels</span>
           </button>
+          {viewMode === '2d' && toggleFullscreen2d && (
+            <button
+              className={`btn ${fullscreen2d ? 'active' : ''}`}
+              onClick={toggleFullscreen2d}
+              style={{ border: 'none', background: fullscreen2d ? '#7c3aed' : 'transparent', color: fullscreen2d ? '#fff' : undefined, boxShadow: 'none' }}
+              title="Lock Full Screen Frame (F)"
+            >
+              <i className={`fa-solid ${fullscreen2d ? 'fa-compress' : 'fa-expand'} text-[11px]`}></i>
+              <span>{fullscreen2d ? 'Exit' : 'Full Screen'}</span>
+            </button>
+          )}
           <button className={`btn ${fireActive ? 'active' : ''}`} onClick={toggleFire} style={{ border: 'none', background: 'transparent', boxShadow: 'none' }}>
             <i className="fa-solid fa-route text-[11px]"></i><span>Fire</span>
           </button>

@@ -12,27 +12,28 @@ interface LeftPanelProps {
   placedCount: number;
   onHireClick: (type: string) => void;
   setView: (v: 'office' | 'ceo' | 'command' | 'knowledge' | 'top') => void;
+  onSelectRoom2D?: (roomId: string | 'overview') => void;
 }
 
 const NAV_ITEMS = [
-  { icon: 'fa-house', label: 'Home Workspace', zone: 'ceo' },
-  { icon: 'fa-building', label: 'Office', zone: 'office' },
-  { icon: 'fa-users', label: 'Agent Space', zone: 'office' },
-  { icon: 'fa-chart-network', label: 'Command Hub', zone: 'command' },
-  { icon: 'fa-brain', label: 'CEO Brain', zone: 'ceo' },
-  { icon: 'fa-folder-tree', label: 'Workspace Showcase', zone: 'office' },
-  { icon: 'fa-book', label: 'Knowledge Hub', zone: 'knowledge' },
-  { icon: 'fa-chart-line', label: 'Reports & Analytics', zone: 'office' },
-  { icon: 'fa-gear', label: 'Settings', zone: 'office' },
+  { icon: 'fa-house', label: 'Home Workspace', zone: 'ceo', room2d: 'home_workspace' },
+  { icon: 'fa-building', label: 'Office', zone: 'office', room2d: 'overview' },
+  { icon: 'fa-users', label: 'Agent Space', zone: 'office', room2d: 'agent_space' },
+  { icon: 'fa-chart-network', label: 'Command Hub', zone: 'command', room2d: 'command_hub' },
+  { icon: 'fa-brain', label: 'CEO Brain', zone: 'ceo', room2d: 'brain_chamber' },
+  { icon: 'fa-folder-tree', label: 'Workspace Showcase', zone: 'office', room2d: 'showcase' },
+  { icon: 'fa-book', label: 'Knowledge Hub', zone: 'knowledge', room2d: 'knowledge_hub' },
+  { icon: 'fa-chart-line', label: 'Reports & Analytics', zone: 'office', room2d: 'meeting_room' },
+  { icon: 'fa-gear', label: 'Settings', zone: 'office', room2d: 'office_floor' },
 ];
 
 const DEPARTMENTS = [
-  { icon: 'fa-bolt', name: 'Engineering', count: '4 agents', color: '#f59e0b' },
-  { icon: 'fa-flask', name: 'Research', count: '2 agents', color: '#38bdf8' },
-  { icon: 'fa-palette', name: 'Design', count: '2 agents', color: '#c084fc' },
-  { icon: 'fa-shield-halved', name: 'QA / Security', count: '1 agent', color: '#a855f7' },
-  { icon: 'fa-sliders', name: 'Operations', count: '1 agent', color: '#2dd4bf' },
-  { icon: 'fa-bullhorn', name: 'Marketing', count: '1 agent', color: '#fb923c' },
+  { icon: 'fa-bolt', name: 'Engineering', count: '4 agents', color: '#f59e0b', room2d: 'agent_space' },
+  { icon: 'fa-flask', name: 'Research', count: '2 agents', color: '#38bdf8', room2d: 'knowledge_hub' },
+  { icon: 'fa-palette', name: 'Design', count: '2 agents', color: '#c084fc', room2d: 'agent_space' },
+  { icon: 'fa-shield-halved', name: 'QA / Security', count: '1 agent', color: '#a855f7', room2d: 'agent_space' },
+  { icon: 'fa-sliders', name: 'Operations', count: '1 agent', color: '#2dd4bf', room2d: 'command_hub' },
+  { icon: 'fa-bullhorn', name: 'Marketing', count: '1 agent', color: '#fb923c', room2d: 'office_floor' },
 ];
 
 export const LeftPanel: FC<LeftPanelProps> = ({ 
@@ -45,7 +46,8 @@ export const LeftPanel: FC<LeftPanelProps> = ({
   onExitCustomize,
   placedCount, 
   onHireClick, 
-  setView 
+  setView,
+  onSelectRoom2D,
 }) => {
   const employees = Object.entries(ITEM_CATALOG).filter(([_, item]) => item.role);
   const furniture = Object.entries(ITEM_CATALOG).filter(([_, item]) => !item.role);
@@ -72,7 +74,13 @@ export const LeftPanel: FC<LeftPanelProps> = ({
                 return (
                   <button
                     key={item.label}
-                    onClick={() => setView(item.zone as 'office' | 'ceo' | 'command' | 'knowledge' | 'top')}
+                    onClick={() => {
+                      if (viewMode === '2d' && onSelectRoom2D) {
+                        onSelectRoom2D(item.room2d);
+                      } else {
+                        setView(item.zone as 'office' | 'ceo' | 'command' | 'knowledge' | 'top');
+                      }
+                    }}
                     className={`nav-item-pixel ${isHome ? 'active' : ''} ${isBrain ? 'brain' : ''}`}
                   >
                     <i className={`fa-solid ${item.icon} text-[11px] w-4 text-center`} style={{ color: isBrain ? '#c084fc' : isHome ? 'var(--accent)' : 'var(--charcoal-3)' }}></i>
@@ -88,13 +96,18 @@ export const LeftPanel: FC<LeftPanelProps> = ({
               <div className="panel-section-title">Departments</div>
               <div className="space-y-1">
                 {DEPARTMENTS.map(dept => (
-                  <div key={dept.name} className="dept-item-pixel">
+                  <button
+                    key={dept.name}
+                    type="button"
+                    onClick={() => onSelectRoom2D?.(dept.room2d)}
+                    className="dept-item-pixel w-full cursor-pointer text-left border-0 bg-transparent"
+                  >
                     <div className="flex items-center gap-2.5">
                       <i className={`fa-solid ${dept.icon} text-[11px] w-4 text-center`} style={{ color: dept.color }}></i>
                       <span className="font-medium text-[11px]" style={{ color: 'var(--charcoal)' }}>{dept.name}</span>
                     </div>
                     <span className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>{dept.count}</span>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>

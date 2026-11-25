@@ -1,10 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FC, RefObject } from 'react';
 import type { AtelierEngine } from '../canvas/engine/AtelierEngine';
 import type { PlacedItemMeta } from '../ai-agents/types';
 import { Office2DCanvasFallback } from './Office2DCanvasFallback';
 import type { HitTarget } from './renderer/hitTest';
-import type { Office2DAppState, OfficeScene } from './phaser/OfficeScene';
+import type { Office2DAppState, OfficeScene, ViewportSafeInsets } from './phaser/OfficeScene';
+
+export interface CameraCommand2D {
+  kind: 'overview' | 'room' | 'entity' | 'zoomIn' | 'zoomOut';
+  targetId?: string;
+  nonce: number;
+}
 
 interface Office2DCanvasProps {
   engineRef: RefObject<AtelierEngine | null>;
@@ -16,6 +22,10 @@ interface Office2DCanvasProps {
   brainActive: boolean;
   /** v2 — fire-egress drill state (3D Fire-button parity in the 2D view). */
   fireActive: boolean;
+  /** Phase D P03 — edge-to-edge locked fullscreen frame mode. */
+  fullscreenLocked?: boolean;
+  /** Phase D P03 — programmatic camera focus / zoom / reset command. */
+  cameraCommand?: CameraCommand2D | null;
   onSelect: (id: string | null) => void;
 }
 
@@ -48,18 +58,71 @@ function tooltipContent(hit: HitTarget): { title: string; subtitle: string } | n
   return null;
 }
 
+function measureViewportInsets(
+  host: HTMLElement | null,
+  fullscreenLocked: boolean,
+): { insets: ViewportSafeInsets; fullscreen: boolean } {
+  if (fullscreenLocked || !host) {
+    return { insets: { left: 0, right: 0, top: 0, bottom: 0 }, fullscreen: fullscreenLocked };
+  }
+  const rect = host.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) {
+    return { insets: { left: 0, right: 0, top: 0, bottom: 0 }, fullscreen: false };
+  }
+
+  let left = 0;
+  let right = 0;
+  let top = 0;
+  let bottom = 0;
+
+  const isVisible = (el: Element | null): el is HTMLElement => {
+    if (!(el instanceof HTMLElement)) return false;
+    const style = window.getComputedStyle(el);
+    return style.display !== 'none' && style.visibility !== 'hidden' && el.getBoundingClientRect().width > 0;
+  };
+
+  const leftPanel = document.querySelector('.floating-left');
+  if (isVisible(leftPanel)) {
+    left = Math.max(0, leftPanel.getBoundingClientRect().right - rect.left + 8);
+  }
+  const rightPanel = document.querySelector('.floating-right');
+  if (isVisible(rightPanel)) {
+    right = Math.max(0, rect.right - rightPanel.getBoundingClientRect().left + 8);
+  }
+  const topBar = document.querySelector('.topbar-glass');
+  if (isVisible(topBar)) {
+    top = Math.max(0, topBar.getBoundingClientRect().bottom - rect.top + 6);
+  }
+  const bottomHud = document.querySelector('.hud-bc');
+  if (isVisible(bottomHud)) {
+    bottom = Math.max(0, rect.bottom - bottomHud.getBoundingClientRect().top + 8);
+  }
+
+  return {
+    insets: { left, right, top, bottom },
+    fullscreen: false,
+  };
+}
+
 interface Tooltip { x: number; y: number; title: string; subtitle: string }
 
 /**
- * Phase 18 — the 2D presentation of the ONE live office, Phaser-hybrid:
- * a lazily-loaded Phaser game renders the baked architectural sheet + live
- * sprite layer; the proven Canvas renderer stays as automatic fallback if
- * the chunk fails. Pure projection either way — mounting/unmounting can
- * never reset tasks, agents, selection, or the backend connection.
- *
- * v2 — carries fireActive through to the scene (egress drill overlay);
- * the fallback renderer keeps its Phase 18 prop shape (emergency path). */
-export const Office2DCanvas: FC<Office2DCanvasProps> = ({ engineRef, items, selectedId, labelsVisible, zonesVisible = false, brainActive, fireActive, onSelect }) => {
+ * Phase 18 / Phase D — the 2D presentation of the ONE live office, Phaser-hybrid:
+ * renders the layered campus plan, reconstructed 10-room furniture, 48x48 animated characters,
+ * top-down pets, permanent architectural room plaques, and locked-frame central-viewport camera.
+ */
+export const Office2DCanvas: FC<Office2DCanvasProps> = ({
+  engineRef,
+  items,
+  selectedId,
+  labelsVisible,
+  zonesVisible = false,
+  brainActive,
+  fireActive,
+  fullscreenLocked = false,
+  cameraCommand = null,
+  onSelect,
+}) => {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
   const [mode, setMode] = useState<'loading' | 'phaser' | 'fallback'>('loading');
@@ -68,10 +131,27 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({ engineRef, items, sele
   const onSelectRef = useRef(onSelect);
   useEffect(() => { onSelectRef.current = onSelect; }, [onSelect]);
 
+  const fullscreenRef = useRef(fullscreenLocked);
+  useEffect(() => { fullscreenRef.current = fullscreenLocked; }, [fullscreenLocked]);
+
+  const getInsets = useCallback(
+    () => measureViewportInsets(hostRef.current, fullscreenRef.current),
+    [],
+  );
+
   // Latest-ref for the scene deps (created once, never stale).
   const hoverRef = useRef((hit: HitTarget | null, at: { x: number; y: number }) => {
     const c = tooltipContent(hit);
-    setTooltip(c && at.x >= 0 ? { x: at.x, y: at.y, ...c } : null);
+    if (!c || at.x < 0) {
+      setTooltip(null);
+      return;
+    }
+    const maxW = hostRef.current?.clientWidth ?? 1600;
+    setTooltip({
+      x: Math.max(12, Math.min(maxW - 210, at.x + 14)),
+      y: Math.max(54, at.y - 10),
+      ...c,
+    });
   });
   const agentsRef = useRef(() => engineRef.current?.getAgentSnapshot() ?? []);
 
@@ -82,14 +162,12 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({ engineRef, items, sele
       .then(([phaserMod, { OfficeScene: Scene }]) => {
         const parent = hostRef.current;
         if (disposed || !parent) return;
-        // 'phaser' is typed `export = Phaser`. Its ESM build exposes the
-        // namespace as NAMED exports while its CJS/UMD build exposes it as
-        // `default` — accept either chunk shape (Phase 18).
         const Phaser = (phaserMod as unknown as { default?: typeof phaserMod }).default ?? phaserMod;
         const scene = new Scene({
           getAgents: () => agentsRef.current(),
           onSelect: (id) => onSelectRef.current(id),
           onHover: (hit, at) => hoverRef.current(hit, at),
+          getViewportInsets: () => getInsets(),
         });
         game = new Phaser.Game({
           type: Phaser.AUTO,
@@ -102,16 +180,51 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({ engineRef, items, sele
         sceneRef.current = scene;
         setMode('phaser');
       })
-      .catch(() => { if (!disposed) setMode('fallback'); }); // Canvas fallback engages
+      .catch(() => { if (!disposed) setMode('fallback'); });
     return () => {
       disposed = true;
       sceneRef.current = null;
       game?.destroy(true);
       game = null;
     };
-  }, []);
+  }, [getInsets]);
 
-  // App state → scene (no re-init; the game loop picks it up next frame).
+  // Sync live UI panel bounds & fullscreen frame state into Phaser camera
+  useEffect(() => {
+    const syncInsets = () => {
+      const m = measureViewportInsets(hostRef.current, fullscreenLocked);
+      sceneRef.current?.setViewportInsets(m.insets, m.fullscreen);
+    };
+    const raf = window.requestAnimationFrame(syncInsets);
+    window.addEventListener('resize', syncInsets);
+    const ro = typeof ResizeObserver !== 'undefined' && hostRef.current
+      ? new ResizeObserver(syncInsets)
+      : null;
+    if (ro && hostRef.current) ro.observe(hostRef.current);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('resize', syncInsets);
+      ro?.disconnect();
+    };
+  }, [fullscreenLocked, mode, items.length]);
+
+  // Programmatic camera navigation / focus / zoom / reset
+  useEffect(() => {
+    if (!cameraCommand || !sceneRef.current) return;
+    if (cameraCommand.kind === 'overview') {
+      sceneRef.current.resetOverview();
+    } else if (cameraCommand.kind === 'room' && cameraCommand.targetId) {
+      sceneRef.current.focusRoom(cameraCommand.targetId);
+    } else if (cameraCommand.kind === 'entity' && cameraCommand.targetId) {
+      sceneRef.current.focusEntity(cameraCommand.targetId);
+    } else if (cameraCommand.kind === 'zoomIn') {
+      sceneRef.current.zoomByStep(1.24);
+    } else if (cameraCommand.kind === 'zoomOut') {
+      sceneRef.current.zoomByStep(1 / 1.24);
+    }
+  }, [cameraCommand]);
+
+  // App state -> scene (no re-init; the game loop picks it up next frame).
   useEffect(() => {
     const state: Office2DAppState = {
       items, selectedId, labelsVisible, zonesVisible, brainActive, fireActive,
@@ -132,7 +245,10 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({ engineRef, items, sele
       )}
 
       {tooltip && (
-        <div className="office2d-tooltip" style={{ left: tooltip.x + 14, top: tooltip.y - 10 }}>
+        <div
+          className="office2d-tooltip"
+          style={{ left: tooltip.x, top: tooltip.y }}
+        >
           <div className="office2d-tooltip-title">{tooltip.title}</div>
           <div className="office2d-tooltip-sub">{tooltip.subtitle}</div>
         </div>

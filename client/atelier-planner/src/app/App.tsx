@@ -14,6 +14,7 @@ import { AgentModal } from '../features/workspace/components/AgentModal';
 import { DispatchModal } from '../features/workspace/components/DispatchModal';
 import { RotationHud } from '../features/workspace/components/RotationHud';
 import { Office2DCanvas } from '../features/office2d';
+import type { CameraCommand2D } from '../features/office2d';
 import { BOUNDS } from '../features/canvas/architecture/SpatialConfig';
 import type { AgentStatus, AgentConfig, Task } from '../features/ai-agents/types';
 
@@ -22,12 +23,15 @@ const MAX_CAPACITY = 100;
 const BRAND_SWATCHES = ['#C75D3F', '#1F3A5F', '#6B8E4E', '#D49B3B', '#2A2826'];
 
 const HELP_SHORTCUTS = [
+  { keys: 'F', desc: 'Toggle 2D Full Screen Locked Frame' },
+  { keys: 'R / 0', desc: 'Reset 2D Camera to Full Overview' },
+  { keys: 'Scroll / Drag / WASD', desc: 'Zoom to pointer & pan inside locked bounds (2D)' },
   { keys: 'Click item + floor', desc: 'Place furniture/employee' },
   { keys: 'Drag item', desc: 'Move furniture/employee' },
   { keys: 'Q/E · R/Shift+R · Scroll', desc: 'Rotate ghost or selected item (Customize Mode)' },
   { keys: 'Delete / Backspace', desc: 'Remove selected item' },
   { keys: 'Ctrl+Z', desc: 'Undo last action' },
-  { keys: 'Esc', desc: 'Cancel / close panels' },
+  { keys: 'Esc', desc: 'Cancel / close panels / exit Full Screen' },
 ];
 
 interface DagStep {
@@ -46,6 +50,40 @@ function App() {
   // ViewMode NEVER touches app/engine state — it only swaps which renderer
   // displays the SAME live office. Nothing resets on switch, by construction.
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
+  const [fullscreen2d, setFullscreen2d] = useState(false);
+  const enteredNativeFsRef = useRef(false);
+  const [cameraCmd, setCameraCmd] = useState<CameraCommand2D | null>(null);
+  const sendCameraCmd = useCallback((kind: CameraCommand2D['kind'], targetId?: string) => {
+    setCameraCmd(prev => ({ kind, targetId, nonce: (prev?.nonce ?? 0) + 1 }));
+  }, []);
+  const toggleFullscreen2d = useCallback(() => {
+    setFullscreen2d(prev => {
+      const next = !prev;
+      if (next) {
+        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+          document.documentElement.requestFullscreen()
+            .then(() => { enteredNativeFsRef.current = true; })
+            .catch(() => { enteredNativeFsRef.current = false; });
+        }
+      } else {
+        enteredNativeFsRef.current = false;
+        if (document.fullscreenElement) {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      }
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement && enteredNativeFsRef.current) {
+        enteredNativeFsRef.current = false;
+        setFullscreen2d(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
   const [labelsVisible, setLabelsVisible] = useState(false);
   const [zonesVisible, setZonesVisible] = useState(false);
   const toggleZones = useCallback(() => setZonesVisible(prev => !prev), []);
@@ -248,11 +286,18 @@ function App() {
       engineRef.current?.setRenderingPaused(true); // sim keeps running; GPU skips the hidden canvas
       return;
     }
+    setFullscreen2d(false);
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     setViewMode('3d');
     engineRef.current?.setRenderingPaused(false);
     setView(v);
     engineRef.current?.setView(v);
   };
+
+  const handleSelectRoom2D = useCallback((roomId: string | 'overview') => {
+    if (roomId === 'overview') sendCameraCmd('overview');
+    else sendCameraCmd('room', roomId);
+  }, [sendCameraCmd]);
 
   /** 2D selection routes through the ENGINE as the single hub — same path as
    *  3D clicks — so the selection ring, React selectedId, panels and both
@@ -372,12 +417,31 @@ function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const tag = (document.activeElement as HTMLElement | null)?.tagName ?? '';
+      const inInput = tag === 'INPUT' || tag === 'TEXTAREA';
       if (e.key === 'Escape') {
+        if (fullscreen2d) {
+          setFullscreen2d(false);
+          if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+          return;
+        }
         setExportOpen(false); setHelpOpen(false); setSettingsOpen(false);
         setAgentModalOpen(false); setDispatchModalOpen(false); setSelectedType(null);
         engineRef.current?.setSelectedItemType(null);
         if (isCustomizing) handleExitCustomize();
         return;
+      }
+      if (!inInput && viewMode === '2d' && !helpOpen && !settingsOpen && !agentModalOpen && !dispatchModalOpen) {
+        if (e.key.toLowerCase() === 'f') {
+          e.preventDefault();
+          toggleFullscreen2d();
+          return;
+        }
+        if (e.key.toLowerCase() === 'r' || e.key === '0') {
+          e.preventDefault();
+          sendCameraCmd('overview');
+          return;
+        }
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && !helpOpen && !settingsOpen && !agentModalOpen && !dispatchModalOpen) {
         engineRef.current?.deleteSelected(); return;
@@ -386,7 +450,7 @@ function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [helpOpen, settingsOpen, agentModalOpen, dispatchModalOpen, engineRef, isCustomizing, handleExitCustomize]);
+  }, [helpOpen, settingsOpen, agentModalOpen, dispatchModalOpen, engineRef, isCustomizing, handleExitCustomize, fullscreen2d, viewMode, toggleFullscreen2d, sendCameraCmd]);
 
   const selectedItem = placedItems.find(i => i.id === selectedId);
   const breakdown = placedItems.reduce<Record<string, { count: number; unit: number }>>((acc, i) => {
@@ -398,7 +462,7 @@ function App() {
     // Phase 13 G — full-bleed glass shell: the 3D office runs edge-to-edge,
     // glass panels + HUD float above it. (The old flex-column shell crushed
     // the stage and stretched the panels to the full window.)
-    <div className={`workspace-full ${viewMode === '2d' ? 'theme-pixel-2d' : ''}`}>
+    <div className={`workspace-full ${viewMode === '2d' ? 'theme-pixel-2d' : ''} ${viewMode === '2d' && fullscreen2d ? 'fullscreen-2d-locked' : ''}`}>
       {/* 3D stage: NEVER unmounted — display:none only (unmount = engine
           dispose = state reset). Engine + simulation keep running in 2D mode. */}
       <div ref={containerRef} className={`blueprint-grid stage-full ${viewMode === '2d' ? 'stage-hidden' : ''}`} />
@@ -411,6 +475,8 @@ function App() {
           zonesVisible={zonesVisible}
           brainActive={brainActive}
           fireActive={fireActive}
+          fullscreenLocked={fullscreen2d}
+          cameraCommand={cameraCmd}
           onSelect={handle2DSelect}
         />
       )}
@@ -421,6 +487,7 @@ function App() {
         openSettings={() => setSettingsOpen(true)} openDispatch={() => setDispatchModalOpen(true)}
         isListening={isListening} toggleListening={toggleListening}
         labelsVisible={labelsVisible} toggleLabels={toggleLabels}
+        fullscreen2d={fullscreen2d} toggleFullscreen2d={toggleFullscreen2d}
       />
 
       <div className="floating-left">
@@ -435,27 +502,61 @@ function App() {
           placedCount={placedItems.filter(i => i.role).length}
           onHireClick={handleHireClick}
           setView={(v) => handleView(v)}
+          onSelectRoom2D={handleSelectRoom2D}
         />
       </div>
 
         <div className="stage-hud-layer">
-          <div className="hud hud-tr">
-            <div className="flex items-center gap-4 text-[10.5px]">
-              <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full" style={{ background: isConnected ? 'var(--success)' : 'var(--danger)' }}></span>
-                <span className="font-mono" style={{ color: 'var(--charcoal)' }}>
-                  System Health: {isConnected ? `${systemHealth}%` : 'Offline'}
-                </span>
+          {viewMode === '3d' && (
+            <div className="hud hud-tr">
+              <div className="flex items-center gap-4 text-[10.5px]">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full" style={{ background: isConnected ? 'var(--success)' : 'var(--danger)' }}></span>
+                  <span className="font-mono" style={{ color: 'var(--charcoal)' }}>
+                    System Health: {isConnected ? `${systemHealth}%` : 'Offline'}
+                  </span>
+                </div>
+                <div className="font-mono" style={{ color: 'var(--charcoal-3)' }}>{employees.length} Agents</div>
               </div>
-              <div className="font-mono" style={{ color: 'var(--charcoal-3)' }}>{employees.length} Agents</div>
             </div>
-          </div>
+          )}
+
+          {viewMode === '2d' && fullscreen2d && (
+            <div className="fullscreen-2d-pill glass-chip">
+              <button className="btn" style={{ border: 'none', background: 'transparent', boxShadow: 'none' }} title="Overview (R / 0)" onClick={() => sendCameraCmd('overview')}>
+                <i className="fa-solid fa-house text-[11px]"></i>
+                <span>Overview</span>
+              </button>
+              <button className="btn btn-icon" style={{ border: 'none', background: 'transparent', boxShadow: 'none' }} title="Zoom Out" onClick={() => sendCameraCmd('zoomOut')}>
+                <i className="fa-solid fa-magnifying-glass-minus text-[11px]"></i>
+              </button>
+              <button className="btn btn-icon" style={{ border: 'none', background: 'transparent', boxShadow: 'none' }} title="Zoom In" onClick={() => sendCameraCmd('zoomIn')}>
+                <i className="fa-solid fa-magnifying-glass-plus text-[11px]"></i>
+              </button>
+              <button className="btn btn-mode-2d-active" onClick={toggleFullscreen2d} title="Exit Full Screen (F / Esc)">
+                <i className="fa-solid fa-compress text-[11px]"></i>
+                <span>Exit Full Screen</span>
+              </button>
+            </div>
+          )}
 
           <div className="hud hud-bc">
             <div className="flex items-center gap-3 text-[10.5px]">
-              <button className="btn btn-icon" title="Walk Mode" onClick={() => handleView('office')}><i className="fa-solid fa-person-walking text-[10px]"></i></button>
-              <button className="btn btn-icon" title="Fly Mode" onClick={() => handleView('top')}><i className="fa-solid fa-paper-plane text-[10px]"></i></button>
-              <button className="btn btn-icon" title="Focus Agent" onClick={() => handleView('office')}><i className="fa-solid fa-crosshairs text-[10px]"></i></button>
+              {viewMode === '2d' ? (
+                <>
+                  <button className="btn btn-icon" title="Overview Frame (R / 0)" onClick={() => sendCameraCmd('overview')}><i className="fa-solid fa-house text-[10px]"></i></button>
+                  <button className="btn btn-icon" title="Zoom In" onClick={() => sendCameraCmd('zoomIn')}><i className="fa-solid fa-magnifying-glass-plus text-[10px]"></i></button>
+                  <button className="btn btn-icon" title="Zoom Out" onClick={() => sendCameraCmd('zoomOut')}><i className="fa-solid fa-magnifying-glass-minus text-[10px]"></i></button>
+                  <button className="btn btn-icon" title={selectedId ? 'Focus Selected Agent / Station' : 'Center Campus Frame'} onClick={() => selectedId ? sendCameraCmd('entity', selectedId) : sendCameraCmd('overview')}><i className="fa-solid fa-crosshairs text-[10px]"></i></button>
+                  <button className="btn btn-icon" title="Lock Full Screen Frame (F)" onClick={toggleFullscreen2d}><i className="fa-solid fa-expand text-[10px]"></i></button>
+                </>
+              ) : (
+                <>
+                  <button className="btn btn-icon" title="Walk Mode" onClick={() => handleView('office')}><i className="fa-solid fa-person-walking text-[10px]"></i></button>
+                  <button className="btn btn-icon" title="Fly Mode" onClick={() => handleView('top')}><i className="fa-solid fa-paper-plane text-[10px]"></i></button>
+                  <button className="btn btn-icon" title="Focus Agent" onClick={() => handleView('office')}><i className="fa-solid fa-crosshairs text-[10px]"></i></button>
+                </>
+              )}
               <button className={`btn ${zonesVisible ? 'btn-accent' : 'btn-icon'}`} title="Toggle Zones" onClick={toggleZones}>
                 <i className="fa-solid fa-layer-group text-[10px]"></i>
               </button>

@@ -39,10 +39,19 @@ export const CAMPUS_TILEMAP_CONFIG = {
   tileMarginPx: 1,
   tileSpacingPx: 2,
   tileWorldSize: 1.0, // scale = 1 / 32 -> 1.0u per 32x32 extruded tile
-  originX: -37.0,
-  originZ: -24.0,
-  cols: 78, // [-37.0, +41.0]
-  rows: 53, // [-24.0, +29.0]
+  originX: -68.0,
+  originZ: -46.0,
+  cols: 140, // [-68.0, +72.0] seamless woodland fill behind sidebars & widescreen viewports
+  rows: 96,  // [-46.0, +50.0]
+} as const;
+
+export const EXTENDED_CAMPUS_BOUNDS = {
+  minX: CAMPUS_TILEMAP_CONFIG.originX,
+  minZ: CAMPUS_TILEMAP_CONFIG.originZ,
+  maxX: CAMPUS_TILEMAP_CONFIG.originX + CAMPUS_TILEMAP_CONFIG.cols * CAMPUS_TILEMAP_CONFIG.tileWorldSize,
+  maxZ: CAMPUS_TILEMAP_CONFIG.originZ + CAMPUS_TILEMAP_CONFIG.rows * CAMPUS_TILEMAP_CONFIG.tileWorldSize,
+  w: CAMPUS_TILEMAP_CONFIG.cols * CAMPUS_TILEMAP_CONFIG.tileWorldSize,
+  h: CAMPUS_TILEMAP_CONFIG.rows * CAMPUS_TILEMAP_CONFIG.tileWorldSize,
 } as const;
 
 export const DEPTH_BAND = {
@@ -84,9 +93,9 @@ function hashCell(c: number, r: number, seed = 0): number {
 }
 
 function pointInsideWestTrail(x: number, z: number): boolean {
-  if (z < 2.2 || z > 27.9) return false;
+  if (z < 2.2 || z > 46.0) return false;
   // Slightly meandering cobblestone footpath south of west_info_kiosk
-  const center = -31.35 + Math.sin((z - 2.2) * 0.22) * 1.15 - Math.max(0, z - 16) * 0.08;
+  const center = -31.35 + Math.sin((z - 2.2) * 0.22) * 1.15 - Math.max(0, Math.min(z, 28) - 16) * 0.08;
   const halfW = z > 18 ? 2.15 : 1.75;
   return Math.abs(x - center) <= halfW;
 }
@@ -224,6 +233,37 @@ export const CAMPUS_TREES_2D: TreeDef[] = [
   { id: 'tree_se_08', size: 'lg', x: 24.0, z: 25.6, variant: 'tree_oak_lg' },
   { id: 'tree_se_09', size: 'md', x: 38.4, z: 19.5, variant: 'oak_fab_62' },
   { id: 'tree_se_10', size: 'md', x: 31.0, z: 12.2, variant: 'tree_oak_md' },
+
+  // Outer perimeter woodland ring (fills behind translucent UI panels & 16:9/21:9 edges)
+  { id: 'tree_outer_w01', size: 'lg', x: -40.5, z: -21.5, variant: 'oak_fab_15' },
+  { id: 'tree_outer_w02', size: 'md', x: -43.5, z: -15.5, variant: 'oak_fab_52' },
+  { id: 'tree_outer_w03', size: 'lg', x: -41.0, z: -8.5, variant: 'oak_fab_09' },
+  { id: 'tree_outer_w04', size: 'md', x: -44.2, z: -1.5, variant: 'oak_fab_18' },
+  { id: 'tree_outer_w05', size: 'lg', x: -41.5, z: 5.5, variant: 'oak_fab_57' },
+  { id: 'tree_outer_w06', size: 'md', x: -43.0, z: 13.0, variant: 'oak_fab_62' },
+  { id: 'tree_outer_w07', size: 'lg', x: -40.8, z: 20.5, variant: 'oak_fab_12' },
+  { id: 'tree_outer_w08', size: 'md', x: -45.5, z: 26.0, variant: 'oak_fab_18' },
+  { id: 'tree_outer_n01', size: 'lg', x: -30.5, z: -26.8, variant: 'oak_fab_57' },
+  { id: 'tree_outer_n02', size: 'md', x: -18.0, z: -27.2, variant: 'oak_fab_62' },
+  { id: 'tree_outer_n03', size: 'lg', x: -5.0, z: -27.0, variant: 'oak_fab_09' },
+  { id: 'tree_outer_n04', size: 'lg', x: 11.5, z: -26.8, variant: 'oak_fab_12' },
+  { id: 'tree_outer_n05', size: 'md', x: 24.5, z: -27.0, variant: 'oak_fab_52' },
+  { id: 'tree_outer_e01', size: 'lg', x: 43.2, z: -19.5, variant: 'oak_fab_09' },
+  { id: 'tree_outer_e02', size: 'md', x: 45.8, z: -11.5, variant: 'oak_fab_18' },
+  { id: 'tree_outer_e03', size: 'lg', x: 44.5, z: -3.5, variant: 'oak_fab_57' },
+  { id: 'tree_outer_e04', size: 'md', x: 43.8, z: 4.5, variant: 'oak_fab_52' },
+  { id: 'tree_outer_e05', size: 'lg', x: 44.2, z: 12.8, variant: 'oak_fab_15' },
+  { id: 'tree_outer_e06', size: 'lg', x: 43.0, z: 21.0, variant: 'oak_fab_12' },
+  { id: 'tree_outer_s01', size: 'md', x: -20.5, z: 29.8, variant: 'oak_fab_52' },
+  { id: 'tree_outer_s02', size: 'lg', x: -8.5, z: 30.2, variant: 'oak_fab_15' },
+  { id: 'tree_outer_s03', size: 'lg', x: 11.5, z: 30.0, variant: 'oak_fab_09' },
+  { id: 'tree_outer_s04', size: 'md', x: 22.0, z: 29.8, variant: 'oak_fab_62' },
+  { id: 'tree_outer_fw1', size: 'lg', x: -49.5, z: -14.0, variant: 'oak_fab_12' },
+  { id: 'tree_outer_fw2', size: 'lg', x: -49.0, z: 0.0, variant: 'oak_fab_09' },
+  { id: 'tree_outer_fw3', size: 'lg', x: -49.5, z: 14.0, variant: 'oak_fab_57' },
+  { id: 'tree_outer_fe1', size: 'lg', x: 50.5, z: -13.0, variant: 'oak_fab_15' },
+  { id: 'tree_outer_fe2', size: 'lg', x: 50.0, z: 1.5, variant: 'oak_fab_09' },
+  { id: 'tree_outer_fe3', size: 'lg', x: 50.5, z: 16.0, variant: 'oak_fab_12' },
 ];
 
 export function buildCampusTilemapData(): number[][] {
@@ -239,7 +279,7 @@ export function buildCampusTilemapData(): number[][] {
       const h = hashCell(c, r, 19);
 
       // 1. Central cream-sandstone Reception Plaza south approach
-      if (Math.abs(x) <= 2.15 && z >= 21.3 && z <= 28.0) {
+      if (Math.abs(x) <= 2.15 && z >= 21.3 && z <= 46.0) {
         const idx = (c + r) % 3;
         row.push(idx === 0 ? OUTDOOR_TILE.PLAZA_A : idx === 1 ? OUTDOOR_TILE.PLAZA_B : OUTDOOR_TILE.PLAZA_C);
         continue;
@@ -292,7 +332,12 @@ export function buildCampusTilemapData(): number[][] {
         continue;
       }
 
-      // 8. Lush grass, wildflower patches & forest edge turf
+      // 8. Lush grass, wildflower patches & forest edge turf (smooth outer meadow ring)
+      const inOuterExtension = x < -36.5 || x > 40.0 || z < -24.0 || z > 28.0;
+      if (inOuterExtension) {
+        row.push(h > 0.92 ? OUTDOOR_TILE.GRASS_FLOWER : h > 0.42 ? OUTDOOR_TILE.GRASS_B : OUTDOOR_TILE.GRASS_A);
+        continue;
+      }
       const isDeepBorder = x < -33.2 || z < -22.0 || (x > 36.5 && z > 8.0);
       if (isDeepBorder) {
         row.push(h > 0.25 ? OUTDOOR_TILE.GRASS_DEEP : OUTDOOR_TILE.GRASS_A);

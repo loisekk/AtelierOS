@@ -350,3 +350,26 @@
   color: #fbbf24;
 }
 
+/* Edge-to-edge Fullscreen Locked 2D Frame (matching Screen Recording 2026-11-25) */
+.workspace-full.fullscreen-2d-locked .topbar-glass,
+.workspace-full.fullscreen-2d-locked .floating-left,
+.workspace-full.fullscreen-2d-locked .floating-right,
+.workspace-full.fullscreen-2d-locked .hud-bc,
+.workspace-full.fullscreen-2d-locked .hud-bl,
+.workspace-full.fullscreen-2d-locked .hud-tr {
+  display: none !important;
+}
+
+.fullscreen-2d-pill {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 60;
+  opacity: 0.78;
+  transition: opacity 0.18s ease;
+}
+
+.fullscreen-2d-pill:hover {
+  opacity: 1;
+}
+

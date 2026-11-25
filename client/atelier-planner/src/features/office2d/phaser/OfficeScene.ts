@@ -9,6 +9,7 @@ import { doorAssetLibrary, isPointBlockedByClosedDoor, verifyCirculationGraph } 
 import {
   CAMPUS_TILEMAP_CONFIG,
   DEPTH_BAND,
+  EXTENDED_CAMPUS_BOUNDS,
   FAB_CAMPUS_TEXTURES,
   buildCampusEntities,
   buildCampusTilemapData,
@@ -29,6 +30,7 @@ export interface OfficeSceneDeps {
   getAgents: () => Agent2D[];
   onSelect: (id: string | null) => void;
   onHover: (hit: HitTarget | null, at: { x: number; y: number }) => void;
+  getViewportInsets?: () => { insets: ViewportSafeInsets; fullscreen: boolean };
 }
 
 export interface Office2DAppState {
@@ -41,10 +43,17 @@ export interface Office2DAppState {
   pixelArtMode?: boolean;
 }
 
+export interface ViewportSafeInsets {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
 const TAU = Math.PI * 2;
 const ROTUNDA_R = ROTUNDA_2D.rOuter; // 7.55
 const ZOOM_MIN = 8.0;
-const ZOOM_MAX = 45.0;
+const ZOOM_MAX = 46.0;
 const BRAIN_ANCHOR_2D = { x: ROTUNDA_2D.cx, z: ROTUNDA_2D.daisCz }; // -0.05, -13.38
 const MEETING_ANCHOR_2D = { x: 0.0, z: 7.4 };
 const CAMPUS_CENTER_X = (CAMPUS_WORLD.minX + CAMPUS_WORLD.maxX) / 2; // 1.825
@@ -127,8 +136,31 @@ export class OfficeScene extends Phaser.Scene {
   private brainPixelSprite: Phaser.GameObjects.Sprite | null = null;
   private neonClubSign: Phaser.GameObjects.Image | null = null;
   private camMode: 'default' | 'full_campus' = 'default';
+  private viewportInsets: ViewportSafeInsets = { left: 0, right: 0, top: 0, bottom: 0 };
+  private fullscreenLocked = false;
   private camFocusX = CAMPUS_CENTER_X;
   private camFocusZ = CAMPUS_CENTER_Z;
+  private camTargetFocusX = CAMPUS_CENTER_X;
+  private camTargetFocusZ = CAMPUS_CENTER_Z;
+  private camTargetZoom = 18.0;
+  private camOverviewZoom = 18.0;
+  private camMinZoom = 12.0;
+  private dragActive = false;
+  private dragMoved = false;
+  private dragStartScreenX = 0;
+  private dragStartScreenY = 0;
+  private dragStartTargetX = CAMPUS_CENTER_X;
+  private dragStartTargetZ = CAMPUS_CENTER_Z;
+  private panKeys?: {
+    w: Phaser.Input.Keyboard.Key;
+    a: Phaser.Input.Keyboard.Key;
+    s: Phaser.Input.Keyboard.Key;
+    d: Phaser.Input.Keyboard.Key;
+    up: Phaser.Input.Keyboard.Key;
+    down: Phaser.Input.Keyboard.Key;
+    left: Phaser.Input.Keyboard.Key;
+    right: Phaser.Input.Keyboard.Key;
+  };
   private bakedKeys: string[] = [];
   private bakeSeq = 0;
   private created = false;
@@ -258,23 +290,51 @@ export class OfficeScene extends Phaser.Scene {
     // All textures use FilterMode.NEAREST + pixelArt: true for crisp nearest-neighbor alignment.
     cam.setRoundPixels(false);
 
-    // Enforce Fixed Center Camera
+    // Read live safe UI insets before first camera fit so zero frame jump occurs on open
+    if (this.deps.getViewportInsets && this.camMode !== 'full_campus') {
+      const initial = this.deps.getViewportInsets();
+      this.viewportInsets = initial.insets;
+      this.fullscreenLocked = initial.fullscreen;
+    }
+
+    // Enforce Locked Frame Safe-Viewport Overview Camera
     this.fitCamera();
     this.lastCamW = cam.width;
     this.lastCamH = cam.height;
 
-    // Strict Zoom-Only Input Configuration (No Panning or Dragging)
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      // Check interactive door toggle at pointer location first
-      const [wx, wz] = this.pointerWorld(p);
-      const clickedDoor = DOOR_DEFS_2D.find(
-        d => d.kind !== 'side_portal' && Math.hypot(wx - d.x, wz - d.z) <= d.width * 0.65,
-      );
-      if (clickedDoor) {
-        this.toggleDoor(clickedDoor.id);
-        return;
-      }
+    if (this.input.keyboard) {
+      this.panKeys = {
+        w: this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.W, false),
+        a: this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A, false),
+        s: this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.S, false),
+        d: this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D, false),
+        up: this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.UP, false),
+        down: this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.DOWN, false),
+        left: this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.LEFT, false),
+        right: this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.RIGHT, false),
+      };
+    }
 
+    // Locked-Frame Interactive Pointer Camera (Drag Pan + Click Selection + Hover)
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      if (this.camMode === 'full_campus') return;
+      this.dragActive = true;
+      this.dragMoved = false;
+      this.dragStartScreenX = p.x;
+      this.dragStartScreenY = p.y;
+      this.dragStartTargetX = this.camTargetFocusX;
+      this.dragStartTargetZ = this.camTargetFocusZ;
+    });
+
+    this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
+      const moved = this.dragMoved;
+      this.dragActive = false;
+      this.dragMoved = false;
+      if (moved) return;
+
+      // Preserve exact world-space click coordinates at any zoom/pan level
+      // Priority: agent / pet > door > workstation > clear selection
+      const [wx, wz] = this.pointerWorld(p);
       const hit = hitTestWorldPoint(
         this.frameForHit(),
         wx,
@@ -286,7 +346,22 @@ export class OfficeScene extends Phaser.Scene {
         this.deps.onHover(hit, { x: p.x, y: p.y });
         return;
       }
-      if (hit?.kind === 'agent' || hit?.kind === 'workstation') {
+      if (hit?.kind === 'agent') {
+        this.deps.onSelect(hit.id);
+        return;
+      }
+
+      const clickedDoor = DOOR_DEFS_2D.find(
+        d => d.kind !== 'side_portal'
+          && Math.abs(wx - d.x) <= d.width * 0.52
+          && Math.abs(wz - d.z) <= d.height * 0.55,
+      );
+      if (clickedDoor) {
+        this.toggleDoor(clickedDoor.id);
+        return;
+      }
+
+      if (hit?.kind === 'workstation') {
         this.deps.onSelect(hit.id);
       } else {
         this.deps.onSelect(null);
@@ -294,6 +369,20 @@ export class OfficeScene extends Phaser.Scene {
     });
 
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      if (this.dragActive && p.isDown && this.camMode === 'default') {
+        const dxScreen = p.x - this.dragStartScreenX;
+        const dyScreen = p.y - this.dragStartScreenY;
+        if (Math.hypot(dxScreen, dyScreen) > 5) {
+          this.dragMoved = true;
+        }
+        if (this.dragMoved) {
+          const z = Math.max(1, cam.zoom);
+          this.camTargetFocusX = this.dragStartTargetX - dxScreen / z;
+          this.camTargetFocusZ = this.dragStartTargetZ - dyScreen / z;
+          this.clampCameraTargets();
+        }
+      }
+
       const [wx, wz] = this.pointerWorld(p);
       const hit = hitTestWorldPoint(
         this.frameForHit(),
@@ -310,6 +399,8 @@ export class OfficeScene extends Phaser.Scene {
     });
 
     this.input.on('pointerout', () => {
+      this.dragActive = false;
+      this.dragMoved = false;
       if (this.hoveredRoomId !== null) {
         this.hoveredRoomId = null;
         this.drawHoverHighlight();
@@ -317,15 +408,33 @@ export class OfficeScene extends Phaser.Scene {
       this.deps.onHover(null, { x: -1, y: -1 });
     });
 
-    this.input.on('wheel', (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
-      cam.zoom = Phaser.Math.Clamp(cam.zoom * Math.exp(-dy * 0.0012), ZOOM_MIN, ZOOM_MAX);
-      cam.centerOn(this.camFocusX, this.camFocusZ);
+    this.input.on('wheel', (p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
+      if (this.camMode === 'full_campus') return;
+      const safe = this.getSafeViewport(cam);
+      const curZoom = this.camTargetZoom;
+      const nextZoom = Phaser.Math.Clamp(
+        curZoom * Math.exp(-dy * 0.0014),
+        this.camMinZoom,
+        ZOOM_MAX,
+      );
+      if (Math.abs(nextZoom - curZoom) < 1e-4) return;
+
+      // Pin the world point under cursor while smoothly zooming toward pointer
+      const before = this.screenToWorldAt(p.x, p.y, this.camTargetFocusX, this.camTargetFocusZ, curZoom, cam);
+      this.camTargetZoom = nextZoom;
+      this.camTargetFocusX = before.x - (p.x - safe.safeCx) / nextZoom;
+      this.camTargetFocusZ = before.z - (p.y - safe.safeCy) / nextZoom;
+      this.clampCameraTargets();
     });
 
     this.events.once('shutdown', () => {
       this.persistCamera();
       this.petManager?.destroy();
       this.petManager = null;
+      if (import.meta.env.DEV) {
+        const w = window as unknown as Record<string, unknown>;
+        if (w.__office2d === this) delete w.__office2d;
+      }
     });
     this.drawZones();
 
@@ -600,7 +709,114 @@ export class OfficeScene extends Phaser.Scene {
 
   public setVerificationMode(mode: 'default' | 'full_campus'): void {
     this.camMode = mode;
+    if (mode === 'full_campus') {
+      this.viewportInsets = { left: 0, right: 0, top: 0, bottom: 0 };
+      this.fullscreenLocked = false;
+    }
     this.fitCamera();
+  }
+
+  public setViewportInsets(insets: ViewportSafeInsets, fullscreen = false): void {
+    const changed =
+      this.fullscreenLocked !== fullscreen ||
+      Math.abs(this.viewportInsets.left - insets.left) > 1 ||
+      Math.abs(this.viewportInsets.right - insets.right) > 1 ||
+      Math.abs(this.viewportInsets.top - insets.top) > 1 ||
+      Math.abs(this.viewportInsets.bottom - insets.bottom) > 1;
+    this.viewportInsets = insets;
+    this.fullscreenLocked = fullscreen;
+    if (!this.created || !changed || this.camMode === 'full_campus') return;
+
+    const wasAtOverview = Math.abs(this.camTargetZoom - this.camOverviewZoom) <= this.camOverviewZoom * 0.04;
+    this.recomputeOverviewZoom();
+    if (wasAtOverview || this.camTargetZoom < this.camMinZoom) {
+      this.camTargetZoom = this.camOverviewZoom;
+      this.camTargetFocusX = CAMPUS_CENTER_X;
+      this.camTargetFocusZ = CAMPUS_CENTER_Z;
+    }
+    this.clampCameraTargets();
+    if (wasAtOverview) {
+      this.camFocusX = this.camTargetFocusX;
+      this.camFocusZ = this.camTargetFocusZ;
+      this.cameras.main.zoom = this.camTargetZoom;
+      this.applyCameraCenter(this.cameras.main);
+    }
+  }
+
+  public focusRoom(roomId: string): boolean {
+    const room = ROOM_ZONES_2D.find(r => r.id === roomId);
+    if (!room || !this.created) return false;
+    const cam = this.cameras.main;
+    const safe = this.getSafeViewport(cam);
+    const rw = room.maxX - room.minX + 3.2;
+    const rh = room.maxZ - room.minZ + 3.2;
+    const targetZ = Phaser.Math.Clamp(
+      Math.min(safe.availW / rw, safe.availH / rh),
+      this.camMinZoom,
+      36.0,
+    );
+    this.camTargetZoom = targetZ;
+    this.camTargetFocusX = (room.minX + room.maxX) / 2;
+    this.camTargetFocusZ = (room.minZ + room.maxZ) / 2;
+    this.clampCameraTargets();
+    return true;
+  }
+
+  public focusEntity(id: string): boolean {
+    if (!this.created) return false;
+    const agent = this.deps.getAgents().find(a => a.id === id);
+    const ws = this.layoutFurniture.find(f => f.id === id);
+    const pet = this.petManager?.getPetsSnapshot().find(p => p.id === id);
+    const target = agent
+      ? { x: this.sprites.get(agent.id)?.glyph.x ?? agent.x, z: this.sprites.get(agent.id)?.glyph.y ?? agent.z }
+      : pet
+        ? { x: pet.x, z: pet.z }
+        : ws
+          ? { x: ws.x, z: ws.z }
+          : null;
+    if (!target) return false;
+    this.camTargetZoom = Phaser.Math.Clamp(Math.max(this.camTargetZoom, 30.0), this.camMinZoom, 38.0);
+    this.camTargetFocusX = target.x;
+    this.camTargetFocusZ = target.z;
+    this.clampCameraTargets();
+    return true;
+  }
+
+  public resetOverview(): void {
+    if (!this.created) return;
+    this.recomputeOverviewZoom();
+    this.camTargetZoom = this.camOverviewZoom;
+    this.camTargetFocusX = CAMPUS_CENTER_X;
+    this.camTargetFocusZ = CAMPUS_CENTER_Z;
+    this.clampCameraTargets();
+  }
+
+  public zoomByStep(factor: number): void {
+    if (!this.created || this.camMode === 'full_campus') return;
+    this.camTargetZoom = Phaser.Math.Clamp(this.camTargetZoom * factor, this.camMinZoom, ZOOM_MAX);
+    this.clampCameraTargets();
+  }
+
+  public getCameraState(): {
+    zoom: number;
+    minZoom: number;
+    overviewZoom: number;
+    focusX: number;
+    focusZ: number;
+    targetZoom: number;
+    fullscreenLocked: boolean;
+    insets: ViewportSafeInsets;
+  } {
+    return {
+      zoom: Number((this.cameras?.main?.zoom ?? this.camTargetZoom).toFixed(3)),
+      minZoom: Number(this.camMinZoom.toFixed(3)),
+      overviewZoom: Number(this.camOverviewZoom.toFixed(3)),
+      focusX: Number(this.camFocusX.toFixed(3)),
+      focusZ: Number(this.camFocusZ.toFixed(3)),
+      targetZoom: Number(this.camTargetZoom.toFixed(3)),
+      fullscreenLocked: this.fullscreenLocked,
+      insets: { ...this.viewportInsets },
+    };
   }
 
   public getDoorStates(): Record<string, boolean> {
@@ -957,17 +1173,48 @@ export class OfficeScene extends Phaser.Scene {
     this.fx.clear();
     const t = time / 1000;
     const cam = this.cameras.main;
-    const zoom = cam.zoom;
-    const rawAgents = this.deps.getAgents();
-
-    // Always enforce centered campus camera
-    cam.centerOn(this.camFocusX, this.camFocusZ);
+    const dtSec = Math.min(0.05, Math.max(0.001, delta / 1000));
 
     if (cam.width !== this.lastCamW || cam.height !== this.lastCamH) {
       this.fitCamera();
       this.lastCamW = cam.width;
       this.lastCamH = cam.height;
     }
+
+    if (this.camMode === 'full_campus') {
+      cam.centerOn(this.camFocusX, this.camFocusZ);
+    } else {
+      // Optional keyboard panning (WASD / Arrows when not typing in an input field)
+      const activeTag = document.activeElement?.tagName ?? '';
+      const typingInInput = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
+      if (!typingInInput && this.panKeys) {
+        const panSpeedWorld = 24.0 * (this.camOverviewZoom / Math.max(1, cam.zoom)) * dtSec;
+        let panDx = 0;
+        let panDz = 0;
+        if (this.panKeys.a.isDown || this.panKeys.left.isDown) panDx -= 1;
+        if (this.panKeys.d.isDown || this.panKeys.right.isDown) panDx += 1;
+        if (this.panKeys.w.isDown || this.panKeys.up.isDown) panDz -= 1;
+        if (this.panKeys.s.isDown || this.panKeys.down.isDown) panDz += 1;
+        if (panDx !== 0 || panDz !== 0) {
+          this.camTargetFocusX += panDx * panSpeedWorld;
+          this.camTargetFocusZ += panDz * panSpeedWorld;
+          this.clampCameraTargets();
+        }
+      }
+
+      // Smooth frame-rate-independent zoom & focus interpolation
+      const alpha = 1 - Math.exp(-dtSec * 14.0);
+      cam.zoom += (this.camTargetZoom - cam.zoom) * alpha;
+      this.camFocusX += (this.camTargetFocusX - this.camFocusX) * alpha;
+      this.camFocusZ += (this.camTargetFocusZ - this.camFocusZ) * alpha;
+      if (Math.abs(this.camTargetZoom - cam.zoom) < 0.002) cam.zoom = this.camTargetZoom;
+      if (Math.abs(this.camTargetFocusX - this.camFocusX) < 0.002) this.camFocusX = this.camTargetFocusX;
+      if (Math.abs(this.camTargetFocusZ - this.camFocusZ) < 0.002) this.camFocusZ = this.camTargetFocusZ;
+      this.applyCameraCenter(cam);
+    }
+
+    const zoom = cam.zoom;
+    const rawAgents = this.deps.getAgents();
 
     // Project raw engine agents onto unique non-overlapping 2D workstation anchors
     // (catches initial 3D reception_gate arrival stream so agents never bunch in Office Floor)
@@ -1146,6 +1393,114 @@ export class OfficeScene extends Phaser.Scene {
     return [wp.x, wp.y];
   }
 
+  private getSafeViewport(cam: Phaser.Cameras.Scene2D.Camera): {
+    left: number; right: number; top: number; bottom: number;
+    availW: number; availH: number; safeCx: number; safeCy: number;
+  } {
+    if (this.camMode === 'full_campus') {
+      return {
+        left: 0, right: 0, top: 0, bottom: 0,
+        availW: cam.width, availH: cam.height,
+        safeCx: cam.width / 2, safeCy: cam.height / 2,
+      };
+    }
+    const left = Math.max(0, Math.min(cam.width * 0.42, this.viewportInsets.left));
+    const right = Math.max(0, Math.min(cam.width * 0.42, this.viewportInsets.right));
+    const top = Math.max(0, Math.min(cam.height * 0.35, this.viewportInsets.top));
+    const bottom = Math.max(0, Math.min(cam.height * 0.35, this.viewportInsets.bottom));
+    const availW = Math.max(220, cam.width - left - right);
+    const availH = Math.max(180, cam.height - top - bottom);
+    return {
+      left, right, top, bottom,
+      availW, availH,
+      safeCx: left + availW / 2,
+      safeCy: top + availH / 2,
+    };
+  }
+
+  private screenToWorldAt(
+    sx: number,
+    sy: number,
+    fx: number,
+    fz: number,
+    zoom: number,
+    cam: Phaser.Cameras.Scene2D.Camera,
+  ): { x: number; z: number } {
+    const safe = this.getSafeViewport(cam);
+    return {
+      x: fx + (sx - safe.safeCx) / zoom,
+      z: fz + (sy - safe.safeCy) / zoom,
+    };
+  }
+
+  private applyCameraCenter(cam: Phaser.Cameras.Scene2D.Camera): void {
+    const safe = this.getSafeViewport(cam);
+    const centerWorldX = this.camFocusX - (safe.safeCx - cam.width / 2) / cam.zoom;
+    const centerWorldZ = this.camFocusZ - (safe.safeCy - cam.height / 2) / cam.zoom;
+    cam.centerOn(centerWorldX, centerWorldZ);
+  }
+
+  private recomputeOverviewZoom(): void {
+    const cam = this.cameras.main;
+    const safe = this.getSafeViewport(cam);
+    // Cover-fill guarantee so extended woodland never exposes dark outer canvas edges
+    const extMinZoom = Math.max(
+      cam.width / EXTENDED_CAMPUS_BOUNDS.w,
+      cam.height / EXTENDED_CAMPUS_BOUNDS.h,
+    );
+    const targetW = this.fullscreenLocked ? 75.5 : CAMPUS_WORLD.w + 1.0;
+    const targetH = this.fullscreenLocked ? 48.0 : CAMPUS_WORLD.h + 1.0;
+    const safeFit = Math.min(safe.availW / targetW, safe.availH / targetH);
+    this.camOverviewZoom = Phaser.Math.Clamp(Math.max(safeFit, extMinZoom), ZOOM_MIN, ZOOM_MAX);
+    this.camMinZoom = this.camOverviewZoom;
+  }
+
+  private clampCameraTargets(): void {
+    const cam = this.cameras.main;
+    const safe = this.getSafeViewport(cam);
+    this.camTargetZoom = Phaser.Math.Clamp(this.camTargetZoom, this.camMinZoom, ZOOM_MAX);
+    const z = this.camTargetZoom;
+
+    // Snap smoothly back to dead-center overview when zoomed all the way out
+    if (z <= this.camMinZoom * 1.015) {
+      this.camTargetFocusX = CAMPUS_CENTER_X;
+      this.camTargetFocusZ = CAMPUS_CENTER_Z;
+      return;
+    }
+
+    const safeHalfW = safe.availW / (2 * z);
+    const safeHalfH = safe.availH / (2 * z);
+    const minFocusX = Math.min(CAMPUS_CENTER_X, CAMPUS_WORLD.minX + safeHalfW * 0.72);
+    const maxFocusX = Math.max(CAMPUS_CENTER_X, CAMPUS_WORLD.maxX - safeHalfW * 0.72);
+    const minFocusZ = Math.min(CAMPUS_CENTER_Z, CAMPUS_WORLD.minZ + safeHalfH * 0.72);
+    const maxFocusZ = Math.max(CAMPUS_CENTER_Z, CAMPUS_WORLD.maxZ - safeHalfH * 0.72);
+
+    let fx = Phaser.Math.Clamp(this.camTargetFocusX, minFocusX, maxFocusX);
+    let fz = Phaser.Math.Clamp(this.camTargetFocusZ, minFocusZ, maxFocusZ);
+
+    // Also keep full canvas strictly inside extended woodland bounds (zero dark outside void)
+    const extShiftX = (safe.safeCx - cam.width / 2) / z;
+    const extShiftZ = (safe.safeCy - cam.height / 2) / z;
+    const visHalfW = cam.width / (2 * z);
+    const visHalfH = cam.height / (2 * z);
+    const minCenterX = EXTENDED_CAMPUS_BOUNDS.minX + visHalfW;
+    const maxCenterX = EXTENDED_CAMPUS_BOUNDS.maxX - visHalfW;
+    const minCenterZ = EXTENDED_CAMPUS_BOUNDS.minZ + visHalfH;
+    const maxCenterZ = EXTENDED_CAMPUS_BOUNDS.maxZ - visHalfH;
+
+    if (minCenterX <= maxCenterX) {
+      const clampedCx = Phaser.Math.Clamp(fx - extShiftX, minCenterX, maxCenterX);
+      fx = clampedCx + extShiftX;
+    }
+    if (minCenterZ <= maxCenterZ) {
+      const clampedCz = Phaser.Math.Clamp(fz - extShiftZ, minCenterZ, maxCenterZ);
+      fz = clampedCz + extShiftZ;
+    }
+
+    this.camTargetFocusX = fx;
+    this.camTargetFocusZ = fz;
+  }
+
   private fitCamera(): void {
     const cam = this.cameras.main;
     const availW = cam.width;
@@ -1153,17 +1508,25 @@ export class OfficeScene extends Phaser.Scene {
     if (this.camMode === 'full_campus') {
       this.camFocusX = CAMPUS_CENTER_X;
       this.camFocusZ = CAMPUS_CENTER_Z;
+      this.camTargetFocusX = CAMPUS_CENTER_X;
+      this.camTargetFocusZ = CAMPUS_CENTER_Z;
       const targetZoom = Math.min(availW / CAMPUS_WORLD.w, availH / CAMPUS_WORLD.h);
-      cam.zoom = Phaser.Math.Clamp(targetZoom, 6.0, ZOOM_MAX);
+      this.camOverviewZoom = Phaser.Math.Clamp(targetZoom, 6.0, ZOOM_MAX);
+      this.camMinZoom = 6.0;
+      this.camTargetZoom = this.camOverviewZoom;
+      cam.zoom = this.camOverviewZoom;
       cam.centerOn(this.camFocusX, this.camFocusZ);
       return;
     }
-    this.camFocusX = 1.0;
-    this.camFocusZ = 0.2;
-    // Scale inside UI shell so full campus + pond + forest fit cleanly
-    const targetZoom = Math.min(availW / 78.0, availH / 52.5);
-    cam.zoom = Phaser.Math.Clamp(targetZoom, ZOOM_MIN, ZOOM_MAX);
-    cam.centerOn(this.camFocusX, this.camFocusZ);
+
+    this.recomputeOverviewZoom();
+    this.camFocusX = CAMPUS_CENTER_X;
+    this.camFocusZ = CAMPUS_CENTER_Z;
+    this.camTargetFocusX = CAMPUS_CENTER_X;
+    this.camTargetFocusZ = CAMPUS_CENTER_Z;
+    this.camTargetZoom = this.camOverviewZoom;
+    cam.zoom = this.camOverviewZoom;
+    this.applyCameraCenter(cam);
   }
 
   private persistCamera(): void {
