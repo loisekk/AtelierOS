@@ -358,10 +358,11 @@ export function buildCampusTilemapData(): number[][] {
         continue;
       }
 
-      // 8. Lush grass, wildflower patches & forest edge turf (smooth outer meadow ring)
+      // 8. Lush grass, wildflower patches & forest edge turf (soft clustered outer ring)
       const inOuterExtension = x < -36.5 || x > 40.0 || z < -24.0 || z > 28.0;
       if (inOuterExtension) {
-        row.push(h > 0.92 ? OUTDOOR_TILE.GRASS_FLOWER : h > 0.42 ? OUTDOOR_TILE.GRASS_B : OUTDOOR_TILE.GRASS_A);
+        const grove = hashCell(c >> 1, r >> 1, 11);
+        row.push(grove > 0.72 ? OUTDOOR_TILE.GRASS_DEEP : h > 0.45 ? OUTDOOR_TILE.GRASS_B : OUTDOOR_TILE.GRASS_A);
         continue;
       }
       const isDeepBorder = x < -33.2 || z < -22.0 || (x > 36.5 && z > 8.0);

@@ -14,7 +14,7 @@ import { AgentModal } from '../features/workspace/components/AgentModal';
 import { DispatchModal } from '../features/workspace/components/DispatchModal';
 import { RotationHud } from '../features/workspace/components/RotationHud';
 import { Office2DCanvas } from '../features/office2d';
-import type { CameraCommand2D } from '../features/office2d';
+import type { AgentRuntimeState2D, CameraCommand2D, SceneAction2D } from '../features/office2d';
 import { BOUNDS } from '../features/canvas/architecture/SpatialConfig';
 import type { AgentStatus, AgentConfig, Task } from '../features/ai-agents/types';
 
@@ -107,6 +107,8 @@ function App() {
 
   const [agentModalOpen, setAgentModalOpen] = useState(false);
   const [hiringType, setHiringType] = useState<string | null>(null);
+  const [agentRuntimeMap, setAgentRuntimeMap] = useState<Record<string, AgentRuntimeState2D>>({});
+  const [sceneAction2D, setSceneAction2D] = useState<SceneAction2D | null>(null);
 
   const [dispatchModalOpen, setDispatchModalOpen] = useState(false);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -475,9 +477,17 @@ function App() {
           zonesVisible={zonesVisible}
           brainActive={brainActive}
           fireActive={fireActive}
+          isConnected={isConnected}
           fullscreenLocked={fullscreen2d}
           cameraCommand={cameraCmd}
+          sceneAction={sceneAction2D}
           onSelect={handle2DSelect}
+          onAgentRuntimeUpdate={(snap) => {
+            const next: Record<string, AgentRuntimeState2D> = {};
+            for (const row of snap) next[row.id] = row;
+            setAgentRuntimeMap(next);
+          }}
+          onNavigationNotice={showToast}
         />
       )}
       <TopBar
@@ -618,6 +628,22 @@ function App() {
           onWalkTo={(id, dest) => {
             if (dest === 'desk') engineRef.current?.returnAgentToDesk(id);
             else engineRef.current?.walkAgentTo(id, dest);
+            if (viewMode === '2d') {
+              setSceneAction2D(prev => ({
+                kind: 'movePreset',
+                agentId: id,
+                destination: dest,
+                nonce: (prev?.nonce ?? 0) + 1,
+              }));
+            }
+          }}
+          agentRuntimeMap={agentRuntimeMap}
+          onOpenBlockingDoor={(doorId) => {
+            setSceneAction2D(prev => ({
+              kind: 'openDoor',
+              doorId,
+              nonce: (prev?.nonce ?? 0) + 1,
+            }));
           }}
           brainResponses={brainResponses}
           isListening={isListening}

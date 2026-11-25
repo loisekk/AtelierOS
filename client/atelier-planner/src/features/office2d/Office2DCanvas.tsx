@@ -5,10 +5,19 @@ import type { PlacedItemMeta } from '../ai-agents/types';
 import { Office2DCanvasFallback } from './Office2DCanvasFallback';
 import type { HitTarget } from './renderer/hitTest';
 import type { Office2DAppState, OfficeScene, ViewportSafeInsets } from './phaser/OfficeScene';
+import type { AgentRuntimeState2D } from './types';
 
 export interface CameraCommand2D {
   kind: 'overview' | 'room' | 'entity' | 'zoomIn' | 'zoomOut';
   targetId?: string;
+  nonce: number;
+}
+
+export interface SceneAction2D {
+  kind: 'openDoor' | 'movePreset';
+  doorId?: string;
+  agentId?: string;
+  destination?: string;
   nonce: number;
 }
 
@@ -22,11 +31,15 @@ interface Office2DCanvasProps {
   brainActive: boolean;
   /** v2 — fire-egress drill state (3D Fire-button parity in the 2D view). */
   fireActive: boolean;
+  isConnected?: boolean;
   /** Phase D P03 — edge-to-edge locked fullscreen frame mode. */
   fullscreenLocked?: boolean;
   /** Phase D P03 — programmatic camera focus / zoom / reset command. */
   cameraCommand?: CameraCommand2D | null;
+  sceneAction?: SceneAction2D | null;
   onSelect: (id: string | null) => void;
+  onAgentRuntimeUpdate?: (snapshot: AgentRuntimeState2D[]) => void;
+  onNavigationNotice?: (message: string) => void;
 }
 
 const ROOM_SUBTITLES: Record<string, string> = {
@@ -45,7 +58,8 @@ const ROOM_SUBTITLES: Record<string, string> = {
 function tooltipContent(hit: HitTarget): { title: string; subtitle: string } | null {
   if (!hit) return null;
   if (hit.kind === 'agent') {
-    return { title: hit.agent.name, subtitle: `${hit.agent.role ?? 'Agent'} · ${(hit.agent.status ?? 'idle').toUpperCase()}` };
+    const stateStr = (hit.agent.motionState ?? hit.agent.status ?? 'idle').replace('_', ' ').toUpperCase();
+    return { title: hit.agent.name, subtitle: `${hit.agent.role ?? 'Agent'} · ${stateStr}` };
   }
   if (hit.kind === 'pet') {
     return {
@@ -119,9 +133,13 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   zonesVisible = false,
   brainActive,
   fireActive,
+  isConnected = false,
   fullscreenLocked = false,
   cameraCommand = null,
+  sceneAction = null,
   onSelect,
+  onAgentRuntimeUpdate,
+  onNavigationNotice,
 }) => {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
@@ -130,6 +148,12 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
 
   const onSelectRef = useRef(onSelect);
   useEffect(() => { onSelectRef.current = onSelect; }, [onSelect]);
+
+  const onRuntimeRef = useRef(onAgentRuntimeUpdate);
+  useEffect(() => { onRuntimeRef.current = onAgentRuntimeUpdate; }, [onAgentRuntimeUpdate]);
+
+  const onNoticeRef = useRef(onNavigationNotice);
+  useEffect(() => { onNoticeRef.current = onNavigationNotice; }, [onNavigationNotice]);
 
   const fullscreenRef = useRef(fullscreenLocked);
   useEffect(() => { fullscreenRef.current = fullscreenLocked; }, [fullscreenLocked]);
@@ -168,6 +192,8 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
           onSelect: (id) => onSelectRef.current(id),
           onHover: (hit, at) => hoverRef.current(hit, at),
           getViewportInsets: () => getInsets(),
+          onAgentRuntimeUpdate: (snap) => onRuntimeRef.current?.(snap),
+          onNavigationNotice: (msg) => onNoticeRef.current?.(msg),
         });
         game = new Phaser.Game({
           type: Phaser.AUTO,
@@ -188,6 +214,28 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
       game = null;
     };
   }, [getInsets]);
+
+  // Forward engine walk commands (RightPanel / Start Standup / Voice) directly to 2D A* nav
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    return engine.subscribeWalkCommands((cmd) => {
+      sceneRef.current?.commandAgentToPreset(cmd.agentId, cmd.destination);
+    });
+  }, [engineRef, mode]);
+
+  // Explicit 2D actions (Open blocking door / Preset movement)
+  useEffect(() => {
+    if (!sceneAction || !sceneRef.current) return;
+    if (sceneAction.kind === 'openDoor' && sceneAction.doorId) {
+      const states = sceneRef.current.getDoorStates();
+      if (!states[sceneAction.doorId]) {
+        sceneRef.current.toggleDoor(sceneAction.doorId);
+      }
+    } else if (sceneAction.kind === 'movePreset' && sceneAction.agentId && sceneAction.destination) {
+      sceneRef.current.commandAgentToPreset(sceneAction.agentId, sceneAction.destination);
+    }
+  }, [sceneAction]);
 
   // Sync live UI panel bounds & fullscreen frame state into Phaser camera
   useEffect(() => {
@@ -227,13 +275,13 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   // App state -> scene (no re-init; the game loop picks it up next frame).
   useEffect(() => {
     const state: Office2DAppState = {
-      items, selectedId, labelsVisible, zonesVisible, brainActive, fireActive,
+      items, selectedId, labelsVisible, zonesVisible, brainActive, fireActive, isConnected,
     };
     sceneRef.current?.setAppState(state);
-  }, [items, selectedId, labelsVisible, zonesVisible, brainActive, fireActive, mode]);
+  }, [items, selectedId, labelsVisible, zonesVisible, brainActive, fireActive, isConnected, mode]);
 
   return (
-    <div className="office2d-root" style={{ backgroundColor: '#201F2B' }}>
+    <div className="office2d-root" style={{ backgroundColor: '#201F2B' }} onContextMenu={(e) => e.preventDefault()}>
       {mode === 'fallback' ? (
         <Office2DCanvasFallback
           engineRef={engineRef} items={items} selectedId={selectedId}

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type AgentStatus = 'idle' | 'working' | 'waiting' | 'error' | 'walking' | 'celebrate';
+export type AgentStatus = 'idle' | 'working' | 'waiting' | 'error' | 'walking' | 'celebrate' | 'on_leave';
 
 export interface AgentConfig {
   name: string;

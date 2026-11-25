@@ -173,23 +173,25 @@ export class AgentSprite {
       } else if (now < this.seatTransitionEndMs) {
         desiredAnim = this.currentAnimKey;
       } else if (a.seated) {
-        const st: string = a.status ?? 'idle';
+        const st: string = a.motionState ?? a.status ?? 'sitting';
         if (st === 'working') {
           desiredAnim = facingUp ? `${this.charKey}_type_up` : `${this.charKey}_type`;
-        } else if (st === 'waiting' || st === 'thinking') {
+        } else if (st === 'waiting' || st === 'thinking' || st === 'blocked') {
           desiredAnim = `${this.charKey}_think`;
         } else if (st === 'celebrate') {
           desiredAnim = `${this.charKey}_celebrate`;
+        } else if (st === 'interacting') {
+          desiredAnim = `${this.charKey}_interact`;
         } else if (this.charKey === 'research') {
           desiredAnim = `${this.charKey}_read`;
         } else {
           desiredAnim = `${this.charKey}_sit`;
         }
       } else {
-        const st: string = a.status ?? 'idle';
+        const st: string = a.motionState ?? a.status ?? 'idle';
         if (st === 'celebrate') {
           desiredAnim = `${this.charKey}_celebrate`;
-        } else if (st === 'waiting' || st === 'thinking') {
+        } else if (st === 'waiting' || st === 'thinking' || st === 'blocked') {
           desiredAnim = `${this.charKey}_think`;
         } else if (st === 'working' || st === 'interacting') {
           desiredAnim = `${this.charKey}_interact`;
@@ -204,6 +206,7 @@ export class AgentSprite {
       }
       this.glyph.setPosition(a.x, a.z);
       this.glyph.setDepth(groundContactDepth(a.z + 0.18));
+      this.glyph.setAlpha(a.motionState === 'on_leave' ? 0.35 : a.motionState === 'offline' ? 0.94 : 1);
       this.glyph.rotation = 0;
     } else {
       const bob = moving ? Math.sin(t * 11 + this.bobPhase) : 0;

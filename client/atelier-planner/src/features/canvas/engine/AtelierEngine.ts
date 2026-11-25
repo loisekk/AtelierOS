@@ -58,6 +58,12 @@ interface EngineCallbacks {
   onGhostRotate?: (degrees: number) => void;
 }
 
+export interface WalkCommandEvent {
+  agentId: string;
+  destination: string;
+  seq: number;
+}
+
 export class AtelierEngine {
   private container: HTMLElement;
   private scene: THREE.Scene;
@@ -98,6 +104,8 @@ export class AtelierEngine {
   private avatars = new Map<string, THREE.Group>();
   private selectedId: string | null = null;
   private draggingId: string | null = null;
+  private walkCommandSeq = 0;
+  private walkListeners = new Set<(cmd: WalkCommandEvent) => void>();
   private dragOffset = new THREE.Vector3();
 
   private brandColor = '#B96D3D';
@@ -746,9 +754,28 @@ export class AtelierEngine {
     if (item) this.roomBoards?.routeLog(item.position, log);
     this.roomBoards?.redraw(this.placedItems, this.meshes);
   }
-  public startMeeting(agentIds: string[]) { this.agentController.startMeeting(agentIds); }
-  public walkAgentTo(agentId: string, dest: string) { this.agentController.walkAgentTo(agentId, dest); }
-  public returnAgentToDesk(agentId: string) { this.agentController.returnAgentToDesk(agentId); }
+  public subscribeWalkCommands(listener: (cmd: WalkCommandEvent) => void): () => void {
+    this.walkListeners.add(listener);
+    return () => { this.walkListeners.delete(listener); };
+  }
+
+  private emitWalkCommand(agentId: string, destination: string): void {
+    const ev: WalkCommandEvent = { agentId, destination, seq: ++this.walkCommandSeq };
+    this.walkListeners.forEach(fn => fn(ev));
+  }
+
+  public startMeeting(agentIds: string[]) {
+    this.agentController.startMeeting(agentIds);
+    agentIds.forEach(id => this.emitWalkCommand(id, 'meeting_table'));
+  }
+  public walkAgentTo(agentId: string, dest: string) {
+    this.agentController.walkAgentTo(agentId, dest, this.callbacks);
+    this.emitWalkCommand(agentId, dest);
+  }
+  public returnAgentToDesk(agentId: string) {
+    this.agentController.returnAgentToDesk(agentId, this.callbacks);
+    this.emitWalkCommand(agentId, 'desk');
+  }
   public arriveAgentFromReception(agentId: string, targetPos?: THREE.Vector3) {
     this.agentController.arriveAgentFromReception(agentId, targetPos, this.callbacks);
   }

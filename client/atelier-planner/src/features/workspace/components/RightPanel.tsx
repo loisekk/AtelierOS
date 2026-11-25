@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { FC } from 'react';
-import type { PlacedItemMeta, AgentStatus , Task } from '../../ai-agents/types';
+import type { PlacedItemMeta, AgentStatus, Task } from '../../ai-agents/types';
+import type { AgentRuntimeState2D } from '../../office2d/types';
 
 interface RightPanelProps {
   mode: 'main' | 'settings';
@@ -13,6 +14,8 @@ interface RightPanelProps {
   onStatusChange: (id: string, status: AgentStatus) => void;
   onConfigure: (id: string) => void;
   onWalkTo: (id: string, destination: string) => void;
+  agentRuntimeMap?: Record<string, AgentRuntimeState2D>;
+  onOpenBlockingDoor?: (doorId: string) => void;
   brainResponses: string[];
   isListening: boolean;
   toggleListening: () => void;
@@ -80,14 +83,38 @@ const VoiceWave: FC<{ isListening: boolean; getAudioData: () => Uint8Array | nul
   );
 };
 
-export const RightPanel: FC<RightPanelProps> = ({ mode, viewMode = '3d', placedItems, selectedId, maxCapacity, roomArea, openCost, onStatusChange, onConfigure, onWalkTo, brainResponses, isListening, toggleListening, getAudioData, voiceProcessing, agentSpeaking, speechMuted, toggleSpeechMuted, tasks, isConnected = false }) => {
+export const RightPanel: FC<RightPanelProps> = ({
+  mode,
+  viewMode = '3d',
+  placedItems,
+  selectedId,
+  maxCapacity,
+  roomArea,
+  openCost,
+  onStatusChange,
+  onConfigure,
+  onWalkTo,
+  agentRuntimeMap = {},
+  onOpenBlockingDoor,
+  brainResponses,
+  isListening,
+  toggleListening,
+  getAudioData,
+  voiceProcessing,
+  agentSpeaking,
+  speechMuted,
+  toggleSpeechMuted,
+  tasks,
+  isConnected = false,
+}) => {
   const seats = placedItems.reduce((s, i) => s + i.seats, 0);
   const total = placedItems.reduce((s, i) => s + i.price, 0);
   const pct = maxCapacity > 0 ? Math.min(100, Math.round((seats / maxCapacity) * 100)) : 0;
   const overCapacity = seats > maxCapacity;
-  
+
   const employees = placedItems.filter(i => i.role);
   const selectedEmployee = placedItems.find(i => i.id === selectedId && i.role);
+  const selectedRuntime = selectedEmployee ? agentRuntimeMap[selectedEmployee.id] : undefined;
 
   const workingCount = employees.filter(e => e.status === 'working').length;
   const idleCount = employees.filter(e => e.status === 'idle').length;
@@ -97,6 +124,9 @@ export const RightPanel: FC<RightPanelProps> = ({ mode, viewMode = '3d', placedI
 
   if (mode === 'main') {
     if (viewMode === '2d') {
+      const displayState = (selectedRuntime?.motionState ?? (isConnected ? selectedEmployee?.status ?? 'idle' : 'offline'))
+        .replace('_', ' ')
+        .toUpperCase();
       return (
         <aside style={{ display: 'flex', flexDirection: 'column', gap: 10, background: 'transparent', border: 'none' }}>
           {/* 1. Company Status Card */}
@@ -138,7 +168,102 @@ export const RightPanel: FC<RightPanelProps> = ({ mode, viewMode = '3d', placedI
             </div>
           </div>
 
-          {/* 2. Voice Command Card */}
+          {/* 2. Employee Workstation Inspection & Movement Control Card */}
+          <div className="glass-card" data-testid="employee-inspection-card">
+            <div className="panel-section-title">Employee Inspection</div>
+            {!selectedEmployee ? (
+              <div className="text-[11px] py-2 leading-relaxed" style={{ color: 'var(--charcoal-3)' }}>
+                Click any employee on the floor to inspect details, or drag them onto any destination to walk there.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-[13px] font-bold" style={{ color: 'var(--charcoal)' }}>
+                      {selectedEmployee.config?.name || selectedEmployee.name}
+                    </div>
+                    <div className="text-[10.5px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                      {selectedEmployee.role}
+                      {selectedEmployee.config?.model ? ` · ${selectedEmployee.config.model}` : ''}
+                    </div>
+                  </div>
+                  <span
+                    className="text-[9.5px] font-mono px-1.5 py-0.5 rounded uppercase"
+                    style={{
+                      background: selectedRuntime?.motionState === 'blocked'
+                        ? 'rgba(239,68,68,0.18)'
+                        : selectedRuntime?.motionState === 'walking' || selectedRuntime?.motionState === 'approaching_workstation'
+                          ? 'rgba(56,189,248,0.18)'
+                          : 'rgba(168,85,247,0.16)',
+                      color: selectedRuntime?.motionState === 'blocked'
+                        ? '#f87171'
+                        : selectedRuntime?.motionState === 'walking' || selectedRuntime?.motionState === 'approaching_workstation'
+                          ? '#7dd3fc'
+                          : '#e9d5ff',
+                    }}
+                  >
+                    {displayState}
+                  </span>
+                </div>
+
+                {selectedRuntime && (
+                  <div className="text-[10px] font-mono space-y-0.5 p-2 rounded" style={{ background: 'rgba(0,0,0,0.28)' }}>
+                    <div className="flex justify-between">
+                      <span style={{ color: 'var(--charcoal-3)' }}>Location</span>
+                      <span style={{ color: 'var(--charcoal)' }}>{selectedRuntime.locationLabel}</span>
+                    </div>
+                    {selectedRuntime.targetLabel && (
+                      <div className="flex justify-between">
+                        <span style={{ color: 'var(--charcoal-3)' }}>Destination</span>
+                        <span style={{ color: '#7dd3fc' }}>{selectedRuntime.targetLabel}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between">
+                      <span style={{ color: 'var(--charcoal-3)' }}>Backend</span>
+                      <span style={{ color: isConnected ? 'var(--success)' : 'var(--charcoal-3)' }}>
+                        {isConnected ? 'Connected' : 'Offline (local nav)'}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {selectedRuntime?.blockedReason && (
+                  <div className="p-2 rounded text-[10px]" style={{ background: 'rgba(239,68,68,0.14)', border: '1px solid rgba(239,68,68,0.35)', color: '#fca5a5' }}>
+                    <div className="mb-1">{selectedRuntime.blockedReason}</div>
+                    {selectedRuntime.blockingDoorId && onOpenBlockingDoor && (
+                      <button
+                        type="button"
+                        className="btn w-full justify-center text-[10px]"
+                        onClick={() => onOpenBlockingDoor(selectedRuntime.blockingDoorId!)}
+                      >
+                        <i className="fa-solid fa-door-open text-[10px]"></i> Open Blocking Door
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <button className="btn btn-primary w-full justify-center text-[11px]" onClick={() => onConfigure(selectedEmployee.id)}>
+                  <i className="fa-solid fa-sliders text-[10px]"></i> Configure Agent
+                </button>
+
+                <div className="pt-1.5 border-t" style={{ borderColor: 'var(--line-soft)' }}>
+                  <div className="text-[9.5px] uppercase mb-1.5" style={{ color: 'var(--charcoal-3)' }}>
+                    Move / Navigate (or Drag on Map)
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button type="button" className="btn justify-center text-[10px]" onClick={() => onWalkTo(selectedEmployee.id, 'meeting_table')}>Meeting</button>
+                    <button type="button" className="btn justify-center text-[10px]" onClick={() => onWalkTo(selectedEmployee.id, 'knowledge_center')}>Knowledge</button>
+                    <button type="button" className="btn justify-center text-[10px]" onClick={() => onWalkTo(selectedEmployee.id, 'ceo_center')}>CEO Brain</button>
+                    <button type="button" className="btn justify-center text-[10px]" onClick={() => onWalkTo(selectedEmployee.id, 'ai_club')}>AI Club</button>
+                    <button type="button" className="btn justify-center text-[10px]" onClick={() => onWalkTo(selectedEmployee.id, 'pond_bridge')}>Pond Bridge</button>
+                    <button type="button" className="btn justify-center text-[10px]" onClick={() => onWalkTo(selectedEmployee.id, 'desk')}>Return Desk</button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 3. Voice Command Card (Honest mic state) */}
           <div className="glass-card">
             <div className="panel-section-title">Voice Command</div>
             <div className="voice-wave-box mb-2">
@@ -147,10 +272,10 @@ export const RightPanel: FC<RightPanelProps> = ({ mode, viewMode = '3d', placedI
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-[11px] font-semibold" style={{ color: 'var(--charcoal)' }}>
-                  {isListening ? 'Listening...' : 'Listening...'}
+                  {isListening ? 'Listening...' : voiceProcessing ? 'Processing...' : agentSpeaking ? 'Replying...' : 'Mic Idle'}
                 </div>
                 <div className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>
-                  Say something to your AI team
+                  {isListening ? 'Speak a command for your team' : 'Click microphone to issue voice commands'}
                 </div>
               </div>
               <button
@@ -163,76 +288,51 @@ export const RightPanel: FC<RightPanelProps> = ({ mode, viewMode = '3d', placedI
             </div>
           </div>
 
-          {/* 3. Live Activity Card */}
-          <div className="glass-card">
+          {/* 4. Live Activity Card (Zero fabricated activity!) */}
+          <div className="glass-card" data-testid="live-activity-card">
             <div className="panel-section-title">Live Activity</div>
-            <div className="space-y-1.5">
-              <div className="activity-item-pixel">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: '#34d399' }}></span>
-                  <span className="text-[11px] truncate"><strong style={{ color: 'var(--charcoal)' }}>Alice</strong> <span style={{ color: 'var(--charcoal-3)' }}>| Backend | started working</span></span>
-                </div>
-                <span className="text-[9.5px] font-mono flex-shrink-0" style={{ color: 'var(--charcoal-3)' }}>2m ago</span>
+            {tasks.length === 0 ? (
+              <div className="text-[10.5px] py-2 leading-relaxed" style={{ color: 'var(--charcoal-3)' }}>
+                {isConnected
+                  ? 'No active tasks running. Dispatch work to view real-time team logs.'
+                  : 'Engine offline — no simulated live activity. You can drag and command employees locally.'}
               </div>
-              <div className="activity-item-pixel">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: '#38bdf8' }}></span>
-                  <span className="text-[11px] truncate"><strong style={{ color: 'var(--charcoal)' }}>Navi</strong> <span style={{ color: 'var(--charcoal-3)' }}>| Frontend | waiting for input</span></span>
-                </div>
-                <span className="text-[9.5px] font-mono flex-shrink-0" style={{ color: 'var(--charcoal-3)' }}>5m ago</span>
+            ) : (
+              <div className="space-y-1.5 max-h-36 overflow-y-auto scroll-thin">
+                {tasks.map(t => (
+                  <div key={t.id} className="activity-item-pixel">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2 h-2 rounded-full flex-shrink-0"
+                        style={{ background: t.status === 'running' ? '#34d399' : t.status === 'failed' ? '#f87171' : '#38bdf8' }}
+                      ></span>
+                      <span className="text-[10.5px] truncate" style={{ color: 'var(--charcoal)' }}>{t.prompt}</span>
+                    </div>
+                    <span className="text-[9px] font-mono uppercase flex-shrink-0" style={{ color: 'var(--charcoal-3)' }}>
+                      {t.status}
+                    </span>
+                  </div>
+                ))}
               </div>
-              <div className="activity-item-pixel">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: '#a855f7' }}></span>
-                  <span className="text-[11px] truncate"><strong style={{ color: 'var(--charcoal)' }}>Echo (QA)</strong> <span style={{ color: 'var(--charcoal-3)' }}>| running tests</span></span>
-                </div>
-                <span className="text-[9.5px] font-mono flex-shrink-0" style={{ color: 'var(--charcoal-3)' }}>7m ago</span>
-              </div>
-              <div className="activity-item-pixel">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: '#fb923c' }}></span>
-                  <span className="text-[11px] truncate"><strong style={{ color: 'var(--charcoal)' }}>Researcher</strong> <span style={{ color: 'var(--charcoal-3)' }}>| analyzing data</span></span>
-                </div>
-                <span className="text-[9.5px] font-mono flex-shrink-0" style={{ color: 'var(--charcoal-3)' }}>10m ago</span>
-              </div>
-            </div>
-            <div className="mt-2 text-right">
-              <button className="text-[10px] font-medium transition-colors hover:underline" style={{ color: '#c084fc', background: 'none', border: 'none', cursor: 'pointer' }}>
-                View all activity &rarr;
-              </button>
-            </div>
+            )}
           </div>
 
-          {/* 4. AI Brain Response Card */}
-          <div className="glass-card">
+          {/* 5. AI Brain Response Card (Honest live responses only!) */}
+          <div className="glass-card" data-testid="brain-response-card">
             <div className="panel-section-title">AI Brain Response</div>
-            <div className="space-y-2 max-h-48 overflow-y-auto scroll-thin pr-1">
-              <div className="chat-bubble-user">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10px] font-bold" style={{ color: 'var(--charcoal)' }}>You</span>
-                  <span className="text-[9px] font-mono" style={{ color: 'var(--charcoal-3)' }}>Just now</span>
-                </div>
-                <div>Build authentication system.</div>
+            {brainResponses.length === 0 ? (
+              <div className="text-[10.5px] py-2" style={{ color: 'var(--charcoal-3)' }}>
+                {isConnected ? 'CEO Brain idle. Dispatch a task to begin.' : 'Offline — connect backend engine to dispatch AI tasks.'}
               </div>
-              <div className="chat-bubble-brain">
-                <div className="flex items-center gap-1.5 mb-1">
-                  <i className="fa-solid fa-brain text-[10px]" style={{ color: '#c084fc' }}></i>
-                  <span className="text-[10px] font-bold" style={{ color: '#c084fc' }}>CEO Brain</span>
-                </div>
-                <div>I'll dispatch this task to the Backend and Frontend teams. Would you like me to create a project plan?</div>
+            ) : (
+              <div className="space-y-1.5 max-h-40 overflow-y-auto scroll-thin pr-1">
+                {brainResponses.map((line, i) => (
+                  <div key={i} className="text-[10px] font-mono p-1.5 rounded bg-black/40 border border-purple-900/40" style={{ color: '#e9d5ff' }}>
+                    {line}
+                  </div>
+                ))}
               </div>
-              {brainResponses.map((line, i) => (
-                <div key={i} className="text-[10px] font-mono p-1.5 rounded bg-black/40 border border-purple-900/40" style={{ color: '#e9d5ff' }}>
-                  {line}
-                </div>
-              ))}
-            </div>
-            <form className="chat-input-pixel" onSubmit={(e) => { e.preventDefault(); }}>
-              <input type="text" placeholder="Type your comment..." />
-              <button type="submit" style={{ background: 'none', border: 'none', color: '#c084fc', cursor: 'pointer', padding: '0 4px' }}>
-                <i className="fa-solid fa-paper-plane text-[10px]"></i>
-              </button>
-            </form>
+            )}
           </div>
         </aside>
       );

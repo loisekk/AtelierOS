@@ -23,7 +23,15 @@ import { AgentSprite } from './AgentSprite';
 import { PetManager } from './PetCompanion';
 import type { PetDef, PetSnapshot } from './PetCompanion';
 import { persist } from './persist';
-import type { Agent2D } from '../types';
+import {
+  buildFurnitureObstacleBoxes,
+  findGridPath2D,
+  resolveRoomOrAreaLabel,
+  type ObstacleBox2D,
+  type PathResult2D,
+  type WorldPoint2D,
+} from './navigation2d';
+import type { Agent2D, AgentRuntimeState2D, RuntimeMotionState2D } from '../types';
 import type { PlacedItemMeta } from '../../ai-agents/types';
 
 export interface OfficeSceneDeps {
@@ -31,6 +39,8 @@ export interface OfficeSceneDeps {
   onSelect: (id: string | null) => void;
   onHover: (hit: HitTarget | null, at: { x: number; y: number }) => void;
   getViewportInsets?: () => { insets: ViewportSafeInsets; fullscreen: boolean };
+  onAgentRuntimeUpdate?: (agents: AgentRuntimeState2D[]) => void;
+  onNavigationNotice?: (message: string) => void;
 }
 
 export interface Office2DAppState {
@@ -41,6 +51,7 @@ export interface Office2DAppState {
   brainActive: boolean;
   fireActive: boolean;
   pixelArtMode?: boolean;
+  isConnected?: boolean;
 }
 
 export interface ViewportSafeInsets {
@@ -101,6 +112,43 @@ const DEFAULT_WORKSTATION_MAP_2D: Record<string, { x: number; z: number; facing?
   marketing: { x: 19.6, z: -5.05, facing: 'down' },
   receptionist: { x: -0.02, z: 15.25, facing: 'down' },
 };
+
+const PRESET_DESTINATIONS_2D: Record<string, { x: number; z: number; label: string }> = {
+  meeting_table: { x: 0.0, z: 9.8, label: 'Meeting Room' },
+  knowledge_center: { x: -16.5, z: 11.4, label: 'Knowledge Hub' },
+  ceo_center: { x: -2.2, z: -10.8, label: 'CEO Brain Core' },
+  ai_club: { x: 15.2, z: 12.2, label: 'AI Club Lounge' },
+  pond_bridge: { x: 35.8, z: -7.05, label: 'Pond Wooden Bridge' },
+};
+
+const WALK_SPEED_2D = 4.2;
+
+interface RuntimeAgent2D {
+  id: string;
+  name: string;
+  role: string;
+  matchedRole: string;
+  x: number;
+  z: number;
+  seated: boolean;
+  facing?: Agent2D['facing'];
+  homeSeat: { x: number; z: number; facing?: Agent2D['facing'] };
+  engineStatus: Agent2D['status'];
+  motionState: RuntimeMotionState2D;
+  path: WorldPoint2D[];
+  targetPoint: WorldPoint2D | null;
+  targetKind: 'point' | 'workstation' | null;
+  targetLabel: string | null;
+  targetWorkstation: { x: number; z: number; facing?: Agent2D['facing'] } | null;
+  blockedReason: string | null;
+  blockingDoorId: string | null;
+  pendingGoal: WorldPoint2D | null;
+  pendingTargetKind: 'point' | 'workstation' | null;
+  lastProgressAt: number;
+  lastProgressX: number;
+  lastProgressZ: number;
+  rerouteCount: number;
+}
 
 export class OfficeScene extends Phaser.Scene {
   private deps: OfficeSceneDeps;
@@ -172,6 +220,13 @@ export class OfficeScene extends Phaser.Scene {
   private brainGlow!: Phaser.GameObjects.Image;
   private brainDots: Phaser.GameObjects.Image[] = [];
   private sprites = new Map<string, AgentSprite>();
+  private runtimeAgents = new Map<string, RuntimeAgent2D>();
+  private navFurnBoxes: ObstacleBox2D[] = [];
+  private draggingAgentId: string | null = null;
+  private dragPreviewGoal: WorldPoint2D | null = null;
+  private dragPreviewPath: PathResult2D | null = null;
+  private lastPreviewCalcAt = 0;
+  private lastRuntimeEmitAt = 0;
   private labelLayer!: Phaser.GameObjects.Container;
   private labelSyncAt = 0;
   private lastPersist = 0;
@@ -328,9 +383,71 @@ export class OfficeScene extends Phaser.Scene {
       };
     }
 
-    // Locked-Frame Interactive Pointer Camera (Drag Pan + Click Selection + Hover)
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+    // Locked-Frame Interactive Pointer Camera vs Native Draggable Employees
+    this.input.dragDistanceThreshold = 8;
+
+    this.input.on('dragstart', (p: Phaser.Input.Pointer, gameObject: Phaser.GameObjects.GameObject) => {
+      const aid = gameObject.getData('agentId') as string | undefined;
+      if (!aid) return;
+      this.draggingAgentId = aid;
+      this.dragActive = false;
+      this.dragMoved = false;
+      this.dragStartScreenX = p.x;
+      this.dragStartScreenY = p.y;
+      this.deps.onSelect(aid);
+      const [wx, wz] = this.pointerWorld(p);
+      this.updateDragPreview(aid, wx, wz, true);
+    });
+
+    this.input.on('drag', (p: Phaser.Input.Pointer, gameObject: Phaser.GameObjects.GameObject) => {
+      const aid = gameObject.getData('agentId') as string | undefined;
+      if (!aid || this.draggingAgentId !== aid) return;
+      // Keep glyph anchored to true physical location — preview only, NO teleport during drag!
+      const rt = this.runtimeAgents.get(aid);
+      if (rt && 'setPosition' in gameObject && typeof (gameObject as Phaser.GameObjects.Sprite).setPosition === 'function') {
+        (gameObject as Phaser.GameObjects.Sprite).setPosition(rt.x, rt.z);
+      }
+      const [wx, wz] = this.pointerWorld(p);
+      this.updateDragPreview(aid, wx, wz, false);
+    });
+
+    this.input.on('dragend', (p: Phaser.Input.Pointer, gameObject: Phaser.GameObjects.GameObject) => {
+      const aid = gameObject.getData('agentId') as string | undefined;
+      if (!aid) return;
+      const rt = this.runtimeAgents.get(aid);
+      if (rt && 'setPosition' in gameObject && typeof (gameObject as Phaser.GameObjects.Sprite).setPosition === 'function') {
+        (gameObject as Phaser.GameObjects.Sprite).setPosition(rt.x, rt.z);
+      }
+      const distPx = Math.hypot(p.x - this.dragStartScreenX, p.y - this.dragStartScreenY);
+      const [wx, wz] = this.pointerWorld(p);
+      this.draggingAgentId = null;
+      this.dragPreviewGoal = null;
+      this.dragPreviewPath = null;
+      if (distPx >= 8) {
+        this.commandMoveAgent(aid, wx, wz);
+      }
+    });
+
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer, currentlyOver: Phaser.GameObjects.GameObject[]) => {
       if (this.camMode === 'full_campus') return;
+      // Do NOT start camera pan when pressing on a draggable employee or interactive entity
+      if (currentlyOver.some(g => Boolean(g.getData('agentId') || g.getData('botId')))) {
+        this.dragActive = false;
+        this.dragMoved = false;
+        return;
+      }
+      const [wx, wz] = this.pointerWorld(p);
+      const hit = hitTestWorldPoint(
+        this.frameForHit(),
+        wx,
+        wz,
+        this.petManager?.getPetsSnapshot() ?? [],
+      );
+      if (hit?.kind === 'agent') {
+        this.dragActive = false;
+        this.dragMoved = false;
+        return;
+      }
       this.dragActive = true;
       this.dragMoved = false;
       this.dragStartScreenX = p.x;
@@ -343,10 +460,10 @@ export class OfficeScene extends Phaser.Scene {
       const moved = this.dragMoved;
       this.dragActive = false;
       this.dragMoved = false;
-      if (moved) return;
+      if (moved || this.draggingAgentId) return;
 
       // Preserve exact world-space click coordinates at any zoom/pan level
-      // Priority: agent / pet > door > workstation > clear selection
+      // Priority: agent / pet > door > command selected move (Right/Shift-click) > workstation > clear selection
       const [wx, wz] = this.pointerWorld(p);
       const hit = hitTestWorldPoint(
         this.frameForHit(),
@@ -369,8 +486,15 @@ export class OfficeScene extends Phaser.Scene {
           && Math.abs(wx - d.x) <= d.width * 0.52
           && Math.abs(wz - d.z) <= d.height * 0.55,
       );
-      if (clickedDoor) {
+      if (clickedDoor && !p.rightButtonReleased()) {
         this.toggleDoor(clickedDoor.id);
+        return;
+      }
+
+      // Shift+Left-click or Right-click anywhere commands currently selected employee to walk there
+      const isMoveGesture = p.rightButtonReleased() || Boolean((p.event as MouseEvent | undefined)?.shiftKey);
+      if (isMoveGesture && this.state.selectedId && this.runtimeAgents.has(this.state.selectedId)) {
+        this.commandMoveAgent(this.state.selectedId, wx, wz);
         return;
       }
 
@@ -785,16 +909,19 @@ export class OfficeScene extends Phaser.Scene {
 
   public focusEntity(id: string): boolean {
     if (!this.created) return false;
+    const rtAgent = this.runtimeAgents.get(id);
     const agent = this.deps.getAgents().find(a => a.id === id);
     const ws = this.layoutFurniture.find(f => f.id === id);
     const pet = this.petManager?.getPetsSnapshot().find(p => p.id === id);
-    const target = agent
-      ? { x: this.sprites.get(agent.id)?.glyph.x ?? agent.x, z: this.sprites.get(agent.id)?.glyph.y ?? agent.z }
-      : pet
-        ? { x: pet.x, z: pet.z }
-        : ws
-          ? { x: ws.x, z: ws.z }
-          : null;
+    const target = rtAgent
+      ? { x: rtAgent.x, z: rtAgent.z }
+      : agent
+        ? { x: this.sprites.get(agent.id)?.glyph.x ?? agent.x, z: this.sprites.get(agent.id)?.glyph.y ?? agent.z }
+        : pet
+          ? { x: pet.x, z: pet.z }
+          : ws
+            ? { x: ws.x, z: ws.z }
+            : null;
     if (!target) return false;
     this.camTargetZoom = Phaser.Math.Clamp(Math.max(this.camTargetZoom, 30.0), this.camMinZoom, 38.0);
     this.camTargetFocusX = target.x;
@@ -858,6 +985,19 @@ export class OfficeScene extends Phaser.Scene {
     const sprite = this.doorSprites.get(id);
     if (sprite) {
       sprite.setTexture(doorAssetLibrary.getTextureKeyForDoor(def, nowOpen));
+    }
+
+    // Automatically retry any blocked agent whose pending goal was blocked by this door
+    if (nowOpen) {
+      for (const rt of this.runtimeAgents.values()) {
+        if (rt.motionState === 'blocked' && rt.blockingDoorId === id && rt.pendingGoal) {
+          this.commandMoveAgent(rt.id, rt.pendingGoal.x, rt.pendingGoal.z, {
+            targetKind: rt.pendingTargetKind ?? 'point',
+            workstation: rt.pendingTargetKind === 'workstation' ? rt.homeSeat : null,
+            label: rt.targetLabel ?? undefined,
+          });
+        }
+      }
     }
     return nowOpen;
   }
@@ -998,6 +1138,7 @@ export class OfficeScene extends Phaser.Scene {
       if (item.isHologram || item.isNeon || item.role === 'floor_art') continue;
       addFurn(item);
     }
+    this.navFurnBoxes = buildFurnitureObstacleBoxes(itemsToPlace);
 
     // AI Club Purple Neon Sign (mounted on NE wall of AI Club)
     if (this.textures.exists('ai_club_neon')) {
@@ -1015,29 +1156,29 @@ export class OfficeScene extends Phaser.Scene {
     const defs: PetDef[] = this.layoutPets.length > 0
       ? this.layoutPets
       : [
-          {
-            id: 'pet_pixel_cat',
-            assetId: 'pet_cat_ginger',
-            name: 'Pixel',
-            species: 'cat',
-            homeRoom: 'home_workspace',
-            x: -13.15,
-            z: -9.35,
-            defaultState: 'sleeping',
-            allowedRooms: ['home_workspace', 'knowledge_hub', 'meeting_room', 'agent_space', 'corridor_west'],
-          },
-          {
-            id: 'pet_biscuit_dog',
-            assetId: 'pet_dog_office',
-            name: 'Biscuit',
-            species: 'dog',
-            homeRoom: 'reception',
-            x: 2.45,
-            z: 16.45,
-            defaultState: 'sitting',
-            allowedRooms: ['reception', 'meeting_room', 'command_hub', 'office_floor', 'ai_club', 'corridor_east', 'campus_plaza'],
-          },
-        ];
+        {
+          id: 'pet_pixel_cat',
+          assetId: 'pet_cat_ginger',
+          name: 'Pixel',
+          species: 'cat',
+          homeRoom: 'home_workspace',
+          x: -13.15,
+          z: -9.35,
+          defaultState: 'sleeping',
+          allowedRooms: ['home_workspace', 'knowledge_hub', 'meeting_room', 'agent_space', 'corridor_west'],
+        },
+        {
+          id: 'pet_biscuit_dog',
+          assetId: 'pet_dog_office',
+          name: 'Biscuit',
+          species: 'dog',
+          homeRoom: 'reception',
+          x: 2.45,
+          z: 16.45,
+          defaultState: 'sitting',
+          allowedRooms: ['reception', 'meeting_room', 'command_hub', 'office_floor', 'ai_club', 'corridor_east', 'campus_plaza'],
+        },
+      ];
     this.petManager = new PetManager(this, defs, this.layoutFurniture);
   }
 
@@ -1240,61 +1381,219 @@ export class OfficeScene extends Phaser.Scene {
 
     const zoom = cam.zoom;
     const rawAgents = this.deps.getAgents();
+    const isConnected = Boolean(this.state.isConnected);
 
-    // Project raw engine agents onto unique non-overlapping 2D workstation anchors
-    // (catches initial 3D reception_gate arrival stream so agents never bunch in Office Floor)
-    const inBootStream = (a: Agent2D) =>
-      !a.seated && a.status === 'walking' && a.x >= 9.0 && a.x <= 21.0 && Math.abs(a.z) <= 3.5;
-    const bootCrowd = rawAgents.filter(inBootStream).length >= 2;
-    const activeRoles = new Set<string>();
-    const occupiedSeats: Array<{ x: number; z: number }> = [];
-    const pickUniqueSeat = (roleKey: string): { x: number; z: number } | undefined => {
+    const resolveRoleKey = (a: Agent2D): string => {
+      const role = (a.role ?? '').toLowerCase();
+      const id = (a.id ?? '').toLowerCase();
+      if (id.includes('ceo') || role.includes('ceo')) return 'ceo';
+      if (id.includes('echo') || role.includes('qa')) return 'qa';
+      if (id.includes('research') || role.includes('research') || id.includes('bob')) return 'research';
+      if (id.includes('front') || role.includes('front') || id.includes('design') || role.includes('design') || id.includes('navi') || id.includes('charlie')) return 'design';
+      if (id.includes('operat') || role.includes('operat') || id.includes('ops') || role.includes('ops') || id.includes('nova')) return 'operations';
+      if (id.includes('market') || role.includes('market') || id.includes('dave')) return 'marketing';
+      if (id.includes('recept') || role.includes('recept') || id.includes('iris')) return 'receptionist';
+      if (id.includes('back') || role.includes('back') || id.includes('alice') || role.includes('engineer')) return 'engineering';
+      return 'engineering';
+    };
+
+    const occupiedHomeSeats: Array<{ x: number; z: number }> = [];
+    for (const existing of this.runtimeAgents.values()) {
+      occupiedHomeSeats.push({ x: existing.homeSeat.x, z: existing.homeSeat.z });
+    }
+    const pickUniqueSeat = (roleKey: string): { x: number; z: number; facing?: Agent2D['facing'] } => {
       const primary = this.workstationMap[roleKey];
       const candidates = [
-        ...(primary ? [{ x: primary.x, z: primary.z }] : []),
-        ...(ROLE_EXTRA_SLOTS[roleKey] ?? []),
+        ...(primary ? [{ x: primary.x, z: primary.z, facing: (primary.facing as Agent2D['facing']) ?? 'down' }] : []),
+        ...(ROLE_EXTRA_SLOTS[roleKey] ?? []).map(s => ({ x: s.x, z: s.z, facing: 'down' as const })),
       ];
       for (const c of candidates) {
-        if (!occupiedSeats.some(u => Math.hypot(u.x - c.x, u.z - c.z) < 1.0)) {
-          occupiedSeats.push(c);
+        if (!occupiedHomeSeats.some(u => Math.hypot(u.x - c.x, u.z - c.z) < 0.9)) {
+          occupiedHomeSeats.push(c);
           return c;
         }
       }
-      return primary ? { x: primary.x, z: primary.z } : undefined;
+      return primary ? { x: primary.x, z: primary.z, facing: (primary.facing as Agent2D['facing']) ?? 'down' } : { x: 15.0, z: -5.05, facing: 'down' };
     };
 
-    const agents = rawAgents.map(a => {
-      const role = (a.role ?? '').toLowerCase();
-      const id = (a.id ?? '').toLowerCase();
-      let matchedRole = 'engineering';
-      if (id.includes('ceo') || role.includes('ceo')) matchedRole = 'ceo';
-      else if (id.includes('echo') || role.includes('qa')) matchedRole = 'qa';
-      else if (id.includes('research') || role.includes('research') || id.includes('bob')) matchedRole = 'research';
-      else if (id.includes('front') || role.includes('front') || id.includes('design') || role.includes('design') || id.includes('navi') || id.includes('charlie')) matchedRole = 'design';
-      else if (id.includes('operat') || role.includes('operat') || id.includes('ops') || role.includes('ops') || id.includes('nova')) matchedRole = 'operations';
-      else if (id.includes('market') || role.includes('market') || id.includes('dave')) matchedRole = 'marketing';
-      else if (id.includes('recept') || role.includes('recept') || id.includes('iris')) matchedRole = 'receptionist';
-      else if (id.includes('back') || role.includes('back') || id.includes('alice') || role.includes('engineer')) matchedRole = 'engineering';
+    // Reconcile engine roster -> persistent 2D runtime entities (ONLY assign desk seat on first spawn!)
+    const liveIds = new Set(rawAgents.map(a => a.id));
+    for (const existingId of Array.from(this.runtimeAgents.keys())) {
+      if (!liveIds.has(existingId)) {
+        this.runtimeAgents.delete(existingId);
+      }
+    }
 
-      const atBootGate = bootCrowd && inBootStream(a);
-      if (a.seated || a.status === 'idle' || a.status === 'working' || atBootGate) {
+    const activeRolesAtDesk = new Set<string>();
+    let runtimeChanged = false;
+
+    for (const a of rawAgents) {
+      let rt = this.runtimeAgents.get(a.id);
+      const matchedRole = resolveRoleKey(a);
+      if (!rt) {
         const seat = pickUniqueSeat(matchedRole);
-        if (seat) {
-          activeRoles.add(matchedRole);
-          const facing = this.workstationMap[matchedRole]?.facing as Agent2D['facing'];
-          return { ...a, x: seat.x, z: seat.z, seated: true, facing, status: atBootGate ? 'idle' as const : a.status };
+        const initialMotion: RuntimeMotionState2D = a.status === 'on_leave'
+          ? 'on_leave'
+          : a.status === 'working'
+            ? 'working'
+            : a.status === 'waiting'
+              ? 'waiting'
+              : !isConnected
+                ? 'offline'
+                : 'sitting';
+        rt = {
+          id: a.id,
+          name: a.name,
+          role: a.role ?? matchedRole,
+          matchedRole,
+          x: seat.x,
+          z: seat.z,
+          seated: a.status !== 'on_leave',
+          facing: seat.facing,
+          homeSeat: seat,
+          engineStatus: a.status,
+          motionState: initialMotion,
+          path: [],
+          targetPoint: null,
+          targetKind: null,
+          targetLabel: null,
+          targetWorkstation: null,
+          blockedReason: null,
+          blockingDoorId: null,
+          pendingGoal: null,
+          pendingTargetKind: null,
+          lastProgressAt: time,
+          lastProgressX: seat.x,
+          lastProgressZ: seat.z,
+          rerouteCount: 0,
+        };
+        this.runtimeAgents.set(a.id, rt);
+        runtimeChanged = true;
+      } else {
+        rt.name = a.name;
+        rt.role = a.role ?? matchedRole;
+        rt.engineStatus = a.status;
+        // Reflect idle/working/waiting/on_leave status WITHOUT overwriting manually relocated positions!
+        if (rt.path.length === 0 && rt.motionState !== 'blocked') {
+          const nextStatic: RuntimeMotionState2D = a.status === 'on_leave'
+            ? 'on_leave'
+            : a.status === 'working'
+              ? 'working'
+              : a.status === 'waiting'
+                ? 'waiting'
+                : a.status === 'celebrate'
+                  ? 'working'
+                  : rt.seated
+                    ? (isConnected ? 'sitting' : 'offline')
+                    : (isConnected ? 'idle' : 'offline');
+          if (nextStatic !== rt.motionState) {
+            rt.motionState = nextStatic;
+            runtimeChanged = true;
+          }
         }
       }
-      return a;
-    });
+
+      // Advance active A* navigation waypoints
+      if (rt.path.length > 0 && rt.engineStatus !== 'on_leave') {
+        const nextWp = rt.path[0];
+        if (isPointBlockedByClosedDoor(nextWp.x, nextWp.z, this.openDoorIds, DOOR_DEFS_2D)) {
+          // A door along active route was just closed -> re-route cleanly around closed doors!
+          const goal = rt.targetPoint ?? rt.path[rt.path.length - 1];
+          this.commandMoveAgent(rt.id, goal.x, goal.z, {
+            targetKind: rt.targetKind ?? 'point',
+            workstation: rt.targetWorkstation,
+            label: rt.targetLabel ?? undefined,
+          });
+          runtimeChanged = true;
+        } else {
+          const dx = nextWp.x - rt.x;
+          const dz = nextWp.z - rt.z;
+          const dist = Math.hypot(dx, dz);
+          const step = WALK_SPEED_2D * dtSec;
+          if (dist <= step + 0.04) {
+            rt.x = nextWp.x;
+            rt.z = nextWp.z;
+            rt.path.shift();
+            rt.lastProgressAt = time;
+            rt.lastProgressX = rt.x;
+            rt.lastProgressZ = rt.z;
+            if (rt.path.length === 0) {
+              if (rt.targetKind === 'workstation' && rt.targetWorkstation) {
+                rt.x = rt.targetWorkstation.x;
+                rt.z = rt.targetWorkstation.z;
+                rt.facing = rt.targetWorkstation.facing ?? 'down';
+                rt.seated = true;
+                rt.motionState = rt.engineStatus === 'working' ? 'working' : 'sitting';
+              } else {
+                rt.seated = false;
+                rt.facing = 'down';
+                rt.motionState = rt.engineStatus === 'working' ? 'working' : (isConnected ? 'idle' : 'offline');
+              }
+              rt.targetPoint = null;
+              rt.targetKind = null;
+              rt.targetLabel = null;
+              rt.targetWorkstation = null;
+              rt.pendingGoal = null;
+              rt.pendingTargetKind = null;
+              runtimeChanged = true;
+            }
+          } else {
+            rt.x += (dx / dist) * step;
+            rt.z += (dz / dist) * step;
+            rt.facing = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'right' : 'left') : (dz > 0 ? 'down' : 'up');
+            rt.seated = false;
+          }
+
+          // Stuck detector: if no meaningful displacement for >= 0.9s while walking, reroute or stop cleanly
+          if (rt.path.length > 0 && time - rt.lastProgressAt >= 900) {
+            const prog = Math.hypot(rt.x - rt.lastProgressX, rt.z - rt.lastProgressZ);
+            if (prog < 0.08) {
+              rt.rerouteCount += 1;
+              if (rt.rerouteCount <= 2 && rt.targetPoint) {
+                this.commandMoveAgent(rt.id, rt.targetPoint.x, rt.targetPoint.z, {
+                  targetKind: rt.targetKind ?? 'point',
+                  workstation: rt.targetWorkstation,
+                  label: rt.targetLabel ?? undefined,
+                });
+              } else {
+                rt.path = [];
+                rt.motionState = 'blocked';
+                rt.blockedReason = 'Navigation stuck; safely recovered to idle position';
+                this.deps.onNavigationNotice?.(`${rt.name}: path blocked — stopped safely.`);
+                runtimeChanged = true;
+              }
+            }
+            rt.lastProgressAt = time;
+            rt.lastProgressX = rt.x;
+            rt.lastProgressZ = rt.z;
+          }
+        }
+      }
+
+      if (rt.seated && Math.hypot(rt.x - rt.homeSeat.x, rt.z - rt.homeSeat.z) < 0.85) {
+        activeRolesAtDesk.add(rt.matchedRole);
+      }
+    }
+
+    const agents: Agent2D[] = Array.from(this.runtimeAgents.values()).map(rt => ({
+      id: rt.id,
+      name: rt.name,
+      role: rt.role,
+      status: rt.engineStatus,
+      motionState: rt.motionState,
+      x: rt.x,
+      z: rt.z,
+      seated: rt.seated,
+      facing: rt.facing,
+    }));
 
     for (const npc of this.placedNpcSprites) {
-      const hiddenByRole = npc.replacesRole ? activeRoles.has(npc.replacesRole) : false;
+      const hiddenByRole = npc.replacesRole ? activeRolesAtDesk.has(npc.replacesRole) : false;
       const hiddenByProximity = agents.some(a => Math.hypot(a.x - npc.x, a.z - npc.z) < 1.15);
       npc.sprite.setVisible(!hiddenByRole && !hiddenByProximity);
     }
 
-    // sync agent sprites + ground-contact Y-depth sorting
+    // sync agent sprites + register native Phaser draggability once per sprite + ground-contact depth sorting
     const live = new Set(agents.map(a => a.id));
     for (const [id, sp] of this.sprites) {
       if (!live.has(id)) { sp.destroy(); this.sprites.delete(id); }
@@ -1302,18 +1601,66 @@ export class OfficeScene extends Phaser.Scene {
     for (const a of agents) {
       let sp = this.sprites.get(a.id);
       const ox = sp ? sp.glyph.x : a.x, oz = sp ? sp.glyph.y : a.z;
-      if (!sp) { sp = new AgentSprite(this, a); this.sprites.set(a.id, sp); }
+      if (!sp) {
+        sp = new AgentSprite(this, a);
+        sp.glyph.setInteractive({ useHandCursor: true, draggable: true });
+        sp.glyph.setData('agentId', a.id);
+        this.input.setDraggable(sp.glyph);
+        this.sprites.set(a.id, sp);
+      }
       sp.sync(a, zoom, t);
       const agDepth = groundContactDepth(a.z + 0.14);
       sp.glyph.setDepth(agDepth);
       sp.aura.setDepth(agDepth - 0.02);
       sp.pill.setDepth(DEPTH_BAND.UI_LABELS);
 
-      // motion streak for walkers
+      // Draw active walk path breadcrumbs for selected or moving agent
+      const rt = this.runtimeAgents.get(a.id);
+      if (rt && rt.path.length > 0 && (a.id === this.state.selectedId || rt.targetKind === 'workstation')) {
+        const col = a.id === this.state.selectedId ? 0x38bdf8 : 0xa78bfa;
+        this.fx.lineStyle(0.055, col, 0.72);
+        this.fx.beginPath();
+        this.fx.moveTo(rt.x, rt.z);
+        for (const wp of rt.path) this.fx.lineTo(wp.x, wp.z);
+        this.fx.strokePath();
+        const dst = rt.path[rt.path.length - 1];
+        const pulse = 0.28 + 0.08 * Math.sin(t * 5);
+        this.fx.lineStyle(0.05, col, 0.9);
+        this.fx.strokeCircle(dst.x, dst.z, pulse);
+      }
+
       if (!a.seated && Math.hypot(a.x - ox, a.z - oz) > 0.02) {
-        this.fx.lineStyle(0.09, 0x49D8EC, 0.35);
+        this.fx.lineStyle(0.08, 0x49d8ec, 0.32);
         this.fx.beginPath(); this.fx.moveTo(ox, oz); this.fx.lineTo(a.x, a.z); this.fx.strokePath();
       }
+    }
+
+    // Draw live native-drag route preview + destination indicator (camera stays still!)
+    if (this.draggingAgentId && this.dragPreviewPath) {
+      const rt = this.runtimeAgents.get(this.draggingAgentId);
+      const res = this.dragPreviewPath;
+      if (rt && res.reachable && res.waypoints.length > 0) {
+        const previewCol = res.snappedGoal ? 0xf59e0b : 0x34d399;
+        this.fx.lineStyle(0.08, previewCol, 0.92);
+        this.fx.beginPath();
+        this.fx.moveTo(rt.x, rt.z);
+        for (const wp of res.waypoints) this.fx.lineTo(wp.x, wp.z);
+        this.fx.strokePath();
+        this.fx.fillStyle(previewCol, 0.22);
+        this.fx.fillCircle(res.goal.x, res.goal.z, 0.42);
+        this.fx.lineStyle(0.06, previewCol, 0.95);
+        this.fx.strokeCircle(res.goal.x, res.goal.z, 0.44);
+      } else if (this.dragPreviewGoal) {
+        this.fx.fillStyle(0xef4444, 0.25);
+        this.fx.fillCircle(this.dragPreviewGoal.x, this.dragPreviewGoal.z, 0.45);
+        this.fx.lineStyle(0.07, 0xef4444, 0.95);
+        this.fx.strokeCircle(this.dragPreviewGoal.x, this.dragPreviewGoal.z, 0.48);
+      }
+    }
+
+    if (runtimeChanged || time - this.lastRuntimeEmitAt > 200) {
+      this.lastRuntimeEmitAt = time;
+      this.deps.onAgentRuntimeUpdate?.(this.getAgentStatesSnapshot());
     }
 
     // Update top-down pet companions (collision-aware roaming + animations)
@@ -1410,8 +1757,125 @@ export class OfficeScene extends Phaser.Scene {
     if (time - this.lastPersist > 500) this.persistCamera();
   }
 
+  private updateDragPreview(agentId: string, wx: number, wz: number, force: boolean): void {
+    const rt = this.runtimeAgents.get(agentId);
+    if (!rt) return;
+    const now = this.time.now;
+    if (!force && now - this.lastPreviewCalcAt < 65 && this.dragPreviewGoal && Math.hypot(wx - this.dragPreviewGoal.x, wz - this.dragPreviewGoal.z) < 0.18) {
+      return;
+    }
+    this.lastPreviewCalcAt = now;
+    this.dragPreviewGoal = { x: wx, z: wz };
+    const others = Array.from(this.runtimeAgents.values())
+      .filter(o => o.id !== agentId)
+      .map(o => ({ x: o.x, z: o.z }));
+    this.dragPreviewPath = findGridPath2D({ x: rt.x, z: rt.z }, this.dragPreviewGoal, this.openDoorIds, this.navFurnBoxes, others);
+  }
+
+  public commandMoveAgent(
+    agentId: string,
+    rawX: number,
+    rawZ: number,
+    options?: {
+      targetKind?: 'point' | 'workstation';
+      workstation?: { x: number; z: number; facing?: Agent2D['facing'] } | null;
+      label?: string;
+    },
+  ): { ok: boolean; blockedReason: string | null; blockingDoorId: string | null } {
+    const rt = this.runtimeAgents.get(agentId);
+    if (!rt) return { ok: false, blockedReason: 'Employee not found in 2D scene', blockingDoorId: null };
+    if (rt.engineStatus === 'on_leave') {
+      return { ok: false, blockedReason: 'Employee is currently deactivated (On Leave)', blockingDoorId: null };
+    }
+    const others = Array.from(this.runtimeAgents.values())
+      .filter(o => o.id !== agentId)
+      .map(o => ({ x: o.x, z: o.z }));
+    const res = findGridPath2D({ x: rt.x, z: rt.z }, { x: rawX, z: rawZ }, this.openDoorIds, this.navFurnBoxes, others);
+
+    if (!res.reachable) {
+      rt.path = [];
+      rt.seated = false;
+      rt.motionState = 'blocked';
+      rt.blockedReason = res.blockedReason ?? 'Destination blocked';
+      rt.blockingDoorId = res.blockingDoorId;
+      rt.pendingGoal = { x: rawX, z: rawZ };
+      rt.pendingTargetKind = options?.targetKind ?? 'point';
+      rt.targetLabel = options?.label ?? resolveRoomOrAreaLabel(rawX, rawZ);
+      this.deps.onNavigationNotice?.(`${rt.name}: ${rt.blockedReason}`);
+      this.deps.onAgentRuntimeUpdate?.(this.getAgentStatesSnapshot());
+      return { ok: false, blockedReason: rt.blockedReason, blockingDoorId: rt.blockingDoorId };
+    }
+
+    rt.seated = false;
+    rt.path = res.waypoints;
+    rt.targetPoint = res.goal;
+    rt.targetKind = options?.targetKind ?? 'point';
+    rt.targetWorkstation = options?.workstation ?? null;
+    rt.targetLabel = options?.label ?? resolveRoomOrAreaLabel(res.goal.x, res.goal.z);
+    rt.blockedReason = null;
+    rt.blockingDoorId = null;
+    rt.pendingGoal = null;
+    rt.pendingTargetKind = null;
+    rt.rerouteCount = 0;
+    rt.lastProgressAt = this.time.now;
+    rt.lastProgressX = rt.x;
+    rt.lastProgressZ = rt.z;
+    rt.motionState = rt.targetKind === 'workstation' ? 'approaching_workstation' : 'walking';
+    this.deps.onAgentRuntimeUpdate?.(this.getAgentStatesSnapshot());
+    return { ok: true, blockedReason: null, blockingDoorId: null };
+  }
+
+  public commandAgentToPreset(agentId: string, destinationKey: string): { ok: boolean; blockedReason: string | null; blockingDoorId: string | null } {
+    const rt = this.runtimeAgents.get(agentId);
+    if (!rt) return { ok: false, blockedReason: 'Employee not found', blockingDoorId: null };
+    if (destinationKey === 'desk') {
+      return this.commandMoveAgent(agentId, rt.homeSeat.x, rt.homeSeat.z, {
+        targetKind: 'workstation',
+        workstation: rt.homeSeat,
+        label: resolveRoomOrAreaLabel(rt.homeSeat.x, rt.homeSeat.z),
+      });
+    }
+    const preset = PRESET_DESTINATIONS_2D[destinationKey];
+    if (!preset) return { ok: false, blockedReason: `Unknown destination: ${destinationKey}`, blockingDoorId: null };
+    return this.commandMoveAgent(agentId, preset.x, preset.z, {
+      targetKind: 'point',
+      label: preset.label,
+    });
+  }
+
+  public getAgentStatesSnapshot(): AgentRuntimeState2D[] {
+    return Array.from(this.runtimeAgents.values()).map(rt => ({
+      id: rt.id,
+      name: rt.name,
+      role: rt.role,
+      x: Number(rt.x.toFixed(2)),
+      z: Number(rt.z.toFixed(2)),
+      seated: rt.seated,
+      facing: rt.facing,
+      motionState: rt.motionState,
+      locationLabel: resolveRoomOrAreaLabel(rt.x, rt.z),
+      targetLabel: rt.targetLabel,
+      blockedReason: rt.blockedReason,
+      blockingDoorId: rt.blockingDoorId,
+      pathLength: rt.path.length,
+    }));
+  }
+
   private frameForHit(): { items: PlacedItemMeta[]; agents: Agent2D[] } {
-    return { items: this.state.items, agents: this.deps.getAgents() };
+    const liveAgents: Agent2D[] = this.runtimeAgents.size > 0
+      ? Array.from(this.runtimeAgents.values()).map(rt => ({
+          id: rt.id,
+          name: rt.name,
+          role: rt.role,
+          status: rt.engineStatus,
+          motionState: rt.motionState,
+          x: rt.x,
+          z: rt.z,
+          seated: rt.seated,
+          facing: rt.facing,
+        }))
+      : this.deps.getAgents();
+    return { items: this.state.items, agents: liveAgents };
   }
 
   private pointerWorld(p: Phaser.Input.Pointer): [number, number] {

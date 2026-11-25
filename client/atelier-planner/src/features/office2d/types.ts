@@ -1,5 +1,34 @@
 import type { PlacedItemMeta, AgentStatus } from '../ai-agents/types';
 
+export type RuntimeMotionState2D =
+  | 'idle'
+  | 'walking'
+  | 'approaching_workstation'
+  | 'sitting'
+  | 'working'
+  | 'thinking'
+  | 'interacting'
+  | 'waiting'
+  | 'blocked'
+  | 'offline'
+  | 'on_leave';
+
+export interface AgentRuntimeState2D {
+  id: string;
+  name: string;
+  role: string;
+  x: number;
+  z: number;
+  seated: boolean;
+  facing?: 'up' | 'down' | 'left' | 'right' | 'north' | 'south' | 'east' | 'west';
+  motionState: RuntimeMotionState2D;
+  locationLabel: string;
+  targetLabel: string | null;
+  blockedReason: string | null;
+  blockingDoorId: string | null;
+  pathLength: number;
+}
+
 /** Live projection of an employee — produced by the engine each frame,
  *  never stored here. This is a RENDERING projection, not app state. */
 export interface Agent2D {
@@ -7,6 +36,7 @@ export interface Agent2D {
   name: string;
   role?: string;
   status: AgentStatus | undefined;
+  motionState?: RuntimeMotionState2D;
   x: number;            // world coords — renderer owns the world→screen transform
   z: number;
   seated: boolean;
