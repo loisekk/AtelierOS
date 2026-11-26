@@ -76,13 +76,13 @@ export async function loadBuildingGLB(url: string): Promise<THREE.Group> {
         model.position.z -= scaledCenter.z;
         model.position.y -= scaledBox.min.y;
 
-        // 4. Apply Warm PBR Material Theme
-        applyMaterialTheme(model);
-
-        // 5. Detect the interior floor height using Multi-Raycast
+        // 4. Detect the interior floor height FIRST so MaterialTheme knows exact floor/wall/wainscot heights
         const detectedY = detectFloorHeight(model);
         WORLD.floorY = detectedY;
         model.userData.floorY = detectedY;
+
+        // 5. Apply PBR Material Theme (sandstone walls, oak/walnut floors, coping, Brain Core stone)
+        applyMaterialTheme(model, detectedY);
         
         console.log(`🏗️ Building loaded. Interior floor height detected: ${detectedY.toFixed(3)}`);
 
