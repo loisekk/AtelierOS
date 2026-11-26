@@ -233,6 +233,16 @@ function App() {
     showToast(`Task dispatched to Python Engine!`);
   }, [sendMessage, showToast]);
 
+  useEffect(() => {
+    engineRef.current?.setLiveDisplayContext({
+      isConnected,
+      tasks,
+      auditLog,
+      brainResponses,
+      dagNodes: dagStepsRef.current,
+    });
+  }, [engineRef, isConnected, tasks, auditLog, brainResponses, placedItems]);
+
   const handleTranscript = useCallback((text: string) => {
     showToast(`Heard: "${text}"`);
     const employees = placedItems.filter(i => i.role);

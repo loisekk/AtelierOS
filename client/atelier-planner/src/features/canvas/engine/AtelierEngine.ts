@@ -7,6 +7,7 @@ import { addRoomLabels, updateBannerPlacement } from '../architecture/roomLabels
 import { loadBuildingGLB } from '../architecture/BuildingLoader';
 import { BOUNDS, BRAIN_ANCHOR, BRAIN_DAIS_Y, BRAIN_FALLBACK, CAMERA_LIMITS, CAMERA_RIGS, EGRESS_POINTS, ROOM_ZONES, V, WORLD } from '../architecture/SpatialConfig';
 import { RoomBoards } from './RoomBoards';
+import type { RoomLiveContext } from './RoomBoards';
 import { WorkstationRegistry } from '../architecture/WorkstationRegistry';
 import { debugDrawZones } from '../architecture/RoomScanner';
 import { getAutoLayout, getLayoutStats, DEFAULT_OFFICE_LAYOUT_VERSION } from '../architecture/RoomFurnisher';
@@ -134,6 +135,13 @@ export class AtelierEngine {
   private screenManager: ScreenManager;
   private agentController: AgentController;
   private roomBoards: RoomBoards | null = null;
+  private liveDisplayContext: RoomLiveContext = {
+    isConnected: false,
+    tasks: [],
+    auditLog: [],
+    brainResponses: [],
+    dagNodes: [],
+  };
   private roomLabelsGroup: THREE.Group | null = null;
   private workstationRegistry: WorkstationRegistry | null = null;
 
@@ -837,7 +845,32 @@ export class AtelierEngine {
     this.screenManager.positionHUD(new THREE.Vector3(src.x, WORLD.floorY + BRAIN_DAIS_Y + 2.4, src.z));
   }
 
-  public updateDAG(steps: DagStep[]) { this.screenManager.updateDAG(this.scene, steps); }
+  private refreshSystemHUD() {
+    const workingNodes = this.liveDisplayContext.dagNodes.filter(n => n.status === 'working').length;
+    const completedTasks = this.liveDisplayContext.tasks.filter(t => t.status === 'completed').length;
+    const totalAgents = this.placedItems.filter(i => i.role).length;
+    this.screenManager.drawSystemHUD(
+      workingNodes,
+      completedTasks,
+      totalAgents,
+      this.liveDisplayContext.isConnected,
+    );
+  }
+
+  public setLiveDisplayContext(ctx: RoomLiveContext) {
+    this.liveDisplayContext = ctx;
+    this.roomBoards?.setLiveContext(ctx);
+    this.roomBoards?.redraw(this.placedItems, this.meshes);
+    this.refreshSystemHUD();
+  }
+
+  public updateDAG(steps: DagStep[]) {
+    this.liveDisplayContext = { ...this.liveDisplayContext, dagNodes: steps };
+    this.screenManager.updateDAG(this.scene, steps);
+    this.roomBoards?.setLiveContext(this.liveDisplayContext);
+    this.roomBoards?.redraw(this.placedItems, this.meshes);
+    this.refreshSystemHUD();
+  }
 
   /** Phase 14 — pause/resume the composer render (2D mode hides the canvas). */
   public setRenderingPaused(paused: boolean) { this.renderingPaused = paused; }
@@ -933,6 +966,8 @@ export class AtelierEngine {
     });
 
     this._autoFurnishing = prevAuto;
+    this.roomBoards?.redraw(this.placedItems, this.meshes);
+    this.refreshSystemHUD();
 
     if (walkIn) {
       spawned.forEach((agent, idx) => {
@@ -1247,21 +1282,27 @@ export class AtelierEngine {
         this.agentController.registerAvatar(id, avatarGroup, true);
       }
       if (c instanceof THREE.Mesh && c.userData.isScreen &&
-          (c.userData.screenType === 'terminal' || c.userData.screenType === 'status' || c.userData.screenType === 'room_board' || c.userData.screenType === 'dag')) {
+          (c.userData.screenType === 'terminal' || c.userData.screenType === 'status' || c.userData.screenType === 'dag')) {
         if (!c.userData.screenData) {
           if (c.userData.screenType === 'dag') {
-            // v4.2 — projector ADOPTS the shared DAG canvas (one live graph on
-            // every projector; no per-instance texture).
-            const shared = this.screenManager.adoptDAGCanvas();
-            (c.material as THREE.MeshBasicMaterial).map = shared.texture;
-            (c.material as THREE.MeshBasicMaterial).needsUpdate = true;
-            c.userData.screenData = shared;
+            // Room-aware 1024x512 projector display (Showcase, Home Workspace, Command Hub)
+            const bundle = this.screenManager.createProjectorTexture();
+            const mat = c.material as THREE.MeshBasicMaterial;
+            mat.map = bundle.texture;
+            mat.color.setHex(0xffffff);
+            mat.transparent = false;
+            mat.needsUpdate = true;
+            c.userData.screenData = bundle;
             this.screenManager.registerDAGScreen(c);
           } else {
             const screenData = this.screenManager.createScreenTexture();
-            (c.material as THREE.MeshStandardMaterial).map = screenData.texture;
-            (c.material as THREE.MeshStandardMaterial).emissiveMap = screenData.texture;
-            (c.material as THREE.MeshStandardMaterial).needsUpdate = true;
+            const mat = c.material as THREE.MeshStandardMaterial;
+            mat.map = screenData.texture;
+            mat.emissiveMap = screenData.texture;
+            mat.color.setHex(0xffffff);
+            mat.emissive.setHex(0xffffff);
+            mat.emissiveIntensity = 0.72;
+            mat.needsUpdate = true;
             c.userData.screenData = screenData;
           }
         }
@@ -1269,7 +1310,7 @@ export class AtelierEngine {
     });
 
     this.screenManager.updateAgentScreenStatus(mesh, 'idle');
-    if (!this._autoFurnishing) this.screenManager.drawSystemHUD(this.screenManager.dagNodes.filter(n => n.status === 'working').length, 14200, this.placedItems.filter(i => i.role).length);
+    if (!this._autoFurnishing) this.refreshSystemHUD();
 
     const meta: PlacedItemMeta = {
       id, type,
