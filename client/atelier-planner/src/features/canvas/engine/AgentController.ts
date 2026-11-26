@@ -1,18 +1,38 @@
 import * as THREE from 'three';
-import type { PlacedItemMeta, AgentStatus } from '../../ai-agents/types';
+import type { AgentStatus, PlacedItemMeta } from '../../ai-agents/types';
+import { MEETING_ANCHOR, WORLD } from '../architecture/SpatialConfig';
+import { getCharacterClips } from '../../furniture/factories/avatars';
+import type { CharacterClipName } from '../../furniture/factories/avatars';
 import { findCoordinatePath, WAYPOINTS } from './Navigation';
 import { ScreenManager } from './ScreenManager';
-import { MEETING_ANCHOR, WORLD } from '../architecture/SpatialConfig';
 
 const WALK_SPEED = 1.6; // human office pace — no running
 
-/**
- * Structural subset of AtelierEngine's EngineCallbacks. Structural typing
- * means the engine passes its real callbacks object with zero adapters.
- */
 interface EngineCallbacksLike {
   onStatsUpdate: (items: PlacedItemMeta[]) => void;
   onSelect: (id: string | null) => void;
+}
+
+interface AgentAnimState {
+  mixer: THREE.AnimationMixer;
+  actions: Record<CharacterClipName, THREE.AnimationAction>;
+  current: CharacterClipName;
+  pendingAfterOnce: CharacterClipName | null;
+  standDelay: number;
+  isSeatedPose: boolean;
+}
+
+function normalizeAngle(a: number): number {
+  let out = a;
+  while (out > Math.PI) out -= Math.PI * 2;
+  while (out < -Math.PI) out += Math.PI * 2;
+  return out;
+}
+
+function rotateYawTowards(current: number, target: number, maxStep: number): number {
+  const diff = normalizeAngle(target - current);
+  if (Math.abs(diff) <= maxStep) return target;
+  return normalizeAngle(current + Math.sign(diff) * maxStep);
 }
 
 export class AgentController {
@@ -21,11 +41,13 @@ export class AgentController {
   private placedItems: PlacedItemMeta[];
   private meshes: Map<string, THREE.Group>;
   private avatars: Map<string, THREE.Group>;
+  private getGroundY?: (x: number, z: number) => number;
 
   public floorY: number = WORLD.floorY;
 
   private agentPaths = new Map<string, THREE.Vector3[]>();
   private agentWalkTargets = new Map<string, string>();
+  private animStates = new Map<string, AgentAnimState>();
 
   private meetingBubble!: THREE.Mesh;
   private meetingBubbleLight!: THREE.PointLight;
@@ -33,30 +55,130 @@ export class AgentController {
   private meetingAgents: string[] = [];
 
   private _dir = new THREE.Vector3();
+  private _worldPos = new THREE.Vector3();
 
-  constructor(scene: THREE.Scene, screenManager: ScreenManager, placedItems: PlacedItemMeta[], meshes: Map<string, THREE.Group>, avatars: Map<string, THREE.Group>) {
+  constructor(
+    scene: THREE.Scene,
+    screenManager: ScreenManager,
+    placedItems: PlacedItemMeta[],
+    meshes: Map<string, THREE.Group>,
+    avatars: Map<string, THREE.Group>,
+    getGroundY?: (x: number, z: number) => number,
+  ) {
     this.scene = scene;
     this.screenManager = screenManager;
     this.placedItems = placedItems;
     this.meshes = meshes;
     this.avatars = avatars;
+    this.getGroundY = getGroundY;
     this.setupMeetingBubble();
+  }
+
+  private sampleFloorY(x: number, z: number): number {
+    return this.getGroundY ? this.getGroundY(x, z) : this.floorY;
   }
 
   private setupMeetingBubble() {
     const geo = new THREE.SphereGeometry(1.5, 32, 32);
     const mat = new THREE.MeshPhysicalMaterial({
-      color: 0x7C3AED, emissive: 0x7C3AED, emissiveIntensity: 0.6,
-      transparent: true, opacity: 0.25, roughness: 0.1, transmission: 0.9
+      color: 0x7c3aed,
+      emissive: 0x7c3aed,
+      emissiveIntensity: 0.6,
+      transparent: true,
+      opacity: 0.25,
+      roughness: 0.1,
+      transmission: 0.9,
     });
     this.meetingBubble = new THREE.Mesh(geo, mat);
     this.meetingBubble.position.copy(MEETING_ANCHOR);
     this.meetingBubble.visible = false;
     this.scene.add(this.meetingBubble);
 
-    this.meetingBubbleLight = new THREE.PointLight(0x7C3AED, 0, 10);
+    this.meetingBubbleLight = new THREE.PointLight(0x7c3aed, 0, 10);
     this.meetingBubbleLight.position.copy(this.meetingBubble.position);
     this.scene.add(this.meetingBubbleLight);
+  }
+
+  /**
+   * Binds a THREE.AnimationMixer and all locomotion/work/seat clips to an avatar rig.
+   */
+  public registerAvatar(agentId: string, avatar: THREE.Group, startSeated = true) {
+    const existing = this.animStates.get(agentId);
+    if (existing) {
+      existing.mixer.stopAllAction();
+      existing.mixer.uncacheRoot(avatar);
+    }
+
+    const mixer = new THREE.AnimationMixer(avatar);
+    const clips = getCharacterClips();
+    const actions = {} as Record<CharacterClipName, THREE.AnimationAction>;
+
+    (Object.keys(clips) as CharacterClipName[]).forEach(name => {
+      const action = mixer.clipAction(clips[name]);
+      if (name === 'sit_down' || name === 'stand_up' || name === 'interact') {
+        action.setLoop(THREE.LoopOnce, 1);
+        action.clampWhenFinished = true;
+      } else {
+        action.setLoop(THREE.LoopRepeat, Infinity);
+      }
+      actions[name] = action;
+    });
+
+    const initialClip: CharacterClipName = startSeated ? 'seated_idle' : 'idle_stand';
+    const initialAction = actions[initialClip];
+    initialAction.reset().setEffectiveWeight(1).play();
+    mixer.update(0.016);
+
+    const state: AgentAnimState = {
+      mixer,
+      actions,
+      current: initialClip,
+      pendingAfterOnce: null,
+      standDelay: 0,
+      isSeatedPose: startSeated,
+    };
+
+    mixer.addEventListener('finished', (event: { action: THREE.AnimationAction }) => {
+      const st = this.animStates.get(agentId);
+      if (!st || st.actions[st.current] !== event.action) return;
+      if (st.pendingAfterOnce) {
+        const next = st.pendingAfterOnce;
+        st.pendingAfterOnce = null;
+        this.transitionClip(agentId, next, 0.2);
+      }
+    });
+
+    this.animStates.set(agentId, state);
+  }
+
+  private transitionClip(
+    agentId: string,
+    next: CharacterClipName,
+    fadeSeconds = 0.22,
+    pendingAfterOnce: CharacterClipName | null = null,
+  ) {
+    const st = this.animStates.get(agentId);
+    if (!st) return;
+
+    if (st.current === next && pendingAfterOnce === st.pendingAfterOnce) return;
+
+    const prevAction = st.actions[st.current];
+    const nextAction = st.actions[next];
+    if (!nextAction) return;
+
+    nextAction.enabled = true;
+    nextAction.reset();
+    nextAction.setEffectiveTimeScale(1);
+    nextAction.setEffectiveWeight(1);
+    nextAction.play();
+
+    if (prevAction && prevAction !== nextAction) {
+      prevAction.crossFadeTo(nextAction, fadeSeconds, true);
+    }
+
+    st.current = next;
+    st.pendingAfterOnce = pendingAfterOnce;
+    st.isSeatedPose = next === 'seated_idle' || next === 'seated_work' || next === 'sit_down';
   }
 
   public startMeeting(agentIds: string[]) {
@@ -68,9 +190,8 @@ export class AgentController {
   }
 
   /**
-   * Character arrival sequence: Spawns the agent at the Reception Gate portal
-   * (X: 18.5, Z: 0.0) and guides them through the corridor graph into their
-   * assigned workstation desk, transitioning to seated idle upon arrival.
+   * Spawns the standing employee at the Reception threshold and guides them via
+   * unobstructed corridor waypoints to their assigned desk.
    */
   public arriveAgentFromReception(agentId: string, targetPos?: THREE.Vector3, callbacks?: EngineCallbacksLike) {
     const item = this.placedItems.find(i => i.id === agentId);
@@ -79,9 +200,10 @@ export class AgentController {
 
     if (avatar.parent !== this.scene) this.scene.attach(avatar);
 
-    const gate = WAYPOINTS.reception_gate || new THREE.Vector3(18.5, this.floorY + 0.1, 0.0);
-    avatar.position.set(gate.x, this.floorY + 0.1, gate.z);
-    avatar.rotation.y = -Math.PI / 2; // Face towards reception door (-X)
+    const gate = WAYPOINTS.reception_gate || new THREE.Vector3(19.6, this.floorY, 1.8);
+    const fy = this.sampleFloorY(gate.x, gate.z);
+    avatar.position.set(gate.x, fy, gate.z);
+    avatar.rotation.y = -Math.PI / 2;
 
     const deskPos = targetPos || new THREE.Vector3(item.position.x, this.floorY, item.position.z);
     const path = findCoordinatePath(gate, deskPos);
@@ -89,15 +211,38 @@ export class AgentController {
     if (path.length > 0) {
       this.agentPaths.set(agentId, path);
       this.agentWalkTargets.set(agentId, 'desk');
+      const st = this.animStates.get(agentId);
+      if (st) st.standDelay = 0;
+      this.transitionClip(agentId, 'walk', 0.12);
       this.updateAgentStatus(agentId, 'walking', callbacks);
     } else {
       this.returnAgentToDesk(agentId, callbacks);
     }
   }
 
-  /**
-   * Dynamically guides an agent from their current world position back to their assigned desk.
-   */
+  private beginStandingWalk(agentId: string, avatar: THREE.Group, path: THREE.Vector3[], targetKey: string, callbacks?: EngineCallbacksLike) {
+    const wasSeated = avatar.parent !== this.scene;
+    if (wasSeated) {
+      avatar.getWorldPosition(this._worldPos);
+      this.scene.attach(avatar);
+      avatar.position.set(this._worldPos.x, this.sampleFloorY(this._worldPos.x, this._worldPos.z), this._worldPos.z);
+    }
+
+    this.agentPaths.set(agentId, path);
+    this.agentWalkTargets.set(agentId, targetKey);
+
+    const st = this.animStates.get(agentId);
+    if (st && wasSeated) {
+      st.standDelay = 0.24;
+      this.transitionClip(agentId, 'stand_up', 0.16, 'walk');
+    } else {
+      if (st) st.standDelay = 0;
+      this.transitionClip(agentId, 'walk', 0.18);
+    }
+
+    this.updateAgentStatus(agentId, 'walking', callbacks);
+  }
+
   public walkAgentBackToDesk(agentId: string, callbacks?: EngineCallbacksLike) {
     const item = this.placedItems.find(i => i.id === agentId);
     const avatar = this.avatars.get(agentId);
@@ -107,18 +252,14 @@ export class AgentController {
     const currPos = new THREE.Vector3();
     avatar.getWorldPosition(currPos);
 
-    if (currPos.distanceTo(deskPos) < 0.6) {
+    if (Math.hypot(currPos.x - deskPos.x, currPos.z - deskPos.z) < 0.6) {
       this.returnAgentToDesk(agentId, callbacks);
       return;
     }
 
-    if (avatar.parent !== this.scene) this.scene.attach(avatar);
     const path = findCoordinatePath(currPos, deskPos);
-
     if (path.length > 0) {
-      this.agentPaths.set(agentId, path);
-      this.agentWalkTargets.set(agentId, 'desk');
-      this.updateAgentStatus(agentId, 'walking', callbacks);
+      this.beginStandingWalk(agentId, avatar, path, 'desk', callbacks);
     } else {
       this.returnAgentToDesk(agentId, callbacks);
     }
@@ -134,8 +275,6 @@ export class AgentController {
     const avatar = this.avatars.get(agentId);
     if (!item || !avatar) return;
 
-    if (avatar.parent !== this.scene) this.scene.attach(avatar);
-
     const currPos = new THREE.Vector3();
     avatar.getWorldPosition(currPos);
 
@@ -143,9 +282,7 @@ export class AgentController {
     const path = destWP ? findCoordinatePath(currPos, destWP) : [];
 
     if (path.length > 0) {
-      this.agentPaths.set(agentId, path);
-      this.agentWalkTargets.set(agentId, destinationKey);
-      this.updateAgentStatus(agentId, 'walking', callbacks);
+      this.beginStandingWalk(agentId, avatar, path, destinationKey, callbacks);
     }
   }
 
@@ -157,17 +294,19 @@ export class AgentController {
     const deskMesh = this.meshes.get(item.id);
     if (deskMesh) {
       deskMesh.attach(avatar);
-      avatar.position.set(0, 0.06, 0);  // v4.2 seated pose: hips on the seat
-      avatar.rotation.y = Math.PI;      // eyes on the monitors (desk side)
+      avatar.position.set(0, 0, 0);   // Bone_Root sole grounded directly at chair floor
+      avatar.rotation.y = Math.PI;    // +Z faces -Z (monitors/desk)
     }
+
     this.agentPaths.delete(agentId);
     this.agentWalkTargets.delete(agentId);
-    this.updateAgentStatus(agentId, 'idle', callbacks);
+
+    const prevStatus = item.status;
+    this.updateAgentStatus(agentId, prevStatus === 'working' ? 'working' : 'idle', callbacks);
+    const nextClip: CharacterClipName = prevStatus === 'working' ? 'seated_work' : 'seated_idle';
+    this.transitionClip(agentId, 'sit_down', 0.16, nextClip);
   }
 
-  /** Phase 14 — live world positions for the 2D renderer (READ-ONLY).
-   *  getWorldPosition() is correct in BOTH states: seated (avatar is a child
-   *  of the desk group) and free/walking (child of the scene). */
   public getAgentPositions() {
     const p = new THREE.Vector3();
     return this.placedItems
@@ -188,25 +327,73 @@ export class AgentController {
       });
   }
 
-
   public updateAgentStatus(id: string, status: AgentStatus, callbacks?: EngineCallbacksLike) {
     const item = this.placedItems.find(i => i.id === id);
-    if (item) {
-      item.status = status;
-      if (status === 'on_leave') {
-        this.agentPaths.delete(id);
-        this.agentWalkTargets.delete(id);
-        this.meetingAgents = this.meetingAgents.filter(m => m !== id);
+    if (!item) return;
+
+    item.status = status;
+    if (status === 'on_leave') {
+      this.agentPaths.delete(id);
+      this.agentWalkTargets.delete(id);
+      this.meetingAgents = this.meetingAgents.filter(m => m !== id);
+    }
+
+    const mesh = this.meshes.get(id);
+    if (mesh) {
+      this.screenManager.updateAgentScreenStatus(mesh, status);
+    }
+
+    const avatar = this.avatars.get(id);
+    if (avatar) {
+      avatar.visible = status !== 'on_leave';
+      const seated = avatar.parent !== this.scene;
+      if (status !== 'on_leave' && this.animStates.has(id)) {
+        this.syncClipForStatus(id, status, seated);
       }
-      const mesh = this.meshes.get(id);
-      if (mesh) {
-        this.screenManager.updateAgentScreenStatus(mesh, status);
+    }
+
+    if (callbacks?.onStatsUpdate) callbacks.onStatsUpdate(this.placedItems);
+  }
+
+  private syncClipForStatus(id: string, status: AgentStatus, seated: boolean) {
+    const st = this.animStates.get(id);
+    if (!st) return;
+
+    if (status === 'walking' && !seated) {
+      if (st.current !== 'walk' && st.current !== 'stand_up') {
+        this.transitionClip(id, 'walk', 0.18);
       }
-      const avatar = this.avatars.get(id);
-      if (avatar) {
-        avatar.visible = status !== 'on_leave';
+      return;
+    }
+
+    if (seated) {
+      if (status === 'working') {
+        if (st.current === 'sit_down') {
+          st.pendingAfterOnce = 'seated_work';
+        } else {
+          this.transitionClip(id, 'seated_work', 0.22);
+        }
+      } else if (status === 'celebrate') {
+        this.transitionClip(id, 'celebrate', 0.2);
+      } else {
+        if (st.current === 'sit_down') {
+          st.pendingAfterOnce = 'seated_idle';
+        } else {
+          this.transitionClip(id, 'seated_idle', 0.24);
+        }
       }
-      if (callbacks?.onStatsUpdate) callbacks.onStatsUpdate(this.placedItems);
+      return;
+    }
+
+    // Standing free on floor
+    if (status === 'celebrate') {
+      this.transitionClip(id, 'celebrate', 0.18);
+    } else if (status === 'error') {
+      this.transitionClip(id, 'thinking', 0.22);
+    } else if (status === 'waiting') {
+      this.transitionClip(id, 'idle_stand', 0.22);
+    } else {
+      this.transitionClip(id, 'idle_stand', 0.22);
     }
   }
 
@@ -214,18 +401,39 @@ export class AgentController {
     this.agentPaths.delete(id);
     this.agentWalkTargets.delete(id);
     this.meetingAgents = this.meetingAgents.filter(m => m !== id);
+
+    const st = this.animStates.get(id);
+    const avatar = this.avatars.get(id);
+    if (st) {
+      st.mixer.stopAllAction();
+      if (avatar) st.mixer.uncacheRoot(avatar);
+      this.animStates.delete(id);
+    }
+  }
+
+  public clearAll(): void {
+    this.agentPaths.clear();
+    this.agentWalkTargets.clear();
+    this.meetingAgents = [];
+    this.animStates.forEach((st, id) => {
+      st.mixer.stopAllAction();
+      const avatar = this.avatars.get(id);
+      if (avatar) st.mixer.uncacheRoot(avatar);
+    });
+    this.animStates.clear();
   }
 
   public update(dt: number, t: number, callbacks: EngineCallbacksLike) {
-    const fy = this.floorY;
+    const safeDt = Math.min(Math.max(dt, 0.001), 0.05);
+    const fyBase = this.floorY;
 
     if (this.meetingBubble.visible) {
-      this.meetingBubble.rotation.y += 0.01;
-      this.meetingBubble.position.y = MEETING_ANCHOR.y + fy + Math.sin(t * 2) * 0.2;
+      this.meetingBubble.rotation.y += safeDt * 0.6;
+      this.meetingBubble.position.y = MEETING_ANCHOR.y + fyBase + Math.sin(t * 2) * 0.2;
     }
 
     if (this.meetingTimer !== null) {
-      this.meetingTimer -= dt;
+      this.meetingTimer -= safeDt;
       if (this.meetingTimer <= 0) {
         this.meetingTimer = null;
         this.meetingBubble.visible = false;
@@ -238,94 +446,72 @@ export class AgentController {
     this.placedItems.forEach(item => {
       if (!item.role) return;
       const avatar = this.avatars.get(item.id);
-      if (!avatar) return;
+      if (!avatar || item.status === 'on_leave') return;
 
-      const head = avatar.userData.head as THREE.Group;
-      const lArm = avatar.userData.leftArm as THREE.Group;
-      const rArm = avatar.userData.rightArm as THREE.Group;
-
-      // CRITICAL FIX: only touch world position when the avatar is detached
-      // and walking. While it is a child of a desk/seat group, its LOCAL
-      // transform (0, 0.49, 0.4) IS the seated pose — never overwrite it.
+      const st = this.animStates.get(item.id);
       const seated = avatar.parent !== this.scene;
 
       if (!seated) {
-        const path = this.agentPaths.get(item.id);
-        if (path && path.length > 0) {
-          const target = path[0];
-          const pos = avatar.position;
-          const dir = this._dir.set(target.x - pos.x, 0, target.z - pos.z);
-          const dist = dir.length();
+        if (st && st.standDelay > 0) {
+          st.standDelay = Math.max(0, st.standDelay - safeDt);
+        } else {
+          const path = this.agentPaths.get(item.id);
+          if (path && path.length > 0) {
+            const target = path[0];
+            const pos = avatar.position;
+            const dir = this._dir.set(target.x - pos.x, 0, target.z - pos.z);
+            const dist = dir.length();
 
-          if (dist < 0.5) {
-            path.shift();
-            if (path.length === 0) {
-              this.agentPaths.delete(item.id);
-              const targetKey = this.agentWalkTargets.get(item.id);
-              this.agentWalkTargets.delete(item.id);
+            if (dist < 0.42) {
+              path.shift();
+              if (path.length === 0) {
+                this.agentPaths.delete(item.id);
+                const targetKey = this.agentWalkTargets.get(item.id);
+                this.agentWalkTargets.delete(item.id);
 
-              if (targetKey === 'desk') {
-                this.returnAgentToDesk(item.id, callbacks);
-              } else if (targetKey === 'meeting_table') {
-                this.updateAgentStatus(item.id, 'waiting', callbacks);
-                avatar.rotation.y = Math.atan2(MEETING_ANCHOR.x - avatar.position.x, MEETING_ANCHOR.z - avatar.position.z);
+                if (targetKey === 'desk') {
+                  this.returnAgentToDesk(item.id, callbacks);
+                } else if (targetKey === 'meeting_table') {
+                  this.updateAgentStatus(item.id, 'waiting', callbacks);
+                  avatar.rotation.y = Math.atan2(
+                    MEETING_ANCHOR.x - avatar.position.x,
+                    MEETING_ANCHOR.z - avatar.position.z,
+                  );
 
-                const allArrived = this.meetingAgents.every(id => {
-                  const agentItem = this.placedItems.find(i => i.id === id);
-                  return agentItem && (agentItem.status === 'waiting' || agentItem.status === 'idle');
-                });
-                if (allArrived && this.meetingTimer === null && this.meetingAgents.length > 0) {
-                  this.meetingTimer = 6.0;
+                  const allArrived = this.meetingAgents.every(id => {
+                    const agentItem = this.placedItems.find(i => i.id === id);
+                    return agentItem && (agentItem.status === 'waiting' || agentItem.status === 'idle');
+                  });
+                  if (allArrived && this.meetingTimer === null && this.meetingAgents.length > 0) {
+                    this.meetingTimer = 6.0;
+                  }
+                } else {
+                  this.updateAgentStatus(item.id, 'idle', callbacks);
                 }
-              } else {
-                this.updateAgentStatus(item.id, 'idle', callbacks);
+              }
+            } else {
+              dir.normalize();
+              const step = Math.min(dist, WALK_SPEED * safeDt);
+              avatar.position.x += dir.x * step;
+              avatar.position.z += dir.z * step;
+              const desiredYaw = Math.atan2(dir.x, dir.z);
+              avatar.rotation.y = rotateYawTowards(avatar.rotation.y, desiredYaw, safeDt * 8.5);
+              if (st && st.current !== 'walk' && st.current !== 'stand_up') {
+                this.transitionClip(item.id, 'walk', 0.16);
               }
             }
-          } else {
-            dir.normalize();
-            const speed = WALK_SPEED * dt;
-            avatar.position.x += dir.x * speed;
-            avatar.position.z += dir.z * speed;
-            avatar.rotation.y = Math.atan2(dir.x, dir.z);
           }
         }
 
-        // World-space vertical animation ONLY while walking/standing free
-        if (item.status === 'walking') {
-          avatar.position.y = fy + 0.1 + Math.abs(Math.sin(t * 8)) * 0.05;
-        } else if (item.status === 'waiting') {
-          avatar.position.y = fy + 0.1 + Math.sin(t * 1.5) * 0.02;
-        } else if (item.status === 'celebrate') {
-          avatar.position.y = fy + 0.1 + Math.abs(Math.sin(t * 6)) * 0.15;
-        } else if (item.status === 'error') {
-          avatar.position.x += Math.sin(t * 40) * 0.002;
-          avatar.position.y = fy + 0.1;
-        } else {
-          avatar.position.y = fy + 0.1 + Math.sin(t * 2) * 0.01;
+        // Anchor Bone_Root flush on real floor / raised dais height at current XZ (no floating offsets)
+        if (avatar.parent === this.scene) {
+          avatar.position.y = this.sampleFloorY(avatar.position.x, avatar.position.z);
         }
       }
 
-      // Upper-body animation applies in BOTH seated and free states
-      if (item.status === 'walking' && !seated) {
-        lArm.rotation.x = Math.sin(t * 8) * 0.5;
-        rArm.rotation.x = -Math.sin(t * 8) * 0.5;
-        if (head) head.rotation.x = 0;
-      } else if (item.status === 'working') {
-        lArm.rotation.x = Math.sin(t * 12) * 0.4 - 1.2;
-        rArm.rotation.x = Math.sin(t * 12 + Math.PI / 3) * 0.4 - 1.2;
-        if (head) head.rotation.x = -0.2;
-      } else if (item.status === 'waiting') {
-        lArm.rotation.x = 0; rArm.rotation.x = 0;
-        if (head) head.rotation.x = 0;
-      } else if (item.status === 'error') {
-        lArm.rotation.x = 0; rArm.rotation.x = 0;
-        if (head) head.rotation.x = 0;
-      } else if (item.status === 'celebrate') {
-        lArm.rotation.x = -2.5; rArm.rotation.x = -2.5;
-        if (head) head.rotation.x = 0;
-      } else {
-        lArm.rotation.x = -1.2; rArm.rotation.x = -1.2;
-        if (head) head.rotation.x = 0;
+      // Advance skeletal AnimationMixer every frame after state updates
+      if (st) {
+        st.mixer.update(safeDt);
       }
     });
   }

@@ -275,7 +275,14 @@ export class AtelierEngine {
 
     this.screenManager = new ScreenManager();
     this.screenManager.initHUD(this.scene);
-    this.agentController = new AgentController(this.scene, this.screenManager, this.placedItems, this.meshes, this.avatars);
+    this.agentController = new AgentController(
+      this.scene,
+      this.screenManager,
+      this.placedItems,
+      this.meshes,
+      this.avatars,
+      this.getWalkableFloorY,
+    );
     this.roomBoards = new RoomBoards(this.screenManager);
 
     this.setupSelectionRing();
@@ -302,6 +309,32 @@ export class AtelierEngine {
 
   private clampX = (x: number) => Math.max(BOUNDS.minX, Math.min(BOUNDS.maxX, x));
   private clampZ = (z: number) => Math.max(BOUNDS.minZ, Math.min(BOUNDS.maxZ, z));
+
+  private floorRaycaster = new THREE.Raycaster();
+  private floorRayOrigin = new THREE.Vector3();
+  private readonly floorRayDir = new THREE.Vector3(0, -1, 0);
+
+  /**
+   * Resolves exact walkable surface Y at world (x, z): building slab (~10.685),
+   * Brain/Command raised dais (+0.73), or exterior lawn/plaza (y = 0).
+   */
+  public getWalkableFloorY = (x: number, z: number): number => {
+    const insideBuilding = x >= -23.0 && x <= 23.0 && z >= -17.0 && z <= 17.0;
+    if (!insideBuilding) return 0;
+    if (this.buildingRoot && this.buildingRoot.children.length > 0) {
+      this.floorRayOrigin.set(x, WORLD.floorY + 0.95, z);
+      this.floorRaycaster.set(this.floorRayOrigin, this.floorRayDir);
+      this.floorRaycaster.near = 0;
+      this.floorRaycaster.far = 1.6;
+      const hits = this.floorRaycaster.intersectObjects(this.buildingRoot.children, true);
+      for (const hit of hits) {
+        if (hit.point.y >= WORLD.floorY - 0.06 && hit.point.y <= WORLD.floorY + 0.80) {
+          return hit.point.y;
+        }
+      }
+    }
+    return WORLD.floorY;
+  };
 
   private frameBuilding(building: THREE.Object3D) {
     const box = new THREE.Box3().setFromObject(building);
@@ -1139,28 +1172,44 @@ export class AtelierEngine {
     window.addEventListener('keydown', this.onKeyDown);
   }
 
+  private setDeskChairVisibility(container: THREE.Group, visible: boolean) {
+    container.traverse(cc => {
+      if (cc.userData.isDeskChair) cc.visible = visible;
+    });
+  }
+
+  private restoreHiddenChair(agentMesh: THREE.Group) {
+    const deskId = agentMesh.userData.hiddenDeskChairId as string | undefined;
+    if (deskId) {
+      const targetMesh = this.meshes.get(deskId);
+      if (targetMesh) this.setDeskChairVisibility(targetMesh, true);
+      delete agentMesh.userData.hiddenDeskChairId;
+    }
+    const standaloneChairId = agentMesh.userData.hiddenLayoutChairId as string | undefined;
+    if (standaloneChairId) {
+      const chairMesh = this.meshes.get(standaloneChairId);
+      if (chairMesh) chairMesh.visible = true;
+      delete agentMesh.userData.hiddenLayoutChairId;
+    }
+  }
+
   public placeItem(type: string, pos: THREE.Vector3, rotY = 0, config?: AgentConfig, yOffset = 0): string {
     const item = ITEM_CATALOG[type];
     const mesh = item.factory(this.brandColor);
     const y = WORLD.floorY + yOffset;
 
     if (item.role) {
-      // v4.2 — AGENT = BODY ONLY, placed WHERE THE CEO POINTS. The old flow
-      // teleport-hired agents onto the first free workstation (random-looking
-      // placement) and bundled a full desk. Now: seat the agent at the cursor
-      // — unless dropped right on a manual workstation desk, then mirror the
-      // desk's transform (same platform height, facing its monitors) and link
-      // its screens so terminal/status streaming keeps working.
       const deskHit = this.placedItems.find(i =>
         i.ws && this.meshes.has(i.id) &&
         Math.hypot(i.position.x - pos.x, i.position.z - pos.z) < 1.6);
       const deskMesh = deskHit ? this.meshes.get(deskHit.id) : null;
       if (deskMesh && deskHit) {
-        // Seat on the desk's chair side (+z local = away from its monitors),
-        // facing the desk: the agent group's −z (avatar rotated π) → monitors.
+        // Seat directly at the workstation's built-in chair slot (z = 0.56) and hide the empty chair mesh.
         const s = Math.sin(deskMesh.rotation.y), c = Math.cos(deskMesh.rotation.y);
-        mesh.position.set(deskMesh.position.x + s * 0.95, deskMesh.position.y, deskMesh.position.z + c * 0.95);
+        mesh.position.set(deskMesh.position.x + s * 0.56, deskMesh.position.y, deskMesh.position.z + c * 0.56);
         mesh.rotation.y = deskMesh.rotation.y;
+        this.setDeskChairVisibility(deskMesh, false);
+        mesh.userData.hiddenDeskChairId = deskHit.id;
         const screens: THREE.Mesh[] = [];
         deskMesh.traverse(cc => {
           if (cc instanceof THREE.Mesh && cc.userData.isScreen) screens.push(cc);
@@ -1169,6 +1218,16 @@ export class AtelierEngine {
       } else {
         mesh.position.set(this.clampX(pos.x), y, this.clampZ(pos.z));
         mesh.rotation.y = rotY;
+        const overlappingChair = this.placedItems.find(i =>
+          i.type === 'chair' && this.meshes.has(i.id) &&
+          Math.hypot(i.position.x - mesh.position.x, i.position.z - mesh.position.z) < 0.45);
+        if (overlappingChair) {
+          const chMesh = this.meshes.get(overlappingChair.id);
+          if (chMesh) {
+            chMesh.visible = false;
+            mesh.userData.hiddenLayoutChairId = overlappingChair.id;
+          }
+        }
       }
     } else {
       mesh.position.set(this.clampX(pos.x), y, this.clampZ(pos.z));
@@ -1182,7 +1241,11 @@ export class AtelierEngine {
     this.meshes.set(id, mesh);
 
     mesh.traverse(c => {
-      if (c.userData.isAvatar) this.avatars.set(id, c as THREE.Group);
+      if (c.userData.isAvatar) {
+        const avatarGroup = c as THREE.Group;
+        this.avatars.set(id, avatarGroup);
+        this.agentController.registerAvatar(id, avatarGroup, true);
+      }
       if (c instanceof THREE.Mesh && c.userData.isScreen &&
           (c.userData.screenType === 'terminal' || c.userData.screenType === 'status' || c.userData.screenType === 'room_board' || c.userData.screenType === 'dag')) {
         if (!c.userData.screenData) {
@@ -1285,9 +1348,9 @@ export class AtelierEngine {
     const rotY = seat?.rotY ?? -Math.PI / 2;
     const pos = seat
       ? new THREE.Vector3(
-          this.clampX(seat.position.x + Math.sin(rotY) * 0.95),
+          this.clampX(seat.position.x + Math.sin(rotY) * 0.56),
           WORLD.floorY,
-          this.clampZ(seat.position.z + Math.cos(rotY) * 0.95),
+          this.clampZ(seat.position.z + Math.cos(rotY) * 0.56),
         )
       : new THREE.Vector3(
           this.clampX(-3.2 + (this.placedItems.filter(i => i.role).length % 4) * 1.4),
@@ -1333,12 +1396,13 @@ export class AtelierEngine {
     const mesh = this.meshes.get(id);
     this.releaseWorkstation(id);
     if (mesh) {
+      this.restoreHiddenChair(mesh);
       this.disposeObject(mesh);
       this.scene.remove(mesh);
       this.meshes.delete(id);
     }
-    this.avatars.delete(id);
     this.agentController.cleanupRemovedAgent(id);
+    this.avatars.delete(id);
     this.placedItems.splice(idx, 1);
     if (this.selectedId === id) {
       this.setSelected(null);
@@ -1367,7 +1431,13 @@ export class AtelierEngine {
     }
 
     const id = this.selectedId;
-    if (mesh) { this.disposeObject(mesh); this.scene.remove(mesh); this.meshes.delete(id); }
+    if (mesh) {
+      this.restoreHiddenChair(mesh);
+      this.disposeObject(mesh);
+      this.scene.remove(mesh);
+      this.meshes.delete(id);
+    }
+    this.agentController.cleanupRemovedAgent(id);
     this.avatars.delete(id);
     const idx = this.placedItems.findIndex(i => i.id === id);
     if (idx > -1) { this.history.push({ type: 'delete', item: this.placedItems[idx] }); this.placedItems.splice(idx, 1); }
@@ -1379,7 +1449,8 @@ export class AtelierEngine {
 
   public clearAll() {
     // Geometry-only disposal: catalog materials are shared module-level — never dispose them.
-    this.meshes.forEach(m => { this.disposeObject(m); this.scene.remove(m); });
+    this.agentController.clearAll();
+    this.meshes.forEach(m => { this.restoreHiddenChair(m); this.disposeObject(m); this.scene.remove(m); });
     this.meshes.clear(); this.avatars.clear();
     this.placedItems = []; this.history = [];
     this.roomBoards?.clear();
@@ -1391,7 +1462,12 @@ export class AtelierEngine {
     if (!last) return;
     if (last.type === 'place') {
       const mesh = this.meshes.get(last.item.id);
-      if (mesh) { this.disposeObject(mesh); this.scene.remove(mesh); }
+      if (mesh) {
+        this.restoreHiddenChair(mesh);
+        this.disposeObject(mesh);
+        this.scene.remove(mesh);
+      }
+      this.agentController.cleanupRemovedAgent(last.item.id);
       this.meshes.delete(last.item.id); this.avatars.delete(last.item.id);
       this.placedItems = this.placedItems.filter(i => i.id !== last.item.id);
     } else if (last.type === 'delete') {

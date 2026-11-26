@@ -9,14 +9,14 @@ const V = (arr: [number, number, number]) => new THREE.Vector3(arr[0], arr[1], a
  * Reception Gate at [18.5, 0, 0] is the authoritative arrival entry portal.
  */
 export const WAYPOINT_SEEDS: Record<string, [number, number, number]> = {
-  // Main Reception Arrival Gate & Portal
-  reception_gate:   [ 18.5, 0,   0.0 ],
-  reception_door:   [ 14.5, 0,   0.0 ],
+  // Main Reception Arrival Gate & Portal (routed clear of reception desk (17.6,0) & Robin (16.1,0))
+  reception_gate:   [ 19.6, 0,   1.8 ],
+  reception_door:   [ 14.5, 0,   2.45 ],
 
-  // Central Corridor Spine
-  meeting_door:     [  2.5, 0,   0.0 ],
+  // Central Corridor Spine (routes along north aisle past conference tables)
+  meeting_door:     [  2.5, 0,   2.45 ],
   meeting_table:    [  6.0, 0,   0.0 ],
-  spine_center:     [ -3.0, 0,   0.0 ],
+  spine_center:     [ -3.0, 0,   4.1 ],
 
   // Front Wing - Knowledge Hub (Left, +Z)
   knowledge_door:   [  1.5, 0,   6.2 ],

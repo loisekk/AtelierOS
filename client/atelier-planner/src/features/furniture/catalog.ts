@@ -26,10 +26,36 @@ const greenMats = [0x35643A, 0x467B48, 0x588C52].map(c => {
 
 function mkChair(): THREE.Group {
   const g = new THREE.Group();
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.5), chairMat); seat.position.y = 0.45; seat.castShadow = true; seat.receiveShadow = true; g.add(seat);
-  const back = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.58, 0.06), chairMat); back.position.set(0, 0.74, 0.26); back.rotation.x = -0.1; back.castShadow = true; g.add(back);
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.4, 8), metalMat); pole.position.y = 0.25; g.add(pole);
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.04, 16), metalMat); base.position.y = 0.06; g.add(base);
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.5), chairMat);
+  seat.position.y = 0.44;
+  seat.castShadow = true;
+  seat.receiveShadow = true;
+  g.add(seat);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.58, 0.06), chairMat);
+  back.position.set(0, 0.72, 0.25);
+  back.rotation.x = -0.1;
+  back.castShadow = true;
+  g.add(back);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.40, 8), metalMat);
+  pole.position.y = 0.22;
+  g.add(pole);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.04, 16), metalMat);
+  base.position.y = 0.02;
+  g.add(base);
+  return g;
+}
+
+function mkAgentSeatGroup(brandColor: string, role: string): THREE.Group {
+  const g = new THREE.Group();
+  const ch = mkChair();
+  ch.userData.isAgentChair = true;
+  g.add(ch);
+  const avatar = createAgentAvatar(brandColor, role);
+  avatar.position.set(0, 0, 0); // Bone_Root sole touches floor y = 0 directly
+  avatar.rotation.y = Math.PI;   // +Z forward faces -Z (monitors)
+  avatar.userData.isAgent = true;
+  avatar.userData.agentRole = role;
+  g.add(avatar);
   return g;
 }
 
@@ -45,9 +71,27 @@ function mkMonitor(x: number): THREE.Group {
 
 function mkDeskBody(): THREE.Group {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.58, 0.76), woodDarkMat); body.position.y = 0.29; body.castShadow = true; body.receiveShadow = true; g.add(body);
-  const top = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.05, 0.82), oakMat); top.position.y = 0.615; top.castShadow = true; top.receiveShadow = true; g.add(top);
-  const kb = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.02, 0.15), darkMat); kb.position.set(0, 0.65, 0.1); g.add(kb);
+  // Left & right drawer pedestals with an open knee-well so seated legs never clip the desk.
+  [-0.66, 0.66].forEach(x => {
+    const ped = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.58, 0.74), woodDarkMat);
+    ped.position.set(x, 0.29, 0);
+    ped.castShadow = true;
+    ped.receiveShadow = true;
+    g.add(ped);
+  });
+  const modesty = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.44, 0.04), woodDarkMat);
+  modesty.position.set(0, 0.36, -0.34);
+  modesty.castShadow = true;
+  modesty.receiveShadow = true;
+  g.add(modesty);
+  const top = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.05, 0.82), oakMat);
+  top.position.y = 0.615;
+  top.castShadow = true;
+  top.receiveShadow = true;
+  g.add(top);
+  const kb = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.02, 0.15), darkMat);
+  kb.position.set(0, 0.65, 0.1);
+  g.add(kb);
   return g;
 }
 
@@ -86,90 +130,35 @@ export const ITEM_CATALOG: Catalog = {
   // desk-side (−z of its parent group = where monitors sit at −0.2).
   frontend_desk: {
     name: 'Frontend Engineer', icon: 'fa-code', price: 0, seats: 0, dim: [0.5, 0.5], role: 'Frontend',
-    factory: (bc) => {
-      const g = new THREE.Group();
-      // The agent's own chair (body only — desk/monitors come from the layout)
-      const ch = mkChair(); g.add(ch);
-      const avatar = createAgentAvatar(bc);
-      avatar.position.set(0, 0.06, 0);  // hips settle ON the seat (seat top ≈ 0.49)
-      avatar.rotation.y = Math.PI;      // face is at +z → π turns the eyes to the monitors (−z)
-      avatar.userData.isAgent = true;
-      avatar.userData.agentRole = 'Frontend';
-      g.add(avatar);
-      return g;
-    }
+    factory: (bc) => mkAgentSeatGroup(bc, 'Frontend'),
   },
-  backend_desk: { name: 'Backend Engineer', icon: 'fa-server', price: 0, seats: 0, dim: [0.5, 0.5], role: 'Backend', factory: (bc) => ITEM_CATALOG.frontend_desk.factory(bc) },
-  qa_desk: { name: 'QA Engineer', icon: 'fa-bug', price: 0, seats: 0, dim: [0.5, 0.5], role: 'QA', factory: (bc) => ITEM_CATALOG.frontend_desk.factory(bc) },
+  backend_desk: {
+    name: 'Backend Engineer', icon: 'fa-server', price: 0, seats: 0, dim: [0.5, 0.5], role: 'Backend',
+    factory: (bc) => mkAgentSeatGroup(bc, 'Backend'),
+  },
+  qa_desk: {
+    name: 'QA Engineer', icon: 'fa-bug', price: 0, seats: 0, dim: [0.5, 0.5], role: 'QA',
+    factory: (bc) => mkAgentSeatGroup(bc, 'QA'),
+  },
   ceo_desk: {
     name: 'Chief Executive Officer', icon: 'fa-crown', price: 0, seats: 0, dim: [0.5, 0.5], role: 'CEO',
-    factory: (bc) => {
-      const g = new THREE.Group();
-      const ch = mkChair(); g.add(ch);
-      const avatar = createAgentAvatar(bc);
-      avatar.position.set(0, 0.06, 0);
-      avatar.rotation.y = Math.PI;
-      avatar.userData.isAgent = true;
-      avatar.userData.agentRole = 'CEO';
-      g.add(avatar);
-      return g;
-    }
+    factory: (bc) => mkAgentSeatGroup(bc, 'CEO'),
   },
   research_desk: {
     name: 'Research Scientist', icon: 'fa-flask', price: 0, seats: 0, dim: [0.5, 0.5], role: 'Research',
-    factory: (bc) => {
-      const g = new THREE.Group();
-      const ch = mkChair(); g.add(ch);
-      const avatar = createAgentAvatar(bc);
-      avatar.position.set(0, 0.06, 0);
-      avatar.rotation.y = Math.PI;
-      avatar.userData.isAgent = true;
-      avatar.userData.agentRole = 'Research';
-      g.add(avatar);
-      return g;
-    }
+    factory: (bc) => mkAgentSeatGroup(bc, 'Research'),
   },
   operations_desk: {
     name: 'Operations Lead', icon: 'fa-sliders', price: 0, seats: 0, dim: [0.5, 0.5], role: 'Operations',
-    factory: (bc) => {
-      const g = new THREE.Group();
-      const ch = mkChair(); g.add(ch);
-      const avatar = createAgentAvatar(bc);
-      avatar.position.set(0, 0.06, 0);
-      avatar.rotation.y = Math.PI;
-      avatar.userData.isAgent = true;
-      avatar.userData.agentRole = 'Operations';
-      g.add(avatar);
-      return g;
-    }
+    factory: (bc) => mkAgentSeatGroup(bc, 'Operations'),
   },
   design_desk: {
     name: 'Product Designer', icon: 'fa-palette', price: 0, seats: 0, dim: [0.5, 0.5], role: 'Design',
-    factory: (bc) => {
-      const g = new THREE.Group();
-      const ch = mkChair(); g.add(ch);
-      const avatar = createAgentAvatar(bc);
-      avatar.position.set(0, 0.06, 0);
-      avatar.rotation.y = Math.PI;
-      avatar.userData.isAgent = true;
-      avatar.userData.agentRole = 'Design';
-      g.add(avatar);
-      return g;
-    }
+    factory: (bc) => mkAgentSeatGroup(bc, 'Design'),
   },
   receptionist_desk: {
     name: 'Receptionist', icon: 'fa-bell-concierge', price: 0, seats: 0, dim: [0.5, 0.5], role: 'Receptionist',
-    factory: (bc) => {
-      const g = new THREE.Group();
-      const ch = mkChair(); g.add(ch);
-      const avatar = createAgentAvatar(bc);
-      avatar.position.set(0, 0.06, 0);
-      avatar.rotation.y = Math.PI;
-      avatar.userData.isAgent = true;
-      avatar.userData.agentRole = 'Receptionist';
-      g.add(avatar);
-      return g;
-    }
+    factory: (bc) => mkAgentSeatGroup(bc, 'Receptionist'),
   },
 
   // --- OFFICE FURNITURE ---
@@ -178,7 +167,10 @@ export const ITEM_CATALOG: Catalog = {
     factory: () => {
       const g = new THREE.Group();
       g.add(mkDeskBody()); g.add(mkMonitor(-0.35)); g.add(mkMonitor(0.35));
-      const ch = mkChair(); ch.position.z = 0.45; g.add(ch);
+      const ch = mkChair();
+      ch.position.z = 0.56;
+      ch.userData.isDeskChair = true;
+      g.add(ch);
       return g;
     }
   },
