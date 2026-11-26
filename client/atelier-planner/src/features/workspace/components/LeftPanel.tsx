@@ -15,6 +15,8 @@ interface LeftPanelProps {
   onOpenHireModal?: () => void;
   setView: (v: 'office' | 'ceo' | 'command' | 'knowledge' | 'top') => void;
   onSelectRoom2D?: (roomId: string | 'overview') => void;
+  onFocusRoom3D?: (roomId: string) => void;
+  activeNavRoom?: string;
 }
 
 const NAV_ITEMS = [
@@ -25,8 +27,9 @@ const NAV_ITEMS = [
   { icon: 'fa-brain', label: 'CEO Brain', zone: 'ceo', room2d: 'brain_chamber' },
   { icon: 'fa-folder-tree', label: 'Workspace Showcase', zone: 'office', room2d: 'showcase' },
   { icon: 'fa-book', label: 'Knowledge Hub', zone: 'knowledge', room2d: 'knowledge_hub' },
-  { icon: 'fa-chart-line', label: 'Reports & Analytics', zone: 'office', room2d: 'meeting_room' },
-  { icon: 'fa-gear', label: 'Settings', zone: 'office', room2d: 'office_floor' },
+  { icon: 'fa-chart-line', label: 'Meeting Room', zone: 'office', room2d: 'meeting_room' },
+  { icon: 'fa-mug-hot', label: 'AI Club Lounge', zone: 'office', room2d: 'ai_club' },
+  { icon: 'fa-concierge-bell', label: 'Reception', zone: 'office', room2d: 'reception' },
 ];
 
 const DEPARTMENTS = [
@@ -52,6 +55,8 @@ export const LeftPanel: FC<LeftPanelProps> = ({
   onOpenHireModal,
   setView,
   onSelectRoom2D,
+  onFocusRoom3D,
+  activeNavRoom,
 }) => {
   const employees = Object.entries(ITEM_CATALOG).filter(([_, item]) => item.role);
   const furniture = Object.entries(ITEM_CATALOG).filter(([_, item]) => !item.role);
@@ -73,7 +78,7 @@ export const LeftPanel: FC<LeftPanelProps> = ({
             <div className="panel-section-title">Navigation</div>
             <div className="space-y-0.5">
               {NAV_ITEMS.map((item, idx) => {
-                const isHome = idx === 0;
+                const isActive = activeNavRoom ? activeNavRoom === item.room2d : idx === 1;
                 const isBrain = item.label === 'CEO Brain';
                 return (
                   <button
@@ -81,13 +86,15 @@ export const LeftPanel: FC<LeftPanelProps> = ({
                     onClick={() => {
                       if (viewMode === '2d' && onSelectRoom2D) {
                         onSelectRoom2D(item.room2d);
+                      } else if (onFocusRoom3D) {
+                        onFocusRoom3D(item.room2d);
                       } else {
                         setView(item.zone as 'office' | 'ceo' | 'command' | 'knowledge' | 'top');
                       }
                     }}
-                    className={`nav-item-pixel ${isHome ? 'active' : ''} ${isBrain ? 'brain' : ''}`}
+                    className={`nav-item-pixel ${isActive ? 'active' : ''} ${isBrain ? 'brain' : ''}`}
                   >
-                    <i className={`fa-solid ${item.icon} text-[11px] w-4 text-center`} style={{ color: isBrain ? '#c084fc' : isHome ? 'var(--accent)' : 'var(--charcoal-3)' }}></i>
+                    <i className={`fa-solid ${item.icon} text-[11px] w-4 text-center`} style={{ color: isBrain ? '#c084fc' : isActive ? 'var(--accent)' : 'var(--charcoal-3)' }}></i>
                     <span className="text-[11.5px] truncate">{item.label}</span>
                   </button>
                 );

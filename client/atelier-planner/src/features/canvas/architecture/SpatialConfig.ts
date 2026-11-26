@@ -50,11 +50,11 @@ export const DAG_SCREEN_MOUNT = {
 
 /** Camera boundary v1 — underside & void unreachable, dollhouse top view preserved. */
 export const CAMERA_LIMITS = {
-  minDistance: 6,              // close-in inspection stays usable
-  maxDistance: 95,             // zoom-out stops at a full exterior lot frame
-  minPolarAngle: 0,            // exact top-down dollhouse preserved (phi≈0 must stay legal)
-  maxPolarAngle: Math.PI * 0.485, // stops just ABOVE horizontal → sub-floor orbit impossible
-  minCameraYOverFloor: 1.2,    // per-frame hard clamp: never sink under the slab
+  minDistance: 6,              // close-in character/desk inspection stays usable
+  maxDistance: 88,             // zoom-out stops at a full exterior campus frame
+  minPolarAngle: 0,            // exact top-down dollhouse preserved (phi=0 legal)
+  maxPolarAngle: Math.PI * 0.455, // stops well above horizon -> zero underground clipping
+  minCameraYOverFloor: 1.3,    // per-frame hard clamp above building floor / campus lawn
 } as const;
 
 export type RoomId =
@@ -89,12 +89,30 @@ export const ROOM_ZONES: RoomZone[] = [
   { id: 'reception',      label: 'Reception',          minX: 15,    maxX: 22.5, minZ: -7.5, maxZ: 7.5 },
 ];
 
+/** Camera rigs with Y relative to WORLD.floorY (added automatically by AtelierEngine). */
 export const CAMERA_RIGS = {
-  office:    { pos: [ 26, 22, 26 ] as const,  lookAt: [ 0, 0, 0 ] as const,      fov: 40 },
-  ceo:       { pos: [ 2.8, 5.5, 0.4 ] as const,  lookAt: [ -11.2, 2.6, 0.4 ] as const, fov: 35 },
-  command:   { pos: [ 8, 11, 10 ] as const,   lookAt: [ -4.5, 1, 0 ] as const,   fov: 45 },
-  knowledge: { pos: [ 23, 11, 18 ] as const,  lookAt: [ 11.5, 1, 12.3 ] as const,  fov: 45 },
-  top:       { pos: [ 0, 60, 0.01 ] as const, lookAt: [ 0, 0, 0 ] as const,      fov: 34 },
+  office:    { pos: [ 28, 30, 34 ] as const,      lookAt: [ 0, 1.0, 0 ] as const,       fov: 40 },
+  ceo:       { pos: [ 0, 8.5, 11 ] as const,      lookAt: [ -11.1, 2.5, -0.3 ] as const, fov: 36 },
+  command:   { pos: [ 6, 12, 9.5 ] as const,      lookAt: [ -4.5, 1.2, 0 ] as const,    fov: 42 },
+  knowledge: { pos: [ 19.5, 12.5, 22.5 ] as const, lookAt: [ 8.5, 1.2, 11.8 ] as const, fov: 42 },
+  top:       { pos: [ 0, 60, 0.01 ] as const,     lookAt: [ 0, 0, 0 ] as const,         fov: 34 },
+};
+
+/** Calibrated per-room 3D close-up rigs (Y offsets are relative to WORLD.floorY). */
+export const ROOM_CAMERA_RIGS: Record<
+  RoomId,
+  { pos: readonly [number, number, number]; lookAt: readonly [number, number, number]; fov: number }
+> = {
+  home_workspace: { pos: [ -5.5, 11.5, 22.5 ], lookAt: [ -14.5, 1.2, 11.8 ], fov: 40 },
+  brain_chamber:  { pos: [ -0.5, 8.5, 10.5 ],  lookAt: [ -11.1, 2.7, -0.3 ], fov: 36 },
+  showcase:       { pos: [ -5.0, 11.5, -2.5 ], lookAt: [ -14.5, 1.4, -12.2 ], fov: 40 },
+  agent_space:    { pos: [ 5.5, 12.5, 22.0 ],  lookAt: [ -3.8, 1.0, 12.0 ],  fov: 42 },
+  command_hub:    { pos: [ 6.0, 12.0, 9.5 ],   lookAt: [ -4.5, 1.2, 0.0 ],   fov: 42 },
+  office_floor:   { pos: [ 5.5, 12.0, -2.5 ],  lookAt: [ -5.5, 1.0, -11.9 ], fov: 42 },
+  knowledge_hub:  { pos: [ 19.5, 12.5, 22.5 ], lookAt: [ 8.5, 1.2, 11.8 ],   fov: 42 },
+  meeting_room:   { pos: [ 17.5, 12.5, 10.5 ], lookAt: [ 8.0, 1.1, 0.0 ],    fov: 42 },
+  ai_club:        { pos: [ 20.5, 12.5, -2.0 ], lookAt: [ 9.5, 1.1, -11.8 ],  fov: 42 },
+  reception:      { pos: [ 29.0, 11.5, 9.5 ],  lookAt: [ 17.2, 1.0, 0.0 ],   fov: 40 },
 };
 
 export const EGRESS_POINTS: [number, number, number][] = [

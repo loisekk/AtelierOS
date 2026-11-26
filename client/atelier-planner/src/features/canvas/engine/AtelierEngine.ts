@@ -5,7 +5,8 @@ import { ITEM_CATALOG } from '../../furniture/catalog';
 import type { PlacedItemMeta, AgentStatus, AgentConfig } from '../../ai-agents/types';
 import { addRoomLabels, updateBannerPlacement } from '../architecture/roomLabels';
 import { loadBuildingGLB } from '../architecture/BuildingLoader';
-import { BOUNDS, BRAIN_ANCHOR, BRAIN_DAIS_Y, BRAIN_FALLBACK, CAMERA_LIMITS, CAMERA_RIGS, EGRESS_POINTS, ROOM_ZONES, V, WORLD } from '../architecture/SpatialConfig';
+import { BOUNDS, BRAIN_ANCHOR, BRAIN_DAIS_Y, BRAIN_FALLBACK, CAMERA_LIMITS, CAMERA_RIGS, EGRESS_POINTS, ROOM_CAMERA_RIGS, ROOM_ZONES, V, WORLD } from '../architecture/SpatialConfig';
+import type { RoomId } from '../architecture/SpatialConfig';
 import { RoomBoards } from './RoomBoards';
 import type { RoomLiveContext } from './RoomBoards';
 import { WorkstationRegistry } from '../architecture/WorkstationRegistry';
@@ -33,11 +34,11 @@ const toDeg = (v: number): number => Math.round((normRot(v) * 180) / Math.PI);
  *  those are positional sanity, not rotation locks). Special rigs (ortho Top
  *  view, CEO close-up) relax the distance/polar limits in setView(). */
 const ORBIT_LIMITS = {
-  minDistance: 14,                    // more zoom-in room (was 18)
-  maxDistance: 95,                    // stays on the campus, not the horizon
-  minPolarAngle: 0.12,                // a bit more top-down freedom (was 0.18)
-  maxPolarAngle: Math.PI / 2 - 0.12,  // never below the ground
-  minAzimuthAngle: -Infinity,         // full 360° — no rail, no invisible walls
+  minDistance: CAMERA_LIMITS.minDistance,
+  maxDistance: CAMERA_LIMITS.maxDistance,
+  minPolarAngle: 0.12,
+  maxPolarAngle: CAMERA_LIMITS.maxPolarAngle,
+  minAzimuthAngle: -Infinity,
   maxAzimuthAngle: Infinity,
 };
 
@@ -149,6 +150,7 @@ export class AtelierEngine {
   public layoutPreset: LayoutPreset = 'default';
 
   private animFrameId = 0;
+  private activeCameraTween: number | null = null;
   private lastFrameTime = performance.now();
   private onPointerDown!: (e: PointerEvent) => void;
   private onPointerMove!: (e: PointerEvent) => void;
@@ -192,15 +194,20 @@ export class AtelierEngine {
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.07;
+    this.controls.dampingFactor = 0.08;
+    this.controls.screenSpacePanning = false;
+    this.controls.rotateSpeed = 0.85;
+    this.controls.zoomSpeed = 0.95;
+    this.controls.panSpeed = 0.85;
     this.controls.target.set(0, 0, 0);
     this.applyOrbitLimits();
     this.controls.update();
 
-    // ── Turntable idle tracking ──
+    // ── Turntable & tween cancellation: user gesture always wins immediately ──
     this.controls.addEventListener('start', () => {
       this.lastInteraction = performance.now();
       this.controls.autoRotate = false;
+      this.cancelCameraTween();
     });
     this.controls.addEventListener('end', () => {
       this.lastInteraction = performance.now();
@@ -270,6 +277,7 @@ export class AtelierEngine {
       this.floor.position.y = WORLD.floorY;
       this.selectionRing.position.y = WORLD.floorY + 0.12;
       this.agentController.floorY = WORLD.floorY;
+      this.snapToOfficeOverview();
       console.log(`🏗️ Interior floor height synced: ${WORLD.floorY.toFixed(3)}`);
 
       this.workstationRegistry = new WorkstationRegistry(building);
@@ -1568,50 +1576,150 @@ export class AtelierEngine {
     if (!on) this.controls.autoRotate = false;
   }
 
-  public setView(view: 'office' | 'ceo' | 'command' | 'knowledge' | 'top') {
-    this.view = view;
-    // Turntable: a view switch is an interaction — stop the drift and restart
-    // the idle countdown so autoRotate can never fight the 1200 ms rig tween.
-    this.lastInteraction = performance.now();
-    this.controls.autoRotate = false;
-    if (view === 'top') {
-      this.activeCamera = this.orthoCamera; this.controls.object = this.orthoCamera;
-      this.relaxOrbitLimits(); // top-down dollhouse + free azimuth — the strict arc would clamp it
-      this.orthoCamera.position.set(...CAMERA_RIGS.top.pos); this.controls.target.set(...CAMERA_RIGS.top.lookAt);
-      this.orthoCamera.zoom = 1; this.orthoCamera.updateProjectionMatrix(); this.controls.update();
-      this.postfx.setCamera(this.orthoCamera); // Phase 13 H1 — ortho top view through the composer
-      return;
+  private cancelCameraTween(): void {
+    if (this.activeCameraTween !== null) {
+      cancelAnimationFrame(this.activeCameraTween);
+      this.activeCameraTween = null;
     }
+    this.controls.enabled = true;
+  }
 
-    this.activeCamera = this.camera; this.controls.object = this.camera;
-    this.applyOrbitLimits(); // restore the premium arc (Top view relaxed it)
-    this.postfx.setCamera(this.camera); // Phase 13 H1 — back to perspective
-    let pos: THREE.Vector3, lookAt: THREE.Vector3, fov: number;
-    if (view === 'ceo') {
-      lookAt = this.brainAnchor.clone();
-      pos = this.brainAnchor.clone().add(new THREE.Vector3(0, 3, 13));
-      fov = 35;
-      // The close-up rig sits at ~13.3 from its target — below the 18 orbit
-      // floor — so the CEO view temporarily keeps the inspection zoom floor.
-      this.controls.minDistance = CAMERA_LIMITS.minDistance;
-    } else {
-      const rig = CAMERA_RIGS[view];
-      pos = V(rig.pos); lookAt = V(rig.lookAt); fov = rig.fov;
-    }
+  private getFloorOffsetRig(rig: { pos: readonly [number, number, number]; lookAt: readonly [number, number, number]; fov: number }) {
+    const fy = WORLD.floorY;
+    return {
+      pos: new THREE.Vector3(rig.pos[0], fy + rig.pos[1], rig.pos[2]),
+      lookAt: new THREE.Vector3(rig.lookAt[0], fy + rig.lookAt[1], rig.lookAt[2]),
+      fov: rig.fov,
+    };
+  }
 
-    const start = { pos: this.camera.position.clone(), target: this.controls.target.clone(), fov: this.camera.fov };
+  private snapToOfficeOverview(): void {
+    const { pos, lookAt, fov } = this.getFloorOffsetRig(CAMERA_RIGS.office);
+    this.camera.position.copy(pos);
+    this.controls.target.copy(lookAt);
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
+    this.controls.update();
+  }
+
+  private tweenPerspectiveCamera(
+    pos: THREE.Vector3,
+    lookAt: THREE.Vector3,
+    fov: number,
+    minDist = ORBIT_LIMITS.minDistance,
+  ): void {
+    this.cancelCameraTween();
+    this.activeCamera = this.camera;
+    this.controls.object = this.camera;
+    this.applyOrbitLimits();
+    this.controls.minDistance = minDist;
+    this.postfx.setCamera(this.camera);
+
+    const start = {
+      pos: this.camera.position.clone(),
+      target: this.controls.target.clone(),
+      fov: this.camera.fov,
+    };
     const startTime = performance.now();
-    this.controls.enabled = false;
-    const animate = () => {
-      const t = Math.min(1, (performance.now() - startTime) / 1200);
-      const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    const duration = 760;
+
+    const step = () => {
+      const t = Math.min(1, (performance.now() - startTime) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
       this.camera.position.lerpVectors(start.pos, pos, eased);
       this.controls.target.lerpVectors(start.target, lookAt, eased);
       this.camera.fov = start.fov + (fov - start.fov) * eased;
-      this.camera.updateProjectionMatrix(); this.controls.update();
-      if (t < 1) requestAnimationFrame(animate); else this.controls.enabled = true;
+      this.camera.updateProjectionMatrix();
+      this.controls.update();
+      if (t < 1) {
+        this.activeCameraTween = requestAnimationFrame(step);
+      } else {
+        this.activeCameraTween = null;
+      }
     };
-    animate();
+    this.activeCameraTween = requestAnimationFrame(step);
+  }
+
+  public setView(view: 'office' | 'ceo' | 'command' | 'knowledge' | 'top') {
+    this.view = view;
+    this.lastInteraction = performance.now();
+    this.controls.autoRotate = false;
+    this.cancelCameraTween();
+
+    if (view === 'top') {
+      const fy = WORLD.floorY;
+      this.activeCamera = this.orthoCamera;
+      this.controls.object = this.orthoCamera;
+      this.relaxOrbitLimits();
+      this.orthoCamera.position.set(CAMERA_RIGS.top.pos[0], fy + CAMERA_RIGS.top.pos[1], CAMERA_RIGS.top.pos[2]);
+      this.controls.target.set(CAMERA_RIGS.top.lookAt[0], fy + CAMERA_RIGS.top.lookAt[1], CAMERA_RIGS.top.lookAt[2]);
+      this.orthoCamera.zoom = 1;
+      this.orthoCamera.updateProjectionMatrix();
+      this.controls.update();
+      this.postfx.setCamera(this.orthoCamera);
+      return;
+    }
+
+    if (view === 'ceo') {
+      const lookAt = this.brainAnchor.clone();
+      const pos = this.brainAnchor.clone().add(new THREE.Vector3(0, 5.2, 11.5));
+      this.tweenPerspectiveCamera(pos, lookAt, 36, CAMERA_LIMITS.minDistance);
+      return;
+    }
+
+    const { pos, lookAt, fov } = this.getFloorOffsetRig(CAMERA_RIGS[view]);
+    this.tweenPerspectiveCamera(pos, lookAt, fov, ORBIT_LIMITS.minDistance);
+  }
+
+  public focusRoom(roomId: RoomId): void {
+    const rig = ROOM_CAMERA_RIGS[roomId];
+    if (!rig) {
+      this.setView('office');
+      return;
+    }
+    this.view = roomId === 'brain_chamber' ? 'ceo' : roomId === 'command_hub' ? 'command' : roomId === 'knowledge_hub' ? 'knowledge' : 'office';
+    this.lastInteraction = performance.now();
+    this.controls.autoRotate = false;
+    const { pos, lookAt, fov } = this.getFloorOffsetRig(rig);
+    this.tweenPerspectiveCamera(pos, lookAt, fov, CAMERA_LIMITS.minDistance);
+  }
+
+  public focusEntity(id: string): void {
+    const mesh = this.meshes.get(id);
+    const avatar = this.avatars.get(id);
+    if (!mesh && !avatar) return;
+
+    const p = new THREE.Vector3();
+    if (avatar) avatar.getWorldPosition(p);
+    else mesh!.getWorldPosition(p);
+
+    const lookAt = new THREE.Vector3(p.x, p.y + 1.0, p.z);
+    const pos = new THREE.Vector3(p.x + 5.2, p.y + 6.4, p.z + 6.2);
+    this.lastInteraction = performance.now();
+    this.controls.autoRotate = false;
+    this.tweenPerspectiveCamera(pos, lookAt, 36, CAMERA_LIMITS.minDistance);
+  }
+
+  public zoomBy(factor: number): void {
+    this.lastInteraction = performance.now();
+    this.controls.autoRotate = false;
+    this.cancelCameraTween();
+
+    if (this.activeCamera === this.orthoCamera) {
+      this.orthoCamera.zoom = THREE.MathUtils.clamp(this.orthoCamera.zoom / factor, 0.55, 3.0);
+      this.orthoCamera.updateProjectionMatrix();
+      this.controls.update();
+      return;
+    }
+
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    const len = offset.length();
+    const clampedLen = THREE.MathUtils.clamp(len * factor, CAMERA_LIMITS.minDistance, ORBIT_LIMITS.maxDistance);
+    if (len > 1e-4) {
+      offset.multiplyScalar(clampedLen / len);
+      this.camera.position.copy(this.controls.target).add(offset);
+      this.controls.update();
+    }
   }
   fromView(view: 'office' | 'ceo' | 'command' | 'knowledge' | 'top'): boolean {
     return this.view === view;
@@ -1741,12 +1849,19 @@ export class AtelierEngine {
     if (this.brainLight) this.brainLight.intensity = 3 + Math.sin(t * 2) * 1.5;
 
     this.updateTurntable(); // turntable B+ — idle drift along the office rail (must precede update)
+    this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, -46, 46);
+    this.controls.target.z = THREE.MathUtils.clamp(this.controls.target.z, -42, 42);
+    this.controls.target.y = THREE.MathUtils.clamp(this.controls.target.y, 0.2, WORLD.floorY + 6.0);
     this.controls.update();
-    // Per-frame camera safety net (Camera boundary v1): even pan-drags that dodge
-    // OrbitControls' spherical limits can never take the camera under the slab.
-    // Only the RENDERED camera is clamped — the parked rig needs no rescue.
-    if (this.camera === this.activeCamera && this.camera.position.y < WORLD.floorY + CAMERA_LIMITS.minCameraYOverFloor) {
-      this.camera.position.y = WORLD.floorY + CAMERA_LIMITS.minCameraYOverFloor;
+    // Per-frame camera safety net: keep perspective camera safely above interior slab / exterior terrain
+    if (this.camera === this.activeCamera) {
+      const overBuilding =
+        this.camera.position.x >= -24 && this.camera.position.x <= 24 &&
+        this.camera.position.z >= -18 && this.camera.position.z <= 18;
+      const minY = overBuilding ? WORLD.floorY + CAMERA_LIMITS.minCameraYOverFloor : CAMERA_LIMITS.minCameraYOverFloor;
+      if (this.camera.position.y < minY) {
+        this.camera.position.y = minY;
+      }
     }
     // v4.2.4 — banners re-anchor every frame so they stay pinned to their
     // room's top edge under ANY camera (parallax-compensated ground targets).
@@ -1768,6 +1883,7 @@ export class AtelierEngine {
   }
 
   public dispose() {
+    this.cancelCameraTween();
     cancelAnimationFrame(this.animFrameId);
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
     this.renderer.domElement.removeEventListener('pointermove', this.onPointerMove);

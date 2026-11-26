@@ -25,6 +25,7 @@ import type {
   SceneAction2D,
 } from '../features/office2d';
 import { BOUNDS } from '../features/canvas/architecture/SpatialConfig';
+import type { RoomId } from '../features/canvas/architecture/SpatialConfig';
 import type { AgentStatus, AgentConfig, PlacedItemMeta, Task } from '../features/ai-agents/types';
 
 const ROOM_AREA = 1800;
@@ -55,6 +56,7 @@ function App() {
   const dagStepsRef = useRef<DagStep[]>([]);
 
   const [view, setView] = useState<'office' | 'ceo' | 'command' | 'knowledge' | 'top'>('office');
+  const [activeNavRoom, setActiveNavRoom] = useState<string>('overview');
   // Phase 14 — presentation mode: '3d' (engine) | '2d' (architectural renderer).
   // ViewMode NEVER touches app/engine state — it only swaps which renderer
   // displays the SAME live office. Nothing resets on switch, by construction.
@@ -335,6 +337,7 @@ function App() {
     if (!pixelTransition && targetMode === viewMode) {
       if (v !== '2d') {
         setView(v);
+        setActiveNavRoom(v === 'ceo' ? 'brain_chamber' : v === 'command' ? 'command_hub' : v === 'knowledge' ? 'knowledge_hub' : 'overview');
         engineRef.current?.setView(v);
       }
       return;
@@ -349,9 +352,25 @@ function App() {
   };
 
   const handleSelectRoom2D = useCallback((roomId: string | 'overview') => {
+    setActiveNavRoom(roomId);
     if (roomId === 'overview') sendCameraCmd('overview');
     else sendCameraCmd('room', roomId);
   }, [sendCameraCmd]);
+
+  const handleFocusRoom3D = useCallback((roomId: string | 'overview') => {
+    setActiveNavRoom(roomId);
+    const engine = engineRef.current;
+    if (!engine) return;
+    if (roomId === 'overview') {
+      setView('office');
+      engine.setView('office');
+    } else if (roomId === 'brain_chamber') {
+      setView('ceo');
+      engine.setView('ceo');
+    } else {
+      engine.focusRoom(roomId as RoomId);
+    }
+  }, [engineRef]);
 
   /** 2D selection routes through the ENGINE as the single hub — same path as
    *  3D clicks — so the selection ring, React selectedId, panels and both
@@ -645,6 +664,8 @@ function App() {
           onOpenHireModal={handleOpenHireModal}
           setView={(v) => handleView(v)}
           onSelectRoom2D={handleSelectRoom2D}
+          onFocusRoom3D={handleFocusRoom3D}
+          activeNavRoom={activeNavRoom}
         />
       </div>
 
@@ -702,9 +723,11 @@ function App() {
                 </>
               ) : (
                 <>
-                  <button className="btn btn-icon" title="Walk Mode" onClick={() => handleView('office')}><i className="fa-solid fa-person-walking text-[10px]"></i></button>
-                  <button className="btn btn-icon" title="Fly Mode" onClick={() => handleView('top')}><i className="fa-solid fa-paper-plane text-[10px]"></i></button>
-                  <button className="btn btn-icon" title="Focus Agent" onClick={() => handleView('office')}><i className="fa-solid fa-crosshairs text-[10px]"></i></button>
+                  <button className="btn btn-icon" title="Overview Frame" onClick={() => handleFocusRoom3D('overview')}><i className="fa-solid fa-house text-[10px]"></i></button>
+                  <button className="btn btn-icon" title="Zoom In" onClick={() => engineRef.current?.zoomBy(0.8)}><i className="fa-solid fa-magnifying-glass-plus text-[10px]"></i></button>
+                  <button className="btn btn-icon" title="Zoom Out" onClick={() => engineRef.current?.zoomBy(1.25)}><i className="fa-solid fa-magnifying-glass-minus text-[10px]"></i></button>
+                  <button className="btn btn-icon" title={selectedId ? 'Focus Selected Agent / Item' : 'Center Campus Frame'} onClick={() => selectedId ? engineRef.current?.focusEntity(selectedId) : handleFocusRoom3D('overview')}><i className="fa-solid fa-crosshairs text-[10px]"></i></button>
+                  <button className="btn btn-icon" title="Top Dollhouse View" onClick={() => handleView('top')}><i className="fa-solid fa-paper-plane text-[10px]"></i></button>
                 </>
               )}
               <button className={`btn ${zonesVisible ? 'btn-accent' : 'btn-icon'}`} title="Toggle Zones" onClick={toggleZones}>
