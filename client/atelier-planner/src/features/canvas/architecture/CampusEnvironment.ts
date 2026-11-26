@@ -494,10 +494,14 @@ export function setupCampus(scene: THREE.Scene, building: THREE.Object3D): Campu
 
   // Curated inner perimeter groves (frames all 4 sides cleanly like 2D forest)
   const curatedSeeds: Array<[number, number, 'oak' | 'pine' | 'willow', number]> = [
-    // North / Rear (-X) dense grove
-    [-29.0, -18.5, 'oak', 1.35], [-33.5, -13.0, 'pine', 1.45], [-29.5, -9.2, 'oak', 1.15],
+    // North / Rear (-X) dense layered woodland framing rear skyline
+    [-28.5, -18.5, 'oak', 1.35], [-33.5, -13.0, 'pine', 1.45], [-29.2, -9.2, 'oak', 1.15],
     [-35.0, -7.2, 'oak', 1.30], [-30.0, 4.5, 'pine', 1.35], [-34.5, 9.8, 'oak', 1.40],
     [-29.2, 14.8, 'oak', 1.20], [-33.8, 19.8, 'pine', 1.50],
+    [-38.5, -19.5, 'pine', 1.55], [-41.0, -10.5, 'oak', 1.48], [-39.0, 1.5, 'oak', 1.42],
+    [-42.5, 13.0, 'pine', 1.62], [-37.5, 24.5, 'oak', 1.52], [-44.5, -2.5, 'pine', 1.58],
+    [-46.0, 19.5, 'willow', 1.35], [-45.5, -16.5, 'oak', 1.45], [-30.5, 22.8, 'oak', 1.32],
+    [-26.8, -22.5, 'oak', 1.25], [-26.2, 20.5, 'pine', 1.38], [-36.2, 14.2, 'pine', 1.46],
     // +Z side grove (near Home Workspace / Agent Space / Knowledge Hub)
     [-21.5, 23.5, 'oak', 1.35], [-14.2, 24.8, 'pine', 1.40], [-7.5, 23.4, 'oak', 1.10],
     [0.5, 24.5, 'oak', 1.32], [7.8, 23.2, 'pine', 1.25], [15.4, 24.2, 'oak', 1.38],
