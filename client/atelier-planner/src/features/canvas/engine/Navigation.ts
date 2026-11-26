@@ -11,43 +11,43 @@ const V = (arr: [number, number, number]) => new THREE.Vector3(arr[0], arr[1], a
 export const WAYPOINT_SEEDS: Record<string, [number, number, number]> = {
   // Main Reception Arrival Gate & Portal (routed clear of reception desk (17.6,0) & Robin (16.1,0))
   reception_gate:   [ 19.6, 0,   1.8 ],
-  reception_door:   [ 14.5, 0,   2.45 ],
+  reception_door:   [ 14.2, 0,   2.45 ],
 
-  // Central Corridor Spine (routes along north aisle past conference tables)
-  meeting_door:     [  2.5, 0,   2.45 ],
+  // Central Corridor Spine (north-south oak aisle at x=-0.3 and east-west meeting aisle at z=2.4)
+  meeting_door:     [  1.6, 0,   2.45 ],
   meeting_table:    [  6.0, 0,   0.0 ],
-  spine_center:     [ -3.0, 0,   4.1 ],
+  spine_center:     [ -0.3, 0,   2.2 ],
 
-  // Front Wing - Knowledge Hub (Left, +Z)
-  knowledge_door:   [  1.5, 0,   6.2 ],
+  // Front Wing - Knowledge Hub (Left, +Z) — doorway clears z=7 corner pier
+  knowledge_door:   [  1.5, 0,   9.2 ],
   knowledge_center: [  6.0, 0,  12.0 ],
 
   // Front Wing - AI Club Lounge (Right, -Z)
-  club_door:        [  1.5, 0,  -6.2 ],
+  club_door:        [  1.5, 0,  -9.2 ],
   club_center:      [  6.0, 0, -12.0 ],
 
-  // Mid Wing - Agent Space / Engineering (+Z)
-  agent_door:       [ -4.5, 0,   6.2 ],
-  agent_center:     [ -4.5, 0,  12.0 ],
+  // Mid Wing - Agent Space / Engineering (+Z) — doorway opens east at (-0.4, 9.0) into spine
+  agent_door:       [ -0.4, 0,   9.0 ],
+  agent_center:     [ -4.5, 0,  11.8 ],
 
   // Mid Wing - Command Hub (Center)
-  command_door:     [ -4.5, 0,  -2.0 ],
+  command_door:     [ -1.8, 0,   0.0 ],
   command_center:   [ -4.5, 0,   0.0 ],
 
-  // Mid Wing - Office Floor / Cross-functional (-Z)
-  office_door:      [ -4.5, 0,  -6.2 ],
+  // Mid Wing - Office Floor / Cross-functional (-Z) — doorway opens east at (-0.4, -9.0) into spine
+  office_door:      [ -0.4, 0,  -9.0 ],
   office_center:    [ -4.5, 0, -11.9 ],
 
-  // Rear Wing - CEO Brain Chamber Rotunda
-  ceo_door:         [ -9.0, 0,   0.0 ],
+  // Rear Wing - CEO Brain Chamber Rotunda (east archway opens from Command Hub)
+  ceo_door:         [ -7.2, 0,   0.0 ],
   ceo_center:       [-11.1, 0,  -0.3 ],
 
-  // Rear Wing - Home Workspace (CEO Private Studio, +Z)
-  home_door:        [ -9.0, 0,  10.0 ],
+  // Rear Wing - Home Workspace (CEO Private Studio, +Z) — doorway opens east into Agent Space
+  home_door:        [ -9.2, 0,  11.5 ],
   home_center:      [-14.0, 0,  12.0 ],
 
-  // Rear Wing - Workspace Showcase (-Z)
-  showcase_door:    [ -9.0, 0, -10.0 ],
+  // Rear Wing - Workspace Showcase (-Z) — doorway opens east into Office Floor
+  showcase_door:    [ -9.2, 0, -11.5 ],
   showcase_center:  [-14.0, 0, -12.0 ],
 };
 
@@ -56,38 +56,38 @@ export const WAYPOINTS: Record<string, THREE.Vector3> = Object.fromEntries(
   Object.entries(WAYPOINT_SEEDS).map(([key, pos]) => [key, V(pos)])
 );
 
-// Bidirectional corridor and doorway graph
+// Bidirectional corridor and doorway graph matching actual building openings
 const EDGES: Record<string, string[]> = {
   reception_gate:   ['reception_door'],
   reception_door:   ['reception_gate', 'meeting_door'],
 
-  meeting_door:     ['reception_door', 'meeting_table', 'spine_center', 'knowledge_door', 'club_door'],
+  meeting_door:     ['reception_door', 'meeting_table', 'spine_center'],
   meeting_table:    ['meeting_door'],
 
-  knowledge_door:   ['meeting_door', 'knowledge_center'],
+  spine_center:     ['meeting_door', 'agent_door', 'knowledge_door', 'command_door', 'office_door', 'club_door'],
+
+  knowledge_door:   ['spine_center', 'knowledge_center'],
   knowledge_center: ['knowledge_door'],
 
-  club_door:        ['meeting_door', 'club_center'],
+  club_door:        ['spine_center', 'club_center'],
   club_center:      ['club_door'],
 
-  spine_center:     ['meeting_door', 'agent_door', 'command_door', 'office_door', 'ceo_door'],
-
   agent_door:       ['spine_center', 'agent_center'],
-  agent_center:     ['agent_door'],
+  agent_center:     ['agent_door', 'home_door'],
 
   command_door:     ['spine_center', 'command_center'],
-  command_center:   ['command_door'],
+  command_center:   ['command_door', 'ceo_door'],
 
   office_door:      ['spine_center', 'office_center'],
-  office_center:    ['office_door'],
+  office_center:    ['office_door', 'showcase_door'],
 
-  ceo_door:         ['spine_center', 'ceo_center', 'home_door', 'showcase_door'],
+  ceo_door:         ['command_center', 'ceo_center'],
   ceo_center:       ['ceo_door'],
 
-  home_door:        ['ceo_door', 'home_center'],
+  home_door:        ['agent_center', 'home_center'],
   home_center:      ['home_door'],
 
-  showcase_door:    ['ceo_door', 'showcase_center'],
+  showcase_door:    ['office_center', 'showcase_center'],
   showcase_center:  ['showcase_door'],
 };
 
