@@ -1,4 +1,4 @@
-﻿/** AUTO-GENERATED from the live engine dump — the CEO's customized default office.
+/** AUTO-GENERATED from the live engine dump — the CEO's customized default office.
  *  182 items, 12 ws desks, 2 projector_screen (Showcase + Home Workspace), baked 2026-09-20. DO NOT hand-edit.
  */
 import type { LayoutEntry } from './layoutTypes';
