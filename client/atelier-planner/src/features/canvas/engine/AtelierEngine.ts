@@ -1811,7 +1811,7 @@ export class AtelierEngine {
   private animate = () => {
     this.animFrameId = requestAnimationFrame(this.animate);
     const now = performance.now();
-    const dt = Math.min(Math.max((now - this.lastFrameTime) * 0.001, 0.001), 0.05);
+    const dt = Math.min(Math.max((now - this.lastFrameTime) * 0.001, 0.001), 0.10);
     this.lastFrameTime = now;
     const t = now * 0.001;
 

@@ -120,7 +120,7 @@ export const ROOM_ANCHORS: Record<RoomId, { x: number; z: number; hover?: number
   knowledge_hub:  { x: 5.5,   z: 12.2 },
   meeting_room:   { x: 5.5,   z: 0 },
   ai_club:        { x: 5.5,   z: -12.2 },
-  reception:      { x: 18.5,  z: 0 }, // gate foyer arch, per img 2
+  reception:      { x: 16.9,  z: 0, hover: 4.1 }, // sits cleanly above the front entry arch
 };
 
 interface BannerGround { x: number; z: number; hover: number }

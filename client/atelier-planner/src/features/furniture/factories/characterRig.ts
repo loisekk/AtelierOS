@@ -268,21 +268,21 @@ export function getCharacterClips(): Record<CharacterClipName, THREE.AnimationCl
     quatTrack('Bone_UpperArmR', [0, 0.6], [[0.06, 0, -0.12], [0.06, 0, -0.12]]),
   ]);
 
-  // 5. sit_down (one-shot, 0.52s) — Lower hips from STAND_HIP_Y to SEATED_HIP_Y
-  const st = [0, 0.24, 0.52];
-  const sit_down = new THREE.AnimationClip('sit_down', 0.52, [
-    posTrack('Bone_Hips', st, [[0, STAND_HIP_Y, 0], [0, 0.72, 0.04], [0, SEATED_HIP_Y, 0]]),
-    quatTrack('Bone_Spine', st, [[0.02, 0, 0], [0.18, 0, 0], [0.04, 0, 0]]),
-    quatTrack('Bone_ThighL', st, [[0, 0, 0], [-0.85, 0, 0], [-1.45, 0, 0]]),
-    quatTrack('Bone_ThighR', st, [[0, 0, 0], [-0.85, 0, 0], [-1.45, 0, 0]]),
-    quatTrack('Bone_ShinL', st, [[0, 0, 0], [0.95, 0, 0], [1.45, 0, 0]]),
-    quatTrack('Bone_ShinR', st, [[0, 0, 0], [0.95, 0, 0], [1.45, 0, 0]]),
-    quatTrack('Bone_FootL', st, [[0, 0, 0], [-0.08, 0, 0], [0, 0, 0]]),
-    quatTrack('Bone_FootR', st, [[0, 0, 0], [-0.08, 0, 0], [0, 0, 0]]),
-    quatTrack('Bone_UpperArmL', st, [[0, 0, 0.08], [-0.30, 0, 0.12], [-0.36, 0, 0.08]]),
-    quatTrack('Bone_UpperArmR', st, [[0, 0, -0.08], [-0.30, 0, -0.12], [-0.36, 0, -0.08]]),
-    quatTrack('Bone_ForearmL', st, [[-0.18, 0, 0], [-0.50, 0, 0], [-0.62, 0, 0]]),
-    quatTrack('Bone_ForearmR', st, [[-0.18, 0, 0], [-0.50, 0, 0], [-0.62, 0, 0]]),
+  // 5. sit_down (one-shot, 0.40s) — Smooth descent maintaining y=0 sole clearance
+  const st = [0, 0.20, 0.40];
+  const sit_down = new THREE.AnimationClip('sit_down', 0.40, [
+    posTrack('Bone_Hips', st, [[0, STAND_HIP_Y, 0], [0, 0.78, 0.02], [0, SEATED_HIP_Y, 0]]),
+    quatTrack('Bone_Spine', st, [[0.02, 0, 0], [0.16, 0, 0], [0.04, 0, 0]]),
+    quatTrack('Bone_ThighL', st, [[0, 0, 0], [-0.78, 0, 0], [-1.45, 0, 0]]),
+    quatTrack('Bone_ThighR', st, [[0, 0, 0], [-0.78, 0, 0], [-1.45, 0, 0]]),
+    quatTrack('Bone_ShinL', st, [[0, 0, 0], [0.78, 0, 0], [1.45, 0, 0]]),
+    quatTrack('Bone_ShinR', st, [[0, 0, 0], [0.78, 0, 0], [1.45, 0, 0]]),
+    quatTrack('Bone_FootL', st, [[0, 0, 0], [0, 0, 0], [0, 0, 0]]),
+    quatTrack('Bone_FootR', st, [[0, 0, 0], [0, 0, 0], [0, 0, 0]]),
+    quatTrack('Bone_UpperArmL', st, [[0, 0, 0.08], [-0.26, 0, 0.10], [-0.36, 0, 0.08]]),
+    quatTrack('Bone_UpperArmR', st, [[0, 0, -0.08], [-0.26, 0, -0.10], [-0.36, 0, -0.08]]),
+    quatTrack('Bone_ForearmL', st, [[-0.18, 0, 0], [-0.46, 0, 0], [-0.62, 0, 0]]),
+    quatTrack('Bone_ForearmR', st, [[-0.18, 0, 0], [-0.46, 0, 0], [-0.62, 0, 0]]),
   ]);
 
   // 6. seated_idle (loop, 3.2s) — Calm seated posture on chair at SEATED_HIP_Y
@@ -342,21 +342,21 @@ export function getCharacterClips(): Record<CharacterClipName, THREE.AnimationCl
     quatTrack('Bone_ForearmR', [0, 1.3, 2.6], [[-1.32, 0, -0.18], [-1.36, 0, -0.18], [-1.32, 0, -0.18]]),
   ]);
 
-  // 9. stand_up (one-shot, 0.50s) — Reverse of sit_down
-  const ut = [0, 0.22, 0.50];
-  const stand_up = new THREE.AnimationClip('stand_up', 0.50, [
-    posTrack('Bone_Hips', ut, [[0, SEATED_HIP_Y, 0], [0, 0.72, 0.04], [0, STAND_HIP_Y, 0]]),
-    quatTrack('Bone_Spine', ut, [[0.04, 0, 0], [0.20, 0, 0], [0.02, 0, 0]]),
-    quatTrack('Bone_ThighL', ut, [[-1.45, 0, 0], [-0.85, 0, 0], [0, 0, 0]]),
-    quatTrack('Bone_ThighR', ut, [[-1.45, 0, 0], [-0.85, 0, 0], [0, 0, 0]]),
-    quatTrack('Bone_ShinL', ut, [[1.45, 0, 0], [0.95, 0, 0], [0, 0, 0]]),
-    quatTrack('Bone_ShinR', ut, [[1.45, 0, 0], [0.95, 0, 0], [0, 0, 0]]),
-    quatTrack('Bone_FootL', ut, [[0, 0, 0], [-0.08, 0, 0], [0, 0, 0]]),
-    quatTrack('Bone_FootR', ut, [[0, 0, 0], [-0.08, 0, 0], [0, 0, 0]]),
-    quatTrack('Bone_UpperArmL', ut, [[-0.36, 0, 0.08], [-0.22, 0, 0.12], [0.04, 0, 0.08]]),
-    quatTrack('Bone_UpperArmR', ut, [[-0.36, 0, -0.08], [-0.22, 0, -0.12], [0.04, 0, -0.08]]),
-    quatTrack('Bone_ForearmL', ut, [[-0.62, 0, 0], [-0.40, 0, 0], [-0.18, 0, 0]]),
-    quatTrack('Bone_ForearmR', ut, [[-0.62, 0, 0], [-0.40, 0, 0], [-0.18, 0, 0]]),
+  // 9. stand_up (one-shot, 0.36s) — Reverse of sit_down with zero sole penetration
+  const ut = [0, 0.18, 0.36];
+  const stand_up = new THREE.AnimationClip('stand_up', 0.36, [
+    posTrack('Bone_Hips', ut, [[0, SEATED_HIP_Y, 0], [0, 0.78, 0.02], [0, STAND_HIP_Y, 0]]),
+    quatTrack('Bone_Spine', ut, [[0.04, 0, 0], [0.16, 0, 0], [0.02, 0, 0]]),
+    quatTrack('Bone_ThighL', ut, [[-1.45, 0, 0], [-0.78, 0, 0], [0, 0, 0]]),
+    quatTrack('Bone_ThighR', ut, [[-1.45, 0, 0], [-0.78, 0, 0], [0, 0, 0]]),
+    quatTrack('Bone_ShinL', ut, [[1.45, 0, 0], [0.78, 0, 0], [0, 0, 0]]),
+    quatTrack('Bone_ShinR', ut, [[1.45, 0, 0], [0.78, 0, 0], [0, 0, 0]]),
+    quatTrack('Bone_FootL', ut, [[0, 0, 0], [0, 0, 0], [0, 0, 0]]),
+    quatTrack('Bone_FootR', ut, [[0, 0, 0], [0, 0, 0], [0, 0, 0]]),
+    quatTrack('Bone_UpperArmL', ut, [[-0.36, 0, 0.08], [-0.20, 0, 0.10], [0.04, 0, 0.08]]),
+    quatTrack('Bone_UpperArmR', ut, [[-0.36, 0, -0.08], [-0.20, 0, -0.10], [0.04, 0, -0.08]]),
+    quatTrack('Bone_ForearmL', ut, [[-0.62, 0, 0], [-0.38, 0, 0], [-0.18, 0, 0]]),
+    quatTrack('Bone_ForearmR', ut, [[-0.62, 0, 0], [-0.38, 0, 0], [-0.18, 0, 0]]),
   ]);
 
   // 10. interact (one-shot, 1.0s) — Standing gesture / handshake / reach

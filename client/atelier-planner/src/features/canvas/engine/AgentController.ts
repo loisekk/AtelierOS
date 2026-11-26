@@ -128,6 +128,7 @@ export class AgentController {
     const initialAction = actions[initialClip];
     initialAction.reset().setEffectiveWeight(1).play();
     mixer.update(0.016);
+    avatar.userData.activeClip = initialClip;
 
     const state: AgentAnimState = {
       mixer,
@@ -179,6 +180,8 @@ export class AgentController {
     st.current = next;
     st.pendingAfterOnce = pendingAfterOnce;
     st.isSeatedPose = next === 'seated_idle' || next === 'seated_work' || next === 'sit_down';
+    const av = this.avatars.get(agentId);
+    if (av) av.userData.activeClip = next;
   }
 
   public startMeeting(agentIds: string[]) {
@@ -233,8 +236,8 @@ export class AgentController {
 
     const st = this.animStates.get(agentId);
     if (st && wasSeated) {
-      st.standDelay = 0.24;
-      this.transitionClip(agentId, 'stand_up', 0.16, 'walk');
+      st.standDelay = 0.34;
+      this.transitionClip(agentId, 'stand_up', 0.14, 'walk');
     } else {
       if (st) st.standDelay = 0;
       this.transitionClip(agentId, 'walk', 0.18);
@@ -424,7 +427,7 @@ export class AgentController {
   }
 
   public update(dt: number, t: number, callbacks: EngineCallbacksLike) {
-    const safeDt = Math.min(Math.max(dt, 0.001), 0.05);
+    const safeDt = Math.min(Math.max(dt, 0.001), 0.10);
     const fyBase = this.floorY;
 
     if (this.meetingBubble.visible) {
