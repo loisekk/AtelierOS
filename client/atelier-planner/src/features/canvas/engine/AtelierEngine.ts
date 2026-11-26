@@ -1699,7 +1699,10 @@ export class AtelierEngine {
     else mesh!.getWorldPosition(p);
 
     const lookAt = new THREE.Vector3(p.x, p.y + 1.0, p.z);
-    const pos = new THREE.Vector3(p.x + 5.2, p.y + 6.4, p.z + 6.2);
+    // Offset camera toward interior room aperture and steepen elevation to clear 3.8m partition walls
+    const dx = p.x > 8 ? -2.2 : 2.2;
+    const dz = p.z > 9 ? -2.6 : 2.6;
+    const pos = new THREE.Vector3(p.x + dx, p.y + 7.6, p.z + dz);
     this.lastInteraction = performance.now();
     this.controls.autoRotate = false;
     this.tweenPerspectiveCamera(pos, lookAt, 36, CAMERA_LIMITS.minDistance);
