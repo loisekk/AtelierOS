@@ -182,9 +182,11 @@ export class AtelierEngine {
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setSize(container.clientWidth, container.clientHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = envPreset.exposure;
     container.appendChild(this.renderer.domElement);
@@ -285,8 +287,7 @@ export class AtelierEngine {
       this.spawnDefaultTeam(true);
       this.roomLabelsGroup = addRoomLabels(this.scene, WORLD.floorY);
       this.initBrain(this.detectBrainAnchor(building));
-      // v4.2 — the DAG wall fixture is GONE: the big screen is now a real
-      // Display catalog item (projector_screen), shipped by autoFurnish below.
+      this.markShadowsDirty();
     }).catch(err => console.error("Failed to load building GLB", err));
 
     this.screenManager = new ScreenManager();
@@ -326,28 +327,19 @@ export class AtelierEngine {
   private clampX = (x: number) => Math.max(BOUNDS.minX, Math.min(BOUNDS.maxX, x));
   private clampZ = (z: number) => Math.max(BOUNDS.minZ, Math.min(BOUNDS.maxZ, z));
 
-  private floorRaycaster = new THREE.Raycaster();
-  private floorRayOrigin = new THREE.Vector3();
-  private readonly floorRayDir = new THREE.Vector3(0, -1, 0);
-
   /**
-   * Resolves exact walkable surface Y at world (x, z): building slab (~10.685),
-   * Brain/Command raised dais (+0.73), or exterior lawn/plaza (y = 0).
+   * Resolves exact walkable surface Y at world (x, z): exterior terrain (y = 0),
+   * raised Brain rotunda dais (floorY + BRAIN_DAIS_Y), or main building slab (floorY).
+   * Uses O(1) calibrated zone geometry so per-frame agent grounding never raycasts
+   * against the 1M-vertex merged GLB mesh.
    */
   public getWalkableFloorY = (x: number, z: number): number => {
     const insideBuilding = x >= -23.0 && x <= 23.0 && z >= -17.0 && z <= 17.0;
     if (!insideBuilding) return 0;
-    if (this.buildingRoot && this.buildingRoot.children.length > 0) {
-      this.floorRayOrigin.set(x, WORLD.floorY + 0.95, z);
-      this.floorRaycaster.set(this.floorRayOrigin, this.floorRayDir);
-      this.floorRaycaster.near = 0;
-      this.floorRaycaster.far = 1.6;
-      const hits = this.floorRaycaster.intersectObjects(this.buildingRoot.children, true);
-      for (const hit of hits) {
-        if (hit.point.y >= WORLD.floorY - 0.06 && hit.point.y <= WORLD.floorY + 0.80) {
-          return hit.point.y;
-        }
-      }
+    const dx = x - BRAIN_ANCHOR.x;
+    const dz = z - BRAIN_ANCHOR.z;
+    if (dx * dx + dz * dz <= 4.65 * 4.65) {
+      return WORLD.floorY + BRAIN_DAIS_Y;
     }
     return WORLD.floorY;
   };
@@ -880,11 +872,21 @@ export class AtelierEngine {
     this.refreshSystemHUD();
   }
 
+  private lastShadowUpdate = 0;
+
+  /** Request a one-shot directional shadow map refresh on the next rendered frame. */
+  public markShadowsDirty() {
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
   /** Phase 14 — pause/resume the composer render (2D mode hides the canvas). */
   public setRenderingPaused(paused: boolean) { this.renderingPaused = paused; }
 
   /** Renders a single frame synchronously (useful for headless visual verification snapshots). */
-  public renderOnce(): void { this.postfx.render(); }
+  public renderOnce(): void {
+    this.renderer.shadowMap.needsUpdate = true;
+    this.postfx.render();
+  }
 
   /** Phase 14 — read-only live agent positions for the 2D renderer.
    *  getWorldPosition() refreshes the parent chain itself, so positions are
@@ -1869,7 +1871,13 @@ export class AtelierEngine {
     // v4.2.4 — banners re-anchor every frame so they stay pinned to their
     // room's top edge under ANY camera (parallax-compensated ground targets).
     if (this.roomLabelsGroup) updateBannerPlacement(this.roomLabelsGroup, this.activeCamera, WORLD.floorY);
-    if (!this.renderingPaused) this.postfx.render(); // 13 H1 + 14: skip GPU work while hidden in 2D mode
+    if (!this.renderingPaused) {
+      if (now - this.lastShadowUpdate > 160 && this.placedItems.some(i => i.status === 'walking' || i.status === 'celebrate')) {
+        this.renderer.shadowMap.needsUpdate = true;
+        this.lastShadowUpdate = now;
+      }
+      this.postfx.render(); // 13 H1 + 14: skip GPU work while hidden in 2D mode
+    }
   };
 
   public resize() {
