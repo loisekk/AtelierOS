@@ -44,7 +44,7 @@ function createMaterialRegistry() {
     metal:     M(0x3D3632, 0.36, 0.82, { envMapIntensity: 0.65 }),
     brass:     M(0xB88A4C, 0.32, 0.85, { envMapIntensity: 0.70 }),
     boardSurface: M(0xEAE3D7, 0.88, 0.0, { envMapIntensity: 0.20 }),
-    glass:     new THREE.MeshPhysicalMaterial({ color: 0xBDD0DC, transmission: 0.75, transparent: true, opacity: 0.52, roughness: 0.14, ior: 1.48, envMapIntensity: 0.45, side: THREE.DoubleSide }),
+    glass:     new THREE.MeshPhysicalMaterial({ color: 0xBDD0DC, transparent: true, opacity: 0.36, roughness: 0.10, metalness: 0.08, clearcoat: 0.6, envMapIntensity: 0.85, side: THREE.DoubleSide, depthWrite: false }),
     screen:    M(0x07131A, 0.25, 0.35, { emissive: 0x5FE7F2, emissiveIntensity: 0.9, envMapIntensity: 0.5 }),
     brain:     M(0x7F5BB2, 0.26, 0.35, { emissive: 0xA75FFF, emissiveIntensity: 1.25, envMapIntensity: 0.65 }),
     brainStone: texturedStd(pbr.brainStone, 0xFFFFFF, 0.72, 0.08, 0.65),

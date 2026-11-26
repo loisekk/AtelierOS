@@ -809,13 +809,13 @@ export class AtelierEngine {
       });
 
       const holoShell = new THREE.Mesh(
-        new THREE.SphereGeometry(1.75, 28, 20),
-        new THREE.MeshPhysicalMaterial({
+        new THREE.SphereGeometry(1.75, 24, 18),
+        new THREE.MeshStandardMaterial({
           color: 0xC4B5FD,
           transparent: true,
           opacity: 0.14,
-          roughness: 0.1,
-          transmission: 0.65,
+          roughness: 0.15,
+          metalness: 0.25,
           depthWrite: false,
         }),
       );

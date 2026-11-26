@@ -80,14 +80,14 @@ export class AgentController {
 
   private setupMeetingBubble() {
     const geo = new THREE.SphereGeometry(1.5, 32, 32);
-    const mat = new THREE.MeshPhysicalMaterial({
+    const mat = new THREE.MeshStandardMaterial({
       color: 0x7c3aed,
       emissive: 0x7c3aed,
       emissiveIntensity: 0.6,
       transparent: true,
-      opacity: 0.25,
-      roughness: 0.1,
-      transmission: 0.9,
+      opacity: 0.22,
+      roughness: 0.12,
+      depthWrite: false,
     });
     this.meetingBubble = new THREE.Mesh(geo, mat);
     this.meetingBubble.position.copy(MEETING_ANCHOR);
