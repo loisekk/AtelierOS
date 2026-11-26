@@ -25,6 +25,9 @@ import type { PetDef, PetSnapshot } from './PetCompanion';
 import { HelperBotManager } from './HelperBotManager';
 import type { HelperBotDef } from './HelperBotManager';
 import { persist } from './persist';
+import { doorRegistry } from '../../simulation/doorGraph';
+import { resolve2DSeatFacing } from '../../simulation/orientation';
+import type { SpriteFacing2D } from '../../simulation/types';
 import {
   buildFurnitureObstacleBoxes,
   findGridPath2D,
@@ -89,41 +92,53 @@ interface WorkstationAnchorDef {
   name?: string;
 }
 
-const ROLE_EXTRA_SLOTS: Record<string, Array<{ x: number; z: number }>> = {
+interface DerivedSeat2D {
+  id: string;
+  roomId: string;
+  chairX: number;
+  chairZ: number;
+  deskId: string | null;
+  deskX: number | null;
+  deskZ: number | null;
+  asset: string;
+  facing: SpriteFacing2D;
+}
+
+const ROLE_EXTRA_SLOTS: Record<string, Array<{ x: number; z: number; facing?: SpriteFacing2D }>> = {
   engineering: [
-    { x: -12.85, z: -3.5 },
-    { x: 10.1, z: -5.05 },
-    { x: 15.0, z: -5.05 },
-    { x: 15.0, z: -1.2 },
+    { x: -12.85, z: -3.5, facing: 'right' },
+    { x: 10.1, z: -5.05, facing: 'down' },
+    { x: 15.0, z: -5.05, facing: 'down' },
+    { x: 15.0, z: -1.2, facing: 'down' },
   ],
   design: [
-    { x: -15.7, z: 0.35 },
-    { x: -14.3, z: 1.6 },
-    { x: 19.8, z: -1.2 },
+    { x: -15.7, z: 0.35, facing: 'right' },
+    { x: -14.3, z: 1.6, facing: 'up' },
+    { x: 19.8, z: -1.2, facing: 'down' },
   ],
   qa: [
-    { x: -9.5, z: 1.0 },
-    { x: 15.0, z: -1.2 },
-    { x: 19.8, z: -1.2 },
+    { x: -9.5, z: 1.0, facing: 'down' },
+    { x: 15.0, z: -1.2, facing: 'down' },
+    { x: 19.8, z: -1.2, facing: 'down' },
   ],
   research: [
-    { x: -15.3, z: 13.45 },
-    { x: -18.1, z: 12.65 },
-    { x: -12.8, z: 11.45 },
+    { x: -18.1, z: 12.65, facing: 'up' },
+    { x: -15.3, z: 13.45, facing: 'left' },
+    { x: -12.8, z: 11.45, facing: 'up' },
   ],
   operations: [
-    { x: 1.85, z: -2.05 },
-    { x: -1.95, z: -2.05 },
+    { x: -0.05, z: -0.05, facing: 'up' },
+    { x: 1.85, z: -2.05, facing: 'down' },
   ],
   marketing: [
-    { x: 19.8, z: -1.2 },
-    { x: 10.0, z: -1.2 },
+    { x: 19.8, z: -1.2, facing: 'down' },
+    { x: 10.0, z: -1.2, facing: 'down' },
   ],
   receptionist: [
-    { x: 1.8, z: 15.25 },
+    { x: 1.8, z: 15.25, facing: 'down' },
   ],
   ceo: [
-    { x: -13.8, z: -15.8 },
+    { x: -15.1, z: -12.95, facing: 'down' },
   ],
 };
 
@@ -213,6 +228,9 @@ export class OfficeScene extends Phaser.Scene {
   private layoutPets: PetDef[] = [];
   private layoutBots: HelperBotDef[] = [];
   private workstationMap: Record<string, { x: number; z: number; facing?: string }> = { ...DEFAULT_WORKSTATION_MAP_2D };
+  private derivedSeats2D: DerivedSeat2D[] = [];
+  private doorUnsub2D: (() => void) | null = null;
+  private syncingDoorFromRegistry = false;
   private petManager: PetManager | null = null;
   private botManager: HelperBotManager | null = null;
   private plaqueLayer: Phaser.GameObjects.Container | null = null;
@@ -680,7 +698,16 @@ export class OfficeScene extends Phaser.Scene {
       this.clampCameraTargets();
     });
 
+    this.doorUnsub2D = doorRegistry.subscribe((doorId, isOpen) => {
+      if (this.syncingDoorFromRegistry) return;
+      if (this.openDoorIds.has(doorId) !== isOpen) {
+        this.applyDoorState2D(doorId, isOpen, false);
+      }
+    });
+
     this.events.once('shutdown', () => {
+      this.doorUnsub2D?.();
+      this.doorUnsub2D = null;
       this.persistCamera();
       this.petManager?.destroy();
       this.petManager = null;
@@ -1167,15 +1194,29 @@ export class OfficeScene extends Phaser.Scene {
     const def = DOOR_DEFS_2D.find(d => d.id === id);
     if (!def) return null;
     const nowOpen = !this.openDoorIds.has(id);
+    return this.applyDoorState2D(id, nowOpen, true);
+  }
+
+  private applyDoorState2D(id: string, nowOpen: boolean, propagateToRegistry: boolean): boolean | null {
+    const def = DOOR_DEFS_2D.find(d => d.id === id);
+    if (!def) return null;
     if (nowOpen) this.openDoorIds.add(id);
     else this.openDoorIds.delete(id);
+
+    if (propagateToRegistry) {
+      this.syncingDoorFromRegistry = true;
+      try {
+        doorRegistry.setOpen(id, nowOpen);
+      } finally {
+        this.syncingDoorFromRegistry = false;
+      }
+    }
 
     const sprite = this.doorSprites.get(id);
     if (sprite) {
       sprite.setTexture(doorAssetLibrary.getTextureKeyForDoor(def, nowOpen));
     }
 
-    // Automatically retry any blocked agent or helper bot waiting on this door
     if (nowOpen) {
       for (const rt of this.runtimeAgents.values()) {
         if (rt.motionState === 'blocked' && rt.blockingDoorId === id && rt.pendingGoal) {
@@ -1201,6 +1242,99 @@ export class OfficeScene extends Phaser.Scene {
 
   public verifyCirculation() {
     return verifyCirculationGraph(DOOR_DEFS_2D);
+  }
+
+  public getWorkstations2D(): DerivedSeat2D[] {
+    return [...this.derivedSeats2D];
+  }
+
+  private deriveSeatFacingAt(x: number, z: number): SpriteFacing2D | null {
+    let best: DerivedSeat2D | null = null;
+    let bestD = 0.65;
+    for (const s of this.derivedSeats2D) {
+      const d = Math.hypot(s.chairX - x, s.chairZ - z);
+      if (d < bestD) {
+        bestD = d;
+        best = s;
+      }
+    }
+    return best?.facing ?? null;
+  }
+
+  private computeDerivedSeats2D(layout: {
+    rooms?: Array<{ id: string; furniture?: EditableFurnitureItem[] }>;
+    workstationPods?: Array<{ workstationIds?: string[]; chairIds?: string[] }>;
+  } | null | undefined): DerivedSeat2D[] {
+    if (!layout?.rooms) return [];
+    const podDeskByChairId = new Map<string, string>();
+    for (const pod of layout.workstationPods ?? []) {
+      const deskId = pod.workstationIds?.[0];
+      if (!deskId) continue;
+      for (const cid of pod.chairIds ?? []) {
+        podDeskByChairId.set(cid, deskId);
+      }
+    }
+
+    const out: DerivedSeat2D[] = [];
+    for (const room of layout.rooms) {
+      const items = room.furniture ?? [];
+      const chairs = items.filter(f => f.role === 'seating');
+      const desks = items.filter(
+        f =>
+          f.role !== 'seating' &&
+          f.role !== 'rug' &&
+          f.role !== 'decor' &&
+          f.role !== 'wall_art' &&
+          f.role !== 'floor_art' &&
+          f.role !== 'npc' &&
+          f.role !== 'plant' &&
+          f.role !== 'lighting' &&
+          !f.id.includes('_npc') &&
+          !f.id.includes('bot_') &&
+          !(f.assetId ?? '').startsWith('npc_') &&
+          !(f.assetId ?? '').includes('server_rack'),
+      );
+
+      for (const ch of chairs) {
+        const mappedDeskId = podDeskByChairId.get(ch.id);
+        let pairedDesk = mappedDeskId ? desks.find(d => d.id === mappedDeskId) ?? null : null;
+        if (!pairedDesk) {
+          let bestD = 2.0;
+          for (const d of desks) {
+            const halfW = Math.max(0.2, (d.width ?? 1.0) * 0.5);
+            const halfH = Math.max(0.2, (d.height ?? 0.8) * 0.5);
+            const dx = Math.max(0, Math.abs(ch.x - d.x) - halfW);
+            const dz = Math.max(0, Math.abs(ch.z - d.z) - halfH);
+            const edgeDist = Math.hypot(dx, dz);
+            if (edgeDist < bestD) {
+              bestD = edgeDist;
+              pairedDesk = d;
+            }
+          }
+        }
+        const facing = resolve2DSeatFacing(
+          ch.x,
+          ch.z,
+          pairedDesk?.x,
+          pairedDesk?.z,
+          ch.assetId,
+          pairedDesk?.width,
+          pairedDesk?.height,
+        );
+        out.push({
+          id: ch.id,
+          roomId: room.id,
+          chairX: ch.x,
+          chairZ: ch.z,
+          deskId: pairedDesk?.id ?? null,
+          deskX: pairedDesk?.x ?? null,
+          deskZ: pairedDesk?.z ?? null,
+          asset: ch.assetId ?? 'chair',
+          facing,
+        });
+      }
+    }
+    return out;
   }
 
   private buildDoors(): void {
@@ -1321,11 +1455,14 @@ export class OfficeScene extends Phaser.Scene {
     this.layoutFurniture = itemsToPlace;
     this.layoutPets = (layout?.pets as PetDef[] | undefined) ?? [];
     this.layoutBots = (layout?.helperBots as HelperBotDef[] | undefined) ?? [];
+    this.derivedSeats2D = this.computeDerivedSeats2D(layout);
+
     if (Array.isArray(layout?.workstations)) {
       const nextWs: Record<string, { x: number; z: number; facing?: string }> = { ...DEFAULT_WORKSTATION_MAP_2D };
       for (const ws of layout.workstations as WorkstationAnchorDef[]) {
         if (ws.role) {
-          nextWs[ws.role] = { x: ws.x, z: ws.z, facing: ws.facing };
+          const derivedFacing = this.deriveSeatFacingAt(ws.x, ws.z) ?? ws.facing ?? 'down';
+          nextWs[ws.role] = { x: ws.x, z: ws.z, facing: derivedFacing };
         }
       }
       this.workstationMap = nextWs;
@@ -1621,8 +1758,18 @@ export class OfficeScene extends Phaser.Scene {
     const pickUniqueSeat = (roleKey: string): { x: number; z: number; facing?: Agent2D['facing'] } => {
       const primary = this.workstationMap[roleKey];
       const candidates = [
-        ...(primary ? [{ x: primary.x, z: primary.z, facing: (primary.facing as Agent2D['facing']) ?? 'down' }] : []),
-        ...(ROLE_EXTRA_SLOTS[roleKey] ?? []).map(s => ({ x: s.x, z: s.z, facing: 'down' as const })),
+        ...(primary
+          ? [{
+              x: primary.x,
+              z: primary.z,
+              facing: (this.deriveSeatFacingAt(primary.x, primary.z) ?? primary.facing ?? 'down') as Agent2D['facing'],
+            }]
+          : []),
+        ...(ROLE_EXTRA_SLOTS[roleKey] ?? []).map(s => ({
+          x: s.x,
+          z: s.z,
+          facing: (this.deriveSeatFacingAt(s.x, s.z) ?? s.facing ?? 'down') as Agent2D['facing'],
+        })),
       ];
       for (const c of candidates) {
         if (!occupiedHomeSeats.some(u => Math.hypot(u.x - c.x, u.z - c.z) < 0.9)) {
@@ -1630,7 +1777,13 @@ export class OfficeScene extends Phaser.Scene {
           return c;
         }
       }
-      return primary ? { x: primary.x, z: primary.z, facing: (primary.facing as Agent2D['facing']) ?? 'down' } : { x: 15.0, z: -5.05, facing: 'down' };
+      return primary
+        ? {
+            x: primary.x,
+            z: primary.z,
+            facing: (this.deriveSeatFacingAt(primary.x, primary.z) ?? primary.facing ?? 'down') as Agent2D['facing'],
+          }
+        : { x: 15.0, z: -5.05, facing: 'down' };
     };
 
     // Reconcile engine roster -> persistent 2D runtime entities (ONLY assign desk seat on first spawn!)

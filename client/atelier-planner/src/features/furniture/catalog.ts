@@ -339,6 +339,21 @@ export const ITEM_CATALOG: Catalog = {
       top.position.y = 1.07; top.castShadow = true; g.add(top);
       const trim = new THREE.Mesh(new THREE.CylinderGeometry(1.83, 1.83, 0.05, 24, 1, true, Math.PI * 0.14, Math.PI * 0.72), new THREE.MeshStandardMaterial({ color: brassMat.color, roughness: 0.32, metalness: 0.85, side: THREE.DoubleSide }));
       trim.position.y = 0.12; g.add(trim);
+      // Inner worktop shelf (y = 0.74) for receptionist keyboard + monitor on +X curve
+      const shelfGeo = new THREE.RingGeometry(1.05, 1.76, 20, 1, -Math.PI * 0.34, Math.PI * 0.68);
+      const shelf = new THREE.Mesh(shelfGeo, tableMat);
+      shelf.rotation.x = -Math.PI / 2;
+      shelf.position.y = 0.74;
+      shelf.receiveShadow = true;
+      g.add(shelf);
+      // Integrated reception workstation monitor & keyboard facing -X (toward receptionist at local x=+0.45..+0.75)
+      const kb = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.02, 0.42), metalMat);
+      kb.position.set(1.22, 0.76, 0);
+      g.add(kb);
+      const monGroup = mkMonitor(0);
+      monGroup.rotation.y = -Math.PI / 2; // local +Z monitor screen faces -X toward seated receptionist
+      monGroup.position.set(1.42, 0.14, 0);
+      g.add(monGroup);
       return g;
     }
   },

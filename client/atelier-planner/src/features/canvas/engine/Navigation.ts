@@ -1,175 +1,107 @@
 import * as THREE from 'three';
+import { WORLD } from '../architecture/SpatialConfig';
+import { unifiedNav3D } from '../../simulation/unifiedNav';
+import { doorRegistry } from '../../simulation/doorGraph';
+import type { AgentNavStatus } from '../../simulation/types';
 
-// Helper function to create Vector3s from arrays
-const V = (arr: [number, number, number]) => new THREE.Vector3(arr[0], arr[1], arr[2]);
-
-/**
- * Calibrated navigation waypoints corresponding to the 10-room AtelierOS building
- * Bounds: X in [-22.5, 22.5], Z in [-16.5, 16.5], Floor Y = 0.
- * Reception Gate at [18.5, 0, 0] is the authoritative arrival entry portal.
- */
-export const WAYPOINT_SEEDS: Record<string, [number, number, number]> = {
-  // Main Reception Arrival Gate & Portal (routed clear of reception desk (17.6,0) & Robin (16.1,0))
-  reception_gate:   [ 19.6, 0,   1.8 ],
-  reception_door:   [ 14.2, 0,   2.45 ],
-
-  // Central Corridor Spine (north-south oak aisle at x=-0.3 and east-west meeting aisle at z=2.4)
-  meeting_door:     [  1.6, 0,   2.45 ],
-  meeting_table:    [  6.0, 0,   0.0 ],
-  spine_center:     [ -0.3, 0,   2.2 ],
-
-  // Front Wing - Knowledge Hub (Left, +Z) — doorway clears z=7 corner pier
-  knowledge_door:   [  1.5, 0,   9.2 ],
-  knowledge_center: [  6.0, 0,  12.0 ],
-
-  // Front Wing - AI Club Lounge (Right, -Z)
-  club_door:        [  1.5, 0,  -9.2 ],
-  club_center:      [  6.0, 0, -12.0 ],
-
-  // Mid Wing - Agent Space / Engineering (+Z) — doorway opens east at (-0.4, 9.0) into spine
-  agent_door:       [ -0.4, 0,   9.0 ],
-  agent_center:     [ -4.5, 0,  11.8 ],
-
-  // Mid Wing - Command Hub (Center)
-  command_door:     [ -1.8, 0,   0.0 ],
-  command_center:   [ -4.5, 0,   0.0 ],
-
-  // Mid Wing - Office Floor / Cross-functional (-Z) — doorway opens east at (-0.4, -9.0) into spine
-  office_door:      [ -0.4, 0,  -9.0 ],
-  office_center:    [ -4.5, 0, -11.9 ],
-
-  // Rear Wing - CEO Brain Chamber Rotunda (east archway opens from Command Hub)
-  ceo_door:         [ -7.2, 0,   0.0 ],
-  ceo_center:       [-11.1, 0,  -0.3 ],
-
-  // Rear Wing - Home Workspace (CEO Private Studio, +Z) — doorway opens east into Agent Space
-  home_door:        [ -9.2, 0,  11.5 ],
-  home_center:      [-14.0, 0,  12.0 ],
-
-  // Rear Wing - Workspace Showcase (-Z) — doorway opens east into Office Floor
-  showcase_door:    [ -9.2, 0, -11.5 ],
-  showcase_center:  [-14.0, 0, -12.0 ],
+export const WAYPOINTS: Record<string, THREE.Vector3> = {
+  reception_gate: new THREE.Vector3(20.6, WORLD.floorY, 2.35),
+  reception: new THREE.Vector3(16.2, WORLD.floorY, 1.8),
+  meeting_table: new THREE.Vector3(12.2, WORLD.floorY, 1.4),
+  command_hub: new THREE.Vector3(6.0, WORLD.floorY, -0.5),
+  brain_core: new THREE.Vector3(-8.8, WORLD.floorY + 0.73, -0.3),
+  ceo_center: new THREE.Vector3(-8.8, WORLD.floorY + 0.73, -0.3),
+  knowledge_center: new THREE.Vector3(6.2, WORLD.floorY, 11.4),
+  ai_club: new THREE.Vector3(14.0, WORLD.floorY, -11.4),
+  agent_space: new THREE.Vector3(-6.2, WORLD.floorY, 12.0),
+  office_floor: new THREE.Vector3(-6.2, WORLD.floorY, -12.2),
+  home_workspace: new THREE.Vector3(-12.5, WORLD.floorY, 11.4),
+  showcase: new THREE.Vector3(-12.5, WORLD.floorY, -12.0),
+  pond_bridge: new THREE.Vector3(28.0, 0, -6.5),
 };
 
-// Convert seeds into actual THREE.Vector3 objects
-export const WAYPOINTS: Record<string, THREE.Vector3> = Object.fromEntries(
-  Object.entries(WAYPOINT_SEEDS).map(([key, pos]) => [key, V(pos)])
-);
-
-// Bidirectional corridor and doorway graph matching actual building openings
-const EDGES: Record<string, string[]> = {
-  reception_gate:   ['reception_door'],
-  reception_door:   ['reception_gate', 'meeting_door'],
-
-  meeting_door:     ['reception_door', 'meeting_table', 'spine_center'],
-  meeting_table:    ['meeting_door'],
-
-  spine_center:     ['meeting_door', 'agent_door', 'knowledge_door', 'command_door', 'office_door', 'club_door'],
-
-  knowledge_door:   ['spine_center', 'knowledge_center'],
-  knowledge_center: ['knowledge_door'],
-
-  club_door:        ['spine_center', 'club_center'],
-  club_center:      ['club_door'],
-
-  agent_door:       ['spine_center', 'agent_center'],
-  agent_center:     ['agent_door', 'home_door'],
-
-  command_door:     ['spine_center', 'command_center'],
-  command_center:   ['command_door', 'ceo_door'],
-
-  office_door:      ['spine_center', 'office_center'],
-  office_center:    ['office_door', 'showcase_door'],
-
-  ceo_door:         ['command_center', 'ceo_center'],
-  ceo_center:       ['ceo_door'],
-
-  home_door:        ['agent_center', 'home_center'],
-  home_center:      ['home_door'],
-
-  showcase_door:    ['office_center', 'showcase_center'],
-  showcase_center:  ['showcase_door'],
-};
+export interface RouteQueryResult {
+  points: THREE.Vector3[];
+  reachable: boolean;
+  status: AgentNavStatus;
+  doorIds: string[];
+  blockedByDoorId?: string;
+}
 
 /**
- * BFS shortest-path finder between graph waypoints
+ * 3D Room-to-Room & Coordinate Navigation Adapter backed by UnifiedNavGrid
+ * (real GLB wall geometry, carved & physical doorway openings, dynamic furniture
+ * footprints, outdoor terrain/pond obstacles, and door state recovery).
  */
-export function findPath(startKey: string, endKey: string): THREE.Vector3[] {
-  if (startKey === endKey) {
-    return [WAYPOINTS[startKey] ? WAYPOINTS[startKey].clone() : new THREE.Vector3(0, 0, 0)];
-  }
+export const Navigation = {
+  /**
+   * Compute collision-free waypoints from `start` to `end` in 3D world space.
+   * Always routes through open architectural doorways and around furniture.
+   */
+  findCoordinatePath(
+    start: THREE.Vector3,
+    end: THREE.Vector3,
+    opts?: { ignoreObstacleIds?: Set<string>; agentId?: string },
+  ): THREE.Vector3[] {
+    const res = unifiedNav3D.findPath(
+      { x: start.x, z: start.z },
+      { x: end.x, z: end.z },
+      opts,
+    );
+    if (!res.reachable) {
+      return [];
+    }
+    return res.waypoints.map((w) => new THREE.Vector3(w.x, end.y ?? WORLD.floorY, w.z));
+  },
 
-  const queue: string[] = [startKey];
-  const visited: Record<string, boolean> = { [startKey]: true };
-  const parent: Record<string, string | null> = { [startKey]: null };
-
-  while (queue.length > 0) {
-    const current = queue.shift()!;
-    if (current === endKey) break;
-    (EDGES[current] || []).forEach(neighbor => {
-      if (!visited[neighbor]) {
-        visited[neighbor] = true;
-        parent[neighbor] = current;
-        queue.push(neighbor);
+  /**
+   * Rich route query returning nav status (`navigating` | `paused_door` | `blocked`)
+   * and doorway recovery information (if a closed door caused the block).
+   */
+  findRouteDetailed(
+    start: THREE.Vector3,
+    end: THREE.Vector3,
+    opts?: { ignoreObstacleIds?: Set<string>; agentId?: string; autoRequestOpenDoor?: boolean },
+  ): RouteQueryResult {
+    const res = unifiedNav3D.findPath(
+      { x: start.x, z: start.z },
+      { x: end.x, z: end.z },
+      opts,
+    );
+    if (!res.reachable && res.status === 'paused_door' && res.blockedByDoorId && opts?.autoRequestOpenDoor) {
+      const door = doorRegistry.get(res.blockedByDoorId);
+      if (door?.autoOpenForAgents) {
+        doorRegistry.setOpen(door.id, true);
+        const retry = unifiedNav3D.findPath({ x: start.x, z: start.z }, { x: end.x, z: end.z }, opts);
+        if (retry.reachable) {
+          return {
+            points: retry.waypoints.map((w) => new THREE.Vector3(w.x, end.y ?? WORLD.floorY, w.z)),
+            reachable: true,
+            status: 'navigating',
+            doorIds: retry.doorIds,
+          };
+        }
       }
-    });
-  }
-
-  const path: THREE.Vector3[] = [];
-  let current: string | null = endKey;
-  while (current) {
-    if (WAYPOINTS[current]) {
-      path.unshift(WAYPOINTS[current].clone());
     }
-    current = parent[current];
-  }
+    return {
+      points: res.waypoints.map((w) => new THREE.Vector3(w.x, end.y ?? WORLD.floorY, w.z)),
+      reachable: res.reachable,
+      status: res.status,
+      doorIds: res.doorIds,
+      blockedByDoorId: res.blockedByDoorId,
+    };
+  },
 
-  return path.length > 0 && path[0].equals(WAYPOINTS[startKey]) ? path : [];
-}
+  isWalkable(x: number, z: number, ignoreObstacleIds?: Set<string>, pad?: number): boolean {
+    return unifiedNav3D.isPointWalkable(x, z, { ignoreObstacleIds, pad });
+  },
 
-/**
- * Returns the closest waypoint key to any arbitrary world-space coordinate
- */
-export function getClosestWaypoint(pos: THREE.Vector3): string {
-  let closestWaypoint = 'spine_center';
-  let minDist = Infinity;
-  
-  Object.entries(WAYPOINTS).forEach(([key, p]) => {
-    const d = pos.distanceTo(p);
-    if (d < minDist) { 
-      minDist = d; 
-      closestWaypoint = key; 
-    }
-  });
-  
-  return closestWaypoint;
-}
+  findNearestWalkable(x: number, z: number, ignoreObstacleIds?: Set<string>): THREE.Vector3 {
+    const p = unifiedNav3D.findNearestWalkable(x, z, { ignoreObstacleIds });
+    return new THREE.Vector3(p.x, WORLD.floorY, p.z);
+  },
 
-/**
- * Computes an end-to-end corridor path between arbitrary 3D world coordinates,
- * routing through graph doorways and waypoints.
- */
-export function findCoordinatePath(startPos: THREE.Vector3, targetPos: THREE.Vector3): THREE.Vector3[] {
-  const startKey = getClosestWaypoint(startPos);
-  const endKey = getClosestWaypoint(targetPos);
-  const path = findPath(startKey, endKey);
-
-  if (path.length === 0) {
-    return [targetPos.clone()];
-  }
-
-  // Prepend start position if distinct from the first waypoint
-  const first = path[0];
-  if (first && startPos.distanceTo(first) > 0.4) {
-    path.unshift(startPos.clone());
-  }
-
-  // Append target position to reach the exact desk / destination
-  const last = path[path.length - 1];
-  if (last && targetPos.distanceTo(last) > 0.3) {
-    path.push(targetPos.clone());
-  }
-
-  return path;
-}
-
+  hasLineOfSight(a: THREE.Vector3, b: THREE.Vector3, ignoreObstacleIds?: Set<string>): boolean {
+    return unifiedNav3D.hasLineOfSight({ x: a.x, z: a.z }, { x: b.x, z: b.z }, false, ignoreObstacleIds);
+  },
+};

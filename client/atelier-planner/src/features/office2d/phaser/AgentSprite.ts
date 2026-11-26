@@ -163,8 +163,10 @@ export class AgentSprite {
 
       let desiredAnim: string;
       const facingUp = a.facing === 'up' || a.facing === 'north';
+      const facingLeft = a.facing === 'left' || a.facing === 'west';
       if (moving) {
         this.seatTransitionEndMs = 0;
+        this.glyph.setFlipX(false);
         if (Math.abs(dx) > Math.abs(dz)) {
           desiredAnim = dx > 0 ? `${this.charKey}_walk_right` : `${this.charKey}_walk_left`;
         } else {
@@ -174,6 +176,8 @@ export class AgentSprite {
         desiredAnim = this.currentAnimKey;
       } else if (a.seated) {
         const st: string = a.motionState ?? a.status ?? 'sitting';
+        // Flip horizontal orientation for left-facing desk seats so character leans toward desk monitor
+        this.glyph.setFlipX(facingLeft);
         if (st === 'working') {
           desiredAnim = facingUp ? `${this.charKey}_type_up` : `${this.charKey}_type`;
         } else if (st === 'waiting' || st === 'thinking' || st === 'blocked') {
@@ -183,11 +187,12 @@ export class AgentSprite {
         } else if (st === 'interacting') {
           desiredAnim = `${this.charKey}_interact`;
         } else if (this.charKey === 'research') {
-          desiredAnim = `${this.charKey}_read`;
+          desiredAnim = facingUp ? `${this.charKey}_type_up` : `${this.charKey}_read`;
         } else {
-          desiredAnim = `${this.charKey}_sit`;
+          desiredAnim = facingUp ? `${this.charKey}_type_up` : `${this.charKey}_sit`;
         }
       } else {
+        this.glyph.setFlipX(facingLeft);
         const st: string = a.motionState ?? a.status ?? 'idle';
         if (st === 'celebrate') {
           desiredAnim = `${this.charKey}_celebrate`;
@@ -195,6 +200,8 @@ export class AgentSprite {
           desiredAnim = `${this.charKey}_think`;
         } else if (st === 'working' || st === 'interacting') {
           desiredAnim = `${this.charKey}_interact`;
+        } else if (facingUp) {
+          desiredAnim = `${this.charKey}_walk_up`;
         } else {
           desiredAnim = `${this.charKey}_idle`;
         }

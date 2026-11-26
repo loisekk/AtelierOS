@@ -1,0 +1,614 @@
+import * as THREE from 'three';
+import { AUTHORITATIVE_DOORS, doorRegistry } from '../../simulation/doorGraph';
+import type { CarveVolume3D, DoorSpec } from '../../simulation/types';
+import { unifiedNav3D } from '../../simulation/unifiedNav';
+
+interface PolyVertex {
+  pos: [number, number, number];
+  norm?: [number, number, number];
+  uv?: [number, number];
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function lerpVertex(a: PolyVertex, b: PolyVertex, t: number): PolyVertex {
+  const out: PolyVertex = {
+    pos: [lerp(a.pos[0], b.pos[0], t), lerp(a.pos[1], b.pos[1], t), lerp(a.pos[2], b.pos[2], t)],
+  };
+  if (a.norm && b.norm) {
+    const nx = lerp(a.norm[0], b.norm[0], t);
+    const ny = lerp(a.norm[1], b.norm[1], t);
+    const nz = lerp(a.norm[2], b.norm[2], t);
+    const len = Math.hypot(nx, ny, nz) || 1;
+    out.norm = [nx / len, ny / len, nz / len];
+  }
+  if (a.uv && b.uv) {
+    out.uv = [lerp(a.uv[0], b.uv[0], t), lerp(a.uv[1], b.uv[1], t)];
+  }
+  return out;
+}
+
+/**
+ * Split a convex polygon across plane `coord[axis] = val`.
+ * Returns `[belowOrEqual, aboveOrEqual]`.
+ */
+function splitPolygonByPlane(
+  poly: PolyVertex[],
+  axis: 0 | 1 | 2,
+  val: number,
+): [PolyVertex[], PolyVertex[]] {
+  if (poly.length < 3) return [[], []];
+  const below: PolyVertex[] = [];
+  const above: PolyVertex[] = [];
+  const EPS = 1e-5;
+
+  for (let i = 0; i < poly.length; i++) {
+    const cur = poly[i];
+    const nxt = poly[(i + 1) % poly.length];
+    const dc = cur.pos[axis] - val;
+    const dn = nxt.pos[axis] - val;
+    const curInBelow = dc <= EPS;
+    const curInAbove = dc >= -EPS;
+    const nxtInBelow = dn <= EPS;
+    const nxtInAbove = dn >= -EPS;
+
+    if (curInBelow) below.push(cur);
+    if (curInAbove) above.push(cur);
+
+    if ((dc < -EPS && dn > EPS) || (dc > EPS && dn < -EPS)) {
+      const t = (val - cur.pos[axis]) / (nxt.pos[axis] - cur.pos[axis]);
+      const mid = lerpVertex(cur, nxt, t);
+      below.push(mid);
+      above.push(mid);
+    } else if (Math.abs(dc) <= EPS && !nxtInBelow) {
+      // boundary stays valid
+    } else if (Math.abs(dc) <= EPS && !nxtInAbove) {
+      // boundary stays valid
+    }
+  }
+
+  return [below.length >= 3 ? below : [], above.length >= 3 ? above : []];
+}
+
+/**
+ * Subtract an axis-aligned world-space box from a convex polygon,
+ * returning 0..N kept convex polygons completely outside `box`.
+ */
+function subtractBoxFromPolygon(poly: PolyVertex[], box: CarveVolume3D): PolyVertex[][] {
+  // Quick AABB reject
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const v of poly) {
+    minX = Math.min(minX, v.pos[0]);
+    maxX = Math.max(maxX, v.pos[0]);
+    minY = Math.min(minY, v.pos[1]);
+    maxY = Math.max(maxY, v.pos[1]);
+    minZ = Math.min(minZ, v.pos[2]);
+    maxZ = Math.max(maxZ, v.pos[2]);
+  }
+  if (
+    maxX <= box.minX ||
+    minX >= box.maxX ||
+    maxY <= box.minYRel ||
+    minY >= box.maxYRel ||
+    maxZ <= box.minZ ||
+    minZ >= box.maxZ
+  ) {
+    return [poly];
+  }
+
+  const kept: PolyVertex[][] = [];
+  let rem: PolyVertex[] = poly;
+
+  const cut = (axis: 0 | 1 | 2, bound: number, keepSide: 'below' | 'above') => {
+    if (rem.length < 3) return;
+    const [b, a] = splitPolygonByPlane(rem, axis, bound);
+    if (keepSide === 'below') {
+      if (b.length >= 3) kept.push(b);
+      rem = a;
+    } else {
+      if (a.length >= 3) kept.push(a);
+      rem = b;
+    }
+  };
+
+  cut(0, box.minX, 'below');
+  cut(0, box.maxX, 'above');
+  cut(1, box.minYRel, 'below');
+  cut(1, box.maxYRel, 'above');
+  cut(2, box.minZ, 'below');
+  cut(2, box.maxZ, 'above');
+  // Whatever remains in `rem` is strictly inside `box` -> discarded cleanly.
+  return kept;
+}
+
+function carveMeshGeometry(
+  mesh: THREE.Mesh,
+  worldCarveBoxes: CarveVolume3D[],
+): number {
+  const geom = mesh.geometry as THREE.BufferGeometry;
+  const posAttr = geom.getAttribute('position');
+  if (!posAttr) return 0;
+
+  mesh.updateWorldMatrix(true, false);
+  const mw = mesh.matrixWorld;
+  const mwInv = mw.clone().invert();
+  const normMatWorld = new THREE.Matrix3().getNormalMatrix(mw);
+  const normMatLocal = new THREE.Matrix3().getNormalMatrix(mwInv);
+
+  const normAttr = geom.getAttribute('normal');
+  const uvAttr = geom.getAttribute('uv');
+  const idx = geom.getIndex();
+  const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(posAttr.count / 3);
+
+  const vTmp = new THREE.Vector3();
+  const nTmp = new THREE.Vector3();
+
+  // First check whether this mesh intersects ANY carve box in world space
+  let anyOverlap = false;
+  const checkVertWorld = (vi: number) => {
+    vTmp.set(posAttr.getX(vi), posAttr.getY(vi), posAttr.getZ(vi)).applyMatrix4(mw);
+    return vTmp;
+  };
+  for (let t = 0; t < triCount && !anyOverlap; t++) {
+    const i0 = idx ? idx.getX(t * 3) : t * 3;
+    const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+    const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+    const a = checkVertWorld(i0).clone();
+    const b = checkVertWorld(i1).clone();
+    const c = checkVertWorld(i2).clone();
+    const minX = Math.min(a.x, b.x, c.x);
+    const maxX = Math.max(a.x, b.x, c.x);
+    const minY = Math.min(a.y, b.y, c.y);
+    const maxY = Math.max(a.y, b.y, c.y);
+    const minZ = Math.min(a.z, b.z, c.z);
+    const maxZ = Math.max(a.z, b.z, c.z);
+    for (const box of worldCarveBoxes) {
+      if (
+        maxX > box.minX &&
+        minX < box.maxX &&
+        maxY > box.minYRel &&
+        minY < box.maxYRel &&
+        maxZ > box.minZ &&
+        minZ < box.maxZ
+      ) {
+        anyOverlap = true;
+        break;
+      }
+    }
+  }
+  if (!anyOverlap) return 0;
+
+  const outPos: number[] = [];
+  const outNorm: number[] = [];
+  const outUv: number[] = [];
+  let carvedCount = 0;
+
+  const readVertWorld = (vi: number): PolyVertex => {
+    vTmp.set(posAttr.getX(vi), posAttr.getY(vi), posAttr.getZ(vi)).applyMatrix4(mw);
+    const pv: PolyVertex = { pos: [vTmp.x, vTmp.y, vTmp.z] };
+    if (normAttr) {
+      nTmp.set(normAttr.getX(vi), normAttr.getY(vi), normAttr.getZ(vi)).applyMatrix3(normMatWorld).normalize();
+      pv.norm = [nTmp.x, nTmp.y, nTmp.z];
+    }
+    if (uvAttr) {
+      pv.uv = [uvAttr.getX(vi), uvAttr.getY(vi)];
+    }
+    return pv;
+  };
+
+  const emitVertexLocal = (pv: PolyVertex) => {
+    vTmp.set(pv.pos[0], pv.pos[1], pv.pos[2]).applyMatrix4(mwInv);
+    outPos.push(vTmp.x, vTmp.y, vTmp.z);
+    if (normAttr) {
+      if (pv.norm) {
+        nTmp.set(pv.norm[0], pv.norm[1], pv.norm[2]).applyMatrix3(normMatLocal).normalize();
+        outNorm.push(nTmp.x, nTmp.y, nTmp.z);
+      } else {
+        outNorm.push(0, 1, 0);
+      }
+    }
+    if (uvAttr) {
+      outUv.push(pv.uv?.[0] ?? 0, pv.uv?.[1] ?? 0);
+    }
+  };
+
+  for (let t = 0; t < triCount; t++) {
+    const i0 = idx ? idx.getX(t * 3) : t * 3;
+    const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+    const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+    let polys: PolyVertex[][] = [[readVertWorld(i0), readVertWorld(i1), readVertWorld(i2)]];
+
+    for (const box of worldCarveBoxes) {
+      const nextPolys: PolyVertex[][] = [];
+      let changed = false;
+      for (const p of polys) {
+        const res = subtractBoxFromPolygon(p, box);
+        if (res.length !== 1 || res[0] !== p) changed = true;
+        nextPolys.push(...res);
+      }
+      if (changed) carvedCount++;
+      polys = nextPolys;
+      if (polys.length === 0) break;
+    }
+
+    for (const poly of polys) {
+      for (let k = 1; k + 1 < poly.length; k++) {
+        emitVertexLocal(poly[0]);
+        emitVertexLocal(poly[k]);
+        emitVertexLocal(poly[k + 1]);
+      }
+    }
+  }
+
+  const nextGeom = new THREE.BufferGeometry();
+  nextGeom.setAttribute('position', new THREE.Float32BufferAttribute(outPos, 3));
+  if (normAttr && outNorm.length === outPos.length) {
+    nextGeom.setAttribute('normal', new THREE.Float32BufferAttribute(outNorm, 3));
+  } else {
+    nextGeom.computeVertexNormals();
+  }
+  if (uvAttr && outUv.length > 0) {
+    nextGeom.setAttribute('uv', new THREE.Float32BufferAttribute(outUv, 2));
+  }
+  nextGeom.computeBoundingBox();
+  nextGeom.computeBoundingSphere();
+
+  geom.dispose();
+  mesh.geometry = nextGeom;
+  return carvedCount;
+}
+
+/**
+ * Carve architectural doorway openings out of enclosed rooms in agent-build-v1.glb,
+ * then slice horizontal chest-height geometry directly into UnifiedNavGrid.
+ */
+export function carveDoorwaysAndBakeWalls(
+  buildingGroup: THREE.Object3D,
+  floorY: number,
+  doors: readonly DoorSpec[] = AUTHORITATIVE_DOORS,
+): { carvedTriangles: number; wallSegments: number } {
+  const worldCarveBoxes: CarveVolume3D[] = [];
+  for (const d of doors) {
+    if (d.pos3D.mode === 'carved_door' && d.pos3D.carveBoxes) {
+      for (const b of d.pos3D.carveBoxes) {
+        // NOTE: for brain rotunda, preserve raised dais slab below +0.76m while cutting wall above
+        const minYWorld =
+          d.id === 'door_ch_brain' && b.maxX <= -3.35
+            ? floorY + 0.76
+            : floorY + b.minYRel;
+        worldCarveBoxes.push({
+          minX: b.minX,
+          maxX: b.maxX,
+          minZ: b.minZ,
+          maxZ: b.maxZ,
+          minYRel: minYWorld,
+          maxYRel: floorY + b.maxYRel,
+        });
+      }
+    }
+  }
+
+  // Override Brain East carveBoxes with clean split preserving dais plinth + stairs
+  const brainIdx = worldCarveBoxes.findIndex((b) => b.minX <= -5.5 && b.maxX >= -2.0);
+  if (brainIdx !== -1) {
+    const orig = worldCarveBoxes[brainIdx];
+    worldCarveBoxes.splice(
+      brainIdx,
+      1,
+      { ...orig, minX: -3.55, maxX: -1.85, minYRel: floorY + 0.06 },
+      { ...orig, minX: -5.65, maxX: -3.50, minYRel: floorY + 0.76 },
+    );
+  }
+
+  buildingGroup.updateMatrixWorld(true);
+  let carvedTriangles = 0;
+
+  buildingGroup.traverse((child) => {
+    if ((child as THREE.Mesh).isMesh) {
+      const mesh = child as THREE.Mesh;
+      if (mesh.userData.isArchitecturalAddition) return;
+      carvedTriangles += carveMeshGeometry(mesh, worldCarveBoxes);
+    }
+  });
+
+  // Bake chest-height wall segments into UnifiedNavGrid from post-carved GLB geometry
+  const segments: Array<{ ax: number; az: number; bx: number; bz: number }> = [];
+  const sliceYs = [floorY + 0.92, floorY + 1.38];
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+
+  buildingGroup.updateMatrixWorld(true);
+  buildingGroup.traverse((child) => {
+    if (!(child as THREE.Mesh).isMesh) return;
+    const mesh = child as THREE.Mesh;
+    if (mesh.userData.isArchitecturalAddition) return;
+    const geom = mesh.geometry as THREE.BufferGeometry;
+    const posAttr = geom.getAttribute('position');
+    if (!posAttr) return;
+    const idx = geom.getIndex();
+    const mw = mesh.matrixWorld;
+    const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(posAttr.count / 3);
+
+    for (let t = 0; t < triCount; t++) {
+      const i0 = idx ? idx.getX(t * 3) : t * 3;
+      const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+      const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+      a.set(posAttr.getX(i0), posAttr.getY(i0), posAttr.getZ(i0)).applyMatrix4(mw);
+      b.set(posAttr.getX(i1), posAttr.getY(i1), posAttr.getZ(i1)).applyMatrix4(mw);
+      c.set(posAttr.getX(i2), posAttr.getY(i2), posAttr.getZ(i2)).applyMatrix4(mw);
+
+      const minY = Math.min(a.y, b.y, c.y);
+      const maxY = Math.max(a.y, b.y, c.y);
+      const verts = [a, b, c];
+
+      for (const sliceY of sliceYs) {
+        if (minY > sliceY || maxY < sliceY) continue;
+        const pts: [number, number][] = [];
+        for (let e = 0; e < 3; e++) {
+          const p0 = verts[e];
+          const p1 = verts[(e + 1) % 3];
+          if ((p0.y <= sliceY && p1.y >= sliceY) || (p1.y <= sliceY && p0.y >= sliceY)) {
+            const dy = p1.y - p0.y;
+            if (Math.abs(dy) > 1e-5) {
+              const frac = (sliceY - p0.y) / dy;
+              pts.push([lerp(p0.x, p1.x, frac), lerp(p0.z, p1.z, frac)]);
+            }
+          }
+        }
+        if (pts.length >= 2) {
+          segments.push({ ax: pts[0][0], az: pts[0][1], bx: pts[1][0], bz: pts[1][1] });
+        }
+      }
+    }
+  });
+
+  unifiedNav3D.bakeWallMaskFromSegments(segments);
+  return { carvedTriangles, wallSegments: segments.length };
+}
+
+interface DoorVisualHandle {
+  doorId: string;
+  group: THREE.Group;
+  pivots: Array<{ pivot: THREE.Group; openAngleRad: number; currentAngleRad: number }>;
+  hitBox: THREE.Mesh;
+}
+
+/**
+ * Constructs physical 3D architectural doorframes, stone thresholds,
+ * Brain Rotunda access steps, and swinging door leaves synced with SharedDoorRegistry.
+ */
+export class DoorMeshManager {
+  readonly group = new THREE.Group();
+  private readonly floorY: number;
+  private handles = new Map<string, DoorVisualHandle>();
+  private unsubscribe: (() => void) | null = null;
+
+  constructor(floorY: number) {
+    this.floorY = floorY;
+    this.group.name = 'AtelierArchitecturalDoors';
+    this.buildAll();
+    this.unsubscribe = doorRegistry.subscribe((doorId, isOpen) => {
+      this.onDoorStateChanged(doorId, isOpen);
+    });
+  }
+
+  private buildAll(): void {
+    const stoneMat = new THREE.MeshStandardMaterial({
+      color: 0xe6dac4,
+      roughness: 0.78,
+      metalness: 0.04,
+    });
+    const timberFrameMat = new THREE.MeshStandardMaterial({
+      color: 0x5c3d28,
+      roughness: 0.52,
+      metalness: 0.12,
+    });
+    const doorLeafMat = new THREE.MeshStandardMaterial({
+      color: 0x734b30,
+      roughness: 0.44,
+      metalness: 0.14,
+    });
+    const glassPanelMat = new THREE.MeshStandardMaterial({
+      color: 0xaad4ec,
+      transparent: true,
+      opacity: 0.38,
+      roughness: 0.18,
+      metalness: 0.25,
+    });
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: 0xd4a449,
+      roughness: 0.28,
+      metalness: 0.82,
+    });
+    const thresholdMat = new THREE.MeshStandardMaterial({
+      color: 0xc2b29b,
+      roughness: 0.65,
+      metalness: 0.15,
+    });
+
+    // Architectural staircase ascending from Central Spine (X=-3.2) onto Brain Core Dais (X=-5.3, +0.73m)
+    const stairGroup = new THREE.Group();
+    stairGroup.userData.isArchitecturalAddition = true;
+    const stairCount = 4;
+    const stairStartX = -3.2;
+    const stairEndX = -5.2;
+    const totalRise = 0.73;
+    const runPerStep = (stairStartX - stairEndX) / stairCount; // +0.50m
+    for (let i = 0; i < stairCount; i++) {
+      const stepH = (totalRise / stairCount) * (i + 1);
+      const stepGeom = new THREE.BoxGeometry(runPerStep + 0.08, stepH, 2.15);
+      const stepMesh = new THREE.Mesh(stepGeom, stoneMat);
+      stepMesh.position.set(stairStartX - runPerStep * (i + 0.5), this.floorY + stepH / 2, -0.3);
+      stepMesh.castShadow = true;
+      stepMesh.receiveShadow = true;
+      stairGroup.add(stepMesh);
+
+      const nosingGeom = new THREE.BoxGeometry(0.05, 0.03, 2.16);
+      const nosing = new THREE.Mesh(nosingGeom, brassMat);
+      nosing.position.set(stairStartX - runPerStep * i, this.floorY + stepH + 0.005, -0.3);
+      stairGroup.add(nosing);
+    }
+    this.group.add(stairGroup);
+
+    // Build interactive 3D frames & hinged leaves for all carved + physical GLB doorways
+    for (const d of doorRegistry.getAll()) {
+      if (d.pos3D.mode === 'corridor_portal') continue;
+      this.buildDoorAssembly(d, {
+        timberFrameMat,
+        doorLeafMat,
+        glassPanelMat,
+        brassMat,
+        thresholdMat,
+      });
+    }
+  }
+
+  private buildDoorAssembly(
+    door: DoorSpec,
+    mats: {
+      timberFrameMat: THREE.Material;
+      doorLeafMat: THREE.Material;
+      glassPanelMat: THREE.Material;
+      brassMat: THREE.Material;
+      thresholdMat: THREE.Material;
+    },
+  ): void {
+    const dg = new THREE.Group();
+    dg.name = `door_assembly_${door.id}`;
+    dg.userData.doorId = door.id;
+    dg.userData.isArchitecturalAddition = true;
+
+    const w = door.pos3D.width;
+    const h = door.pos3D.height;
+    const yBase = this.floorY + (door.pos3D.yOffset ?? 0);
+    dg.position.set(door.pos3D.x, yBase, door.pos3D.z);
+    // Align local X across the doorway opening (if axis === 'z', opening spans along Z, so rotate +90deg around Y)
+    if (door.pos3D.axis === 'z') {
+      dg.rotation.y = Math.PI / 2;
+    }
+
+    // Threshold sill plate
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, 0.035, 0.42), mats.thresholdMat);
+    sill.position.set(0, 0.0175, 0);
+    sill.receiveShadow = true;
+    dg.add(sill);
+
+    // Left & right jambs + top lintel header casing
+    const jambT = 0.09;
+    const jambD = 0.44;
+    const leftJamb = new THREE.Mesh(new THREE.BoxGeometry(jambT, h, jambD), mats.timberFrameMat);
+    leftJamb.position.set(-w / 2 + jambT / 2, h / 2, 0);
+    leftJamb.castShadow = true;
+    dg.add(leftJamb);
+
+    const rightJamb = new THREE.Mesh(new THREE.BoxGeometry(jambT, h, jambD), mats.timberFrameMat);
+    rightJamb.position.set(w / 2 - jambT / 2, h / 2, 0);
+    rightJamb.castShadow = true;
+    dg.add(rightJamb);
+
+    const header = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, 0.14, jambD + 0.04), mats.timberFrameMat);
+    header.position.set(0, h + 0.04, 0);
+    header.castShadow = true;
+    dg.add(header);
+
+    const pivots: DoorVisualHandle['pivots'] = [];
+    const clearW = w - jambT * 2;
+    const leafH = h - 0.04;
+
+    if (door.kind === 'double') {
+      const halfW = clearW / 2 - 0.01;
+      for (const side of [-1, 1] as const) {
+        const pivot = new THREE.Group();
+        pivot.position.set(side * (clearW / 2), 0.03, 0);
+        const leaf = new THREE.Mesh(new THREE.BoxGeometry(halfW, leafH, 0.055), mats.doorLeafMat);
+        leaf.position.set(-side * (halfW / 2), leafH / 2, 0);
+        leaf.castShadow = true;
+        pivot.add(leaf);
+
+        const glass = new THREE.Mesh(new THREE.BoxGeometry(halfW * 0.56, leafH * 0.54, 0.065), mats.glassPanelMat);
+        glass.position.set(-side * (halfW / 2), leafH * 0.58, 0);
+        pivot.add(glass);
+
+        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.22, 0.11), mats.brassMat);
+        handle.position.set(-side * (halfW - 0.11), 1.0, 0);
+        pivot.add(handle);
+
+        const openAng = side * (Math.PI * 0.48);
+        const startAng = door.open ? openAng : 0;
+        pivot.rotation.y = startAng;
+        dg.add(pivot);
+        pivots.push({ pivot, openAngleRad: openAng, currentAngleRad: startAng });
+      }
+    } else {
+      const pivot = new THREE.Group();
+      pivot.position.set(-clearW / 2, 0.03, 0);
+      const leaf = new THREE.Mesh(new THREE.BoxGeometry(clearW - 0.02, leafH, 0.055), mats.doorLeafMat);
+      leaf.position.set(clearW / 2, leafH / 2, 0);
+      leaf.castShadow = true;
+      pivot.add(leaf);
+
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(clearW * 0.5, leafH * 0.45, 0.064), mats.glassPanelMat);
+      glass.position.set(clearW / 2, leafH * 0.62, 0);
+      pivot.add(glass);
+
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.18, 0.11), mats.brassMat);
+      handle.position.set(clearW - 0.14, 1.0, 0);
+      pivot.add(handle);
+
+      const openAng = -Math.PI * 0.48;
+      const startAng = door.open ? openAng : 0;
+      pivot.rotation.y = startAng;
+      dg.add(pivot);
+      pivots.push({ pivot, openAngleRad: openAng, currentAngleRad: startAng });
+    }
+
+    // Invisible raycast click volume to toggle door manually
+    const hitBox = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, 0.5),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    hitBox.position.set(0, h / 2, 0);
+    hitBox.userData.doorId = door.id;
+    dg.add(hitBox);
+
+    this.group.add(dg);
+    this.handles.set(door.id, { doorId: door.id, group: dg, pivots, hitBox });
+  }
+
+  private onDoorStateChanged(_doorId: string, _isOpen: boolean): void {
+    // Visual hinge angle smoothly animates in update(dt)
+  }
+
+  getInteractiveMeshes(): THREE.Object3D[] {
+    return Array.from(this.handles.values()).map((h) => h.hitBox);
+  }
+
+  update(dt: number): void {
+    const rate = Math.min(1, dt * 8.5);
+    for (const handle of this.handles.values()) {
+      const open = doorRegistry.isOpen(handle.doorId);
+      for (const p of handle.pivots) {
+        const target = open ? p.openAngleRad : 0;
+        if (Math.abs(target - p.currentAngleRad) > 0.002) {
+          p.currentAngleRad += (target - p.currentAngleRad) * rate;
+          p.pivot.rotation.y = p.currentAngleRad;
+        }
+      }
+    }
+  }
+
+  dispose(): void {
+    if (this.unsubscribe) {
+      this.unsubscribe();
+      this.unsubscribe = null;
+    }
+  }
+}

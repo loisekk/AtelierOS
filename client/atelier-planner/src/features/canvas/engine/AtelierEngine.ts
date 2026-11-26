@@ -5,11 +5,15 @@ import { ITEM_CATALOG } from '../../furniture/catalog';
 import type { PlacedItemMeta, AgentStatus, AgentConfig } from '../../ai-agents/types';
 import { addRoomLabels, updateBannerPlacement } from '../architecture/roomLabels';
 import { loadBuildingGLB } from '../architecture/BuildingLoader';
+import { DoorMeshManager } from '../architecture/BuildingDoorCarver';
 import { BOUNDS, BRAIN_ANCHOR, BRAIN_DAIS_Y, BRAIN_FALLBACK, CAMERA_LIMITS, CAMERA_RIGS, EGRESS_POINTS, ROOM_CAMERA_RIGS, ROOM_ZONES, V, WORLD } from '../architecture/SpatialConfig';
 import type { RoomId } from '../architecture/SpatialConfig';
 import { RoomBoards } from './RoomBoards';
 import type { RoomLiveContext } from './RoomBoards';
 import { WorkstationRegistry } from '../architecture/WorkstationRegistry';
+import { doorRegistry } from '../../simulation/doorGraph';
+import { computeRotatedBoxXZ } from '../../simulation/orientation';
+import { unifiedNav3D } from '../../simulation/unifiedNav';
 import { debugDrawZones } from '../architecture/RoomScanner';
 import { getAutoLayout, getLayoutStats, DEFAULT_OFFICE_LAYOUT_VERSION } from '../architecture/RoomFurnisher';
 import type { LayoutPreset } from '../architecture/RoomFurnisher';
@@ -108,6 +112,7 @@ export class AtelierEngine {
   private avatars = new Map<string, THREE.Group>();
   private selectedId: string | null = null;
   private draggingId: string | null = null;
+  private doorManager: DoorMeshManager | null = null;
   private walkCommandSeq = 0;
   private walkListeners = new Set<(cmd: WalkCommandEvent) => void>();
   private dragOffset = new THREE.Vector3();
@@ -279,12 +284,16 @@ export class AtelierEngine {
       this.floor.position.y = WORLD.floorY;
       this.selectionRing.position.y = WORLD.floorY + 0.12;
       this.agentController.floorY = WORLD.floorY;
+      this.doorManager = new DoorMeshManager(WORLD.floorY);
+      this.scene.add(this.doorManager.group);
       this.snapToOfficeOverview();
       console.log(`🏗️ Interior floor height synced: ${WORLD.floorY.toFixed(3)}`);
 
-      this.workstationRegistry = new WorkstationRegistry(building);
+      this.workstationRegistry = new WorkstationRegistry(building, this.buildingRoot);
+      this.agentController.setWorkstationRegistry(this.workstationRegistry);
       this.autoFurnish();
-      this.spawnDefaultTeam(true);
+      this.rebuildDynamicNavObstacles();
+      this.spawnDefaultTeam(false);
       this.roomLabelsGroup = addRoomLabels(this.scene, WORLD.floorY);
       this.initBrain(this.detectBrainAnchor(building));
       this.markShadowsDirty();
@@ -336,6 +345,11 @@ export class AtelierEngine {
   public getWalkableFloorY = (x: number, z: number): number => {
     const insideBuilding = x >= -23.0 && x <= 23.0 && z >= -17.0 && z <= 17.0;
     if (!insideBuilding) return 0;
+    // Smooth 4-step staircase between Central Spine (-3.15) and Brain Core Dais (-5.25)
+    if (z >= -1.4 && z <= 0.8 && x <= -3.15 && x >= -5.25) {
+      const frac = Math.min(1, Math.max(0, (-3.15 - x) / (5.25 - 3.15)));
+      return WORLD.floorY + frac * BRAIN_DAIS_Y;
+    }
     const dx = x - BRAIN_ANCHOR.x;
     const dz = z - BRAIN_ANCHOR.z;
     if (dx * dx + dz * dz <= 4.65 * 4.65) {
@@ -371,20 +385,68 @@ export class AtelierEngine {
     layout.forEach(entry => {
       const placedId = this.placeItem(entry.type, new THREE.Vector3(entry.x, WORLD.floorY, entry.z), entry.r ?? 0, undefined, entry.dy ?? 0);
       if (entry.ws) {
-        // Meta carries ws too (dump/re-bake parity + delete-undo guard).
         const meta = this.placedItems[this.placedItems.length - 1];
         meta.ws = true;
-        this.workstationRegistry!.registerManualWorkstation(new THREE.Vector3(entry.x, WORLD.floorY, entry.z), entry.r ?? 0, placedId);
+        this.workstationRegistry!.registerManualWorkstation(
+          new THREE.Vector3(entry.x, WORLD.floorY + (entry.dy ?? 0), entry.z),
+          entry.r ?? 0,
+          placedId,
+          { deskType: entry.type },
+        );
       }
     });
     this._autoFurnishing = false;
     this.history = [];
-    // v4.2.2 — projectors are LAYOUT ITEMS now: the baked default carries the
-    // CEO's hand-placed projector_screens (Showcase + Home Workspace); the old
-    // hardcoded Command Hub ship is gone (it would duplicate a third one).
     const wsCount = layout.filter(e => e.ws).length;
     console.log(`🪑 Auto-furnished ${layout.length} items · ${wsCount} screen-linked desks (canonical v${DEFAULT_OFFICE_LAYOUT_VERSION}, preset '${preset}').`);
-    this.roomBoards?.redraw(this.placedItems, this.meshes); // initial "boards online" state
+    this.roomBoards?.redraw(this.placedItems, this.meshes);
+  }
+
+  /**
+   * Synchronize dynamic furniture, shelving, desk, and tree obstacles into
+   * UnifiedNavGrid whenever the layout is furnished, moved, rotated, or edited.
+   */
+  public rebuildDynamicNavObstacles(): void {
+    unifiedNav3D.clearObstaclesByKind('furniture');
+    unifiedNav3D.clearObstaclesByKind('vegetation');
+
+    const footprintSizes: Record<string, [number, number]> = {
+      conference_table: [1.62, 0.56],
+      reading_table: [0.85, 0.45],
+      round_table: [0.54, 0.54],
+      coffee_table: [0.45, 0.32],
+      bookshelf_large: [0.60, 0.24],
+      archive_server: [0.42, 0.34],
+      filing_cabinet: [0.36, 0.32],
+      lounge_sofa: [0.90, 0.40],
+      waiting_bench: [0.92, 0.28],
+      lounge_chair: [0.32, 0.32],
+      chair: [0.22, 0.22],
+      plant_large: [0.32, 0.32],
+    };
+
+    if (this.workstationRegistry) {
+      for (const fp of this.workstationRegistry.getCollisionFootprints()) {
+        unifiedNav3D.setObstacle({
+          id: fp.id,
+          kind: 'furniture',
+          roomId: fp.roomId,
+          ...fp.box,
+        });
+      }
+    }
+
+    for (const item of this.placedItems) {
+      if (item.role || item.ws) continue;
+      const dims = footprintSizes[item.type];
+      if (!dims) continue;
+      const box = computeRotatedBoxXZ(item.position.x, item.position.z, { x: 0, z: 0 }, dims[0], dims[1], item.rotation);
+      unifiedNav3D.setObstacle({
+        id: item.id,
+        kind: item.type === 'plant_large' ? 'vegetation' : 'furniture',
+        ...box,
+      });
+    }
   }
 
   // ── RESET OFFICE: restore the canonical default layout ──
@@ -400,8 +462,10 @@ export class AtelierEngine {
       this.brainParticles = null;
       this.brainLight = null;
     }
-    this.workstationRegistry = new WorkstationRegistry(this.buildingRoot);
+    this.workstationRegistry = new WorkstationRegistry(this.buildingRoot, this.buildingRoot);
+    this.agentController.setWorkstationRegistry(this.workstationRegistry);
     this.autoFurnish(preset);
+    this.rebuildDynamicNavObstacles();
     this.spawnDefaultTeam(false);
     this.initBrain(this.detectBrainAnchor(this.buildingRoot));
     this.validateLayout();
@@ -916,6 +980,27 @@ export class AtelierEngine {
     this.agentController.walkAgentTo(agentId, dest, this.callbacks);
     this.emitWalkCommand(agentId, dest);
   }
+  public walkAgentToPoint(agentId: string, x: number, z: number) {
+    const res = this.agentController.walkAgentToPoint(agentId, x, z, this.callbacks);
+    this.emitWalkCommand(agentId, 'point');
+    return res;
+  }
+  public toggleDoor(doorId: string): boolean {
+    const next = doorRegistry.toggle(doorId);
+    this.agentController.replanInterruptedAgents(this.callbacks);
+    return next;
+  }
+  public setDoorOpen(doorId: string, open: boolean): boolean {
+    const changed = doorRegistry.setOpen(doorId, open);
+    if (changed) this.agentController.replanInterruptedAgents(this.callbacks);
+    return changed;
+  }
+  public getDoorStates() {
+    return doorRegistry.getAll();
+  }
+  public getWorkstationSpecs() {
+    return this.workstationRegistry?.getAllWorkstations() ?? [];
+  }
   public returnAgentToDesk(agentId: string) {
     this.agentController.returnAgentToDesk(agentId, this.callbacks);
     this.emitWalkCommand(agentId, 'desk');
@@ -923,15 +1008,15 @@ export class AtelierEngine {
   public arriveAgentFromReception(agentId: string, targetPos?: THREE.Vector3) {
     this.agentController.arriveAgentFromReception(agentId, targetPos, this.callbacks);
   }
-  public spawnDefaultTeam(walkIn = true) {
+  public spawnDefaultTeam(walkIn = false) {
     const prevAuto = this._autoFurnishing;
     this._autoFurnishing = true;
 
     const team = [
       {
         type: 'ceo_desk',
-        pos: new THREE.Vector3(-14.0, WORLD.floorY, 11.8),
-        rotY: Math.PI / 2,
+        pos: new THREE.Vector3(-13.8, WORLD.floorY, 12.6),
+        rotY: -Math.PI / 2,
         config: { name: 'Marcus Vance', model: 'claude-3-5-sonnet', harness: 'opencode', provider: 'Anthropic' },
       },
       {
@@ -954,20 +1039,20 @@ export class AtelierEngine {
       },
       {
         type: 'operations_desk',
-        pos: new THREE.Vector3(-6.975, WORLD.floorY, -12.25),
-        rotY: -Math.PI / 2,
+        pos: new THREE.Vector3(4.048, WORLD.floorY, -0.615),
+        rotY: Math.PI / 2,
         config: { name: 'Diana Prince', model: 'claude-3-5-haiku', harness: 'opencode', provider: 'Anthropic' },
       },
       {
         type: 'research_desk',
-        pos: new THREE.Vector3(3.39, WORLD.floorY, 13.974),
-        rotY: Math.PI,
+        pos: new THREE.Vector3(3.6, WORLD.floorY, 14.1),
+        rotY: 0,
         config: { name: 'Dr. Elena Rostova', model: 'o1-preview', harness: 'opencode', provider: 'OpenAI' },
       },
       {
         type: 'receptionist_desk',
-        pos: new THREE.Vector3(16.06, WORLD.floorY, 0.0),
-        rotY: -Math.PI / 2,
+        pos: new THREE.Vector3(14.65, WORLD.floorY, -1.1),
+        rotY: 0,
         config: { name: 'Robin Banks', model: 'gpt-4o-mini', harness: 'opencode', provider: 'OpenAI' },
       },
     ];
@@ -1066,6 +1151,12 @@ export class AtelierEngine {
     mesh.rotation.y = after;
     item.rotation = after;
     this.workstationRegistry?.setRotByDesk(this.selectedId, after);
+    const updatedWs = this.workstationRegistry?.getByDeskItemId(this.selectedId);
+    if (updatedWs?.spec.occupiedByAgentId) {
+      this.agentController.seatAgentImmediatelyAtWorkstation(updatedWs.spec.occupiedByAgentId, updatedWs.spec);
+    }
+    this.rebuildDynamicNavObstacles();
+    this.agentController.replanInterruptedAgents(this.callbacks);
     this.history.push({ type: 'rotate', id: item.id, before, after });
     this.callbacks.onStatsUpdate(this.placedItems); // clone-quirk: triggers React re-render
     return true;
@@ -1092,6 +1183,18 @@ export class AtelierEngine {
       this.mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       this.mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       this.raycaster.setFromCamera(this.mouse, this.activeCamera);
+
+      if (this.doorManager) {
+        const doorHits = this.raycaster.intersectObjects(this.doorManager.getInteractiveMeshes(), false);
+        const furnHits = this.raycaster.intersectObjects(Array.from(this.meshes.values()), true);
+        if (doorHits.length > 0 && (furnHits.length === 0 || doorHits[0].distance < furnHits[0].distance)) {
+          const doorId = doorHits[0].object.userData.doorId as string | undefined;
+          if (doorId) {
+            this.toggleDoor(doorId);
+            return;
+          }
+        }
+      }
 
       const hits = this.raycaster.intersectObjects(Array.from(this.meshes.values()), true);
       if (hits.length > 0) {
@@ -1171,6 +1274,21 @@ export class AtelierEngine {
     this.onPointerUp = (e) => {
       if (this.draggingId) {
         this.controls.enabled = true;
+        const draggedItem = this.placedItems.find(i => i.id === this.draggingId);
+        const draggedMesh = this.meshes.get(this.draggingId);
+        if (draggedItem && draggedMesh) {
+          this.workstationRegistry?.updateDeskTransform(
+            draggedItem.id,
+            draggedMesh.position.clone(),
+            draggedMesh.rotation.y,
+          );
+          const updatedWs = this.workstationRegistry?.getByDeskItemId(draggedItem.id);
+          if (updatedWs?.spec.occupiedByAgentId) {
+            this.agentController.seatAgentImmediatelyAtWorkstation(updatedWs.spec.occupiedByAgentId, updatedWs.spec);
+          }
+        }
+        this.rebuildDynamicNavObstacles();
+        this.agentController.replanInterruptedAgents(this.callbacks);
         if (pointerMoved) this.callbacks.onStatsUpdate(this.placedItems);
         this.draggingId = null; pointerDownPos = null; return;
       }
@@ -1246,13 +1364,33 @@ export class AtelierEngine {
     const mesh = item.factory(this.brandColor);
     const y = WORLD.floorY + yOffset;
 
+    const id = Math.random().toString(36).slice(2, 11);
+    mesh.userData.placedId = id;
+
     if (item.role) {
-      const deskHit = this.placedItems.find(i =>
-        i.ws && this.meshes.has(i.id) &&
-        Math.hypot(i.position.x - pos.x, i.position.z - pos.z) < 1.6);
+      const wsAnchor = this.workstationRegistry?.findBestWorkstationNear(pos, 2.4, true) ?? null;
+      const deskHit = wsAnchor?.deskItemId
+        ? this.placedItems.find(i => i.id === wsAnchor.deskItemId)
+        : this.placedItems.find(i =>
+            i.ws && this.meshes.has(i.id) &&
+            Math.hypot(i.position.x - pos.x, i.position.z - pos.z) < 1.6);
       const deskMesh = deskHit ? this.meshes.get(deskHit.id) : null;
-      if (deskMesh && deskHit) {
-        // Seat directly at the workstation's built-in chair slot (z = 0.56) and hide the empty chair mesh.
+      if (wsAnchor) {
+        this.workstationRegistry?.claimWorkstation(wsAnchor.id, id);
+        const seatY = wsAnchor.spec.deskPosition.y || y;
+        mesh.position.set(wsAnchor.spec.seatAnchor.x, seatY, wsAnchor.spec.seatAnchor.z);
+        mesh.rotation.y = wsAnchor.spec.chairTargetYaw3D;
+        mesh.userData.workstationId = wsAnchor.id;
+        if (deskMesh && deskHit) {
+          this.setDeskChairVisibility(deskMesh, false);
+          mesh.userData.hiddenDeskChairId = deskHit.id;
+          const screens: THREE.Mesh[] = [];
+          deskMesh.traverse(cc => {
+            if (cc instanceof THREE.Mesh && cc.userData.isScreen) screens.push(cc);
+          });
+          mesh.userData.linkedScreens = screens;
+        }
+      } else if (deskMesh && deskHit) {
         const s = Math.sin(deskMesh.rotation.y), c = Math.cos(deskMesh.rotation.y);
         mesh.position.set(deskMesh.position.x + s * 0.56, deskMesh.position.y, deskMesh.position.z + c * 0.56);
         mesh.rotation.y = deskMesh.rotation.y;
@@ -1282,9 +1420,6 @@ export class AtelierEngine {
       mesh.rotation.y = rotY;
       if (this._autoFurnishing) mesh.userData.fixed = true;
     }
-
-    const id = Math.random().toString(36).slice(2, 11);
-    mesh.userData.placedId = id;
     this.scene.add(mesh);
     this.meshes.set(id, mesh);
 
@@ -1336,7 +1471,17 @@ export class AtelierEngine {
       config
     };
     this.placedItems.push(meta);
-    if (!this._autoFurnishing) this.history.push({ type: 'place', item: meta });
+    if (!this._autoFurnishing) {
+      this.history.push({ type: 'place', item: meta });
+      if (!item.role && (type === 'workstation_set' || type === 'command_console' || type === 'reception_desk')) {
+        meta.ws = true;
+        this.workstationRegistry?.registerManualWorkstation(mesh.position.clone(), rotY, id, { deskType: type });
+      }
+      if (!item.role) {
+        this.rebuildDynamicNavObstacles();
+        this.agentController.replanInterruptedAgents(this.callbacks);
+      }
+    }
     this.callbacks.onStatsUpdate(this.placedItems);
 
     if (item.role && !this._autoFurnishing) {
@@ -1393,18 +1538,16 @@ export class AtelierEngine {
     const catalogType = ITEM_CATALOG[type] ? type : 'frontend_desk';
     const anchors = this.workstationRegistry?.getAllAnchors() ?? [];
     let seat = opts?.seatId ? anchors.find(a => a.id === opts.seatId && !a.occupied) ?? null : null;
-    if (seat) {
-      seat.occupied = true;
-    } else {
-      seat = this.workstationRegistry?.getAvailableWorkstation() ?? null;
+    if (!seat) {
+      seat = this.workstationRegistry?.getAvailableWorkstation(true) ?? null;
     }
 
-    const rotY = seat?.rotY ?? -Math.PI / 2;
+    const rotY = seat ? seat.spec.chairTargetYaw3D : -Math.PI / 2;
     const pos = seat
       ? new THREE.Vector3(
-          this.clampX(seat.position.x + Math.sin(rotY) * 0.56),
-          WORLD.floorY,
-          this.clampZ(seat.position.z + Math.cos(rotY) * 0.56),
+          seat.spec.seatAnchor.x,
+          seat.spec.deskPosition.y || WORLD.floorY,
+          seat.spec.seatAnchor.z,
         )
       : new THREE.Vector3(
           this.clampX(-3.2 + (this.placedItems.filter(i => i.role).length % 4) * 1.4),
@@ -1415,6 +1558,7 @@ export class AtelierEngine {
     const id = this.placeItem(catalogType, pos, rotY, config);
     const mesh = this.meshes.get(id);
     if (mesh && seat) {
+      this.workstationRegistry?.claimWorkstation(seat.id, id);
       mesh.userData.workstationId = seat.id;
     }
     if (opts?.walkIn) {
@@ -1473,6 +1617,7 @@ export class AtelierEngine {
       if (mesh && mesh.userData.workstationId) {
         this.workstationRegistry?.releaseWorkstation(mesh.userData.workstationId);
       }
+      this.workstationRegistry?.releaseWorkstationByAgent(id);
     }
   }
 
@@ -1496,7 +1641,9 @@ export class AtelierEngine {
     const idx = this.placedItems.findIndex(i => i.id === id);
     if (idx > -1) { this.history.push({ type: 'delete', item: this.placedItems[idx] }); this.placedItems.splice(idx, 1); }
     this.releaseWorkstation(id);
-    this.workstationRegistry?.removeByDesk(id); // desk gone → its free manual seat goes with it
+    this.workstationRegistry?.removeByDesk(id);
+    this.rebuildDynamicNavObstacles();
+    this.agentController.replanInterruptedAgents(this.callbacks);
     this.setSelected(null);
     this.callbacks.onStatsUpdate(this.placedItems);
   }
@@ -1507,6 +1654,8 @@ export class AtelierEngine {
     this.meshes.forEach(m => { this.restoreHiddenChair(m); this.disposeObject(m); this.scene.remove(m); });
     this.meshes.clear(); this.avatars.clear();
     this.placedItems = []; this.history = [];
+    unifiedNav3D.clearObstaclesByKind('furniture');
+    unifiedNav3D.clearObstaclesByKind('vegetation');
     this.roomBoards?.clear();
     this.setSelected(null); this.callbacks.onStatsUpdate(this.placedItems);
   }
@@ -1524,27 +1673,31 @@ export class AtelierEngine {
       this.agentController.cleanupRemovedAgent(last.item.id);
       this.meshes.delete(last.item.id); this.avatars.delete(last.item.id);
       this.placedItems = this.placedItems.filter(i => i.id !== last.item.id);
+      this.workstationRegistry?.removeByDesk(last.item.id);
+      this.workstationRegistry?.releaseWorkstationByAgent(last.item.id);
     } else if (last.type === 'delete') {
       const mesh = ITEM_CATALOG[last.item.type].factory(this.brandColor);
       mesh.userData.placedId = last.item.id;
-      // Restore the EXACT placement — stacking height AND rotated yaw come back
-      // as they were (delete-undo used to flatten both).
       mesh.position.set(last.item.position.x, last.item.y ?? WORLD.floorY, last.item.position.z);
       mesh.rotation.y = last.item.rotation;
       this.scene.add(mesh); this.meshes.set(last.item.id, mesh);
       this.screenManager.updateAgentScreenStatus(mesh, last.item.status || 'idle');
       this.placedItems.push(last.item);
     } else if (last.type === 'rotate') {
-      // Rotation undo: restore the previous yaw on the item, its mesh, and any
-      // linked workstation seat — exactly like place/delete undo above.
       const item = this.placedItems.find(i => i.id === last.id);
       const mesh = this.meshes.get(last.id);
       if (item && mesh) {
         item.rotation = last.before;
         mesh.rotation.y = last.before;
         this.workstationRegistry?.setRotByDesk(last.id, last.before);
+        const updatedWs = this.workstationRegistry?.getByDeskItemId(last.id);
+        if (updatedWs?.spec.occupiedByAgentId) {
+          this.agentController.seatAgentImmediatelyAtWorkstation(updatedWs.spec.occupiedByAgentId, updatedWs.spec);
+        }
       }
     }
+    this.rebuildDynamicNavObstacles();
+    this.agentController.replanInterruptedAgents(this.callbacks);
     this.callbacks.onStatsUpdate(this.placedItems);
   }
 
@@ -1819,6 +1972,7 @@ export class AtelierEngine {
     const t = now * 0.001;
 
     this.campus?.update?.(t, dt);
+    this.doorManager?.update(dt);
 
     if (this.egressArrows.length > 0) {
       this.egressArrows.forEach(arrow => {
@@ -1913,6 +2067,8 @@ export class AtelierEngine {
     if (this.validationDebug) { this.disposeObject(this.validationDebug, true); this.scene.remove(this.validationDebug); this.validationDebug = null; }
     if (this.egressGroup) { this.disposeObject(this.egressGroup, true); this.scene.remove(this.egressGroup); this.egressGroup = null; this.egressArrows = []; }
 
+    this.agentController.dispose();
+    if (this.doorManager) { this.doorManager.dispose(); this.doorManager = null; }
     this.controls.dispose();
     this.postfx.dispose(); // Phase 13 H1 — release composer render targets
     if (this.campus) { this.campus.dispose(); this.campus = null; } // campus owns its subtree — out before the generic traverse

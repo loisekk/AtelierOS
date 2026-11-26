@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { WORLD } from './SpatialConfig';
+import { inferRoomId3D } from '../../simulation/doorGraph';
+import { buildWorkstationSpec } from '../../simulation/orientation';
+import type { BoxXZ, RoomId, SitAnimationState, WorkstationSpec } from '../../simulation/types';
 
 export interface WorkstationAnchor {
   id: string;
@@ -6,83 +10,220 @@ export interface WorkstationAnchor {
   occupied: boolean;
   manual?: boolean;
   rotY?: number;
-  deskItemId?: string; // Links to the placedItem ID of the desk
+  deskItemId?: string;
+  spec: WorkstationSpec;
 }
 
 export class WorkstationRegistry {
   private anchors: WorkstationAnchor[] = [];
+  private desksGroup: THREE.Group;
 
-  constructor(building: THREE.Object3D) {
-    building.updateMatrixWorld(true);
-    const _box = new THREE.Box3();
-    const _size = new THREE.Vector3();
+  constructor(_buildingRoot: THREE.Object3D, floorGroup: THREE.Group) {
+    this.desksGroup = floorGroup;
+    void this.desksGroup;
+  }
 
-    building.traverse((node) => {
-      const mesh = node as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      const name = (mesh.name || '').toLowerCase();
+  private toAnchor(spec: WorkstationSpec): WorkstationAnchor {
+    return {
+      id: spec.id,
+      position: new THREE.Vector3(spec.deskPosition.x, spec.deskPosition.y, spec.deskPosition.z),
+      occupied: spec.occupied,
+      manual: spec.manual,
+      rotY: spec.deskOrientationRad,
+      deskItemId: spec.deskItemId,
+      spec,
+    };
+  }
 
-      const isDeskName = /desk|workstation|console/.test(name);
-      let isDeskShape = false;
-      if (!isDeskName) {
-        _box.setFromObject(mesh);
-        _box.getSize(_size);
-        isDeskShape = _size.y < 0.15 && _box.min.y > 0.4 && _box.min.y < 1.2 && _size.x > 0.8 && _size.z > 0.4;
-      }
-      if (!isDeskName && !isDeskShape) return;
-
-      const position = new THREE.Vector3();
-      mesh.getWorldPosition(position);
-      if (this.tooClose(position)) return;
-
-      this.anchors.push({
-        id: `glb_${this.anchors.length}_${position.x.toFixed(1)}_${position.z.toFixed(1)}`,
-        position: position.clone(),
-        occupied: false,
-      });
+  /**
+   * Register a workstation/desk anchor with full monitor, chair, seat, and facing metadata.
+   */
+  registerManualWorkstation(
+    position: THREE.Vector3,
+    rotY = 0,
+    deskItemId?: string,
+    opts?: {
+      deskType?: string;
+      roomId?: RoomId;
+      label?: string;
+      roleHint?: string;
+      manual?: boolean;
+    },
+  ): string {
+    const id = `ws_${this.anchors.length}_${position.x.toFixed(1)}_${position.z.toFixed(1)}`;
+    const roomId = opts?.roomId ?? inferRoomId3D(position.x, position.z);
+    const deskType = opts?.deskType ?? 'workstation_set';
+    const spec = buildWorkstationSpec({
+      id,
+      roomId,
+      label: opts?.label ?? `${roomId} Workstation`,
+      roleHint: opts?.roleHint,
+      deskType,
+      deskItemId,
+      deskPosition: { x: position.x, y: position.y || WORLD.floorY, z: position.z },
+      deskOrientationRad: rotY,
+      manual: opts?.manual ?? true,
     });
-  }
-
-  private tooClose(p: THREE.Vector3, minDist = 1.4): boolean {
-    return this.anchors.some(a => a.position.distanceTo(p) < minDist);
-  }
-
-  registerManualWorkstation(position: THREE.Vector3, rotY = 0, deskItemId?: string): string {
-    const id = `manual_${this.anchors.length}_${position.x.toFixed(1)}_${position.z.toFixed(1)}`;
-    this.anchors.push({ id, position: position.clone(), occupied: false, manual: true, rotY, deskItemId });
+    this.anchors.push(this.toAnchor(spec));
     return id;
   }
 
-  getAvailableWorkstation(): WorkstationAnchor | null {
-    const available = this.anchors.find(a => !a.occupied);
-    if (available) {
-      available.occupied = true;
-      return available;
+  getAllWorkstations(): WorkstationSpec[] {
+    return this.anchors.map((a) => a.spec);
+  }
+
+  getAllAnchors(): WorkstationAnchor[] {
+    return [...this.anchors];
+  }
+
+  getById(id: string): WorkstationAnchor | null {
+    return this.anchors.find((a) => a.id === id) ?? null;
+  }
+
+  getByDeskItemId(deskItemId: string): WorkstationAnchor | null {
+    return this.anchors.find((a) => a.deskItemId === deskItemId) ?? null;
+  }
+
+  getByAgentId(agentId: string): WorkstationAnchor | null {
+    return this.anchors.find((a) => a.spec.occupiedByAgentId === agentId) ?? null;
+  }
+
+  getAvailableWorkstation(preferMonitor = true): WorkstationAnchor | null {
+    if (preferMonitor) {
+      const monWs = this.anchors.find((a) => !a.occupied && a.spec.hasMonitor);
+      if (monWs) return monWs;
     }
-    return null;
+    return this.anchors.find((a) => !a.occupied) ?? null;
+  }
+
+  findBestWorkstationNear(
+    pos: { x: number; z: number },
+    maxDist = 2.4,
+    preferUnoccupied = true,
+  ): WorkstationAnchor | null {
+    let best: WorkstationAnchor | null = null;
+    let bestScore = Infinity;
+    for (const a of this.anchors) {
+      if (preferUnoccupied && a.occupied) continue;
+      // Match against either deskPosition or chairPosition/seatAnchor
+      const dDesk = Math.hypot(a.spec.deskPosition.x - pos.x, a.spec.deskPosition.z - pos.z);
+      const dSeat = Math.hypot(a.spec.seatAnchor.x - pos.x, a.spec.seatAnchor.z - pos.z);
+      const d = Math.min(dDesk, dSeat);
+      if (d <= maxDist && d < bestScore) {
+        bestScore = d;
+        best = a;
+      }
+    }
+    if (!best && preferUnoccupied) {
+      return this.findBestWorkstationNear(pos, maxDist, false);
+    }
+    return best;
+  }
+
+  claimWorkstation(id: string, agentId: string): WorkstationAnchor | null {
+    const target = this.anchors.find((a) => a.id === id);
+    if (!target) return null;
+    // Release any previous seat held by the same agent first
+    this.releaseWorkstationByAgent(agentId);
+    target.occupied = true;
+    target.spec.occupied = true;
+    target.spec.occupiedByAgentId = agentId;
+    return target;
   }
 
   releaseWorkstation(id: string): void {
-    const anchor = this.anchors.find(a => a.id === id);
-    if (anchor) anchor.occupied = false;
+    const a = this.anchors.find((anchor) => anchor.id === id);
+    if (a) {
+      a.occupied = false;
+      a.spec.occupied = false;
+      a.spec.occupiedByAgentId = null;
+      a.spec.sitAnimationState = 'seated_idle';
+    }
+  }
+
+  releaseWorkstationByAgent(agentId: string): void {
+    for (const a of this.anchors) {
+      if (a.spec.occupiedByAgentId === agentId) {
+        a.occupied = false;
+        a.spec.occupied = false;
+        a.spec.occupiedByAgentId = null;
+        a.spec.sitAnimationState = 'walking_away';
+      }
+    }
+  }
+
+  setSitStateByAgent(agentId: string, state: SitAnimationState): void {
+    for (const a of this.anchors) {
+      if (a.spec.occupiedByAgentId === agentId) {
+        a.spec.sitAnimationState = state;
+      }
+    }
   }
 
   removeWorkstation(id: string): void {
-    this.anchors = this.anchors.filter(a => !(a.id === id && !a.occupied));
+    const idx = this.anchors.findIndex((a) => a.id === id);
+    if (idx !== -1) this.anchors.splice(idx, 1);
   }
 
-  /** Rotation — re-yaw the manual seat linked to a desk when the desk rotates,
-   *  so a seated agent keeps facing its monitors after the desk turns. */
   setRotByDesk(deskItemId: string, rotY: number): void {
-    const anchor = this.anchors.find(a => a.deskItemId === deskItemId);
-    if (anchor) anchor.rotY = rotY;
+    const a = this.anchors.find((anchor) => anchor.deskItemId === deskItemId);
+    if (!a) return;
+    a.rotY = rotY;
+    const prevOcc = a.occupied;
+    const prevAgent = a.spec.occupiedByAgentId;
+    const prevSit = a.spec.sitAnimationState;
+    const rebuilt = buildWorkstationSpec({
+      id: a.id,
+      roomId: a.spec.roomId,
+      label: a.spec.label,
+      roleHint: a.spec.roleHint,
+      deskType: a.spec.deskType,
+      deskItemId: a.deskItemId,
+      deskPosition: a.spec.deskPosition,
+      deskOrientationRad: rotY,
+      occupied: prevOcc,
+      occupiedByAgentId: prevAgent,
+      manual: a.manual,
+      sitAnimationState: prevSit,
+    });
+    a.spec = rebuilt;
   }
 
-  /** Deletion — drop the manual seat linked to a deleted desk. A seat with a
-   *  seated agent stays reserved so no deskless re-hire can claim it. */
+  updateDeskTransform(deskItemId: string, position: THREE.Vector3, rotY: number): void {
+    const a = this.anchors.find((anchor) => anchor.deskItemId === deskItemId);
+    if (!a) return;
+    a.position.copy(position);
+    a.rotY = rotY;
+    a.spec = buildWorkstationSpec({
+      id: a.id,
+      roomId: inferRoomId3D(position.x, position.z),
+      label: a.spec.label,
+      roleHint: a.spec.roleHint,
+      deskType: a.spec.deskType,
+      deskItemId: a.deskItemId,
+      deskPosition: { x: position.x, y: position.y, z: position.z },
+      deskOrientationRad: rotY,
+      occupied: a.occupied,
+      occupiedByAgentId: a.spec.occupiedByAgentId,
+      manual: a.manual,
+      sitAnimationState: a.spec.sitAnimationState,
+    });
+  }
+
   removeByDesk(deskItemId: string): void {
-    this.anchors = this.anchors.filter(a => !(a.deskItemId === deskItemId && !a.occupied));
+    const idx = this.anchors.findIndex((anchor) => anchor.deskItemId === deskItemId);
+    if (idx !== -1) this.anchors.splice(idx, 1);
   }
 
-  getAllAnchors(): WorkstationAnchor[] { return [...this.anchors]; }
+  getCollisionFootprints(): Array<{ id: string; box: BoxXZ; roomId: RoomId }> {
+    return this.anchors.map((a) => ({
+      id: a.deskItemId ?? a.id,
+      box: a.spec.collisionFootprint,
+      roomId: a.spec.roomId,
+    }));
+  }
+
+  dispose(): void {
+    this.anchors = [];
+  }
 }

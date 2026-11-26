@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { applyMaterialTheme } from './MaterialTheme';
+import { carveDoorwaysAndBakeWalls } from './BuildingDoorCarver';
 import { WORLD } from './SpatialConfig';
 
 /**
@@ -96,7 +97,15 @@ export async function loadBuildingGLB(url: string): Promise<THREE.Group> {
         WORLD.floorY = detectedY;
         model.userData.floorY = detectedY;
 
-        // 5. Apply PBR Material Theme (sandstone walls, oak/walnut floors, coping, Brain Core stone)
+        // 5. Carve genuine architectural openings for enclosed middle rooms & Brain Rotunda,
+        //    then slice post-carved chest-height wall geometry into UnifiedNavGrid
+        const carveStats = carveDoorwaysAndBakeWalls(model, detectedY);
+        model.userData.navWallsBaked = true;
+        console.log(
+          `🚪 Carved ${carveStats.carvedTriangles} doorway tris & baked ${carveStats.wallSegments} wall slices.`,
+        );
+
+        // 6. Apply PBR Material Theme (sandstone walls, oak/walnut floors, coping, Brain Core stone)
         applyMaterialTheme(model, detectedY);
 
         console.log(`🏗️ Building loaded. Interior floor height detected: ${detectedY.toFixed(3)}`);
