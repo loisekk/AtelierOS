@@ -26,7 +26,13 @@ export const TopBar: React.FC<{
     // The 3D office canvas runs behind it (full-bleed stage).
     <header className="topbar-glass">
       <div className="glass-chip">
-        <div className="w-9 h-9 rounded-lg flex items-center justify-center" style={{ background: 'var(--charcoal)' }}>
+        <div
+          className="w-9 h-9 rounded-lg flex items-center justify-center"
+          style={{
+            background: 'linear-gradient(135deg, var(--accent), #7c3aed)',
+            boxShadow: '0 4px 12px rgba(212, 98, 43, 0.35)',
+          }}
+        >
           <i className="fa-solid fa-brain text-white text-lg"></i>
         </div>
         <div>
@@ -72,14 +78,18 @@ export const TopBar: React.FC<{
                 style={{
                   padding: '5px 11px',
                   border: 'none',
-                  background: is2D && isAct ? '#7c3aed' : isAct ? 'var(--charcoal)' : 'transparent',
-                  color: is2D && isAct ? '#fff' : isAct ? '#fff' : v === 'ceo' ? '#c084fc' : 'var(--charcoal-3)',
+                  background: is2D && isAct ? '#7c3aed' : isAct ? (v === 'ceo' ? '#7c3aed' : 'var(--accent)') : 'transparent',
+                  color: isAct ? '#ffffff' : v === 'ceo' ? '#c084fc' : 'var(--charcoal-2)',
                   fontSize: '11px',
                   borderRadius: '7px',
                   cursor: 'pointer',
                   fontWeight: 600,
                   transition: 'all 0.2s',
-                  boxShadow: is2D && isAct ? '0 2px 10px rgba(124, 58, 237, 0.5)' : 'none',
+                  boxShadow: is2D && isAct
+                    ? '0 2px 10px rgba(124, 58, 237, 0.5)'
+                    : isAct
+                      ? '0 2px 10px rgba(212, 98, 43, 0.42)'
+                      : 'none',
                 }}
                 onClick={(e) => setView(clickTarget, { x: e.clientX, y: e.clientY })}
               >

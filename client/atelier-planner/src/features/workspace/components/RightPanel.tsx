@@ -683,7 +683,7 @@ export const RightPanel: FC<RightPanelProps> = ({
           ) : (
             <div className="space-y-2">
               {tasks.map((task) => (
-                <div key={task.id} className="p-2 rounded-md border" style={{ borderColor: 'var(--line-soft)', background: 'rgba(255,255,255,0.5)' }}>
+                <div key={task.id} className="p-2 rounded-md border" style={{ borderColor: 'var(--line-soft)', background: 'rgba(34, 27, 24, 0.72)' }}>
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-[10px] uppercase font-semibold" style={{ color: task.status === 'running' ? 'var(--success)' : 'var(--charcoal-3)' }}>
                       {task.status}
@@ -737,7 +737,7 @@ export const RightPanel: FC<RightPanelProps> = ({
         {placedItems.length === 0 ? <div className="text-[11px] text-center py-4" style={{ color: 'var(--charcoal-3)' }}>No items yet.</div> : (
           <div className="space-y-1.5">
             {placedItems.map(item => (
-              <div key={item.id} className="flex items-center gap-2.5 p-2 rounded-md border" style={{ borderColor: 'var(--line-soft)', background: 'rgba(255,255,255,0.5)' }}>
+              <div key={item.id} className="flex items-center gap-2.5 p-2 rounded-md border" style={{ borderColor: 'var(--line-soft)', background: 'rgba(34, 27, 24, 0.72)' }}>
                 <div className="flex-1 min-w-0">
                   <div className="text-[11px] font-semibold truncate" style={{ color: 'var(--charcoal)' }}>{item.name}</div>
                   <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>${item.price}</div>

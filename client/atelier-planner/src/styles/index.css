@@ -5,45 +5,41 @@
 @tailwind utilities;
 
 :root {
-  /* UI Theme (Warm Premium Architectural) */
-  --bg: #F1E7D8;            /* Warm cream background */
-  --bg-2: #E6D5C2;          /* Slightly darker oat */
-  --surface: rgba(244, 235, 221, 0.85); /* Glass warm white */
-  --surface-2: rgba(231, 213, 194, 0.85); /* Glass oat */
-  
-  --charcoal: #4D382A;      /* Dark warm text */
-  --charcoal-2: #806A58;    /* Muted text */
-  --charcoal-3: #A4896D;    /* Subtle text */
-  
-  --line: #D7C2A8;           /* Warm borders */
-  --line-soft: rgba(215, 194, 168, 0.1);
-  
-  --accent: #B96D3D;         /* Warm terracotta action */
-  --accent-rgb: 185, 109, 61;
-  --accent-2: #A05C32;
-  --accent-soft: rgba(185, 109, 61, 0.15);
-  
-  --brain-accent: #9B5FD4;   /* Purple AI accent */
-  --success: #4E9B67;
-  --warn: #D09A46;
-  --danger: #B85C52;
+  /* Unified AtelierOS Dark Translucent Design Tokens (3D & 2D Chrome Parity) */
+  --bg: #141110;
+  --bg-2: #1e1816;
+  --surface: rgba(24, 19, 18, 0.78);
+  --surface-2: rgba(32, 25, 22, 0.80);
 
-  /* Phase 13 G v2 — solid-warm variant (user issue 2): side panels go
-     ceramic-solid (img 2 composition — the panels float over empty viewport
-     edges, and transparency there read as unfinished, not premium). The
-     TopBar chips KEEP the light frost via their own tokens (--chip-bg /
-     --chip-blur) since they sit over the 3D scene and look right. */
-  --glass-bg: rgba(241, 231, 216, 0.88);  /* "as they were" — solid content, soft 3D bleed. ONE dial: tune this alpha only. */
-  --glass-bg-soft: rgba(241, 231, 216, 0.94);
-  --glass-border: rgba(120, 90, 60, 0.22);
-  --glass-blur: 10px;
-  --chip-bg: rgba(244, 236, 224, 0.55);
-  --chip-blur: 14px;
+  --charcoal: #f5ede4;
+  --charcoal-2: #d8cac0;
+  --charcoal-3: #a89688;
+
+  --line: rgba(118, 88, 72, 0.42);
+  --line-soft: rgba(118, 88, 72, 0.28);
+
+  --accent: #d4622b;
+  --accent-rgb: 212, 98, 43;
+  --accent-2: #be5321;
+  --accent-soft: rgba(212, 98, 43, 0.22);
+
+  --brain-accent: #a855f7;
+  --brain-glow: rgba(168, 85, 247, 0.35);
+  --success: #34d399;
+  --warn: #fbbf24;
+  --danger: #ef4444;
+
+  --glass-bg: rgba(22, 18, 17, 0.72);
+  --glass-bg-soft: rgba(28, 22, 20, 0.78);
+  --glass-border: rgba(244, 232, 220, 0.14);
+  --glass-blur: 16px;
+  --chip-bg: rgba(22, 18, 17, 0.68);
+  --chip-blur: 18px;
   --block-radius: 14px;
-  --block-shadow: 0 10px 36px rgba(60, 40, 20, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.5);
-  
-  /* Compatibility mappings for older classes */
-  --tech-cyan: #0EA5E9;
+  --block-shadow: 0 14px 36px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+
+  /* Compatibility aliases */
+  --tech-cyan: #38bdf8;
   --tech-purple: var(--brain-accent);
   --oat: var(--bg);
   --oat-dark: var(--bg-2);
@@ -55,123 +51,195 @@ body { font-family: 'Manrope', sans-serif; background: var(--bg); color: var(--c
 .font-display { font-family: 'Archivo', sans-serif; letter-spacing: -0.02em; }
 .font-mono { font-family: 'JetBrains Mono', monospace; }
 
-/* Subtle Blueprint Grid Background */
 .blueprint-grid {
   background-color: var(--bg);
-  background-image: 
-    linear-gradient(rgba(77, 56, 42, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(77, 56, 42, 0.03) 1px, transparent 1px),
-    linear-gradient(rgba(77, 56, 42, 0.06) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(77, 56, 42, 0.06) 1px, transparent 1px);
+  background-image:
+    linear-gradient(rgba(244, 232, 220, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(244, 232, 220, 0.025) 1px, transparent 1px),
+    linear-gradient(rgba(244, 232, 220, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(244, 232, 220, 0.05) 1px, transparent 1px);
   background-size: 24px 24px, 24px 24px, 120px 120px, 120px 120px;
   background-position: -1px -1px;
 }
 
-.meter { height: 6px; background: var(--oat-dark); border-radius: 3px; overflow: hidden; position: relative; }
-.meter-fill { height: 100%; background: linear-gradient(90deg, var(--tech-cyan), var(--brain-accent)); transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1); position: relative; }
-.meter-fill::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,0.6), transparent); animation: shimmer 2.5s infinite; }
+.meter { height: 6px; background: rgba(255, 255, 255, 0.08); border-radius: 3px; overflow: hidden; position: relative; }
+.meter-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--brain-accent)); transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1); position: relative; }
+.meter-fill::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent); animation: shimmer 2.5s infinite; }
 @keyframes shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(200%); } }
 
-/* Premium Buttons */
-.btn { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border: 1px solid var(--line); background: rgba(244, 235, 221, 0.6); color: var(--charcoal); font-family: 'Manrope', sans-serif; font-size: 12px; font-weight: 600; border-radius: 7px; cursor: pointer; transition: all 0.18s; white-space: nowrap; backdrop-filter: blur(10px); box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
-.btn:hover { background: rgba(244, 235, 221, 0.9); border-color: var(--charcoal-3); color: var(--charcoal); }
-.btn.active { background: var(--charcoal); color: #fff; border-color: var(--charcoal); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); }
-.btn-primary { background: var(--charcoal); color: #fff; border-color: var(--charcoal); }
-.btn-primary:hover { background: #000; color: #fff; border-color: #000; box-shadow: 0 4px 12px rgba(0,0,0,0.2); }
-.btn-accent { background: var(--accent); color: #fff; border-color: var(--accent); box-shadow: 0 4px 14px rgba(var(--accent-rgb), 0.3); }
-.btn-accent:hover { background: var(--accent-2); color: #fff; border-color: var(--accent-2); box-shadow: 0 6px 16px rgba(var(--accent-rgb), 0.4); }
+/* Unified Dark Translucent Buttons */
+.btn {
+  display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px;
+  border: 1px solid var(--line); background: rgba(36, 29, 26, 0.85); color: var(--charcoal);
+  font-family: 'Manrope', sans-serif; font-size: 12px; font-weight: 600; border-radius: 7px;
+  cursor: pointer; transition: all 0.18s; white-space: nowrap; backdrop-filter: blur(10px);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.btn:hover { background: rgba(52, 41, 35, 0.95); border-color: #63473b; color: #ffffff; }
+.btn.active { background: #3e2d26; border-color: #7c5848; color: #ffffff; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35); }
+.btn-primary { background: #2b221e; color: #ffffff; border-color: var(--line); }
+.btn-primary:hover { background: #3d302a; color: #ffffff; border-color: #63473b; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45); }
+.btn-accent { background: var(--accent); color: #ffffff; border-color: #e5723a; box-shadow: 0 4px 16px rgba(212, 98, 43, 0.42); }
+.btn-accent:hover { background: var(--accent-2); color: #ffffff; border-color: var(--accent); box-shadow: 0 6px 20px rgba(212, 98, 43, 0.58); }
 .btn-icon { width: 34px; height: 34px; padding: 0; justify-content: center; }
 
-/* Premium Glass Panels */
-.panel { background: var(--surface); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: 1px solid var(--line); box-shadow: 0 4px 24px rgba(0, 0, 0, 0.04); }
+.btn-mode-2d-active {
+  background: #7c3aed !important;
+  border-color: #9333ea !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 12px rgba(124, 58, 237, 0.55) !important;
+}
+
+/* Shared Glass Surfaces & Floating HUDs */
+.panel { background: var(--surface); backdrop-filter: blur(var(--glass-blur)); -webkit-backdrop-filter: blur(var(--glass-blur)); border: 1px solid var(--glass-border); box-shadow: var(--block-shadow); }
 .panel-section { padding: 16px; border-bottom: 1px solid var(--line-soft); }
 .panel-section.scroll { overflow-y: auto; flex: 1; }
 .panel-title { font-family: 'Archivo', sans-serif; font-size: 10px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--charcoal-3); margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; }
 
-.hud { position: absolute; background: rgba(244, 235, 221, 0.85); backdrop-filter: blur(20px); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; box-shadow: 0 4px 24px rgba(0, 0, 0, 0.06); color: var(--charcoal); }
-/* HUD anchors — restored + retargeted for the full-bleed shell. The chips
-   must sit in the canvas gap BETWEEN the floating panels (left column 240,
-   right column 300, topbar 60) — anchored to the viewport they would
-   collide with the panels/topbar. */
+.hud {
+  position: absolute;
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.06), transparent 48%), var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur)) saturate(145%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(145%);
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  padding: 10px 14px;
+  box-shadow: var(--block-shadow);
+  color: var(--charcoal);
+}
 .hud-tl { top: 74px; left: 268px; }
-
 .hud-tr { top: 74px; right: 328px; }
 .hud-bl { bottom: 14px; left: 268px; }
 .hud-bc { bottom: 14px; left: 50%; transform: translateX(-50%); }
 
-.stat-row { display: flex; justify-content: space-between; align-items: baseline; padding: 5px 0; }
+.stat-row { display: flex; justify-content: space-between; align-items: baseline; padding: 5px 0; border-bottom: 1px solid rgba(118, 88, 72, 0.2); }
+.stat-row:last-child { border-bottom: none; }
 .stat-label { font-size: 11.5px; color: var(--charcoal-3); font-weight: 500; }
 .stat-value { font-family: 'Archivo', sans-serif; font-weight: 700; color: var(--charcoal); font-size: 13px; }
 
 .scroll-thin::-webkit-scrollbar { width: 4px; }
 .scroll-thin::-webkit-scrollbar-track { background: transparent; }
-.scroll-thin::-webkit-scrollbar-thumb { background: var(--charcoal-3); border-radius: 2px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: rgba(168, 150, 136, 0.4); border-radius: 2px; }
 
-.item-card { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: rgba(244, 235, 221, 0.6); cursor: pointer; transition: all 0.18s; }
-.item-card:hover { border-color: var(--charcoal-3); background: #fff; transform: translateX(2px); box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
-.item-card.active { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 3px var(--accent-soft); }
-.item-icon { width: 34px; height: 34px; background: var(--bg-2); border-radius: 6px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--charcoal-2); transition: all 0.2s; }
+.item-card {
+  display: flex; align-items: center; gap: 10px; padding: 9px 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: rgba(34, 27, 24, 0.72);
+  color: var(--charcoal); cursor: pointer; transition: all 0.18s; text-align: left;
+}
+.item-card:hover { border-color: #7c5848; background: rgba(48, 38, 34, 0.92); transform: translateX(2px); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35); }
+.item-card.active { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent-soft); }
+.item-icon { width: 34px; height: 34px; background: rgba(255, 255, 255, 0.06); border-radius: 6px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--charcoal-2); transition: all 0.2s; }
 .item-card.active .item-icon { background: var(--accent); color: white; }
 
-.template-card { padding: 12px 10px; border: 1px solid var(--line); border-radius: 9px; cursor: pointer; transition: all 0.2s; background: rgba(244, 235, 221, 0.6); text-align: left; width: 100%; }
-.template-card:hover { border-color: var(--charcoal-3); transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08); }
+.template-card { padding: 12px 10px; border: 1px solid var(--line); border-radius: 9px; cursor: pointer; transition: all 0.2s; background: rgba(34, 27, 24, 0.72); color: var(--charcoal); text-align: left; width: 100%; }
+.template-card:hover { border-color: #7c5848; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35); }
 .template-card.active { border-color: var(--accent); background: var(--accent-soft); }
 
-.export-modal { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(10px); display: none; align-items: center; justify-content: center; z-index: 100; opacity: 0; transition: opacity 0.3s; }
+.export-modal { position: fixed; inset: 0; background: rgba(10, 8, 7, 0.72); backdrop-filter: blur(12px); display: none; align-items: center; justify-content: center; z-index: 100; opacity: 0; transition: opacity 0.3s; }
 .export-modal.open { display: flex; opacity: 1; }
-.export-sheet { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 28px; width: 540px; max-width: 92vw; max-height: 92vh; overflow: auto; box-shadow: 0 20px 50px rgba(0,0,0,0.2); }
+.export-sheet { background: rgba(24, 19, 18, 0.96); color: var(--charcoal); border: 1px solid var(--glass-border); border-radius: 14px; padding: 28px; width: 540px; max-width: 92vw; max-height: 92vh; overflow: auto; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6); }
+.export-sheet select option { background: #1c1715; color: #f5ede4; }
 
-.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(140%); background: var(--charcoal); color: white; padding: 11px 18px; border-radius: 10px; font-size: 12px; font-weight: 500; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3); z-index: 200; transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1); display: flex; align-items: center; gap: 8px; }
+.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(140%); background: rgba(24, 19, 18, 0.94); color: var(--charcoal); border: 1px solid var(--glass-border); padding: 11px 18px; border-radius: 10px; font-size: 12px; font-weight: 500; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55); z-index: 200; transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1); display: flex; align-items: center; gap: 8px; }
 .toast.show { transform: translateX(-50%) translateY(0); }
 
 .workspace { display: grid; grid-template-columns: 240px 1fr 300px; height: 100%; min-height: 0; }
 .panel-left { border-right: 1px solid var(--line); overflow-y: auto; background: var(--surface); backdrop-filter: blur(20px); }
 .panel-right { border-left: 1px solid var(--line); overflow: hidden; background: var(--surface); backdrop-filter: blur(20px); }
-.stage { position: relative; min-width: 0; min-height: 0; background-color: var(--bg); background-image: linear-gradient(rgba(77, 56, 42, 0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(77, 56, 42, 0.03) 1px, transparent 1px), linear-gradient(rgba(77, 56, 42, 0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(77, 56, 42, 0.06) 1px, transparent 1px); background-size: 24px 24px, 24px 24px, 120px 120px, 120px 120px; }
+.stage { position: relative; min-width: 0; min-height: 0; background-color: var(--bg); }
 .stage > canvas { position: absolute; inset: 0; }
 
-/* ══════════════════════════════════════════════════════════════════
-   Phase 13 G — Glass UI system (Image-1 target):
-   full-bleed 3D stage, floating glass panels divided into blocks,
-   fully transparent top bar of glass chips.
-   ══════════════════════════════════════════════════════════════════ */
-
-/* Warm frosted-glass surface, shared by cards + chips */
+/* Unified Glass Cards, Chips, Sidebar Nav & CEO Badge across 3D and 2D */
 .glass-surface {
-  background: linear-gradient(165deg, rgba(255, 255, 255, 0.35), transparent 45%), var(--glass-bg);
-  backdrop-filter: blur(var(--glass-blur)) saturate(150%);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(150%);
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.06), transparent 45%), var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur)) saturate(145%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(145%);
   border: 1px solid var(--glass-border);
   box-shadow: var(--block-shadow);
+  color: var(--charcoal);
 }
 .glass-card {
-  background: linear-gradient(165deg, rgba(255, 255, 255, 0.35), transparent 45%), var(--glass-bg);
-  backdrop-filter: blur(var(--glass-blur)) saturate(150%);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(150%);
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.06), transparent 45%), var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur)) saturate(145%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(145%);
   border: 1px solid var(--glass-border);
   border-radius: var(--block-radius);
   box-shadow: var(--block-shadow);
+  color: var(--charcoal);
   padding: 14px;
   flex-shrink: 0;
 }
 .glass-chip {
-  background: linear-gradient(165deg, rgba(255, 255, 255, 0.35), transparent 45%), var(--chip-bg);
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.06), transparent 45%), var(--chip-bg);
   backdrop-filter: blur(var(--chip-blur)) saturate(150%);
   -webkit-backdrop-filter: blur(var(--chip-blur)) saturate(150%);
   border: 1px solid var(--glass-border);
   border-radius: 11px;
-  box-shadow: 0 6px 22px rgba(60, 40, 20, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: var(--charcoal);
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
 }
 
-/* Full-bleed stage: the 3D office runs edge-to-edge BEHIND the glass UI */
+.nav-item-pixel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--charcoal-2);
+  transition: all 0.16s ease;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+.nav-item-pixel:hover { background: rgba(45, 36, 32, 0.7); color: #ffffff; }
+.nav-item-pixel.active {
+  background: rgba(56, 39, 31, 0.85);
+  border-color: rgba(212, 98, 43, 0.42);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.nav-item-pixel.brain { color: #c084fc; }
+
+.dept-item-pixel {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 6px 10px; border-radius: 7px; font-size: 11px; color: var(--charcoal-2);
+  transition: background 0.15s ease;
+}
+.dept-item-pixel:hover { background: rgba(42, 33, 29, 0.6); }
+
+.ceo-profile-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.06), transparent 45%), var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur)) saturate(145%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(145%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--block-shadow);
+}
+.ceo-avatar-badge {
+  width: 38px; height: 38px; border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle, #581c87 0%, #1e0b36 100%);
+  border: 1.5px solid #a855f7;
+  box-shadow: 0 0 14px rgba(168, 85, 247, 0.45);
+  color: #e9d5ff; font-size: 16px; flex-shrink: 0;
+}
+
 .workspace-full { position: relative; height: 100%; min-height: 0; overflow: hidden; }
 .stage-full { position: absolute; inset: 0; z-index: 0; }
 
-/* Transparent top bar — floating glass chips, no bar background */
 .topbar-glass {
   position: absolute; top: 0; left: 0; right: 0; height: 60px;
   display: flex; align-items: center; justify-content: space-between;
@@ -179,9 +247,6 @@ body { font-family: 'Manrope', sans-serif; background: var(--bg); color: var(--c
 }
 .topbar-glass > * { pointer-events: auto; }
 
-/* Floating panel columns — vertical stacks of glass blocks.
-   The columns still scroll (wheel/drag) when content exceeds the viewport,
-   but the bare OS scrollbar is hidden — it read cheap over the glass. */
 .floating-left, .floating-right {
   position: absolute; top: 72px; bottom: 14px; z-index: 40;
   display: flex; flex-direction: column; gap: 10px;
@@ -194,42 +259,29 @@ body { font-family: 'Manrope', sans-serif; background: var(--bg); color: var(--c
 .floating-right { right: 14px; width: 300px; }
 .floating-left > *, .floating-right > * { width: 100%; }
 
-/* HUD stays clickable over the full-bleed stage */
 .stage-hud-layer { position: absolute; inset: 0; z-index: 10; pointer-events: none; }
 .stage-hud-layer .hud, .stage-hud-layer > * { pointer-events: auto; }
 
-.panel-section-title { font-family: 'Archivo', sans-serif; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.14em; color: var(--charcoal-3); margin: 0 0 10px; }
+.panel-section-title { font-family: 'Archivo', sans-serif; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.16em; color: #9c897b; margin: 0 0 10px; }
 
-/* ══════════════════════════════════════════════════════════════════
-   Phase 14 — 2D Office mode (architectural renderer)
-   ══════════════════════════════════════════════════════════════════ */
-.stage-hidden { display: none; } /* 3D canvas hidden — NEVER unmounted */
-.office2d-root { position: absolute; inset: 0; background: #201F2B; cursor: default; }
+/* 2D Office Container & Tooltip */
+.stage-hidden { display: none; }
+.office2d-root { position: absolute; inset: 0; background: #141110; cursor: default; }
 .office2d-root:active { cursor: default; }
 .office2d-root canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-/* -- Phase 14.5 -- 2D hover tooltip (DOM, for crisp typography) -- */
 .office2d-tooltip {
   position: absolute;
   pointer-events: none;
-  background: rgba(77, 56, 42, 0.95);
-  color: #F1E7D8;
+  background: rgba(24, 19, 18, 0.94);
+  color: #f5ede4;
+  border: 1px solid var(--glass-border);
   border-radius: 6px;
   padding: 6px 10px;
   font-family: 'Manrope', sans-serif;
-  box-shadow: 0 4px 16px rgba(60, 40, 20, 0.3);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
   z-index: 20;
   white-space: nowrap;
   transform: translateY(-100%);
 }
-.office2d-tooltip-title {
-  font-family: 'Archivo', sans-serif;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-.office2d-tooltip-sub {
-  font-size: 9px;
-  opacity: 0.8;
-  margin-top: 2px;
-  letter-spacing: 0.05em;
-}
+.office2d-tooltip-title { font-family: 'Archivo', sans-serif; font-size: 11px; font-weight: 700; line-height: 1.2; }
+.office2d-tooltip-sub { font-size: 9px; opacity: 0.8; margin-top: 2px; letter-spacing: 0.05em; }
