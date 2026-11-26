@@ -78,18 +78,21 @@ function makeTexture(
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   map.repeat.set(repeat, repeat);
   map.anisotropy = 4;
+  map.userData.sharedPBR = true;
 
   const normalMap = new THREE.CanvasTexture(normCanvas);
   normalMap.colorSpace = THREE.NoColorSpace;
   normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
   normalMap.repeat.set(repeat, repeat);
   normalMap.anisotropy = 4;
+  normalMap.userData.sharedPBR = true;
 
   const roughnessMap = new THREE.CanvasTexture(roughCanvas);
   roughnessMap.colorSpace = THREE.NoColorSpace;
   roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
   roughnessMap.repeat.set(repeat, repeat);
   roughnessMap.anisotropy = 4;
+  roughnessMap.userData.sharedPBR = true;
 
   return { map, normalMap, roughnessMap };
 }

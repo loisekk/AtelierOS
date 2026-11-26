@@ -16,6 +16,8 @@ import { ScreenManager } from './ScreenManager';
 import { AgentController } from './AgentController';
 import { PostFX } from './PostFX';
 import { setupSky, setupCampus, type CampusEnvironment } from '../architecture/CampusEnvironment';
+import { DAYTIME_ENVIRONMENT_PRESET } from '../architecture/EnvironmentConfig';
+import { AtelierWarmMaterials } from '../architecture/MaterialTheme';
 import type { DagStep } from './ScreenManager';
 
 // ── Rotation (Customize Mode): Q/E = ±15° fine, R/Shift+R = ±45° snap, wheel = ±15° ──
@@ -139,6 +141,7 @@ export class AtelierEngine {
   public layoutPreset: LayoutPreset = 'default';
 
   private animFrameId = 0;
+  private lastFrameTime = performance.now();
   private onPointerDown!: (e: PointerEvent) => void;
   private onPointerMove!: (e: PointerEvent) => void;
   private onPointerUp!: (e: PointerEvent) => void;
@@ -155,7 +158,8 @@ export class AtelierEngine {
     this.callbacks = callbacks;
 
     this.scene = new THREE.Scene();
-    setupSky(this.scene); // Phase 13 H2 — warm dusk-gradient sky + matched fog (CampusEnvironment)
+    const envPreset = DAYTIME_ENVIRONMENT_PRESET;
+    setupSky(this.scene, envPreset); // Data-driven daytime sky + atmospheric horizon fog
 
     this.camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
     this.camera.position.set(30, 24, 30);
@@ -172,7 +176,7 @@ export class AtelierEngine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.25; // energy fix: compensate the dimmer sun in post (was 1.1)
+    this.renderer.toneMappingExposure = envPreset.exposure;
     container.appendChild(this.renderer.domElement);
 
     // Phase 13 H1 — cinematic post-processing (bloom + tone-mapped output).
@@ -180,21 +184,15 @@ export class AtelierEngine {
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.07;
     this.controls.target.set(0, 0, 0);
-    // Premium-orbit arc (see ORBIT_LIMITS). Camera boundary v1's per-frame
-    // floor clamp (minCameraYOverFloor) stays active in animate().
     this.applyOrbitLimits();
     this.controls.update();
 
     // ── Turntable idle tracking ──
-    // OrbitControls fires 'start' on EVERY interaction entry point (pointer
-    // drag, wheel zoom, keyboard) — one hook covers all input. 'end' restarts
-    // the idle countdown when the gesture finishes, so a long drag doesn't
-    // hand back to the drift mid-experience. The drift itself lives in
-    // updateTurntable(), driven from animate().
     this.controls.addEventListener('start', () => {
       this.lastInteraction = performance.now();
-      this.controls.autoRotate = false; // any touch stops the turntable
+      this.controls.autoRotate = false;
     });
     this.controls.addEventListener('end', () => {
       this.lastInteraction = performance.now();
@@ -203,33 +201,39 @@ export class AtelierEngine {
     const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
     pmremGenerator.dispose();
-    this.scene.environmentIntensity = 0.5; // left-facade shine fix: the glass was mirror-reflecting the bright equirect horizon band (was 0.7)
+    this.scene.environmentIntensity = envPreset.envIntensity;
 
-    const sunLight = new THREE.DirectionalLight(0xFFE4C0, 1.7); // energy fix — was 2.8: the sun linearly OUT-SHINED the 0.95 emissives, so no bloom threshold could separate them
-    sunLight.position.set(30, 50, 20);
+    // Single shadow-casting sunlight source spanning building + full outdoor campus
+    const sunLight = new THREE.DirectionalLight(envPreset.sunColor, envPreset.sunIntensity);
+    sunLight.position.set(...envPreset.sunDirection);
+    sunLight.target.position.set(0, 6, 0);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
-    sunLight.shadow.camera.near = 0.5;
-    sunLight.shadow.camera.far = 150;
-    sunLight.shadow.camera.left = -32; sunLight.shadow.camera.right = 32;
-    sunLight.shadow.camera.top = 32; sunLight.shadow.camera.bottom = -32;
-    sunLight.shadow.bias = -0.0005;
+    sunLight.shadow.camera.near = 10;
+    sunLight.shadow.camera.far = 175;
+    sunLight.shadow.camera.left = -64;
+    sunLight.shadow.camera.right = 64;
+    sunLight.shadow.camera.top = 64;
+    sunLight.shadow.camera.bottom = -64;
+    sunLight.shadow.bias = -0.0004;
+    sunLight.shadow.normalBias = 0.035;
     this.scene.add(sunLight);
+    this.scene.add(sunLight.target);
 
-    this.scene.add(new THREE.HemisphereLight(0xC9A97E, 0x6B5A44, 0.45)); // energy fix: was 0.6
-    this.scene.add(new THREE.AmbientLight(0xF2D0AD, 0.15));
+    this.scene.add(new THREE.HemisphereLight(envPreset.hemiSkyColor, envPreset.hemiGroundColor, envPreset.hemiIntensity));
+    this.scene.add(new THREE.AmbientLight(envPreset.ambientColor, envPreset.ambientIntensity));
 
-    this.brainAccentLight = new THREE.PointLight(0xA95CFF, 5, 20);
+    this.brainAccentLight = new THREE.PointLight(0xA95CFF, 3.5, 18);
     this.brainAccentLight.position.copy(BRAIN_FALLBACK);
     this.scene.add(this.brainAccentLight);
 
-    this.commandAccentLight = new THREE.PointLight(0x49D8EC, 3, 15);
+    this.commandAccentLight = new THREE.PointLight(0x49D8EC, 2.2, 14);
     this.commandAccentLight.position.set(0, 4, 1.5);
     this.scene.add(this.commandAccentLight);
 
-    const plinthMat = new THREE.MeshStandardMaterial({ color: 0x4B372B, roughness: 0.7, metalness: 0.1 });
-    this.plinth = new THREE.Mesh(new THREE.BoxGeometry(90, 1, 60), plinthMat);
-    this.plinth.position.set(0, -0.5, 0);
+    // Compact foundation plinth tucked strictly under building footprint (no protruding brown slab)
+    this.plinth = new THREE.Mesh(new THREE.BoxGeometry(45.5, 0.8, 33.5), AtelierWarmMaterials.wallDark);
+    this.plinth.position.set(0, -0.4, 0);
     this.plinth.receiveShadow = true;
     this.scene.add(this.plinth);
 
@@ -314,8 +318,8 @@ export class AtelierEngine {
     this.camera.updateProjectionMatrix();
     this.controls.update();
 
-    this.plinth.scale.set((size.x + 10) / 90, 1, (size.z + 10) / 60);
-    this.plinth.position.set(center.x, -0.5, center.z);
+    this.plinth.scale.set(size.x / 45.5, 1, size.z / 33.5);
+    this.plinth.position.set(center.x, -0.4, center.z);
   }
 
   private autoFurnish(preset: LayoutPreset = this.layoutPreset) {
@@ -693,32 +697,93 @@ export class AtelierEngine {
 
     this.brainAccentLight.position.set(src.x, WORLD.floorY + BRAIN_DAIS_Y + 3.9, src.z);
 
-    const platform = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 0.3, 32), new THREE.MeshStandardMaterial({ color: 0x554039, roughness: 0.6 }));
-    platform.position.set(0, 0.15, 0);
+    const platform = new THREE.Mesh(
+      new THREE.CylinderGeometry(3.25, 3.65, 0.28, 36),
+      AtelierWarmMaterials.brainStone,
+    );
+    platform.position.set(0, 0.14, 0);
     platform.receiveShadow = true;
     g.add(platform);
 
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.06, 12, 48), new THREE.MeshStandardMaterial({ color: 0xA56BFF, emissive: 0xA56BFF, emissiveIntensity: 1.2 }));
+    const outerRim = new THREE.Mesh(
+      new THREE.TorusGeometry(3.35, 0.05, 10, 48),
+      new THREE.MeshStandardMaterial({ color: 0x9F6BFF, emissive: 0x7C3AED, emissiveIntensity: 0.85, roughness: 0.3 }),
+    );
+    outerRim.rotation.x = Math.PI / 2;
+    outerRim.position.set(0, 0.29, 0);
+    g.add(outerRim);
+
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(2.3, 0.045, 12, 48),
+      new THREE.MeshStandardMaterial({ color: 0xB892FF, emissive: 0xA855F7, emissiveIntensity: 1.15, roughness: 0.2 }),
+    );
     ring.rotation.x = Math.PI / 2;
-    ring.position.set(0, 1.4, 0);
+    ring.position.set(0, 1.45, 0);
     g.add(ring);
 
     if (!anchor) {
-      const geometry = new THREE.IcosahedronGeometry(2.0, 5);
-      const positions = geometry.attributes.position;
-      const vector = new THREE.Vector3();
-      for (let i = 0; i < positions.count; i++) {
-        vector.fromBufferAttribute(positions, i);
-        vector.multiplyScalar(1 + Math.sin(vector.x * 4) * 0.1 + Math.cos(vector.y * 3) * 0.1);
-        positions.setXYZ(i, vector.x, vector.y, vector.z);
+      // Sculpted dual-hemisphere holographic Brain Core + containment sphere + synaptic nodes
+      const coreGroup = new THREE.Mesh(
+        new THREE.SphereGeometry(0.18, 12, 12),
+        new THREE.MeshStandardMaterial({ color: 0xE9D5FF, emissive: 0xA855F7, emissiveIntensity: 1.4, roughness: 0.2 }),
+      );
+      coreGroup.position.set(0, 2.35, 0);
+
+      const lobeMat = new THREE.MeshStandardMaterial({
+        color: 0x6D28D9,
+        emissive: 0x8B5CF6,
+        emissiveIntensity: 0.95,
+        roughness: 0.28,
+        metalness: 0.25,
+        transparent: true,
+        opacity: 0.92,
+      });
+      const wireMat = new THREE.MeshBasicMaterial({ color: 0xE9D5FF, wireframe: true, transparent: true, opacity: 0.34 });
+
+      [-0.44, 0.44].forEach((lx) => {
+        const lobeGeo = new THREE.SphereGeometry(0.86, 20, 16);
+        const posAttr = lobeGeo.attributes.position;
+        const vTmp = new THREE.Vector3();
+        for (let i = 0; i < posAttr.count; i++) {
+          vTmp.fromBufferAttribute(posAttr, i);
+          // Organic sulci/gyri ripples + elongated front/back profile
+          const fold = 1 + Math.sin(vTmp.x * 7) * 0.055 + Math.cos(vTmp.z * 6) * 0.055;
+          posAttr.setXYZ(i, vTmp.x * 0.72 * fold, vTmp.y * 0.85 * fold, vTmp.z * 1.12 * fold);
+        }
+        lobeGeo.computeVertexNormals();
+        const lobe = new THREE.Mesh(lobeGeo, lobeMat);
+        lobe.position.set(lx, 0, 0);
+        lobe.castShadow = true;
+        coreGroup.add(lobe);
+        const wire = new THREE.Mesh(lobeGeo, wireMat);
+        lobe.add(wire);
+      });
+
+      const holoShell = new THREE.Mesh(
+        new THREE.SphereGeometry(1.75, 28, 20),
+        new THREE.MeshPhysicalMaterial({
+          color: 0xC4B5FD,
+          transparent: true,
+          opacity: 0.14,
+          roughness: 0.1,
+          transmission: 0.65,
+          depthWrite: false,
+        }),
+      );
+      coreGroup.add(holoShell);
+
+      // Orbiting synaptic nodes
+      const nodeGeo = new THREE.SphereGeometry(0.085, 10, 10);
+      const nodeMat = new THREE.MeshStandardMaterial({ color: 0xFDE68A, emissive: 0xF59E0B, emissiveIntensity: 1.3 });
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2;
+        const node = new THREE.Mesh(nodeGeo, nodeMat);
+        node.position.set(Math.cos(ang) * 1.6, Math.sin(ang * 2) * 0.45, Math.sin(ang) * 1.6);
+        coreGroup.add(node);
       }
-      geometry.computeVertexNormals();
-      this.brainCore = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0x4c1d95, emissive: 0x7C3AED, emissiveIntensity: 1.2, roughness: 0.2, metalness: 0.3 }));
-      this.brainCore.position.set(0, 2.4, 0);
-      this.brainCore.castShadow = true;
+
+      this.brainCore = coreGroup;
       g.add(this.brainCore);
-      const wireframe = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0x0EA5E9, wireframe: true, transparent: true, opacity: 0.5 }));
-      this.brainCore.add(wireframe);
     }
 
     const particleGeo = new THREE.BufferGeometry();
@@ -1516,8 +1581,11 @@ export class AtelierEngine {
   private animate = () => {
     this.animFrameId = requestAnimationFrame(this.animate);
     const now = performance.now();
-    const dt = 0.016;
+    const dt = Math.min(Math.max((now - this.lastFrameTime) * 0.001, 0.001), 0.05);
+    this.lastFrameTime = now;
     const t = now * 0.001;
+
+    this.campus?.update?.(t, dt);
 
     if (this.egressArrows.length > 0) {
       this.egressArrows.forEach(arrow => {
@@ -1601,14 +1669,21 @@ export class AtelierEngine {
     this.controls.dispose();
     this.postfx.dispose(); // Phase 13 H1 — release composer render targets
     if (this.campus) { this.campus.dispose(); this.campus = null; } // campus owns its subtree — out before the generic traverse
+    const sharedMats = new Set<THREE.Material>(Object.values(AtelierWarmMaterials));
     this.scene.traverse(obj => {
       if (obj instanceof THREE.Mesh || obj instanceof THREE.Points || obj instanceof THREE.Sprite) {
         obj.geometry?.dispose();
         const mat = obj.material as THREE.Material | THREE.Material[];
         const mats = Array.isArray(mat) ? mat : [mat];
         mats.forEach(m => {
-          if (!m) return;
-          Object.values(m).forEach(v => { if (v && (v as THREE.Texture).isTexture) (v as THREE.Texture).dispose(); });
+          if (!m || sharedMats.has(m)) return;
+          Object.values(m).forEach(v => {
+            if (v && (v as THREE.Texture).isTexture) {
+              const tex = v as THREE.Texture;
+              // Preserve shared PBR texture cache across StrictMode remounts
+              if (!tex.userData?.sharedPBR) tex.dispose();
+            }
+          });
           m.dispose();
         });
       }

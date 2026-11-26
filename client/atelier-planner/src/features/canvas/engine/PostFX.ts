@@ -32,9 +32,9 @@ export class PostFX {
 
     this.bloom = new UnrealBloomPass(
       new THREE.Vector2(renderer.domElement.width, renderer.domElement.height),
-      0.22,  // strength — subtle glow (lowered with the scene-energy fix)
-      0.55,  // radius — tighter falloff (kills the hazy/blurry wash)
-      1.0,   // threshold — sunlit walls now sit BELOW 1.0 linear; only HDR emissive peaks cross
+      0.16,  // subtle glow on true emissive beacons without blooming walls
+      0.45,  // crisp falloff
+      1.06,  // strictly above diffuse daytime surfaces
     );
     this.composer.addPass(this.bloom);
 

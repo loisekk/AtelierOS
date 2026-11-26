@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DAYTIME_ENVIRONMENT_PRESET, type EnvironmentPresetConfig } from './EnvironmentConfig';
 
 /** Deterministic seeded RNG — campus never re-shuffles between loads. */
 function mulberry32(seed: number) {
@@ -18,37 +19,30 @@ function canvasTexture(w: number, h: number, draw: (ctx: CanvasRenderingContext2
   return tex;
 }
 
-export interface CampusEnvironment { dispose(): void; }
+export interface CampusEnvironment {
+  dispose(): void;
+  update?(t: number, dt: number): void;
+}
 
 /**
- * Warm gradient sky — the world-mode backdrop. Paints IMMEDIATELY (no black
- * flash on pre-GLB frames) as a 360° equirect gradient: dusk violet zenith →
- * brand brown mid → golden horizon, so the campus ground dissolves into the
- * fog with no seam (fog color == horizon color).
- *
- * v4.3 — the streamed photo-equirect (background.png) is RETIRED: a flat
- * photo mapped as a 360° sky warps into a smear from every orbit angle, and
- * the pinned static card fought the restored campus. A photographic backdrop
- * returns only through the pending decision — camera-facing billboard plane
- * (photo-studio cyclorama) or a painted 3D dome — and either way THIS
- * gradient stays as the sky fallback (pre-load flash + ortho Top view).
- *
- * Background ONLY — the PMREM RoomEnvironment stays the env probe
- * (AtelierEngine), so reflections keep their neutral studio character.
+ * Data-driven daytime sky & atmospheric horizon backdrop.
+ * Paints immediately with a clear equirectangular daytime sky dome gradient +
+ * horizon mist matching scene.fog so distant campus terrain blends naturally.
  */
-export function setupSky(scene: THREE.Scene): void {
-  const sky = canvasTexture(16, 256, ctx => {
+export function setupSky(scene: THREE.Scene, preset: EnvironmentPresetConfig = DAYTIME_ENVIRONMENT_PRESET): void {
+  const sky = canvasTexture(32, 256, ctx => {
     const g = ctx.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0.00, '#3E3550'); // zenith — dusk violet
-    g.addColorStop(0.45, '#8A644C'); // mid — brand brown
-    g.addColorStop(0.75, '#D9A06B'); // horizon — golden glow
-    g.addColorStop(1.00, '#E8C08D'); // base — warm light
-    ctx.fillStyle = g; ctx.fillRect(0, 0, 16, 256);
+    g.addColorStop(0.00, preset.skyZenith);
+    g.addColorStop(0.32, preset.skyUpper);
+    g.addColorStop(0.54, preset.skyHorizon);
+    g.addColorStop(0.62, preset.skyGround);
+    g.addColorStop(1.00, '#4E6244');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 32, 256);
   });
-  sky.mapping = THREE.EquirectangularReflectionMapping; // 360° backdrop, not a flat card
+  sky.mapping = THREE.EquirectangularReflectionMapping;
   scene.background = sky;
-
-  scene.fog = new THREE.Fog(0xD9A06B, 95, 190); // near pushed past the building (was 60) — no haze wash on zoom-out
+  scene.fog = new THREE.Fog(preset.fogColor, preset.fogNear, preset.fogFar);
 }
 
 /**
