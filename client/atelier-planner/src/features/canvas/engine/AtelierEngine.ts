@@ -180,11 +180,11 @@ export class AtelierEngine {
     this.orthoCamera.position.set(0, 60, 0.01);
     this.activeCamera = this.camera;
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setSize(container.clientWidth, container.clientHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = envPreset.exposure;
     container.appendChild(this.renderer.domElement);
@@ -223,7 +223,7 @@ export class AtelierEngine {
     sunLight.position.set(...envPreset.sunDirection);
     sunLight.target.position.set(0, 6, 0);
     sunLight.castShadow = true;
-    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.mapSize.set(1536, 1536);
     sunLight.shadow.camera.near = 10;
     sunLight.shadow.camera.far = 175;
     sunLight.shadow.camera.left = -64;
@@ -882,6 +882,9 @@ export class AtelierEngine {
 
   /** Phase 14 — pause/resume the composer render (2D mode hides the canvas). */
   public setRenderingPaused(paused: boolean) { this.renderingPaused = paused; }
+
+  /** Renders a single frame synchronously (useful for headless visual verification snapshots). */
+  public renderOnce(): void { this.postfx.render(); }
 
   /** Phase 14 — read-only live agent positions for the 2D renderer.
    *  getWorldPosition() refreshes the parent chain itself, so positions are

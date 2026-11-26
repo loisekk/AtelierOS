@@ -179,14 +179,11 @@ uniform sampler2D uStoneDarkMap;
 uniform sampler2D uBrainMap;
 uniform sampler2D uStonePathMap;
 
-vec3 triSample(sampler2D tex, vec3 wp, vec3 wn, float scale) {
-  vec3 w = abs(wn);
-  w = pow(w, vec3(4.0));
-  w /= max(w.x + w.y + w.z, 0.0001);
-  vec3 sx = texture2D(tex, wp.zy * scale).rgb;
-  vec3 sy = texture2D(tex, wp.xz * scale).rgb;
-  vec3 sz = texture2D(tex, wp.xy * scale).rgb;
-  return sx * w.x + sy * w.y + sz * w.z;
+vec2 pickPlanarUV(vec3 wp, vec3 n, float scale) {
+  vec3 an = abs(n);
+  if (an.y >= an.x && an.y >= an.z) return wp.xz * scale;
+  if (an.x >= an.z) return wp.zy * scale;
+  return wp.xy * scale;
 }`,
       )
       .replace(
@@ -204,64 +201,64 @@ float inAiClub = step(uAiClubBounds.x, aPos.x) * step(aPos.x, uAiClubBounds.y)
 float inRec = step(uRecBounds.x, aPos.x) * step(aPos.x, uRecBounds.y)
             * step(uRecBounds.z, aPos.z) * step(aPos.z, uRecBounds.w);
 
-vec3 sandCol = triSample(uSandMap, aPos, aNorm, 0.17);
-vec3 copingCol = triSample(uCopingMap, aPos, aNorm, 0.22);
-vec3 oakCol = texture2D(uOakMap, aPos.xz * 0.28).rgb;
-vec3 walnutCol = texture2D(uWalnutMap, aPos.xz * 0.28).rgb;
-vec3 darkStoneCol = triSample(uStoneDarkMap, aPos, aNorm, 0.20);
-vec3 brainCol = triSample(uBrainMap, aPos, aNorm, 0.22);
-vec3 recStoneCol = texture2D(uStonePathMap, aPos.xz * 0.30).rgb;
+vec2 wallUv = pickPlanarUV(aPos, aNorm, 0.17);
+vec2 normUv = wallUv;
+bool sampleOakNorm = false;
 
-vec3 matCol = sandCol;
+vec3 matCol;
 float zoneRough = 0.85;
 float isWindowRecess = 0.0;
 
 if (aNorm.y > 0.58) {
+  normUv = aPos.xz * 0.28;
   if (yRel < 1.05) {
-    // Interior floor & raised Brain/Hub dais
-    vec3 floorMat = oakCol;
-    floorMat = mix(floorMat, walnutCol, inAiClub);
-    floorMat = mix(floorMat, recStoneCol, inRec);
-    floorMat = mix(floorMat, brainCol, inBrain);
-    // Subtle dais gold/violet rim accent around elevated platforms (yRel ~ 0.6..0.95)
+    sampleOakNorm = true;
+    vec3 floorMat = texture2D(uOakMap, normUv).rgb;
+    if (inAiClub > 0.01) floorMat = mix(floorMat, texture2D(uWalnutMap, normUv).rgb, inAiClub);
+    if (inRec > 0.01) floorMat = mix(floorMat, texture2D(uStonePathMap, aPos.xz * 0.30).rgb, inRec);
+    if (inBrain > 0.01) floorMat = mix(floorMat, texture2D(uBrainMap, aPos.xz * 0.22).rgb, inBrain);
     float daisMask = smoothstep(0.45, 0.65, yRel) * (1.0 - smoothstep(0.88, 1.05, yRel));
     floorMat = mix(floorMat, floorMat * vec3(1.12, 1.02, 1.24), daisMask * inBrain);
     matCol = floorMat;
     zoneRough = mix(0.60, 0.72, max(inBrain, inRec));
   } else if (yRel > 2.2) {
-    // Wall top coping & architectural ledges
-    matCol = mix(copingCol, brainCol * 1.15, inBrain * 0.7);
+    vec3 copingCol = texture2D(uCopingMap, aPos.xz * 0.22).rgb;
+    matCol = inBrain > 0.01
+      ? mix(copingCol, texture2D(uBrainMap, aPos.xz * 0.22).rgb * 1.15, inBrain * 0.7)
+      : copingCol;
     zoneRough = 0.80;
   } else {
-    // Mid-height ledges / window sills
-    matCol = copingCol * 0.94;
+    matCol = texture2D(uCopingMap, aPos.xz * 0.22).rgb * 0.94;
     zoneRough = 0.82;
   }
 } else if (aNorm.y < -0.58) {
-  // Soffits & overhangs
-  matCol = darkStoneCol * 1.15;
+  matCol = texture2D(uStoneDarkMap, aPos.xz * 0.20).rgb * 1.15;
   zoneRough = 0.90;
 } else {
-  // Vertical exterior and interior walls
+  vec3 sandCol = texture2D(uSandMap, wallUv).rgb;
   if (yRel < -0.35) {
-    // Lower two-story facade & foundation base
     float baseBand = 1.0 - smoothstep(1.2, 2.6, aPos.y);
-    matCol = mix(sandCol * 0.95, darkStoneCol, baseBand);
-    // Exterior horizontal stringcourse trim band just below interior floor
-    float corniceBand = (1.0 - smoothstep(0.0, 0.55, abs(yRel + 0.55)));
-    matCol = mix(matCol, copingCol, corniceBand * 0.75);
+    matCol = baseBand > 0.01
+      ? mix(sandCol * 0.95, texture2D(uStoneDarkMap, pickPlanarUV(aPos, aNorm, 0.20)).rgb, baseBand)
+      : sandCol * 0.95;
+    float corniceBand = 1.0 - smoothstep(0.0, 0.55, abs(yRel + 0.55));
+    if (corniceBand > 0.01) {
+      matCol = mix(matCol, texture2D(uCopingMap, pickPlanarUV(aPos, aNorm, 0.22)).rgb, corniceBand * 0.75);
+    }
     zoneRough = mix(0.84, 0.88, baseBand);
   } else if (yRel < 0.72) {
-    // Interior walnut wainscot / baseboard trim
-    matCol = mix(walnutCol * 1.05, brainCol, inBrain);
+    vec3 wainscot = texture2D(uWalnutMap, wallUv).rgb * 1.05;
+    matCol = inBrain > 0.01
+      ? mix(wainscot, texture2D(uBrainMap, pickPlanarUV(aPos, aNorm, 0.22)).rgb, inBrain)
+      : wainscot;
     zoneRough = 0.68;
   } else {
-    // Upper interior & exterior sandstone walls
-    matCol = mix(sandCol, brainCol * 1.25, inBrain * 0.78);
+    matCol = inBrain > 0.01
+      ? mix(sandCol, texture2D(uBrainMap, pickPlanarUV(aPos, aNorm, 0.22)).rgb * 1.25, inBrain * 0.78)
+      : sandCol;
     zoneRough = mix(0.86, 0.74, inBrain);
   }
 
-  // Use Tripo baked luminance to reveal architectural windows, mullions & deep molding recesses
   if (uHasTripoMap > 0.5 && yRel < 4.4) {
     isWindowRecess = 1.0 - smoothstep(0.08, 0.28, tripoLum);
     vec3 windowGlaze = vec3(0.09, 0.13, 0.17);
@@ -270,7 +267,6 @@ if (aNorm.y > 0.58) {
   }
 }
 
-// Preserve subtle baked ambient occlusion without washing out albedo
 float aoMod = mix(0.76, 1.04, smoothstep(0.18, 0.62, tripoLum));
 float cornerAo = (abs(aNorm.y) < 0.58 && yRel >= 0.0 && yRel < 0.45) ? mix(0.78, 1.0, yRel / 0.45) : 1.0;
 diffuseColor.rgb = matCol * mix(aoMod, 1.0, isWindowRecess * 0.7) * cornerAo;`,
@@ -283,15 +279,15 @@ roughnessFactor = clamp(zoneRough, 0.18, 0.96);`,
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-vec3 triNormSample = (aNorm.y > 0.58 && yRel < 1.05)
-  ? texture2D(uOakNorm, aPos.xz * 0.28).xyz * 2.0 - 1.0
-  : triSample(uSandNorm, aPos, aNorm, 0.17) * 2.0 - 1.0;
+vec3 triNormSample = (sampleOakNorm
+  ? texture2D(uOakNorm, normUv).rgb
+  : texture2D(uSandNorm, wallUv).rgb) * 2.0 - 1.0;
 vec3 worldPerturb = vec3(triNormSample.x * 0.16, 0.0, triNormSample.y * 0.16);
 normal = normalize(normal + (viewMatrix * vec4(worldPerturb, 0.0)).xyz);`,
       );
   };
 
-  mat.customProgramCacheKey = () => `atelier-building-pbr-v4-${floorY.toFixed(2)}`;
+  mat.customProgramCacheKey = () => `atelier-building-pbr-v5-${floorY.toFixed(2)}`;
   return mat;
 }
 
