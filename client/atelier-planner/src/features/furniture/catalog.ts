@@ -24,18 +24,31 @@ const greenMats = [0x35643A, 0x467B48, 0x588C52].map(c => {
   return m;
 });
 
-function mkChair(): THREE.Group {
+function mkChair(tallExecutive = false): THREE.Group {
   const g = new THREE.Group();
   const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.5), chairMat);
   seat.position.y = 0.44;
   seat.castShadow = true;
   seat.receiveShadow = true;
   g.add(seat);
-  const back = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.58, 0.06), chairMat);
-  back.position.set(0, 0.72, 0.25);
+  const backH = tallExecutive ? 0.74 : 0.58;
+  const backY = tallExecutive ? 0.80 : 0.72;
+  const back = new THREE.Mesh(new THREE.BoxGeometry(0.5, backH, 0.06), chairMat);
+  back.position.set(0, backY, 0.25);
   back.rotation.x = -0.1;
   back.castShadow = true;
   g.add(back);
+  if (tallExecutive) {
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.07), chairMat);
+    head.position.set(0, 1.22, 0.22);
+    head.castShadow = true;
+    g.add(head);
+    for (const ax of [-0.26, 0.26]) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.34), brassMat);
+      arm.position.set(ax, 0.62, 0.04);
+      g.add(arm);
+    }
+  }
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.40, 8), metalMat);
   pole.position.y = 0.22;
   g.add(pole);
@@ -47,7 +60,7 @@ function mkChair(): THREE.Group {
 
 function mkAgentSeatGroup(brandColor: string, role: string): THREE.Group {
   const g = new THREE.Group();
-  const ch = mkChair();
+  const ch = mkChair(role === 'Receptionist');
   ch.userData.isAgentChair = true;
   g.add(ch);
   const avatar = createAgentAvatar(brandColor, role);
@@ -219,13 +232,21 @@ export const ITEM_CATALOG: Catalog = {
     }
   },
   wall_screen: {
-    name: 'TV Wall Screen', icon: 'fa-tv', price: 1200, seats: 0, dim: [4.2, 0.2],
+    name: 'TV Wall Screen', icon: 'fa-tv', price: 1200, seats: 0, dim: [2.75, 0.2],
     factory: () => {
       const g = new THREE.Group();
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.4, 0.08), darkMat); frame.position.y = 1.7; frame.castShadow = true; g.add(frame);
-      const scr = new THREE.Mesh(new THREE.PlaneGeometry(4.0, 2.2), screenGlowMat.clone()); scr.position.set(0, 1.7, 0.05);
+      const mountRail = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.22, 0.06), metalMat);
+      mountRail.position.set(0, 1.48, -0.05);
+      g.add(mountRail);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(2.75, 1.56, 0.07), darkMat);
+      frame.position.set(0, 1.48, 0);
+      frame.castShadow = true;
+      g.add(frame);
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(2.59, 1.42), screenGlowMat.clone());
+      scr.position.set(0, 1.48, 0.04);
       scr.userData.isScreen = true;
-      scr.userData.screenType = 'room_board'; g.add(scr);
+      scr.userData.screenType = 'room_board';
+      g.add(scr);
       return g;
     }
   },
@@ -236,17 +257,29 @@ export const ITEM_CATALOG: Catalog = {
   // deletable — that ADOPTS the shared DAG canvas (engine wires it after
   // placement), so every projector streams the live task decomposition.
   projector_screen: {
-    name: 'Projector Screen', icon: 'fa-projection-screen', price: 2400, seats: 0, dim: [6.4, 1.4],
+    name: 'Projector Screen', icon: 'fa-projection-screen', price: 2400, seats: 0, dim: [3.5, 0.85],
     factory: () => {
       const g = new THREE.Group();
-      const base = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.18, 1.4), woodDarkMat); base.position.y = 0.09; base.castShadow = true; g.add(base);
-      [-2.55, 2.55].forEach(x => {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.5, 0.22), metalMat); leg.position.set(x, 1.25, 0); leg.castShadow = true; g.add(leg);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.10, 0.68), woodDarkMat);
+      base.position.y = 0.05;
+      base.castShadow = true;
+      g.add(base);
+      [-1.25, 1.25].forEach(x => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.45, 0.12), metalMat);
+        leg.position.set(x, 0.725, -0.04);
+        leg.castShadow = true;
+        g.add(leg);
       });
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.16, 0.24), metalMat); beam.position.set(0, 2.42, 0); beam.castShadow = true; g.add(beam);
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.4, 0.12), new THREE.MeshStandardMaterial({ color: 0x292827, roughness: 0.4, metalness: 0.6 })); frame.position.set(0, 3.7, 0); frame.castShadow = true; g.add(frame);
-      const scr = new THREE.Mesh(new THREE.PlaneGeometry(6, 3), new THREE.MeshBasicMaterial({ color: 0x0A0A12, transparent: true, side: THREE.DoubleSide }));
-      scr.position.set(0, 3.7, 0.075);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.09, 0.14), metalMat);
+      beam.position.set(0, 0.74, 0);
+      beam.castShadow = true;
+      g.add(beam);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(3.45, 1.88, 0.09), new THREE.MeshStandardMaterial({ color: 0x292827, roughness: 0.4, metalness: 0.6 }));
+      frame.position.set(0, 1.66, 0);
+      frame.castShadow = true;
+      g.add(frame);
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(3.25, 1.68), new THREE.MeshBasicMaterial({ color: 0x0A0A12, transparent: true, side: THREE.DoubleSide }));
+      scr.position.set(0, 1.66, 0.055);
       scr.userData.isScreen = true;
       scr.userData.screenType = 'dag';   // engine adopts the shared DAG canvas
       g.add(scr);

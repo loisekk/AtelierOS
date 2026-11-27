@@ -6,6 +6,11 @@ import type { PlacedItemMeta, AgentStatus, AgentConfig } from '../../ai-agents/t
 import { addRoomLabels, updateBannerPlacement } from '../architecture/roomLabels';
 import { loadBuildingGLB } from '../architecture/BuildingLoader';
 import { DoorMeshManager } from '../architecture/BuildingDoorCarver';
+import {
+  buildArchitecturalDiagnosticsGroup,
+  runArchitecturalSurfaceAudit,
+  type ArchitecturalAuditReport,
+} from '../architecture/ArchitecturalDiagnostics';
 import { BOUNDS, BRAIN_ANCHOR, BRAIN_DAIS_Y, BRAIN_FALLBACK, CAMERA_LIMITS, CAMERA_RIGS, EGRESS_POINTS, ROOM_CAMERA_RIGS, ROOM_ZONES, V, WORLD } from '../architecture/SpatialConfig';
 import type { RoomId } from '../architecture/SpatialConfig';
 import { RoomBoards } from './RoomBoards';
@@ -106,6 +111,7 @@ export class AtelierEngine {
   private zoneDebug: THREE.Group | null = null;
   private anchorDebug: THREE.Group | null = null;
   private validationDebug: THREE.Group | null = null;
+  private archDiagGroup: THREE.Group | null = null;
 
   public placedItems: PlacedItemMeta[] = [];
   private meshes = new Map<string, THREE.Group>();
@@ -346,9 +352,9 @@ export class AtelierEngine {
   public getWalkableFloorY = (x: number, z: number): number => {
     const insideBuilding = x >= -23.0 && x <= 23.0 && z >= -17.0 && z <= 17.0;
     if (!insideBuilding) return 0;
-    // Smooth 4-step staircase between Central Spine (-3.15) and Brain Core Dais (-5.25)
-    if (z >= -1.4 && z <= 0.8 && x <= -3.15 && x >= -5.25) {
-      const frac = Math.min(1, Math.max(0, (-3.15 - x) / (5.25 - 3.15)));
+    // Smooth 4-step staircase between Central Spine landing (-3.05) and Brain Core Dais (-5.25)
+    if (z >= -1.42 && z <= 0.82 && x <= -3.05 && x >= -5.25) {
+      const frac = Math.min(1, Math.max(0, (-3.05 - x) / (5.25 - 3.05)));
       return WORLD.floorY + frac * BRAIN_DAIS_Y;
     }
     const dx = x - BRAIN_ANCHOR.x;
@@ -511,7 +517,7 @@ export class AtelierEngine {
     console.table(summary);
 
     const json = JSON.stringify(reg, null, 2);
-    navigator.clipboard.writeText(json).catch(() => {});
+    navigator.clipboard.writeText(json).catch(() => { });
     console.log('%c📋 Full JSON copied to clipboard', 'color:#2E7D32;font-weight:bold');
 
     return reg;
@@ -569,6 +575,36 @@ export class AtelierEngine {
       this.validationDebug = null;
       console.log('🔵 Validation markers removed');
     }
+  }
+
+  /**
+   * Development-only architectural diagnostics overlay (room boundaries, doorways,
+   * blocked nav collision cells, and building bounds). Kept OFF in production.
+   */
+  public setArchitecturalDiagnostics(enabled: boolean): boolean {
+    if (this.archDiagGroup) {
+      this.disposeObject(this.archDiagGroup, true);
+      this.scene.remove(this.archDiagGroup);
+      this.archDiagGroup = null;
+    }
+    const isDev = (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV ?? true;
+    if (enabled && isDev) {
+      this.archDiagGroup = buildArchitecturalDiagnosticsGroup(WORLD.floorY, this.buildingRoot);
+      this.scene.add(this.archDiagGroup);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Raycast surface continuity and doorway connectivity check across walkable zones.
+   */
+  public runArchitecturalAudit(): ArchitecturalAuditReport {
+    const roots = [
+      ...this.buildingRoot.children,
+      ...(this.doorManager ? [this.doorManager.group] : []),
+    ];
+    return runArchitecturalSurfaceAudit(WORLD.floorY, roots);
   }
 
   // ── Room statistics dashboard (placed items) ──
@@ -741,7 +777,7 @@ export class AtelierEngine {
     };
     const json = JSON.stringify(result);
     (navigator as Navigator & { clipboard?: { writeText(t: string): Promise<void> } })
-      .clipboard?.writeText(json).catch(() => {});
+      .clipboard?.writeText(json).catch(() => { });
     console.log('📋 Floor-plan probe (copied to clipboard):', result);
     return result;
   }
@@ -1343,8 +1379,8 @@ export class AtelierEngine {
       if (e.ctrlKey || e.metaKey || e.altKey) return; // leave Ctrl+Z etc. to App
       const delta =
         e.key === 'r' || e.key === 'R' ? (e.shiftKey ? -ROT_SNAP : ROT_SNAP) :
-        e.key === 'q' || e.key === 'Q' ? -ROT_FINE :
-        e.key === 'e' || e.key === 'E' ? ROT_FINE : 0;
+          e.key === 'q' || e.key === 'Q' ? -ROT_FINE :
+            e.key === 'e' || e.key === 'E' ? ROT_FINE : 0;
       if (!delta) return;
       // While placing: rotate the ghost. Otherwise: rotate the selected item
       // in place (Customize Mode only — fixed furniture included, matching
@@ -1394,8 +1430,8 @@ export class AtelierEngine {
       const deskHit = wsAnchor?.deskItemId
         ? this.placedItems.find(i => i.id === wsAnchor.deskItemId)
         : this.placedItems.find(i =>
-            i.ws && this.meshes.has(i.id) &&
-            Math.hypot(i.position.x - pos.x, i.position.z - pos.z) < 1.6);
+          i.ws && this.meshes.has(i.id) &&
+          Math.hypot(i.position.x - pos.x, i.position.z - pos.z) < 1.6);
       const deskMesh = deskHit ? this.meshes.get(deskHit.id) : null;
       if (wsAnchor) {
         this.workstationRegistry?.claimWorkstation(wsAnchor.id, id);
@@ -1452,7 +1488,7 @@ export class AtelierEngine {
         this.agentController.registerAvatar(id, avatarGroup, true);
       }
       if (c instanceof THREE.Mesh && c.userData.isScreen &&
-          (c.userData.screenType === 'terminal' || c.userData.screenType === 'status' || c.userData.screenType === 'dag')) {
+        (c.userData.screenType === 'terminal' || c.userData.screenType === 'status' || c.userData.screenType === 'dag')) {
         if (!c.userData.screenData) {
           if (c.userData.screenType === 'dag') {
             // Room-aware 1024x512 projector display (Showcase, Home Workspace, Command Hub)
@@ -1567,15 +1603,15 @@ export class AtelierEngine {
     const rotY = seat ? seat.spec.chairTargetYaw3D : -Math.PI / 2;
     const pos = seat
       ? new THREE.Vector3(
-          seat.spec.seatAnchor.x,
-          seat.spec.deskPosition.y || WORLD.floorY,
-          seat.spec.seatAnchor.z,
-        )
+        seat.spec.seatAnchor.x,
+        seat.spec.deskPosition.y || WORLD.floorY,
+        seat.spec.seatAnchor.z,
+      )
       : new THREE.Vector3(
-          this.clampX(-3.2 + (this.placedItems.filter(i => i.role).length % 4) * 1.4),
-          WORLD.floorY,
-          this.clampZ(11.5),
-        );
+        this.clampX(-3.2 + (this.placedItems.filter(i => i.role).length % 4) * 1.4),
+        WORLD.floorY,
+        this.clampZ(11.5),
+      );
 
     const id = this.placeItem(catalogType, pos, rotY, config);
     const mesh = this.meshes.get(id);
@@ -1938,7 +1974,7 @@ export class AtelierEngine {
     console.log('%c[CALIB] Click the floor of: ' + this.calibQueue[0], 'color:#B96D3D;font-weight:bold;font-size:14px');
   }
 
-  
+
   private onCalibDown = (e: PointerEvent) => { this.calibDown = { x: e.clientX, y: e.clientY }; };
 
   private onCalibClick = (e: MouseEvent) => {
@@ -1965,7 +2001,7 @@ export class AtelierEngine {
 
     const body = Object.entries(this.calibPts).map(([k, p]) => `  ${k}: [${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}],`).join('\n');
     const out = `// Paste into SpatialConfig.ts → WAYPOINTS\n${body}`;
-    navigator.clipboard.writeText(out).catch(() => {});
+    navigator.clipboard.writeText(out).catch(() => { });
     console.log(out);
     this.lastInteraction = performance.now();
     console.log('%c📋 Copied — paste into SpatialConfig.ts AND into the chat', 'color:#2E7D32;font-weight:bold');
@@ -2088,6 +2124,7 @@ export class AtelierEngine {
     if (this.zoneDebug) { this.disposeObject(this.zoneDebug, true); this.scene.remove(this.zoneDebug); this.zoneDebug = null; }
     if (this.anchorDebug) { this.disposeObject(this.anchorDebug, true); this.scene.remove(this.anchorDebug); this.anchorDebug = null; }
     if (this.validationDebug) { this.disposeObject(this.validationDebug, true); this.scene.remove(this.validationDebug); this.validationDebug = null; }
+    if (this.archDiagGroup) { this.disposeObject(this.archDiagGroup, true); this.scene.remove(this.archDiagGroup); this.archDiagGroup = null; }
     if (this.egressGroup) { this.disposeObject(this.egressGroup, true); this.scene.remove(this.egressGroup); this.egressGroup = null; this.egressArrows = []; }
 
     this.agentController.dispose();

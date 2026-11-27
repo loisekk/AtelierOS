@@ -298,12 +298,12 @@ export function carveDoorwaysAndBakeWalls(
     { minX: 10.3, maxX: 11.75, minZ: 10.3, maxZ: 12.5, minYRel: floorY + 0.04, maxYRel: floorY + 2.38 },
   );
 
-  // Completely remove unwanted curved raised floor steps, circular mound, and broken inner
-  // curved arch in Reception (replaced cleanly by planar tile-matched slab & portico piers).
+  // Completely remove unwanted curved raised floor steps & mound inside Reception while preserving
+  // the outer chamfered walnut/sandstone flank wall bases above floor lip so zero walls undercut.
   worldCarveBoxes.push(
-    { minX: 16.55, maxX: 22.45, minZ: -4.25, maxZ: 4.25, minYRel: floorY - 0.05, maxYRel: floorY + 4.8 },
-    { minX: 19.65, maxX: 22.45, minZ: -5.45, maxZ: -4.25, minYRel: floorY - 0.05, maxYRel: floorY + 0.95 },
-    { minX: 19.65, maxX: 22.45, minZ: 4.25, maxZ: 5.45, minYRel: floorY - 0.05, maxYRel: floorY + 0.95 },
+    { minX: 16.55, maxX: 22.45, minZ: -4.22, maxZ: 4.22, minYRel: floorY - 0.05, maxYRel: floorY + 4.8 },
+    { minX: 20.55, maxX: 22.45, minZ: -5.45, maxZ: -4.22, minYRel: floorY - 0.05, maxYRel: floorY + 0.22 },
+    { minX: 20.55, maxX: 22.45, minZ: 4.22, maxZ: 5.45, minYRel: floorY - 0.05, maxYRel: floorY + 0.22 },
   );
 
   buildingGroup.updateMatrixWorld(true);
@@ -520,6 +520,7 @@ export class DoorMeshManager {
     archGroup.add(recFloorMesh);
 
     // Clean flanking sandstone/walnut East entrance piers framing wide 4.3m open front portico (|Z| in [2.18..4.25])
+    // plus sealed outer corner returns (|Z| in [4.25..5.15]) & front apron curbs so zero gaps remain at Reception flanks
     for (const sideZ of [-1, 1] as const) {
       const pz = sideZ * 3.215;
       const pw = 0.64;
@@ -549,32 +550,208 @@ export class DoorMeshManager {
       capMesh.castShadow = true;
       capMesh.receiveShadow = true;
       archGroup.add(capMesh);
-    }
-    this.group.add(archGroup);
 
-    // Architectural staircase ascending from Central Spine (X=-3.2) onto Brain Core Dais (X=-5.2, +0.73m)
-    const stairGroup = new THREE.Group();
-    stairGroup.userData.isArchitecturalAddition = true;
+      // Corner return bridge connecting each Portico Pier (px=20.55, |Z|=4.25) cleanly into the GLB chamfer flank wall
+      const rx = 19.98;
+      const rz = sideZ * 4.68;
+      const rw = 1.72;
+      const rd = 1.02;
+      const rBaseGeo = new THREE.BoxGeometry(rw, 0.72, rd);
+      applyWorldPlanarBoxUVs(rBaseGeo, rx, this.floorY + 0.36, rz, 0.17);
+      const rBase = new THREE.Mesh(rBaseGeo, walnutWainscotMat);
+      rBase.position.set(rx, this.floorY + 0.36, rz);
+      rBase.castShadow = true;
+      rBase.receiveShadow = true;
+      archGroup.add(rBase);
+
+      const rWallGeo = new THREE.BoxGeometry(rw - 0.04, 2.02, rd - 0.04);
+      applyWorldPlanarBoxUVs(rWallGeo, rx, this.floorY + 1.73, rz, 0.17);
+      const rWall = new THREE.Mesh(rWallGeo, sandstoneMat);
+      rWall.position.set(rx, this.floorY + 1.73, rz);
+      rWall.castShadow = true;
+      rWall.receiveShadow = true;
+      archGroup.add(rWall);
+
+      const rCapGeo = new THREE.BoxGeometry(rw + 0.08, 0.16, rd + 0.08);
+      applyWorldPlanarBoxUVs(rCapGeo, rx, this.floorY + 2.82, rz, 0.22);
+      const rCap = new THREE.Mesh(rCapGeo, copingCapMat);
+      rCap.position.set(rx, this.floorY + 2.82, rz);
+      rCap.castShadow = true;
+      rCap.receiveShadow = true;
+      archGroup.add(rCap);
+    }
+
+    // Flush outer Reception terrace perimeter curbs along East apron corners (|Z|=4.22..5.45)
+    for (const sideZ of [-1, 1] as const) {
+      const curbGeo = new THREE.BoxGeometry(1.75, 0.32, 1.38);
+      applyWorldPlanarBoxUVs(curbGeo, 21.32, this.floorY - 0.15, sideZ * 4.78, 0.28);
+      const curbMesh = new THREE.Mesh(curbGeo, recFloorMat);
+      curbMesh.position.set(21.32, this.floorY - 0.15, sideZ * 4.78);
+      curbMesh.receiveShadow = true;
+      archGroup.add(curbMesh);
+    }
+
+    // ── Integrated Brain Core Entrance Vestibule, Sandstone Portal & Unburied Staircase ──
+    const vestGroup = new THREE.Group();
+    vestGroup.name = 'BrainCoreEntranceVestibule';
+    vestGroup.userData.isArchitecturalAddition = true;
+
+    // 1. Solid continuous vestibule base floor at floorY spanning door threshold (-2.02) to Dais edge (-5.55)
+    const vestFloorGeo = new THREE.BoxGeometry(3.55, 0.22, 2.46);
+    applyWorldPlanarBoxUVs(vestFloorGeo, -3.79, this.floorY - 0.11, -0.3, 0.30);
+    const vestFloor = new THREE.Mesh(vestFloorGeo, recFloorMat);
+    vestFloor.position.set(-3.79, this.floorY - 0.11, -0.3);
+    vestFloor.receiveShadow = true;
+    vestGroup.add(vestFloor);
+
+    // 2. Left & Right finished vestibule walls: open-top stepped balustrade by the Brain Dais (-5.45..-2.95)
+    // transitioning into full portal jamb walls around door_ch_brain (-2.95..-1.32)
+    const stairCheekW = 2.54;
+    const stairCheekX = -4.22;
+    const portalCheekW = 1.66;
+    const portalCheekX = -2.14;
+    const cheekThick = 0.28;
+    for (const sideZ of [-1, 1] as const) {
+      const cz = -0.3 + sideZ * 1.18; // Z = -1.48 & +0.88 (flush outside 2.15m clear passage)
+      // Stair-side terraced dwarf wall (h = 1.45m, open-top views down onto steps from Rotunda)
+      const sBaseGeo = new THREE.BoxGeometry(stairCheekW, 0.74, cheekThick);
+      applyWorldPlanarBoxUVs(sBaseGeo, stairCheekX, this.floorY + 0.37, cz, 0.17);
+      const sBase = new THREE.Mesh(sBaseGeo, walnutWainscotMat);
+      sBase.position.set(stairCheekX, this.floorY + 0.37, cz);
+      sBase.castShadow = true;
+      sBase.receiveShadow = true;
+      vestGroup.add(sBase);
+
+      const sWallGeo = new THREE.BoxGeometry(stairCheekW - 0.02, 0.96, cheekThick - 0.02);
+      applyWorldPlanarBoxUVs(sWallGeo, stairCheekX, this.floorY + 1.22, cz, 0.17);
+      const sWall = new THREE.Mesh(sWallGeo, sandstoneMat);
+      sWall.position.set(stairCheekX, this.floorY + 1.22, cz);
+      sWall.castShadow = true;
+      sWall.receiveShadow = true;
+      vestGroup.add(sWall);
+
+      const sCapGeo = new THREE.BoxGeometry(stairCheekW + 0.06, 0.12, cheekThick + 0.06);
+      applyWorldPlanarBoxUVs(sCapGeo, stairCheekX, this.floorY + 1.76, cz, 0.22);
+      const sCap = new THREE.Mesh(sCapGeo, copingCapMat);
+      sCap.position.set(stairCheekX, this.floorY + 1.76, cz);
+      sCap.castShadow = true;
+      vestGroup.add(sCap);
+
+      // Doorway-side full-height jamb enclosure sealing Spine/Rotunda cut (-2.95..-1.32)
+      const pBaseGeo = new THREE.BoxGeometry(portalCheekW, 0.74, cheekThick);
+      applyWorldPlanarBoxUVs(pBaseGeo, portalCheekX, this.floorY + 0.37, cz, 0.17);
+      const pBase = new THREE.Mesh(pBaseGeo, walnutWainscotMat);
+      pBase.position.set(portalCheekX, this.floorY + 0.37, cz);
+      pBase.castShadow = true;
+      pBase.receiveShadow = true;
+      vestGroup.add(pBase);
+
+      const pWallGeo = new THREE.BoxGeometry(portalCheekW - 0.02, 2.02, cheekThick - 0.02);
+      applyWorldPlanarBoxUVs(pWallGeo, portalCheekX, this.floorY + 1.75, cz, 0.17);
+      const pWall = new THREE.Mesh(pWallGeo, sandstoneMat);
+      pWall.position.set(portalCheekX, this.floorY + 1.75, cz);
+      pWall.castShadow = true;
+      pWall.receiveShadow = true;
+      vestGroup.add(pWall);
+
+      const pCapGeo = new THREE.BoxGeometry(portalCheekW + 0.08, 0.16, cheekThick + 0.08);
+      applyWorldPlanarBoxUVs(pCapGeo, portalCheekX, this.floorY + 2.84, cz, 0.22);
+      const pCap = new THREE.Mesh(pCapGeo, copingCapMat);
+      pCap.position.set(portalCheekX, this.floorY + 2.84, cz);
+      pCap.castShadow = true;
+      vestGroup.add(pCap);
+    }
+
+    // 3. Rotunda-side sandstone entry piers (no ceiling canopy over stairs!) + overhead lintel over door_ch_brain only
+    for (const sideZ of [-1, 1] as const) {
+      const pz = -0.3 + sideZ * 1.15;
+      const pilasterGeo = new THREE.BoxGeometry(0.38, 1.92, 0.34);
+      applyWorldPlanarBoxUVs(pilasterGeo, -5.22, this.floorY + 0.96, pz, 0.17);
+      const pilaster = new THREE.Mesh(pilasterGeo, sandstoneMat);
+      pilaster.position.set(-5.22, this.floorY + 0.96, pz);
+      pilaster.castShadow = true;
+      pilaster.receiveShadow = true;
+      vestGroup.add(pilaster);
+    }
+    const headerSpanGeo = new THREE.BoxGeometry(1.68, 0.44, 2.66);
+    applyWorldPlanarBoxUVs(headerSpanGeo, portalCheekX, this.floorY + 2.68, -0.3, 0.20);
+    const headerSpan = new THREE.Mesh(headerSpanGeo, sandstoneMat);
+    headerSpan.position.set(portalCheekX, this.floorY + 2.68, -0.3);
+    headerSpan.castShadow = true;
+    headerSpan.receiveShadow = true;
+    vestGroup.add(headerSpan);
+
+    const headerCapGeo = new THREE.BoxGeometry(1.78, 0.14, 2.74);
+    applyWorldPlanarBoxUVs(headerCapGeo, portalCheekX, this.floorY + 2.95, -0.3, 0.22);
+    const headerCap = new THREE.Mesh(headerCapGeo, copingCapMat);
+    headerCap.position.set(portalCheekX, this.floorY + 2.95, -0.3);
+    vestGroup.add(headerCap);
+
+    // 4. Clean 4-step stone staircase ascending from X=-3.05 (flat landing behind door at -2.05) to Dais X=-5.25
     const stairCount = 4;
-    const stairStartX = -3.2;
-    const stairEndX = -5.2;
+    const stairStartX = -3.05;
+    const stairEndX = -5.25;
     const totalRise = 0.73;
-    const runPerStep = (stairStartX - stairEndX) / stairCount; // +0.50m
+    const runPerStep = (stairStartX - stairEndX) / stairCount; // +0.55m
     for (let i = 0; i < stairCount; i++) {
       const stepH = (totalRise / stairCount) * (i + 1);
-      const stepGeom = new THREE.BoxGeometry(runPerStep + 0.08, stepH, 2.15);
+      const stepGeom = new THREE.BoxGeometry(runPerStep + 0.08, stepH, 2.08);
+      applyWorldPlanarBoxUVs(stepGeom, stairStartX - runPerStep * (i + 0.5), this.floorY + stepH / 2, -0.3, 0.25);
       const stepMesh = new THREE.Mesh(stepGeom, stoneMat);
       stepMesh.position.set(stairStartX - runPerStep * (i + 0.5), this.floorY + stepH / 2, -0.3);
       stepMesh.castShadow = true;
       stepMesh.receiveShadow = true;
-      stairGroup.add(stepMesh);
+      vestGroup.add(stepMesh);
 
-      const nosingGeom = new THREE.BoxGeometry(0.05, 0.03, 2.16);
+      const nosingGeom = new THREE.BoxGeometry(0.05, 0.03, 2.09);
       const nosing = new THREE.Mesh(nosingGeom, brassMat);
       nosing.position.set(stairStartX - runPerStep * i, this.floorY + stepH + 0.005, -0.3);
-      stairGroup.add(nosing);
+      vestGroup.add(nosing);
     }
-    this.group.add(stairGroup);
+    // Top dais threshold plate sealing X=-5.25..-5.55 cleanly at +0.73m
+    const daisSillGeo = new THREE.BoxGeometry(0.36, 0.04, 2.12);
+    const daisSill = new THREE.Mesh(daisSillGeo, thresholdMat);
+    daisSill.position.set(-5.38, this.floorY + totalRise - 0.015, -0.3);
+    daisSill.receiveShadow = true;
+    vestGroup.add(daisSill);
+
+    archGroup.add(vestGroup);
+
+    // ── Clean Sandstone + Walnut Archway Casings for NE & SE Wing Dividers (seals open carve ends) ──
+    for (const arch of [
+      { x: 11.0, z: -12.0, w: 2.24, h: 2.42 },
+      { x: 11.0, z: 11.4, w: 2.24, h: 2.42 },
+    ]) {
+      const ag = new THREE.Group();
+      ag.name = `wing_archway_${arch.z < 0 ? 'ne' : 'se'}`;
+      ag.position.set(arch.x, this.floorY, arch.z);
+      ag.rotation.y = Math.PI / 2;
+      const archDepth = 0.62;
+      const jambT = 0.14;
+      for (const side of [-1, 1] as const) {
+        const jz = side * (arch.w * 0.5 - jambT * 0.5);
+        const jBase = new THREE.Mesh(new THREE.BoxGeometry(jambT, 0.72, archDepth), walnutWainscotMat);
+        jBase.position.set(jz, 0.36, 0);
+        jBase.castShadow = true;
+        jBase.receiveShadow = true;
+        ag.add(jBase);
+        const jTop = new THREE.Mesh(new THREE.BoxGeometry(jambT, arch.h - 0.72, archDepth), sandstoneMat);
+        jTop.position.set(jz, 0.72 + (arch.h - 0.72) * 0.5, 0);
+        jTop.castShadow = true;
+        jTop.receiveShadow = true;
+        ag.add(jTop);
+      }
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(arch.w + 0.16, 0.24, archDepth + 0.04), sandstoneMat);
+      lintel.position.set(0, arch.h + 0.10, 0);
+      lintel.castShadow = true;
+      ag.add(lintel);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(arch.w + 0.22, 0.12, archDepth + 0.10), copingCapMat);
+      cap.position.set(0, arch.h + 0.26, 0);
+      ag.add(cap);
+      archGroup.add(ag);
+    }
+
+    this.group.add(archGroup);
 
     // Build ONLY the 7 physical room doors (1 room = 1 door, initialized strictly CLOSED)
     for (const d of doorRegistry.getPhysical3D()) {
@@ -612,14 +789,14 @@ export class DoorMeshManager {
     }
 
     // Threshold sill plate flush at base
-    const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, 0.03, 0.42), mats.thresholdMat);
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, 0.03, 0.52), mats.thresholdMat);
     sill.position.set(0, 0.015, 0);
     sill.receiveShadow = true;
     dg.add(sill);
 
-    // Left & right jambs + top lintel header casing
-    const jambT = 0.09;
-    const jambD = 0.44;
+    // Left & right jambs + top lintel header casing (deep enough to lap cleanly over carved GLB wall cuts)
+    const jambT = 0.11;
+    const jambD = door.pos3D.mode === 'glb_opening' ? 0.62 : 0.50;
     const leftJamb = new THREE.Mesh(new THREE.BoxGeometry(jambT, h, jambD), mats.timberFrameMat);
     leftJamb.position.set(-w / 2 + jambT / 2, h / 2, 0);
     leftJamb.castShadow = true;

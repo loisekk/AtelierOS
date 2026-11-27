@@ -31,24 +31,13 @@ export function roomBannerFor(zoneId: string): { text: string; sub: string; acce
   return (ROOM_BANNERS as Record<string, { text: string; sub: string; accent: string }>)[zoneId] ?? null;
 }
 
-const BANNER_HOVER = 2.8;   // low in-room hover (img 3 look) — the high office rig still clears every interior wall
-const BANNER_W = 5.2;       // sprite world width (height keeps the canvas aspect)
+const BANNER_HOVER = 2.65;  // compact in-room hover well aligned over room floors
+const BANNER_W = 3.55;      // proportional badge width so close-ups aren't overwhelmed
 
-// v4.2.6 — close-orbit fade. The building is an open-top diorama with
-// depthTest ON, so from any raised angle the sight line to every banner
-// passes over the walls — all 10 read at once, and close orbiting stacks
-// them visually. Fade is camera-distance-driven, NOT per-depth flags:
-//   · camera ≥ BANNER_FADE_CAM_FAR from origin (zoomed-out dollhouse,
-//     incl. the default office rig ≈ 43) → every banner full opacity
-//   · ortho (2D top view) → always full
-//   · camera ≤ BANNER_FADE_CAM_NEAR (close inspection) → only banners
-//     within BANNER_FADE_NEAR_D of the camera stay full; the rest fade
-//     to zero over BANNER_FADE_SPAN, so the inspected room's banner
-//     reads on top instead of all ten superimposed.
-const BANNER_FADE_CAM_NEAR = 22; // camera distance below this → fading active
-const BANNER_FADE_CAM_FAR = 40;  // camera distance above this → all banners full
-const BANNER_FADE_NEAR_D = 25;   // label within this distance of camera stays full
-const BANNER_FADE_SPAN = 45;     // labels fade to zero over this span beyond it
+const BANNER_FADE_CAM_NEAR = 28; // camera distance below this → fading active
+const BANNER_FADE_CAM_FAR = 42;  // camera distance above this → all banners full
+const BANNER_FADE_NEAR_D = 16;   // only inspected room badge stays full up close
+const BANNER_FADE_SPAN = 18;     // distant neighboring labels fade smoothly out of close views
 
 function createLabelTexture(text: string, subtext: string, accent: string): THREE.Texture {
   const canvas = document.createElement('canvas');

@@ -238,7 +238,7 @@ export const AUTHORITATIVE_DOORS: readonly DoorSpec[] = [
     navConnection: ['meeting_room', 'command_hub'],
   },
 
-  // ── 4. CEO Brain Core <-> Central Spine: Single entrance on straight Spine wall (`X=-2.45`), curve stays open stair arch ──
+  // ── 4. CEO Brain Core <-> Central Spine: Integrated vestibule & sandstone portal connecting Rotunda to Command Hub ──
   {
     id: 'door_ch_brain',
     label: 'Central Spine to CEO Brain Rotunda Door',
@@ -247,25 +247,26 @@ export const AUTHORITATIVE_DOORS: readonly DoorSpec[] = [
     kind: 'single',
     pos2D: { x: -0.02, z: -7.35, axis: 'x', width: 2.25, facing: 'south' },
     pos3D: {
-      x: -2.45,
+      x: -2.05,
       z: -0.3,
       axis: 'z',
-      width: 2.1,
-      height: 2.35,
+      width: 2.15,
+      height: 2.42,
       facing: 'east',
-      swingSign: -1, // swings +X cleanly into wide Spine corridor away from Rotunda stairs
+      swingSign: -1, // swings +X cleanly into wide Spine corridor facing Command Hub
       mode: 'carved_door',
       carveBoxes: [
-        // Cut straight Spine opening above floorY + 0.04 and unobstructed upper arch across curved rotunda above dais +0.76
-        { minX: -3.55, maxX: -1.85, minZ: -1.4, maxZ: 0.8, minYRel: 0.04, maxYRel: 2.38 },
-        { minX: -5.65, maxX: -3.5, minZ: -1.4, maxZ: 0.8, minYRel: 0.76, maxYRel: 2.38 },
+        // Cut completely through both the Spine wall (-2.0..-1.35) and curved Rotunda opening (-5.6..-3.15),
+        // removing protruding +0.73m dais nose inside the 2.2m stair channel so steps sit cleanly flush.
+        { minX: -3.25, maxX: -1.15, minZ: -1.42, maxZ: 0.82, minYRel: 0.04, maxYRel: 2.46 },
+        { minX: -5.65, maxX: -3.15, minZ: -1.42, maxZ: 0.82, minYRel: 0.04, maxYRel: 2.46 },
       ],
     },
     walkableThreshold2D: { minX: -1.15, maxX: 1.1, minZ: -7.9, maxZ: -6.8 },
-    walkableThreshold3D: { minX: -3.45, maxX: -1.65, minZ: -1.45, maxZ: 0.85 },
+    walkableThreshold3D: { minX: -3.25, maxX: -1.2, minZ: -1.45, maxZ: 0.85 },
     interactionPoint2D: { x: -0.02, z: -8.45 },
-    interactionPoint3DA: { x: -1.25, z: -0.3 },
-    interactionPoint3DB: { x: -3.8, z: -0.3 },
+    interactionPoint3DA: { x: -1.0, z: -0.3 },
+    interactionPoint3DB: { x: -3.75, z: -0.3 },
     open: false,
     defaultOpen: false,
     autoOpenForAgents: true,
