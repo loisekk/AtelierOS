@@ -27,6 +27,8 @@ import type { HelperBotDef } from './HelperBotManager';
 import { persist } from './persist';
 import { doorRegistry } from '../../simulation/doorGraph';
 import { BRAIN_COLOR_PRESETS, type BrainColorPresetId } from '../../simulation/brainPresets';
+import { simulationTime } from '../../simulation/SimulationTimeService';
+import { evaluateEnvironmentAtTime } from '../../canvas/architecture/EnvironmentConfig';
 import { resolve2DSeatFacing } from '../../simulation/orientation';
 import type { SpriteFacing2D } from '../../simulation/types';
 import {
@@ -216,6 +218,8 @@ export class OfficeScene extends Phaser.Scene {
     ampZ: number;
   }> = [];
   private campusLampGlows: Array<{ img: Phaser.GameObjects.Image; baseAlpha: number; phase: number }> = [];
+  private atmosphereOverlay: Phaser.GameObjects.Rectangle | null = null;
+  private last2DBgHex = '';
   private pondDetailsSprite: Phaser.GameObjects.Sprite | Phaser.GameObjects.Image | null = null;
   private exteriorImage: Phaser.GameObjects.Image | null = null;
   private floorLayerImages = new Map<FloorLayerId, Phaser.GameObjects.Image>();
@@ -408,6 +412,7 @@ export class OfficeScene extends Phaser.Scene {
     this.buildHelperBots();
     this.buildPlaques();
     this.buildLabels();
+    this.atmosphereOverlay = this.add.rectangle(0, 0, 260, 260, 0x121e36, 1).setAlpha(0).setDepth(6.3);
     this.plaqueLayer?.setVisible(this.state.labelsVisible && !this.plaquesForcedHidden);
 
     this.created = true;
@@ -2095,8 +2100,38 @@ export class OfficeScene extends Phaser.Scene {
       const dz = Math.cos(t * c.speed * 0.72 + c.phase) * c.ampZ;
       c.img.setPosition(c.baseX + dx, c.baseZ + dz);
     }
+    const sim = simulationTime.getState();
+    const env2d = evaluateEnvironmentAtTime(sim.minutesOfDay);
+    if (env2d.ambientTint2D.bgColor !== this.last2DBgHex) {
+      this.cameras.main.setBackgroundColor(env2d.ambientTint2D.bgColor);
+      this.last2DBgHex = env2d.ambientTint2D.bgColor;
+    }
+    if (this.atmosphereOverlay) {
+      this.atmosphereOverlay.setFillStyle(env2d.ambientTint2D.color, 1).setAlpha(env2d.ambientTint2D.alpha);
+    }
+    let extTint = 0xffffff;
+    if (env2d.nightFactor > 0.25) {
+      const c = Phaser.Display.Color.Interpolate.ColorWithColor(
+        Phaser.Display.Color.ValueToColor(0xffffff),
+        Phaser.Display.Color.ValueToColor(0x6c86b5),
+        100,
+        Math.round(env2d.nightFactor * 100),
+      );
+      extTint = Phaser.Display.Color.GetColor(Math.round(c.r), Math.round(c.g), Math.round(c.b));
+    } else if (env2d.duskFactor > 0.15) {
+      const c = Phaser.Display.Color.Interpolate.ColorWithColor(
+        Phaser.Display.Color.ValueToColor(0xffffff),
+        Phaser.Display.Color.ValueToColor(0xf6ba8f),
+        100,
+        Math.round(env2d.duskFactor * 65),
+      );
+      extTint = Phaser.Display.Color.GetColor(Math.round(c.r), Math.round(c.g), Math.round(c.b));
+    }
+    this.outdoorTileLayer?.setTint(extTint);
+    this.exteriorImage?.setTint(extTint);
+    const lampTimeScale = 0.16 + env2d.nightFactor * 0.88;
     for (const glow of this.campusLampGlows) {
-      glow.img.setAlpha(glow.baseAlpha * (0.88 + 0.12 * Math.sin(t * 2.4 + glow.phase)));
+      glow.img.setAlpha(glow.baseAlpha * (0.88 + 0.12 * Math.sin(t * 2.4 + glow.phase)) * lampTimeScale);
     }
     if (this.pondDetailsSprite) {
       this.pondDetailsSprite.setAlpha(0.95 + 0.05 * Math.sin(t * 1.5));

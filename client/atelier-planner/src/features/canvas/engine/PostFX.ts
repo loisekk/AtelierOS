@@ -41,6 +41,12 @@ export class PostFX {
     this.composer.addPass(new OutputPass()); // tone mapping + color space (r150+ pattern)
   }
 
+  /** Adjust subtle bloom strength / threshold across day, dusk and night phases. */
+  public setBloomParams(strength: number, threshold = 1.06): void {
+    this.bloom.strength = strength;
+    this.bloom.threshold = threshold;
+  }
+
   /** Replace in animate(): composer.render() uses the internally bound camera. */
   public render(): void {
     this.composer.render();

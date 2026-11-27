@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useState, useRef, useEffect } from 'react';
+import { DAY_PHASE_PRESETS, type DayPhaseId, type SimulationTimeState } from '../../simulation/SimulationTimeService';
 
 export type ViewKey = 'office' | 'ceo' | 'command' | 'knowledge' | 'top' | '2d';
 export type ViewMode = '3d' | '2d';
@@ -16,7 +17,37 @@ export const TopBar: React.FC<{
   toggleLabels: () => void;
   fullscreen2d?: boolean;
   toggleFullscreen2d?: () => void;
-}> = ({ view, viewMode, setView, brandColor, setBrandColor, toggleFire, fireActive, openExport, openHelp, openSettings, openDispatch, isListening, toggleListening, labelsVisible, toggleLabels, fullscreen2d = false, toggleFullscreen2d }) => {
+  simTime?: SimulationTimeState;
+  onToggleTimePause?: () => void;
+  onSetTimeMinutes?: (minutes: number) => void;
+  onSetDayPhase?: (phase: DayPhaseId) => void;
+}> = ({ view, viewMode, setView, brandColor, setBrandColor, toggleFire, fireActive, openExport, openHelp, openSettings, openDispatch, isListening, toggleListening, labelsVisible, toggleLabels, fullscreen2d = false, toggleFullscreen2d, simTime, onToggleTimePause, onSetTimeMinutes, onSetDayPhase }) => {
+  const [timeMenuOpen, setTimeMenuOpen] = useState(false);
+  const timePopoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!timeMenuOpen) return;
+    const onDocDown = (e: MouseEvent) => {
+      if (timePopoverRef.current && !timePopoverRef.current.contains(e.target as Node)) {
+        setTimeMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDocDown);
+    return () => window.removeEventListener('mousedown', onDocDown);
+  }, [timeMenuOpen]);
+
+  const phaseIcon = simTime?.phase === 'night'
+    ? 'fa-moon'
+    : simTime?.phase === 'sunset' || simTime?.phase === 'golden_hour' || simTime?.phase === 'dawn'
+      ? 'fa-cloud-sun'
+      : 'fa-sun';
+  const phaseColor = simTime?.phase === 'night'
+    ? '#93C5FD'
+    : simTime?.phase === 'sunset'
+      ? '#F472B6'
+      : simTime?.phase === 'golden_hour' || simTime?.phase === 'dawn'
+        ? '#FDBA74'
+        : '#FDE047';
   // Phase 14 — 2D is a PRESENTATION mode, not a camera rig: the button swaps
   // renderers; Office/CEO/Cmd are 3D rigs (clicking any of them from 2D
   // returns to 3D at that rig). 'top' (ortho dollhouse) remains a valid rig —
@@ -145,6 +176,81 @@ export const TopBar: React.FC<{
           <button className={`btn ${fireActive ? 'active' : ''}`} onClick={toggleFire} style={{ border: 'none', background: 'transparent', boxShadow: 'none' }}>
             <i className="fa-solid fa-route text-[11px]"></i><span>Fire</span>
           </button>
+          {simTime && (
+            <div ref={timePopoverRef} className="relative">
+              <button
+                type="button"
+                data-testid="time-clock-pill"
+                className="btn h-[34px] px-2.5 flex items-center gap-1.5 font-mono text-[11px]"
+                onClick={() => setTimeMenuOpen(o => !o)}
+                title={`Simulated Time: ${simTime.formattedTime} (${simTime.phaseLabel})`}
+              >
+                <i className={`fa-solid ${phaseIcon} text-[11px]`} style={{ color: phaseColor }} />
+                <span>{simTime.formattedTime}</span>
+              </button>
+              {timeMenuOpen && (
+                <div
+                  data-testid="time-popover"
+                  className="absolute right-0 top-[42px] w-[268px] p-3 rounded-xl z-[140] border"
+                  style={{
+                    borderColor: 'var(--glass-border)',
+                    background: 'rgba(18, 15, 14, 0.96)',
+                    backdropFilter: 'blur(20px)',
+                    WebkitBackdropFilter: 'blur(20px)',
+                    boxShadow: '0 20px 48px rgba(0, 0, 0, 0.72)',
+                  }}
+                >
+                  <div className="flex items-center justify-between mb-2">
+                    <div>
+                      <div className="text-[12px] font-mono font-bold" style={{ color: 'var(--charcoal)' }}>
+                        {simTime.formattedTime} · {simTime.phaseLabel}
+                      </div>
+                      <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                        Day {simTime.dayCount} · {simTime.isNightShiftHours ? 'Night Shift Active' : 'Day Shift Active'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="time-pause-btn"
+                      className="btn btn-icon"
+                      onClick={() => onToggleTimePause?.()}
+                      title={simTime.paused ? 'Resume Simulation Clock' : 'Pause Simulation Clock'}
+                    >
+                      <i className={`fa-solid ${simTime.paused ? 'fa-play' : 'fa-pause'} text-[10px]`} />
+                    </button>
+                  </div>
+                  <input
+                    data-testid="time-scrubber"
+                    type="range"
+                    min={0}
+                    max={1439}
+                    step={5}
+                    value={Math.floor(simTime.minutesOfDay)}
+                    onChange={(e) => onSetTimeMinutes?.(Number(e.target.value))}
+                    className="w-full accent-[#D4622B] cursor-pointer mb-2.5"
+                  />
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {DAY_PHASE_PRESETS.map(p => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        data-testid={`phase-preset-${p.id}`}
+                        onClick={() => onSetDayPhase?.(p.id)}
+                        className="px-2 py-1 rounded-md text-[10px] font-semibold border transition-all text-center"
+                        style={{
+                          borderColor: simTime.phase === p.id ? p.badgeColor : 'var(--line-soft)',
+                          background: simTime.phase === p.id ? 'rgba(255,255,255,0.09)' : 'var(--surface-2)',
+                          color: 'var(--charcoal)',
+                        }}
+                      >
+                        {p.shortLabel}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           <button className="btn btn-primary" onClick={openExport}><i className="fa-solid fa-file-arrow-down text-[11px]"></i><span>Export</span></button>
           <button className="btn btn-icon" onClick={openHelp}><i className="fa-solid fa-keyboard text-[11px]"></i></button>
           <button className="btn btn-icon" onClick={openSettings} title="Settings"><i className="fa-solid fa-gear text-[11px]"></i></button>

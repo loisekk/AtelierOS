@@ -26,8 +26,10 @@ import { buildObjectRegistry, validatePlacedItems, generateRoomStats, exportLayo
 import { ScreenManager } from './ScreenManager';
 import { AgentController } from './AgentController';
 import { PostFX } from './PostFX';
-import { setupSky, setupCampus, type CampusEnvironment } from '../architecture/CampusEnvironment';
-import { DAYTIME_ENVIRONMENT_PRESET } from '../architecture/EnvironmentConfig';
+import { setupCampus, type CampusEnvironment } from '../architecture/CampusEnvironment';
+import { DAYTIME_ENVIRONMENT_PRESET, evaluateEnvironmentAtTime } from '../architecture/EnvironmentConfig';
+import { AtmosphericSky } from '../environment/AtmosphericSky';
+import { simulationTime, type DayPhaseId, type SimulationTimeState } from '../../simulation/SimulationTimeService';
 import { AtelierWarmMaterials } from '../architecture/MaterialTheme';
 import { NeuralBrainCore } from '../brain/NeuralBrainCore';
 import {
@@ -88,6 +90,11 @@ export class AtelierEngine {
   private container: HTMLElement;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
+  private sunLight!: THREE.DirectionalLight;
+  private hemiLight!: THREE.HemisphereLight;
+  private ambientLight!: THREE.AmbientLight;
+  private atmosphericSky?: AtmosphericSky;
+  private lastSunShadowMinutes = -999;
   private orthoCamera: THREE.OrthographicCamera;
   private activeCamera: THREE.Camera;
   /** Idle-turntable switch (default = ALLOW_IDLE_SPIN). Off: the world is
@@ -189,9 +196,10 @@ export class AtelierEngine {
 
     this.scene = new THREE.Scene();
     const envPreset = DAYTIME_ENVIRONMENT_PRESET;
-    setupSky(this.scene, envPreset); // Data-driven daytime sky + atmospheric horizon fog
+    this.scene.fog = new THREE.Fog(envPreset.fogColor, envPreset.fogNear, envPreset.fogFar);
+    this.atmosphericSky = new AtmosphericSky(this.scene);
 
-    this.camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
+    this.camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 2500);
     this.camera.position.set(30, 24, 30);
 
     const aspect = container.clientWidth / container.clientHeight;
@@ -254,11 +262,14 @@ export class AtelierEngine {
     sunLight.shadow.camera.bottom = -64;
     sunLight.shadow.bias = -0.0004;
     sunLight.shadow.normalBias = 0.035;
+    this.sunLight = sunLight;
     this.scene.add(sunLight);
     this.scene.add(sunLight.target);
 
-    this.scene.add(new THREE.HemisphereLight(envPreset.hemiSkyColor, envPreset.hemiGroundColor, envPreset.hemiIntensity));
-    this.scene.add(new THREE.AmbientLight(envPreset.ambientColor, envPreset.ambientIntensity));
+    this.hemiLight = new THREE.HemisphereLight(envPreset.hemiSkyColor, envPreset.hemiGroundColor, envPreset.hemiIntensity);
+    this.ambientLight = new THREE.AmbientLight(envPreset.ambientColor, envPreset.ambientIntensity);
+    this.scene.add(this.hemiLight);
+    this.scene.add(this.ambientLight);
 
     const initPreset = BRAIN_COLOR_PRESETS[this.brainPresetId];
     this.brainAccentLight = new THREE.PointLight(initPreset.lightHex, 0.72, 6.8, 2);
@@ -978,8 +989,74 @@ export class AtelierEngine {
 
   /** Renders a single frame synchronously (useful for headless visual verification snapshots). */
   public renderOnce(): void {
+    const simState = simulationTime.getState();
+    this.applyEnvironmentState(
+      evaluateEnvironmentAtTime(simState.minutesOfDay),
+      simState.minutesOfDay,
+      performance.now() * 0.001,
+    );
     this.renderer.shadowMap.needsUpdate = true;
     this.postfx.render();
+  }
+
+  public getSimulationTimeState(): SimulationTimeState {
+    return simulationTime.getState();
+  }
+
+  public setSimulationTimeMinutes(minutes: number): SimulationTimeState {
+    const s = simulationTime.setTimeMinutes(minutes);
+    this.applyEnvironmentState(evaluateEnvironmentAtTime(s.minutesOfDay), s.minutesOfDay, performance.now() * 0.001, true);
+    return s;
+  }
+
+  public setDayPhase(phase: DayPhaseId): SimulationTimeState {
+    const s = simulationTime.setPhasePreset(phase);
+    this.applyEnvironmentState(evaluateEnvironmentAtTime(s.minutesOfDay), s.minutesOfDay, performance.now() * 0.001, true);
+    return s;
+  }
+
+  public toggleTimePaused(): SimulationTimeState {
+    return simulationTime.togglePaused();
+  }
+
+  public setDayLengthRealMinutes(minutesPerDay: number): SimulationTimeState {
+    return simulationTime.setDayLengthRealMinutes(minutesPerDay);
+  }
+
+  private applyEnvironmentState(
+    env: ReturnType<typeof evaluateEnvironmentAtTime>,
+    minutesOfDay: number,
+    elapsedSeconds: number,
+    forceShadowRefresh = false,
+  ): void {
+    if (this.sunLight) {
+      this.sunLight.position.set(env.sunDirection[0], env.sunDirection[1], env.sunDirection[2]);
+      this.sunLight.color.setHex(env.sunColor);
+      this.sunLight.intensity = env.sunIntensity;
+    }
+    if (this.hemiLight) {
+      this.hemiLight.color.setHex(env.hemiSkyColor);
+      this.hemiLight.groundColor.setHex(env.hemiGroundColor);
+      this.hemiLight.intensity = env.hemiIntensity;
+    }
+    if (this.ambientLight) {
+      this.ambientLight.color.setHex(env.ambientColor);
+      this.ambientLight.intensity = env.ambientIntensity;
+    }
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.color.setHex(env.fogColor);
+      this.scene.fog.near = env.fogNear;
+      this.scene.fog.far = env.fogFar;
+    }
+    this.renderer.toneMappingExposure = env.exposure;
+    this.scene.environmentIntensity = env.envIntensity;
+    this.postfx.setBloomParams(env.bloomStrength);
+    this.atmosphericSky?.update(env, elapsedSeconds);
+
+    if (forceShadowRefresh || Math.abs(minutesOfDay - this.lastSunShadowMinutes) >= 2.0) {
+      this.renderer.shadowMap.needsUpdate = true;
+      this.lastSunShadowMinutes = minutesOfDay;
+    }
   }
 
   /** Phase 14 — read-only live agent positions for the 2D renderer.
@@ -2022,6 +2099,10 @@ export class AtelierEngine {
     this.lastFrameTime = now;
     const t = now * 0.001;
 
+    const simState = simulationTime.step(dt);
+    const envState = evaluateEnvironmentAtTime(simState.minutesOfDay);
+    this.applyEnvironmentState(envState, simState.minutesOfDay, t);
+
     this.campus?.update?.(t, dt);
     doorRegistry.step(dt);
     this.doorManager?.update(dt);
@@ -2129,6 +2210,7 @@ export class AtelierEngine {
     if (this.doorManager) { this.doorManager.dispose(); this.doorManager = null; }
     this.controls.dispose();
     this.postfx.dispose(); // Phase 13 H1 — release composer render targets
+    if (this.atmosphericSky) { this.atmosphericSky.dispose(); this.atmosphericSky = undefined; }
     if (this.campus) { this.campus.dispose(); this.campus = null; } // campus owns its subtree — out before the generic traverse
     const sharedMats = new Set<THREE.Material>(Object.values(AtelierWarmMaterials));
     this.scene.traverse(obj => {

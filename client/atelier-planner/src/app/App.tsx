@@ -27,6 +27,12 @@ import type {
 import { BOUNDS } from '../features/canvas/architecture/SpatialConfig';
 import type { RoomId } from '../features/canvas/architecture/SpatialConfig';
 import {
+  DAY_LENGTH_OPTIONS,
+  DAY_PHASE_PRESETS,
+  simulationTime,
+  type SimulationTimeState,
+} from '../features/simulation/SimulationTimeService';
+import {
   BRAIN_PRESET_LIST,
   loadSavedBrainPresetId,
   type BrainColorPresetId,
@@ -115,6 +121,8 @@ function App() {
   const pendingView3DRef = useRef<'office' | 'ceo' | 'command' | 'knowledge' | 'top'>('office');
   const [brandColor, setBrandColor] = useState('#C75D3F');
   const [brainPreset, setBrainPreset] = useState<BrainColorPresetId>(() => loadSavedBrainPresetId());
+  const [simTime, setSimTime] = useState<SimulationTimeState>(() => simulationTime.getState());
+  useEffect(() => simulationTime.subscribe(setSimTime), []);
   const [fireActive, setFireActive] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -665,6 +673,10 @@ function App() {
         toggleFire={handleToggleFire} fireActive={fireActive}
         openExport={() => setExportOpen(true)} openHelp={() => setHelpOpen(true)}
         openSettings={() => setSettingsOpen(true)} openDispatch={() => setDispatchModalOpen(true)}
+        simTime={simTime}
+        onToggleTimePause={() => simulationTime.togglePaused()}
+        onSetTimeMinutes={(m) => engineRef.current?.setSimulationTimeMinutes(m) ?? simulationTime.setTimeMinutes(m)}
+        onSetDayPhase={(p) => engineRef.current?.setDayPhase(p) ?? simulationTime.setPhasePreset(p)}
         isListening={isListening} toggleListening={toggleListening}
         labelsVisible={labelsVisible} toggleLabels={toggleLabels}
         fullscreen2d={fullscreen2d} toggleFullscreen2d={toggleFullscreen2d}
@@ -1038,6 +1050,83 @@ function App() {
                     </button>
                   );
                 })}
+              </div>
+            </div>
+
+            <div>
+              <h4 className="text-[12px] font-semibold mb-2" style={{ color: 'var(--charcoal)' }}>Time & Atmosphere</h4>
+              <div className="p-3 rounded-lg border space-y-2.5" style={{ borderColor: 'var(--line-soft)', background: 'var(--surface-2)' }}>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[12px] font-mono font-semibold" style={{ color: 'var(--charcoal)' }}>
+                      {simTime.formattedTime} · {simTime.phaseLabel} (Day {simTime.dayCount})
+                    </div>
+                    <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                      {simTime.isNightShiftHours ? 'Night shift schedule window' : 'Day shift schedule window'}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <select
+                      data-testid="day-length-select"
+                      value={simTime.dayLengthRealMinutes}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        engineRef.current?.setDayLengthRealMinutes(val);
+                        simulationTime.setDayLengthRealMinutes(val);
+                      }}
+                      className="rounded-md px-2 py-1 text-[11px] font-mono border"
+                      style={{ borderColor: 'var(--line-soft)', background: 'var(--surface)', color: 'var(--charcoal)' }}
+                    >
+                      {DAY_LENGTH_OPTIONS.map(opt => (
+                        <option key={opt.realMinutes} value={opt.realMinutes}>{opt.label}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      data-testid="settings-time-pause"
+                      className="btn btn-icon"
+                      onClick={() => simulationTime.togglePaused()}
+                      title={simTime.paused ? 'Resume clock' : 'Pause clock'}
+                    >
+                      <i className={`fa-solid ${simTime.paused ? 'fa-play' : 'fa-pause'} text-[11px]`} />
+                    </button>
+                  </div>
+                </div>
+                <input
+                  data-testid="settings-time-scrubber"
+                  type="range"
+                  min={0}
+                  max={1439}
+                  step={5}
+                  value={Math.floor(simTime.minutesOfDay)}
+                  onChange={(e) => {
+                    const mins = Number(e.target.value);
+                    if (engineRef.current) engineRef.current.setSimulationTimeMinutes(mins);
+                    else simulationTime.setTimeMinutes(mins);
+                  }}
+                  className="w-full accent-[#D4622B] cursor-pointer"
+                />
+                <div className="grid grid-cols-6 gap-1.5">
+                  {DAY_PHASE_PRESETS.map(p => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      data-testid={`settings-phase-${p.id}`}
+                      onClick={() => {
+                        if (engineRef.current) engineRef.current.setDayPhase(p.id);
+                        else simulationTime.setPhasePreset(p.id);
+                      }}
+                      className="px-2 py-1.5 rounded-md text-[10.5px] font-semibold border text-center transition-all"
+                      style={{
+                        borderColor: simTime.phase === p.id ? p.badgeColor : 'var(--line-soft)',
+                        background: simTime.phase === p.id ? 'rgba(255,255,255,0.09)' : 'var(--surface)',
+                        color: 'var(--charcoal)',
+                      }}
+                    >
+                      {p.shortLabel}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
