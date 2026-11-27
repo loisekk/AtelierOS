@@ -24,6 +24,9 @@ export class ScreenManager {
   private hudTexture!: THREE.CanvasTexture;
   private hudLight!: THREE.PointLight;
   private lastHudSignature = '';
+  private hudPrimaryAccent = '#c084fc';
+  private hudSecondaryAccent = '#a78bfa';
+  private hudBorderRgba = 'rgba(168, 85, 247, 0.85)';
 
   private dagScreens: THREE.Mesh[] = [];
   private dagShared: CanvasTextureBundle | null = null;
@@ -41,7 +44,7 @@ export class ScreenManager {
     this.hudMesh.position.set(0, 5, -8.5);
     scene.add(this.hudMesh);
 
-    this.hudLight = new THREE.PointLight(0x7c3aed, 2, 8);
+    this.hudLight = new THREE.PointLight(0x7c3aed, 0.72, 4.8, 2);
     this.hudLight.position.set(0, 5, -8);
     scene.add(this.hudLight);
 
@@ -180,13 +183,22 @@ export class ScreenManager {
     (mesh.userData.dagTexture as THREE.CanvasTexture).needsUpdate = true;
   }
 
+  public setBrainAccentColor(ringHex: string, secondaryHex: string, lightHex: string) {
+    this.hudPrimaryAccent = ringHex;
+    this.hudSecondaryAccent = secondaryHex;
+    const c = new THREE.Color(ringHex);
+    this.hudBorderRgba = `rgba(${Math.round(c.r * 255)}, ${Math.round(c.g * 255)}, ${Math.round(c.b * 255)}, 0.85)`;
+    if (this.hudLight) this.hudLight.color.set(lightHex);
+    this.lastHudSignature = '';
+  }
+
   public drawSystemHUD(
     activeTasks: number,
     completedTasks: number,
     totalAgents: number,
     isConnected = false,
   ) {
-    const sig = `${activeTasks}:${completedTasks}:${totalAgents}:${isConnected}`;
+    const sig = `${activeTasks}:${completedTasks}:${totalAgents}:${isConnected}:${this.hudPrimaryAccent}`;
     if (sig === this.lastHudSignature) return;
     this.lastHudSignature = sig;
 
@@ -196,14 +208,14 @@ export class ScreenManager {
     ctx.beginPath();
     ctx.roundRect(10, 10, 492, 236, 16);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(168, 85, 247, 0.85)';
+    ctx.strokeStyle = this.hudBorderRgba;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.roundRect(10, 10, 492, 236, 16);
     ctx.stroke();
 
     ctx.font = 'bold 22px Archivo, sans-serif';
-    ctx.fillStyle = '#c084fc';
+    ctx.fillStyle = this.hudPrimaryAccent;
     ctx.fillText('ATELIER OS // BRAIN CORE', 26, 46);
 
     ctx.font = '14px JetBrains Mono, monospace';
@@ -216,7 +228,7 @@ export class ScreenManager {
     ctx.fillText(`ACTIVE NODES   : ${activeTasks}`, 26, 144);
     ctx.fillText(`TASKS FINISHED : ${completedTasks}`, 26, 174);
 
-    ctx.fillStyle = '#a78bfa';
+    ctx.fillStyle = this.hudSecondaryAccent;
     ctx.font = '13px Manrope, sans-serif';
     ctx.fillText('Live brain telemetry & orchestration bus', 26, 214);
     this.hudTexture.needsUpdate = true;

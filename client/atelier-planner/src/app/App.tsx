@@ -26,6 +26,11 @@ import type {
 } from '../features/office2d';
 import { BOUNDS } from '../features/canvas/architecture/SpatialConfig';
 import type { RoomId } from '../features/canvas/architecture/SpatialConfig';
+import {
+  BRAIN_PRESET_LIST,
+  loadSavedBrainPresetId,
+  type BrainColorPresetId,
+} from '../features/simulation/brainPresets';
 import type { AgentStatus, AgentConfig, PlacedItemMeta, Task } from '../features/ai-agents/types';
 
 const ROOM_AREA = 1800;
@@ -109,6 +114,7 @@ function App() {
   const [pixelTransition, setPixelTransition] = useState<PixelTransitionTrigger | null>(null);
   const pendingView3DRef = useRef<'office' | 'ceo' | 'command' | 'knowledge' | 'top'>('office');
   const [brandColor, setBrandColor] = useState('#C75D3F');
+  const [brainPreset, setBrainPreset] = useState<BrainColorPresetId>(() => loadSavedBrainPresetId());
   const [fireActive, setFireActive] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -279,6 +285,20 @@ function App() {
   }, [placedItems, handleDispatch, showToast, speak, engineRef]);
 
   const { isListening, startListening, stopListening, getAudioData } = useVoice(handleTranscript);
+  const isListeningRef = useRef(isListening);
+  useEffect(() => {
+    isListeningRef.current = isListening;
+  }, [isListening]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    engine?.setVoiceAudioProvider(() => (isListeningRef.current ? getAudioData() : null));
+    return () => engine?.setVoiceAudioProvider(null);
+  }, [engineRef, getAudioData]);
+
+  useEffect(() => {
+    engineRef.current?.setBrainPreset(brainPreset);
+  }, [engineRef, brainPreset]);
 
   const toggleListening = () => {
     if (isListening) stopListening();
@@ -623,6 +643,7 @@ function App() {
           labelsVisible={labelsVisible}
           zonesVisible={zonesVisible}
           brainActive={brainActive}
+          brainPreset={brainPreset}
           fireActive={fireActive}
           isConnected={isConnected}
           fullscreenLocked={fullscreen2d}
@@ -983,6 +1004,40 @@ function App() {
                 <button className="btn w-full justify-center mt-2" onClick={() => { engineRef.current?.resetOffice(); setSettingsOpen(false); showToast('Office reset to canonical default layout'); }}>
                   <i className="fa-solid fa-rotate text-[11px]"></i> Reset Office Layout
                 </button>
+              </div>
+            </div>
+
+            <div>
+              <h4 className="text-[12px] font-semibold mb-2" style={{ color: 'var(--charcoal)' }}>Brain Core Neural Theme</h4>
+              <div className="grid grid-cols-3 gap-2">
+                {BRAIN_PRESET_LIST.map(preset => {
+                  const selected = brainPreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      data-testid={`brain-preset-${preset.id}`}
+                      onClick={() => {
+                        setBrainPreset(preset.id);
+                        engineRef.current?.setBrainPreset(preset.id);
+                        showToast(`Brain preset: ${preset.label}`);
+                      }}
+                      className="p-2.5 rounded-lg border text-left transition-all"
+                      style={{
+                        borderColor: selected ? preset.ringHex : 'var(--line-soft)',
+                        background: selected ? 'rgba(255,255,255,0.06)' : 'var(--surface-2)',
+                      }}
+                    >
+                      <div className="flex items-center gap-1.5 mb-1">
+                        <span className="w-3 h-3 rounded-full" style={{ background: preset.primaryHex }} />
+                        <span className="w-3 h-3 rounded-full" style={{ background: preset.secondaryHex }} />
+                        <span className="w-3 h-3 rounded-full" style={{ background: preset.highlightHex }} />
+                      </div>
+                      <div className="text-[11px] font-semibold" style={{ color: 'var(--charcoal)' }}>{preset.label}</div>
+                      <div className="text-[9.5px] leading-tight mt-0.5" style={{ color: 'var(--charcoal-3)' }}>{preset.description}</div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

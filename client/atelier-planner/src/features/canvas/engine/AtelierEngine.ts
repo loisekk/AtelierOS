@@ -29,6 +29,13 @@ import { PostFX } from './PostFX';
 import { setupSky, setupCampus, type CampusEnvironment } from '../architecture/CampusEnvironment';
 import { DAYTIME_ENVIRONMENT_PRESET } from '../architecture/EnvironmentConfig';
 import { AtelierWarmMaterials } from '../architecture/MaterialTheme';
+import { NeuralBrainCore } from '../brain/NeuralBrainCore';
+import {
+  BRAIN_COLOR_PRESETS,
+  loadSavedBrainPresetId,
+  saveBrainPresetId,
+  type BrainColorPresetId,
+} from '../../simulation/brainPresets';
 import type { DagStep } from './ScreenManager';
 
 // ── Rotation (Customize Mode): Q/E = ±15° fine, R/Shift+R = ±45° snap, wheel = ±15° ──
@@ -137,8 +144,10 @@ export class AtelierEngine {
   private callbacks: EngineCallbacks;
 
   private brainGroup: THREE.Group | null = null;
-  private brainCore: THREE.Mesh | null = null;
-  private brainParticles: THREE.Points | null = null;
+  private neuralBrain: NeuralBrainCore | null = null;
+  private brainPresetId: BrainColorPresetId = loadSavedBrainPresetId();
+  private voiceAudioProvider: (() => Uint8Array | null) | null = null;
+  private simAudioOverride: Uint8Array | null = null;
   private brainLight: THREE.PointLight | null = null;
   private brainAnchor: THREE.Vector3 = BRAIN_FALLBACK.clone();
   private brainAccentLight!: THREE.PointLight;
@@ -251,11 +260,12 @@ export class AtelierEngine {
     this.scene.add(new THREE.HemisphereLight(envPreset.hemiSkyColor, envPreset.hemiGroundColor, envPreset.hemiIntensity));
     this.scene.add(new THREE.AmbientLight(envPreset.ambientColor, envPreset.ambientIntensity));
 
-    this.brainAccentLight = new THREE.PointLight(0xA95CFF, 3.5, 18);
+    const initPreset = BRAIN_COLOR_PRESETS[this.brainPresetId];
+    this.brainAccentLight = new THREE.PointLight(initPreset.lightHex, 0.72, 6.8, 2);
     this.brainAccentLight.position.copy(BRAIN_FALLBACK);
     this.scene.add(this.brainAccentLight);
 
-    this.commandAccentLight = new THREE.PointLight(0x49D8EC, 2.2, 14);
+    this.commandAccentLight = new THREE.PointLight(0x49D8EC, 0.95, 9.5, 2);
     this.commandAccentLight.position.set(0, 4, 1.5);
     this.scene.add(this.commandAccentLight);
 
@@ -462,11 +472,11 @@ export class AtelierEngine {
   public resetOffice(preset: LayoutPreset = this.layoutPreset) {
     this.clearAll();
     if (this.brainGroup) {
+      this.neuralBrain?.dispose();
+      this.neuralBrain = null;
       this.disposeObject(this.brainGroup, true); // brain materials are per-instance — safe
       this.scene.remove(this.brainGroup);
       this.brainGroup = null;
-      this.brainCore = null;
-      this.brainParticles = null;
       this.brainLight = null;
     }
     this.workstationRegistry = new WorkstationRegistry(this.buildingRoot, this.buildingRoot);
@@ -827,17 +837,15 @@ export class AtelierEngine {
   }
 
   private initBrain(anchor: THREE.Vector3 | null) {
-    // v4.2 — BRAIN ON THE MEASURED DAIS. Raycast ground truth: the brain_chamber
-    // ZONE rect center (−16.25, 0) is inside the rotunda wall (first hit 14.14),
-    // while the raised dais (floorY + BRAIN_DAIS_Y) circles (−11.1, −0.3) with
-    // R ≈ 4.7. The brain, the 8-seat chair ring, and the CEO banner all derive
-    // from BRAIN_ANCHOR so they can never disagree again.
+    // v5.0 — Unified connected two-hemisphere neural Brain Core on the measured Brain Dais.
     const src = new THREE.Vector3(BRAIN_ANCHOR.x, 0, BRAIN_ANCHOR.z);
     void anchor;
+    const preset = BRAIN_COLOR_PRESETS[this.brainPresetId];
     const g = this.brainGroup = new THREE.Group();
     g.position.set(src.x, WORLD.floorY + BRAIN_DAIS_Y, src.z);
 
-    this.brainAccentLight.position.set(src.x, WORLD.floorY + BRAIN_DAIS_Y + 3.9, src.z);
+    this.brainAccentLight.position.set(src.x, WORLD.floorY + BRAIN_DAIS_Y + 3.4, src.z);
+    this.brainAccentLight.color.set(preset.lightHex);
 
     const platform = new THREE.Mesh(
       new THREE.CylinderGeometry(3.25, 3.65, 0.28, 36),
@@ -848,102 +856,87 @@ export class AtelierEngine {
     g.add(platform);
 
     const outerRim = new THREE.Mesh(
-      new THREE.TorusGeometry(3.35, 0.05, 10, 48),
-      new THREE.MeshStandardMaterial({ color: 0x9F6BFF, emissive: 0x7C3AED, emissiveIntensity: 0.85, roughness: 0.3 }),
+      new THREE.TorusGeometry(3.35, 0.048, 10, 48),
+      new THREE.MeshStandardMaterial({ color: preset.ringHex, emissive: preset.coreHex, emissiveIntensity: 0.72, roughness: 0.3 }),
     );
     outerRim.rotation.x = Math.PI / 2;
     outerRim.position.set(0, 0.29, 0);
     g.add(outerRim);
 
     const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(2.3, 0.045, 12, 48),
-      new THREE.MeshStandardMaterial({ color: 0xB892FF, emissive: 0xA855F7, emissiveIntensity: 1.15, roughness: 0.2 }),
+      new THREE.TorusGeometry(2.3, 0.042, 12, 48),
+      new THREE.MeshStandardMaterial({ color: preset.highlightHex, emissive: preset.ringHex, emissiveIntensity: 0.95, roughness: 0.22 }),
     );
     ring.rotation.x = Math.PI / 2;
-    ring.position.set(0, 1.45, 0);
+    ring.position.set(0, 1.42, 0);
     g.add(ring);
 
-    if (!anchor) {
-      // Sculpted dual-hemisphere holographic Brain Core + containment sphere + synaptic nodes
-      const coreGroup = new THREE.Mesh(
-        new THREE.SphereGeometry(0.18, 12, 12),
-        new THREE.MeshStandardMaterial({ color: 0xE9D5FF, emissive: 0xA855F7, emissiveIntensity: 1.4, roughness: 0.2 }),
-      );
-      coreGroup.position.set(0, 2.35, 0);
+    this.neuralBrain = new NeuralBrainCore(this.brainPresetId);
+    this.neuralBrain.group.position.set(0, 2.38, 0);
+    this.neuralBrain.registerExternalRings([outerRim, ring]);
+    g.add(this.neuralBrain.group);
 
-      const lobeMat = new THREE.MeshStandardMaterial({
-        color: 0x6D28D9,
-        emissive: 0x8B5CF6,
-        emissiveIntensity: 0.95,
-        roughness: 0.28,
-        metalness: 0.25,
-        transparent: true,
-        opacity: 0.92,
-      });
-      const wireMat = new THREE.MeshBasicMaterial({ color: 0xE9D5FF, wireframe: true, transparent: true, opacity: 0.34 });
-
-      [-0.44, 0.44].forEach((lx) => {
-        const lobeGeo = new THREE.SphereGeometry(0.86, 20, 16);
-        const posAttr = lobeGeo.attributes.position;
-        const vTmp = new THREE.Vector3();
-        for (let i = 0; i < posAttr.count; i++) {
-          vTmp.fromBufferAttribute(posAttr, i);
-          // Organic sulci/gyri ripples + elongated front/back profile
-          const fold = 1 + Math.sin(vTmp.x * 7) * 0.055 + Math.cos(vTmp.z * 6) * 0.055;
-          posAttr.setXYZ(i, vTmp.x * 0.72 * fold, vTmp.y * 0.85 * fold, vTmp.z * 1.12 * fold);
-        }
-        lobeGeo.computeVertexNormals();
-        const lobe = new THREE.Mesh(lobeGeo, lobeMat);
-        lobe.position.set(lx, 0, 0);
-        lobe.castShadow = true;
-        coreGroup.add(lobe);
-        const wire = new THREE.Mesh(lobeGeo, wireMat);
-        lobe.add(wire);
-      });
-
-      const holoShell = new THREE.Mesh(
-        new THREE.SphereGeometry(1.75, 24, 18),
-        new THREE.MeshStandardMaterial({
-          color: 0xC4B5FD,
-          transparent: true,
-          opacity: 0.14,
-          roughness: 0.15,
-          metalness: 0.25,
-          depthWrite: false,
-        }),
-      );
-      coreGroup.add(holoShell);
-
-      // Orbiting synaptic nodes
-      const nodeGeo = new THREE.SphereGeometry(0.085, 10, 10);
-      const nodeMat = new THREE.MeshStandardMaterial({ color: 0xFDE68A, emissive: 0xF59E0B, emissiveIntensity: 1.3 });
-      for (let i = 0; i < 6; i++) {
-        const ang = (i / 6) * Math.PI * 2;
-        const node = new THREE.Mesh(nodeGeo, nodeMat);
-        node.position.set(Math.cos(ang) * 1.6, Math.sin(ang * 2) * 0.45, Math.sin(ang) * 1.6);
-        coreGroup.add(node);
-      }
-
-      this.brainCore = coreGroup;
-      g.add(this.brainCore);
-    }
-
-    const particleGeo = new THREE.BufferGeometry();
-    const posArray = new Float32Array(600 * 3);
-    for (let i = 0; i < posArray.length; i++) posArray[i] = (Math.random() - 0.5) * 6;
-    particleGeo.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
-    this.brainParticles = new THREE.Points(particleGeo, new THREE.PointsMaterial({ color: 0xC494FF, size: 0.08, transparent: true, opacity: 0.7 }));
-    this.brainParticles.position.set(0, 2.4, 0);
-    g.add(this.brainParticles);
-
-    // Quirk #1 fix preserved: brainLight is a real PointLight (null-guarded in animate).
-    this.brainLight = new THREE.PointLight(0x7C3AED, 3, 15);
-    this.brainLight.position.set(0, 2.4, 0);
+    // Tight localized brain core light (distance 7.2m stays inside Rotunda chamber — no purple wall spill)
+    this.brainLight = new THREE.PointLight(preset.lightHex, 1.25, 7.2, 2);
+    this.brainLight.position.set(0, 2.38, 0);
     g.add(this.brainLight);
 
     this.scene.add(g);
-    this.brainAnchor = new THREE.Vector3(src.x, WORLD.floorY + BRAIN_DAIS_Y + 2.4, src.z);
-    this.screenManager.positionHUD(new THREE.Vector3(src.x, WORLD.floorY + BRAIN_DAIS_Y + 2.4, src.z));
+    this.brainAnchor = new THREE.Vector3(src.x, WORLD.floorY + BRAIN_DAIS_Y + 2.38, src.z);
+    this.screenManager.setBrainAccentColor(preset.ringHex, preset.secondaryHex, preset.lightHex);
+    this.screenManager.positionHUD(new THREE.Vector3(src.x, WORLD.floorY + BRAIN_DAIS_Y + 2.38, src.z));
+    this.refreshSystemHUD();
+  }
+
+  public setVoiceAudioProvider(fn: (() => Uint8Array | null) | null): void {
+    this.voiceAudioProvider = fn;
+  }
+
+  public setSimulatedAudioSpectrum(bytes: Uint8Array | null): void {
+    this.simAudioOverride = bytes;
+  }
+
+  public getBrainPreset(): BrainColorPresetId {
+    return this.brainPresetId;
+  }
+
+  public setBrainPreset(id: BrainColorPresetId): void {
+    if (!(id in BRAIN_COLOR_PRESETS)) return;
+    this.brainPresetId = id;
+    saveBrainPresetId(id);
+    const preset = BRAIN_COLOR_PRESETS[id];
+    this.neuralBrain?.applyPreset(id);
+    this.brainLight?.color.set(preset.lightHex);
+    this.brainAccentLight?.color.set(preset.lightHex);
+    this.screenManager.setBrainAccentColor(preset.ringHex, preset.secondaryHex, preset.lightHex);
+    this.refreshSystemHUD();
+  }
+
+  public getBrainMetrics(): {
+    unifiedSingleObject: boolean;
+    nodeCount: number;
+    connectionSegments: number;
+    lightDistance: number;
+    presetId: BrainColorPresetId;
+  } {
+    let nodeCount = 0;
+    let connectionSegments = 0;
+    this.neuralBrain?.group.traverse((obj) => {
+      if (obj instanceof THREE.Points && obj.name === 'NeuralBrainNodes') {
+        nodeCount = obj.geometry.attributes.position?.count ?? 0;
+      }
+      if (obj instanceof THREE.LineSegments && obj.name === 'NeuralBrainConnections') {
+        const c = obj.geometry.attributes.position?.count ?? 0;
+        connectionSegments = Math.floor(c / 2);
+      }
+    });
+    return {
+      unifiedSingleObject: Boolean(this.neuralBrain && this.neuralBrain.group.children.length >= 4),
+      nodeCount,
+      connectionSegments,
+      lightDistance: this.brainLight?.distance ?? 0,
+      presetId: this.brainPresetId,
+    };
   }
 
   private refreshSystemHUD() {
@@ -2058,16 +2051,19 @@ export class AtelierEngine {
 
     this.agentController.update(dt, t, this.callbacks);
 
-    if (this.brainCore) {
-      this.brainCore.rotation.y += 0.003;
-      const pulse = 1 + Math.sin(t * 1.5) * 0.05;
-      this.brainCore.scale.set(pulse, pulse, pulse);
+    const audioBytes = this.simAudioOverride ?? this.voiceAudioProvider?.() ?? null;
+    const activeTasks = this.liveDisplayContext.tasks.filter(tsk => tsk.status === 'running').length;
+    const workingAgents = this.placedItems.filter(i => i.status === 'working' || i.status === 'celebrate').length;
+    const activityLevel = Math.min(1, activeTasks * 0.55 + workingAgents * 0.2);
+
+    if (this.neuralBrain) {
+      const env = this.neuralBrain.update(t, dt, audioBytes, activityLevel);
+      if (this.brainLight) {
+        this.brainLight.intensity = 1.15 + Math.sin(t * 2) * 0.22 + activityLevel * 0.35 + env.amplitude * 1.1;
+      }
+    } else if (this.brainLight) {
+      this.brainLight.intensity = 1.15 + Math.sin(t * 2) * 0.25;
     }
-    if (this.brainParticles) {
-      this.brainParticles.rotation.y -= 0.001;
-      this.brainParticles.rotation.x += 0.0005;
-    }
-    if (this.brainLight) this.brainLight.intensity = 3 + Math.sin(t * 2) * 1.5;
 
     this.updateTurntable(); // turntable B+ — idle drift along the office rail (must precede update)
     this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, -46, 46);
@@ -2125,6 +2121,8 @@ export class AtelierEngine {
     if (this.anchorDebug) { this.disposeObject(this.anchorDebug, true); this.scene.remove(this.anchorDebug); this.anchorDebug = null; }
     if (this.validationDebug) { this.disposeObject(this.validationDebug, true); this.scene.remove(this.validationDebug); this.validationDebug = null; }
     if (this.archDiagGroup) { this.disposeObject(this.archDiagGroup, true); this.scene.remove(this.archDiagGroup); this.archDiagGroup = null; }
+    this.neuralBrain?.dispose();
+    this.neuralBrain = null;
     if (this.egressGroup) { this.disposeObject(this.egressGroup, true); this.scene.remove(this.egressGroup); this.egressGroup = null; this.egressArrows = []; }
 
     this.agentController.dispose();

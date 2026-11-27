@@ -26,6 +26,7 @@ import { HelperBotManager } from './HelperBotManager';
 import type { HelperBotDef } from './HelperBotManager';
 import { persist } from './persist';
 import { doorRegistry } from '../../simulation/doorGraph';
+import { BRAIN_COLOR_PRESETS, type BrainColorPresetId } from '../../simulation/brainPresets';
 import { resolve2DSeatFacing } from '../../simulation/orientation';
 import type { SpriteFacing2D } from '../../simulation/types';
 import {
@@ -62,6 +63,7 @@ export interface Office2DAppState {
   labelsVisible: boolean;
   zonesVisible: boolean;
   brainActive: boolean;
+  brainPreset?: BrainColorPresetId;
   fireActive: boolean;
   pixelArtMode?: boolean;
   isConnected?: boolean;
@@ -198,6 +200,7 @@ export class OfficeScene extends Phaser.Scene {
     labelsVisible: true,
     zonesVisible: false,
     brainActive: false,
+    brainPreset: 'neural_violet',
     fireActive: false,
     pixelArtMode: true,
   };
@@ -2127,18 +2130,27 @@ export class OfficeScene extends Phaser.Scene {
       }
     }
 
-    // Brain animations & luminous neural orbital telemetry
+    // Brain animations & luminous neural orbital telemetry (synced with shared brainPreset)
+    const preset = BRAIN_COLOR_PRESETS[this.state.brainPreset ?? 'neural_violet'];
+    const pPrimary = Number.parseInt(preset.primaryHex.slice(1), 16);
+    const pSecondary = Number.parseInt(preset.secondaryHex.slice(1), 16);
+    const pRing = Number.parseInt(preset.ringHex.slice(1), 16);
+    const pHighlight = Number.parseInt(preset.highlightHex.slice(1), 16);
+
     const active = this.state.brainActive;
     const breathe = 1 + Math.sin(t * (active ? 4.2 : 1.6)) * (active ? 0.10 : 0.045);
     const base = ROTUNDA_R * 0.44;
     this.brainCore.setDisplaySize(base * breathe, base * breathe);
+    this.brainCore.setTint(pPrimary);
     this.brainGlow.setAlpha(active ? 0.85 + 0.15 * Math.sin(t * 4.2) : 0.56 + 0.14 * Math.sin(t * 1.9));
+    this.brainGlow.setTint(pRing);
 
     if (this.brainPixelSprite) {
       this.brainPixelSprite.anims.timeScale = active ? 1.6 : 0.85;
       const pBreathe = 1 + Math.sin(t * (active ? 4.2 : 1.6)) * (active ? 0.08 : 0.035);
       const pBase = ROTUNDA_R * 0.64;
       this.brainPixelSprite.setDisplaySize(pBase * pBreathe, pBase * 0.94 * pBreathe);
+      this.brainPixelSprite.setTint(preset.id === 'neural_violet' ? 0xffffff : pPrimary);
     }
 
     if (this.neonClubSign) {
@@ -2153,9 +2165,9 @@ export class OfficeScene extends Phaser.Scene {
       this.brainDots[i].setPosition(
         BRAIN_ANCHOR_2D.x + Math.cos(a) * ROTUNDA_R * 0.43,
         BRAIN_ANCHOR_2D.z + Math.sin(a) * ROTUNDA_R * 0.43,
-      ).setVisible(true).setAlpha(orbitAlpha).setTint(i === 1 ? 0x5fe7f2 : i === 2 ? 0xf472b6 : 0xc89bff);
+      ).setVisible(true).setAlpha(orbitAlpha).setTint(i === 1 ? pHighlight : i === 2 ? pSecondary : pRing);
     }
-    this.fx.lineStyle(0.032, 0xe879f9, active ? 0.36 : 0.16);
+    this.fx.lineStyle(0.032, pRing, active ? 0.42 : 0.2);
     for (let i = 0; i < 14; i++) {
       const a0 = t * (active ? 0.4 : 0.14) + (i / 14) * TAU;
       this.fx.beginPath();
@@ -2164,7 +2176,7 @@ export class OfficeScene extends Phaser.Scene {
     }
     if (active) {
       const ph = (t * 0.9) % 1;
-      this.fx.lineStyle(0.035, 0xA75FFF, 0.5 * (1 - ph));
+      this.fx.lineStyle(0.035, pSecondary, 0.55 * (1 - ph));
       this.fx.beginPath();
       this.fx.arc(BRAIN_ANCHOR_2D.x, BRAIN_ANCHOR_2D.z, (base / 2) * breathe + ph * ROTUNDA_R * 0.35, 0, TAU);
       this.fx.strokePath();

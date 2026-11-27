@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FC, RefObject } from 'react';
 import type { AtelierEngine } from '../canvas/engine/AtelierEngine';
 import type { PlacedItemMeta } from '../ai-agents/types';
+import type { BrainColorPresetId } from '../simulation/brainPresets';
 import { Office2DCanvasFallback } from './Office2DCanvasFallback';
 import type { HitTarget } from './renderer/hitTest';
 import type { Office2DAppState, OfficeScene, ViewportSafeInsets } from './phaser/OfficeScene';
@@ -35,6 +36,7 @@ interface Office2DCanvasProps {
   zonesVisible?: boolean;
   /** Phase 14.4 — live Brain state (tasks running / HITL pending). */
   brainActive: boolean;
+  brainPreset?: BrainColorPresetId;
   /** v2 — fire-egress drill state (3D Fire-button parity in the 2D view). */
   fireActive: boolean;
   isConnected?: boolean;
@@ -156,6 +158,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   labelsVisible,
   zonesVisible = false,
   brainActive,
+  brainPreset = 'neural_violet',
   fireActive,
   isConnected = false,
   fullscreenLocked = false,
@@ -329,10 +332,10 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   // App state -> scene (no re-init; the game loop picks it up next frame).
   useEffect(() => {
     const state: Office2DAppState = {
-      items, selectedId, labelsVisible, zonesVisible, brainActive, fireActive, isConnected,
+      items, selectedId, labelsVisible, zonesVisible, brainActive, brainPreset, fireActive, isConnected,
     };
     sceneRef.current?.setAppState(state);
-  }, [items, selectedId, labelsVisible, zonesVisible, brainActive, fireActive, isConnected, mode]);
+  }, [items, selectedId, labelsVisible, zonesVisible, brainActive, brainPreset, fireActive, isConnected, mode]);
 
   return (
     <div className="office2d-root" style={{ backgroundColor: '#201F2B' }} onContextMenu={(e) => e.preventDefault()}>
