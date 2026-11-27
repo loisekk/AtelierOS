@@ -6,6 +6,11 @@ import { getCharacterClips } from '../../furniture/factories/avatars';
 import type { CharacterClipName } from '../../furniture/factories/avatars';
 import { Navigation, WAYPOINTS } from './Navigation';
 import { ScreenManager } from './ScreenManager';
+import {
+  IdleWalkManager,
+  type IdleBehaviorAgentSnapshot,
+  type IdleWalkStartRequest,
+} from '../simulation/IdleWalkManager';
 import { doorRegistry } from '../../simulation/doorGraph';
 import { dirToSpriteFacing2D } from '../../simulation/orientation';
 import { unifiedNav3D } from '../../simulation/unifiedNav';
@@ -70,6 +75,7 @@ export class AgentController {
   private sitStates = new Map<string, SitAnimationState>();
   private navStatusMap = new Map<string, { status: AgentNavStatus; reason?: string; blockedByDoorId?: string }>();
   private animStates = new Map<string, AgentAnimState>();
+  private idleWalkManager = new IdleWalkManager();
 
   private meetingBubble!: THREE.Mesh;
   private meetingBubbleLight!: THREE.PointLight;
@@ -435,6 +441,7 @@ export class AgentController {
       this.walkAgentBackToDesk(agentId, callbacks);
       return;
     }
+    this.idleWalkManager.markExternalWalk(agentId);
 
     const item = this.placedItems.find(i => i.id === agentId);
     const avatar = this.avatars.get(agentId);
@@ -483,7 +490,7 @@ export class AgentController {
     x: number,
     z: number,
     callbacks?: EngineCallbacksLike,
-    opts?: { autoOpenDoors?: boolean },
+    opts?: { autoOpenDoors?: boolean; targetKey?: string },
   ): {
     reachable: boolean;
     status: AgentNavStatus;
@@ -491,6 +498,11 @@ export class AgentController {
   } {
     const avatar = this.avatars.get(agentId);
     if (!avatar) return { reachable: false, status: 'blocked' };
+
+    const targetKey = opts?.targetKey ?? 'point';
+    if (targetKey !== 'idle_wander') {
+      this.idleWalkManager.markExternalWalk(agentId);
+    }
 
     const autoOpenDoors = opts?.autoOpenDoors ?? true;
     const currPos = new THREE.Vector3();
@@ -508,8 +520,8 @@ export class AgentController {
         agentId,
         avatar,
         route.points,
-        'point',
-        { targetKey: 'point', destWorld: goal },
+        targetKey,
+        { targetKey, destWorld: goal },
         callbacks,
         { routeDoorIds: route.doorIds, autoOpenDoors },
       );
@@ -610,9 +622,12 @@ export class AgentController {
     this.navStatusMap.set(agentId, { status: 'idle' });
 
     const prevStatus = item.status;
-    this.updateAgentStatus(agentId, prevStatus === 'working' ? 'working' : 'idle', callbacks);
-    const nextClip: CharacterClipName = prevStatus === 'working' ? 'seated_work' : 'seated_idle';
-    const nextSit: SitAnimationState = prevStatus === 'working' ? 'seated_work' : 'seated_idle';
+    const pendingTaskStatus = this.idleWalkManager.consumePendingStatus(agentId);
+    const targetStatus: AgentStatus =
+      pendingTaskStatus ?? (prevStatus === 'working' ? 'working' : 'idle');
+    this.updateAgentStatus(agentId, targetStatus, callbacks);
+    const nextClip: CharacterClipName = targetStatus === 'working' ? 'seated_work' : 'seated_idle';
+    const nextSit: SitAnimationState = targetStatus === 'working' ? 'seated_work' : 'seated_idle';
     this.sitStates.set(agentId, 'sitting_down');
     this.workstationRegistry?.setSitStateByAgent(agentId, 'sitting_down');
     this.transitionClip(agentId, 'sit_down', 0.16, nextClip);
@@ -663,6 +678,14 @@ export class AgentController {
   public updateAgentStatus(id: string, status: AgentStatus, callbacks?: EngineCallbacksLike) {
     const item = this.placedItems.find(i => i.id === id);
     if (!item) return;
+
+    if (this.idleWalkManager.isAutonomousActive(id) && status !== 'walking' && status !== 'idle') {
+      const shouldReturn = this.idleWalkManager.interruptForStatusChange(id, status);
+      if (shouldReturn) {
+        this.walkAgentBackToDesk(id, callbacks);
+        return;
+      }
+    }
 
     item.status = status;
     if (status === 'on_leave') {
@@ -747,6 +770,7 @@ export class AgentController {
     doorRegistry.resetDefaults();
     this.sitStates.clear();
     this.navStatusMap.clear();
+    this.idleWalkManager.clear();
     this.meetingTimer = null;
     this.meetingBubble.visible = false;
     this.meetingBubbleLight.intensity = 0;
@@ -767,9 +791,57 @@ export class AgentController {
     }
   }
 
+  private startAutonomousWanderWalk(req: IdleWalkStartRequest, callbacks?: EngineCallbacksLike): boolean {
+    const res = this.walkAgentToPoint(req.agentId, req.destPoint.x, req.destPoint.z, callbacks, {
+      autoOpenDoors: true,
+      targetKey: 'idle_wander',
+    });
+    return res.reachable;
+  }
+
+  public getIdleBehaviorSnapshot(): IdleBehaviorAgentSnapshot[] {
+    return this.idleWalkManager.getSnapshots(this.placedItems);
+  }
+
+  public advanceIdleTimers(seconds: number): void {
+    this.idleWalkManager.advanceIdleTimers(seconds);
+  }
+
+  public triggerIdleWanderNow(
+    agentId: string,
+    preferredDestKey?: string,
+    callbacks?: EngineCallbacksLike,
+  ): boolean {
+    const item = this.placedItems.find((i) => i.id === agentId);
+    const av = this.avatars.get(agentId);
+    if (!item || !item.role || !av || item.status !== 'idle') return false;
+    const req = this.idleWalkManager.pickDestinationForAgent(
+      item,
+      av.position,
+      this.placedItems,
+      this.avatars,
+      preferredDestKey,
+    );
+    if (!req) return false;
+    const ok = this.startAutonomousWanderWalk(req, callbacks);
+    if (ok) this.idleWalkManager.startWalk(agentId, req);
+    return ok;
+  }
+
   public update(dt: number, t: number, callbacks: EngineCallbacksLike) {
     const safeDt = Math.min(Math.max(dt, 0.001), 0.10);
     const fyBase = this.floorY;
+
+    this.idleWalkManager.tick(
+      safeDt,
+      this.placedItems,
+      this.avatars,
+      this.sitStates,
+      this.agentPaths,
+      this.meetingAgents,
+      (req) => this.startAutonomousWanderWalk(req, callbacks),
+      (id) => this.walkAgentBackToDesk(id, callbacks),
+    );
 
     if (this.meetingBubble.visible) {
       this.meetingBubble.rotation.y += safeDt * 0.6;
@@ -933,6 +1005,18 @@ export class AgentController {
                       this.sitStates.set(item.id, 'aligning');
                       this.navStatusMap.set(item.id, { status: 'arrived' });
                       this.workstationRegistry?.setSitStateByAgent(item.id, 'aligning');
+                    } else if (targetKey === 'idle_wander') {
+                      this.navStatusMap.set(item.id, { status: 'arrived' });
+                      const { faceTargetXZ } = this.idleWalkManager.onReachedWanderTarget(item.id);
+                      if (faceTargetXZ) {
+                        avatar.rotation.y = Math.atan2(
+                          faceTargetXZ.x - avatar.position.x,
+                          faceTargetXZ.z - avatar.position.z,
+                        );
+                      }
+                      this.transitionClip(item.id, 'idle_stand', 0.16);
+                      item.status = 'idle';
+                      callbacks.onStatsUpdate(this.placedItems);
                     } else if (targetKey === 'meeting_table') {
                       this.navStatusMap.set(item.id, { status: 'arrived' });
                       this.updateAgentStatus(item.id, 'waiting', callbacks);

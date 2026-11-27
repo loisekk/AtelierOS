@@ -13,6 +13,8 @@ import {
 import { WallArtGallery, type WallArtMetrics } from '../architecture/WallArtGallery';
 import { WallSurfaceIndex } from '../architecture/WallSurfaceIndex';
 import { glassLibrary, type GlassMetrics } from '../materials/GlassPresets';
+import { OfficePets3D, type PetSnapshot3D } from '../simulation/OfficePets3D';
+import type { IdleBehaviorAgentSnapshot } from '../simulation/IdleWalkManager';
 import {
   buildArchitecturalDiagnosticsGroup,
   runArchitecturalSurfaceAudit,
@@ -146,6 +148,7 @@ export class AtelierEngine {
   private doorManager: DoorMeshManager | null = null;
   private glassArchitecture: ArchitecturalGlazingBundle | null = null;
   private wallArtGallery: WallArtGallery | null = null;
+  private officePets: OfficePets3D | null = null;
   private walkCommandSeq = 0;
   private walkListeners = new Set<(cmd: WalkCommandEvent) => void>();
   private dragOffset = new THREE.Vector3();
@@ -353,6 +356,7 @@ export class AtelierEngine {
       this.wallArtGallery = new WallArtGallery(building, WORLD.floorY, screenPositions, wallSurfaceIndex);
       this.scene.add(this.wallArtGallery.group);
       this.rebuildDynamicNavObstacles();
+      this.officePets = new OfficePets3D(this.scene, this.getWalkableFloorY);
       this.spawnDefaultTeam(false);
       this.roomLabelsGroup = addRoomLabels(this.scene, WORLD.floorY);
       this.initBrain(this.detectBrainAnchor(building));
@@ -1096,6 +1100,26 @@ export class AtelierEngine {
     return this.wallArtGallery?.getMetrics() ?? null;
   }
 
+  public getPetsSnapshot(): PetSnapshot3D[] {
+    return this.officePets?.getSnapshots() ?? [];
+  }
+
+  public interactPet(petId: string): boolean {
+    return this.officePets?.interact(petId) ?? false;
+  }
+
+  public getIdleBehaviorSnapshot(): IdleBehaviorAgentSnapshot[] {
+    return this.agentController.getIdleBehaviorSnapshot();
+  }
+
+  public triggerAgentIdleWander(agentId: string, destinationKey?: string): boolean {
+    return this.agentController.triggerIdleWanderNow(agentId, destinationKey, this.callbacks);
+  }
+
+  public advanceIdleTimersForSimulation(seconds: number): void {
+    this.agentController.advanceIdleTimers(seconds);
+  }
+
   public getEnvironmentMetrics(): CampusEnvironmentMetrics | null {
     return this.campus?.getMetrics() ?? null;
   }
@@ -1398,13 +1422,44 @@ export class AtelierEngine {
       return null;
     };
 
+    const pickDirectPetId = (e: MouseEvent): string | null => {
+      if (!this.officePets) return null;
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      this.mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      this.mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      this.raycaster.setFromCamera(this.mouse, this.activeCamera);
+
+      const petHits = this.raycaster.intersectObjects(this.officePets.getInteractiveMeshes(), true);
+      if (petHits.length === 0) return null;
+
+      let node: THREE.Object3D | null = petHits[0].object;
+      let petId: string | null = null;
+      while (node) {
+        if (typeof node.userData.petId === 'string') {
+          petId = node.userData.petId;
+          break;
+        }
+        node = node.parent;
+      }
+      if (!petId) return null;
+
+      const wallHits = this.raycaster
+        .intersectObjects(this.buildingRoot.children, true)
+        .filter((h) => Math.abs(h.point.y - WORLD.floorY) > 0.15);
+      const minWallDist = wallHits.length > 0 ? wallHits[0].distance : Infinity;
+      if (petHits[0].distance <= minWallDist + 0.15) {
+        return petId;
+      }
+      return null;
+    };
+
     this.onPointerDown = (e) => {
       pointerDownPos = { x: e.clientX, y: e.clientY };
       pointerMoved = false;
       if (this.selectedItemType) return;
 
-      if (pickDirectDoorId(e)) {
-        // Defer toggle to pointerUp so dragging across a door orbits cleanly without toggling.
+      if (pickDirectDoorId(e) || pickDirectPetId(e)) {
+        // Defer toggle/pet click to pointerUp so dragging across orbits cleanly.
         return;
       }
 
@@ -1515,6 +1570,11 @@ export class AtelierEngine {
         const doorId = pickDirectDoorId(e);
         if (doorId) {
           this.toggleDoor(doorId);
+        } else {
+          const petId = pickDirectPetId(e);
+          if (petId) {
+            this.officePets?.interact(petId);
+          }
         }
       }
       pointerDownPos = null;
@@ -2222,6 +2282,9 @@ export class AtelierEngine {
     }
 
     this.agentController.update(dt, t, this.callbacks);
+    if (!this.renderingPaused) {
+      this.officePets?.update(dt, t);
+    }
 
     const audioBytes = this.simAudioOverride ?? this.voiceAudioProvider?.() ?? null;
     const activeTasks = this.liveDisplayContext.tasks.filter(tsk => tsk.status === 'running').length;
@@ -2316,6 +2379,8 @@ export class AtelierEngine {
     if (this.egressGroup) { this.disposeObject(this.egressGroup, true); this.scene.remove(this.egressGroup); this.egressGroup = null; this.egressArrows = []; }
 
     this.agentController.dispose();
+    this.officePets?.dispose();
+    this.officePets = null;
     if (this.doorManager) { this.doorManager.dispose(); this.doorManager = null; }
     this.controls.dispose();
     this.postfx.dispose(); // Phase 13 H1 — release composer render targets
