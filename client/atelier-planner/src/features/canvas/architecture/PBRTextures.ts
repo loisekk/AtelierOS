@@ -306,6 +306,8 @@ export interface PBRRegistry {
   grass: PBRTextureSet;
   stonePath: PBRTextureSet;
   foliage: PBRTextureSet;
+  soil: PBRTextureSet;
+  granite: PBRTextureSet;
 }
 
 let cachedRegistry: PBRRegistry | null = null;
@@ -369,6 +371,60 @@ export function getPBRTextures(): PBRRegistry {
       },
       1,
       1.6,
+    ),
+    soil: makeTexture(
+      (ctx, size) => {
+        ctx.fillStyle = '#3F2D21';
+        ctx.fillRect(0, 0, size, size);
+        for (let i = 0; i < 950; i++) {
+          const x = hash2d(i, 1, 701) * size;
+          const y = hash2d(i, 2, 701) * size;
+          const rad = 2 + hash2d(i, 3, 701) * 9;
+          ctx.fillStyle = i % 3 === 0 ? 'rgba(88,62,44,0.28)' : i % 3 === 1 ? 'rgba(38,26,18,0.34)' : 'rgba(104,78,54,0.18)';
+          ctx.beginPath();
+          ctx.arc(x, y, rad, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      },
+      (height, rough, size) => {
+        for (let y = 0; y < size; y++) {
+          for (let x = 0; x < size; x++) {
+            const n = hash2d(x >> 1, y >> 1, 709);
+            const idx = y * size + x;
+            height[idx] = 0.35 + n * 0.55;
+            rough[idx] = 0.88 + n * 0.1;
+          }
+        }
+      },
+      4,
+      2.2,
+    ),
+    granite: makeTexture(
+      (ctx, size) => {
+        ctx.fillStyle = '#757068';
+        ctx.fillRect(0, 0, size, size);
+        for (let i = 0; i < 1200; i++) {
+          const x = hash2d(i, 1, 809) * size;
+          const y = hash2d(i, 2, 809) * size;
+          const rad = 2 + hash2d(i, 3, 809) * 10;
+          ctx.fillStyle = i % 4 === 0 ? 'rgba(205,198,186,0.20)' : i % 4 === 1 ? 'rgba(54,52,48,0.25)' : 'rgba(138,132,122,0.22)';
+          ctx.beginPath();
+          ctx.arc(x, y, rad, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      },
+      (height, rough, size) => {
+        for (let y = 0; y < size; y++) {
+          for (let x = 0; x < size; x++) {
+            const n = hash2d(x >> 1, y >> 1, 821);
+            const idx = y * size + x;
+            height[idx] = 0.35 + n * 0.6;
+            rough[idx] = 0.78 + n * 0.18;
+          }
+        }
+      },
+      2,
+      2.4,
     ),
   };
   return cachedRegistry;

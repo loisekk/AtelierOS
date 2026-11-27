@@ -33,6 +33,11 @@ import {
   type SimulationTimeState,
 } from '../features/simulation/SimulationTimeService';
 import {
+  loadSavedQualityTier,
+  QUALITY_TIER_LIST,
+  type QualityTier,
+} from '../features/simulation/qualitySettings';
+import {
   BRAIN_PRESET_LIST,
   loadSavedBrainPresetId,
   type BrainColorPresetId,
@@ -121,6 +126,7 @@ function App() {
   const pendingView3DRef = useRef<'office' | 'ceo' | 'command' | 'knowledge' | 'top'>('office');
   const [brandColor, setBrandColor] = useState('#C75D3F');
   const [brainPreset, setBrainPreset] = useState<BrainColorPresetId>(() => loadSavedBrainPresetId());
+  const [qualityTier, setQualityTier] = useState<QualityTier>(() => loadSavedQualityTier());
   const [simTime, setSimTime] = useState<SimulationTimeState>(() => simulationTime.getState());
   useEffect(() => simulationTime.subscribe(setSimTime), []);
   const [fireActive, setFireActive] = useState(false);
@@ -1127,6 +1133,35 @@ function App() {
                     </button>
                   ))}
                 </div>
+              </div>
+            </div>
+
+            <div>
+              <h4 className="text-[12px] font-semibold mb-2" style={{ color: 'var(--charcoal)' }}>Graphics & Environment Quality</h4>
+              <div className="grid grid-cols-2 gap-2">
+                {QUALITY_TIER_LIST.map(q => {
+                  const selected = qualityTier === q.id;
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      data-testid={`quality-tier-${q.id}`}
+                      onClick={() => {
+                        setQualityTier(q.id);
+                        engineRef.current?.setQualityTier(q.id);
+                        showToast(`Graphics quality: ${q.label}`);
+                      }}
+                      className="p-2.5 rounded-lg border text-left transition-all"
+                      style={{
+                        borderColor: selected ? 'var(--accent)' : 'var(--line-soft)',
+                        background: selected ? 'rgba(212, 98, 43, 0.14)' : 'var(--surface-2)',
+                      }}
+                    >
+                      <div className="text-[11px] font-semibold" style={{ color: 'var(--charcoal)' }}>{q.label}</div>
+                      <div className="text-[9.5px] leading-tight mt-0.5" style={{ color: 'var(--charcoal-3)' }}>{q.description}</div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

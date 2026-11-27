@@ -26,11 +26,12 @@ import { buildObjectRegistry, validatePlacedItems, generateRoomStats, exportLayo
 import { ScreenManager } from './ScreenManager';
 import { AgentController } from './AgentController';
 import { PostFX } from './PostFX';
-import { setupCampus, type CampusEnvironment } from '../architecture/CampusEnvironment';
+import { setupCampus, type CampusEnvironment, type CampusEnvironmentMetrics } from '../architecture/CampusEnvironment';
 import { DAYTIME_ENVIRONMENT_PRESET, evaluateEnvironmentAtTime } from '../architecture/EnvironmentConfig';
 import { AtmosphericSky } from '../environment/AtmosphericSky';
 import { LightingZoneManager, type LightingZoneMetrics } from '../lighting/LightingZoneManager';
 import { simulationTime, type DayPhaseId, type SimulationTimeState } from '../../simulation/SimulationTimeService';
+import { loadSavedQualityTier, QUALITY_TIER_CONFIGS, saveQualityTier, type QualityTier } from '../../simulation/qualitySettings';
 import { AtelierWarmMaterials } from '../architecture/MaterialTheme';
 import { NeuralBrainCore } from '../brain/NeuralBrainCore';
 import {
@@ -96,7 +97,8 @@ export class AtelierEngine {
   private ambientLight!: THREE.AmbientLight;
   private atmosphericSky?: AtmosphericSky;
   private lightingZones?: LightingZoneManager;
-  private lastSunShadowMinutes = -999;
+  private qualityTier: QualityTier = loadSavedQualityTier();
+  private lastSunShadowMinutes = simulationTime.getState().minutesOfDay;
   private orthoCamera: THREE.OrthographicCamera;
   private activeCamera: THREE.Camera;
   /** Idle-turntable switch (default = ALLOW_IDLE_SPIN). Off: the world is
@@ -179,6 +181,8 @@ export class AtelierEngine {
   public layoutPreset: LayoutPreset = 'default';
 
   private animFrameId = 0;
+  private frameYieldTimer: number | null = null;
+  private disposed = false;
   private activeCameraTween: number | null = null;
   private lastFrameTime = performance.now();
   private onPointerDown!: (e: PointerEvent) => void;
@@ -212,7 +216,7 @@ export class AtelierEngine {
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setSize(container.clientWidth, container.clientHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY_TIER_CONFIGS[this.qualityTier].maxPixelRatio));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
@@ -309,7 +313,7 @@ export class AtelierEngine {
       // v4.3 — restored unconditionally: with the idle spin gone the world is
       // fully static, and the campus (grass, trees, walkway, path lights,
       // contact shadow) supplies the real depth the backdrop used to fake.
-      this.campus = setupCampus(this.scene, building);
+      this.campus = setupCampus(this.scene, building, this.qualityTier);
 
       WORLD.floorY = (building.userData.floorY as number) ?? 0;
       this.floor.position.y = WORLD.floorY;
@@ -1040,6 +1044,29 @@ export class AtelierEngine {
     };
   }
 
+  public getQualityTier(): QualityTier {
+    return this.qualityTier;
+  }
+
+  public setQualityTier(tier: QualityTier): void {
+    this.qualityTier = tier;
+    saveQualityTier(tier);
+    const cfg = QUALITY_TIER_CONFIGS[tier];
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, cfg.maxPixelRatio));
+    if (this.sunLight && this.sunLight.shadow.mapSize.x !== cfg.shadowMapSize) {
+      this.sunLight.shadow.mapSize.set(cfg.shadowMapSize, cfg.shadowMapSize);
+      this.sunLight.shadow.map?.dispose();
+      this.sunLight.shadow.map = null;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    this.atmosphericSky?.setCloudsEnabled(cfg.cloudsEnabled);
+    this.campus?.setQualityTier(tier);
+  }
+
+  public getEnvironmentMetrics(): CampusEnvironmentMetrics | null {
+    return this.campus?.getMetrics() ?? null;
+  }
+
   private resolveRoomZoneAt(x: number, z: number): RoomId | null {
     for (const r of ROOM_ZONES) {
       if (x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) return r.id;
@@ -1076,6 +1103,7 @@ export class AtelierEngine {
     this.scene.environmentIntensity = env.envIntensity;
     this.postfx.setBloomParams(env.bloomStrength);
     this.atmosphericSky?.update(env, elapsedSeconds);
+    this.campus?.updateAtmosphere(env);
     if (forceShadowRefresh) {
       this.lightingZones?.update(1.2, env.nightFactor, minutesOfDay, this.placedItems, (x, z) => this.resolveRoomZoneAt(x, z));
     }
@@ -2120,8 +2148,9 @@ export class AtelierEngine {
   }
 
   private animate = () => {
-    this.animFrameId = requestAnimationFrame(this.animate);
-    const now = performance.now();
+    if (this.disposed) return;
+    const frameStart = performance.now();
+    const now = frameStart;
     const dt = Math.min(Math.max((now - this.lastFrameTime) * 0.001, 0.001), 0.10);
     this.lastFrameTime = now;
     const t = now * 0.001;
@@ -2199,6 +2228,19 @@ export class AtelierEngine {
       }
       this.postfx.render(); // 13 H1 + 14: skip GPU work while hidden in 2D mode
     }
+    if (!this.disposed) {
+      const elapsedMs = performance.now() - frameStart;
+      // On slow software WebGL (e.g. headless SwiftShader > 45ms/frame), yield a macrotask
+      // breather so DOM input events & Playwright click hit-testing never starve behind rAF.
+      if (elapsedMs > 45) {
+        this.frameYieldTimer = window.setTimeout(() => {
+          this.frameYieldTimer = null;
+          if (!this.disposed) this.animFrameId = requestAnimationFrame(this.animate);
+        }, 16);
+      } else {
+        this.animFrameId = requestAnimationFrame(this.animate);
+      }
+    }
   };
 
   public resize() {
@@ -2215,8 +2257,13 @@ export class AtelierEngine {
   }
 
   public dispose() {
+    this.disposed = true;
     this.cancelCameraTween();
     cancelAnimationFrame(this.animFrameId);
+    if (this.frameYieldTimer !== null) {
+      window.clearTimeout(this.frameYieldTimer);
+      this.frameYieldTimer = null;
+    }
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
     this.renderer.domElement.removeEventListener('pointermove', this.onPointerMove);
     this.renderer.domElement.removeEventListener('wheel', this.onWheel);
