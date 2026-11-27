@@ -94,6 +94,25 @@ export interface WorkstationSpec {
 
 export type DoorCollisionBehavior = 'solid_when_closed' | 'open_passage';
 
+export type DoorMotionState = 'CLOSED' | 'OPENING' | 'OPEN' | 'CLOSING';
+
+export interface DoorRuntimeState {
+  doorId: string;
+  state: DoorMotionState;
+  open: boolean;
+  openFraction: number;
+  userHoldOpen: boolean;
+  activeAgentCount: number;
+}
+
+export interface RoomArchitectureSpec {
+  roomId: RoomId;
+  wingGroup?: string;
+  boundaries: BoxXZ;
+  entranceDoorId: string | null;
+  wallSide: 'left' | 'right' | 'bottom' | 'top' | 'none';
+}
+
 export interface DoorSpec {
   id: string;
   label: string;
@@ -115,8 +134,10 @@ export interface DoorSpec {
     height: number;
     facing: CardinalFacing;
     yOffset?: number;
+    /** Sign of hinge swing in local door group Y rotation (+1 or -1). */
+    swingSign?: 1 | -1;
     carveBoxes?: CarveVolume3D[];
-    mode: 'glb_opening' | 'carved_door' | 'corridor_portal';
+    mode: 'glb_opening' | 'carved_door' | 'corridor_portal' | 'removed';
   };
   walkableThreshold2D: BoxXZ;
   walkableThreshold3D: BoxXZ;

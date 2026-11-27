@@ -123,17 +123,18 @@ const DESK_PROFILES: Record<string, DeskLocalProfile> = {
   },
   reception_desk: {
     hasMonitor: true,
-    // Reception cylinder wraps +X with open -X; receptionist sits inside at x=-1.15 looking +X toward dual terminal on counter.
-    monitorLocal: { x: 1.15, y: 0.96, z: 0 },
+    // Reception crescent wraps +X (outer front arc at x=+1.85); inner counter shelf at x=+1.05..+1.76,
+    // keyboard at x=+1.22, dual monitors at x=+1.42 facing -X toward receptionist seated at local x=+0.62.
+    monitorLocal: { x: 1.42, y: 0.96, z: 0 },
     monitorNormalLocal: { x: -1, z: 0 },
-    seatLocal: { x: -1.35, y: 0, z: 0 },
-    approachLocal: { x: -2.05, y: 0, z: 0 },
+    seatLocal: { x: 0.62, y: 0, z: 0 },
+    approachLocal: { x: -0.35, y: 0, z: 0 },
     alternateApproachesLocal: [
-      { x: -1.35, y: 0, z: 0.95 },
-      { x: -1.35, y: 0, z: -0.95 },
+      { x: 0.62, y: 0, z: 1.05 },
+      { x: 0.62, y: 0, z: -1.05 },
     ],
-    bodyCenterLocal: { x: 1.0, z: 0 },
-    halfWidth: 0.85,
+    bodyCenterLocal: { x: 1.42, z: 0 },
+    halfWidth: 0.55,
     halfDepth: 1.75,
   },
   command_console: {

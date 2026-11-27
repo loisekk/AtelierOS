@@ -1,14 +1,13 @@
 import * as THREE from 'three';
 import { WORLD } from '../architecture/SpatialConfig';
 import { unifiedNav3D } from '../../simulation/unifiedNav';
-import { doorRegistry } from '../../simulation/doorGraph';
 import type { AgentNavStatus } from '../../simulation/types';
 
 export const WAYPOINTS: Record<string, THREE.Vector3> = {
-  reception_gate: new THREE.Vector3(20.6, WORLD.floorY, 2.35),
-  reception: new THREE.Vector3(16.2, WORLD.floorY, 1.8),
-  meeting_table: new THREE.Vector3(12.2, WORLD.floorY, 1.4),
-  command_hub: new THREE.Vector3(6.0, WORLD.floorY, -0.5),
+  reception_gate: new THREE.Vector3(21.4, WORLD.floorY, 0.0),
+  reception: new THREE.Vector3(19.8, WORLD.floorY, 0.0),
+  meeting_table: new THREE.Vector3(14.5, WORLD.floorY, 0.0),
+  command_hub: new THREE.Vector3(6.0, WORLD.floorY, -0.3),
   brain_core: new THREE.Vector3(-8.8, WORLD.floorY + 0.73, -0.3),
   ceo_center: new THREE.Vector3(-8.8, WORLD.floorY + 0.73, -0.3),
   knowledge_center: new THREE.Vector3(6.2, WORLD.floorY, 11.4),
@@ -56,7 +55,8 @@ export const Navigation = {
 
   /**
    * Rich route query returning nav status (`navigating` | `paused_door` | `blocked`)
-   * and doorway recovery information (if a closed door caused the block).
+   * and ordered doors along the path so agents open them automatically upon arrival
+   * at each doorway threshold (or block cleanly when `autoRequestOpenDoor` is false).
    */
   findRouteDetailed(
     start: THREE.Vector3,
@@ -66,23 +66,12 @@ export const Navigation = {
     const res = unifiedNav3D.findPath(
       { x: start.x, z: start.z },
       { x: end.x, z: end.z },
-      opts,
+      {
+        ignoreObstacleIds: opts?.ignoreObstacleIds,
+        agentId: opts?.agentId,
+        allowAutoOpenDoors: opts?.autoRequestOpenDoor ?? false,
+      },
     );
-    if (!res.reachable && res.status === 'paused_door' && res.blockedByDoorId && opts?.autoRequestOpenDoor) {
-      const door = doorRegistry.get(res.blockedByDoorId);
-      if (door?.autoOpenForAgents) {
-        doorRegistry.setOpen(door.id, true);
-        const retry = unifiedNav3D.findPath({ x: start.x, z: start.z }, { x: end.x, z: end.z }, opts);
-        if (retry.reachable) {
-          return {
-            points: retry.waypoints.map((w) => new THREE.Vector3(w.x, end.y ?? WORLD.floorY, w.z)),
-            reachable: true,
-            status: 'navigating',
-            doorIds: retry.doorIds,
-          };
-        }
-      }
-    }
     return {
       points: res.waypoints.map((w) => new THREE.Vector3(w.x, end.y ?? WORLD.floorY, w.z)),
       reachable: res.reachable,

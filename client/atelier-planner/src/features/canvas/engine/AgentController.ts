@@ -65,6 +65,8 @@ export class AgentController {
   private agentPaths = new Map<string, THREE.Vector3[]>();
   private agentWalkTargets = new Map<string, string>();
   private agentGoals = new Map<string, PendingWalkGoal>();
+  private agentRouteDoors = new Map<string, string[]>();
+  private agentAutoOpen = new Map<string, boolean>();
   private sitStates = new Map<string, SitAnimationState>();
   private navStatusMap = new Map<string, { status: AgentNavStatus; reason?: string; blockedByDoorId?: string }>();
   private animStates = new Map<string, AgentAnimState>();
@@ -94,8 +96,17 @@ export class AgentController {
     this.avatars = avatars;
     this.getGroundY = getGroundY;
     this.setupMeetingBubble();
-    this.doorUnsub = doorRegistry.subscribe(() => {
-      this.replanInterruptedAgents();
+    this.doorUnsub = doorRegistry.subscribe((doorId, isOpen) => {
+      if (isOpen) {
+        this.replanInterruptedAgents();
+        return;
+      }
+      for (const [agentId, doors] of this.agentRouteDoors.entries()) {
+        if (doors.includes(doorId) && this.agentAutoOpen.get(agentId) === false) {
+          this.replanInterruptedAgents();
+          break;
+        }
+      }
     });
   }
 
@@ -303,10 +314,12 @@ export class AgentController {
     });
 
     this.agentGoals.set(agentId, { targetKey: 'desk', destWorld, seatSpec });
+    this.agentAutoOpen.set(agentId, true);
 
     if (route.reachable && route.points.length > 0) {
       this.agentPaths.set(agentId, route.points);
       this.agentWalkTargets.set(agentId, 'desk');
+      this.agentRouteDoors.set(agentId, route.doorIds);
       this.sitStates.set(agentId, 'approaching');
       this.navStatusMap.set(agentId, { status: 'navigating' });
       const st = this.animStates.get(agentId);
@@ -314,6 +327,7 @@ export class AgentController {
       this.transitionClip(agentId, 'walk', 0.12);
       this.updateAgentStatus(agentId, 'walking', callbacks);
     } else if (seatSpec) {
+      this.agentRouteDoors.delete(agentId);
       this.seatAgentImmediatelyAtWorkstation(agentId, seatSpec);
       this.updateAgentStatus(agentId, 'idle', callbacks);
     }
@@ -326,6 +340,7 @@ export class AgentController {
     targetKey: string,
     goal: PendingWalkGoal,
     callbacks?: EngineCallbacksLike,
+    doorMeta?: { routeDoorIds?: string[]; autoOpenDoors?: boolean },
   ) {
     const wasSeated = avatar.parent !== this.scene;
     if (wasSeated) {
@@ -340,6 +355,8 @@ export class AgentController {
     this.agentPaths.set(agentId, path);
     this.agentWalkTargets.set(agentId, targetKey);
     this.agentGoals.set(agentId, goal);
+    this.agentRouteDoors.set(agentId, doorMeta?.routeDoorIds ?? []);
+    this.agentAutoOpen.set(agentId, doorMeta?.autoOpenDoors ?? true);
     this.navStatusMap.set(agentId, { status: 'navigating' });
 
     const st = this.animStates.get(agentId);
@@ -378,6 +395,8 @@ export class AgentController {
       }
       this.agentPaths.delete(agentId);
       this.agentWalkTargets.delete(agentId);
+      this.agentRouteDoors.delete(agentId);
+      doorRegistry.releaseAllForAgent(agentId);
       this.agentGoals.set(agentId, { targetKey: 'desk', destWorld: approachTarget, seatSpec });
       this.sitStates.set(agentId, 'aligning');
       this.navStatusMap.set(agentId, { status: 'arrived' });
@@ -397,8 +416,10 @@ export class AgentController {
         'desk',
         { targetKey: 'desk', destWorld: approachTarget, seatSpec },
         callbacks,
+        { routeDoorIds: route.doorIds, autoOpenDoors: true },
       );
     } else {
+      this.agentRouteDoors.delete(agentId);
       this.navStatusMap.set(agentId, {
         status: route.status,
         reason: route.blockedByDoorId ? `Door closed: ${route.blockedByDoorId}` : 'Route blocked',
@@ -441,8 +462,10 @@ export class AgentController {
         destinationKey,
         { targetKey: destinationKey, destWorld: destWP },
         callbacks,
+        { routeDoorIds: route.doorIds, autoOpenDoors: true },
       );
     } else {
+      this.agentRouteDoors.delete(agentId);
       this.navStatusMap.set(agentId, {
         status: route.status,
         reason: route.blockedByDoorId ? `Blocked by door ${route.blockedByDoorId}` : 'Destination unreachable',
@@ -455,7 +478,13 @@ export class AgentController {
   /**
    * Walk an agent to explicit world coordinates `(x, z)` along doorway-aware A*.
    */
-  public walkAgentToPoint(agentId: string, x: number, z: number, callbacks?: EngineCallbacksLike): {
+  public walkAgentToPoint(
+    agentId: string,
+    x: number,
+    z: number,
+    callbacks?: EngineCallbacksLike,
+    opts?: { autoOpenDoors?: boolean },
+  ): {
     reachable: boolean;
     status: AgentNavStatus;
     blockedByDoorId?: string;
@@ -463,6 +492,7 @@ export class AgentController {
     const avatar = this.avatars.get(agentId);
     if (!avatar) return { reachable: false, status: 'blocked' };
 
+    const autoOpenDoors = opts?.autoOpenDoors ?? true;
     const currPos = new THREE.Vector3();
     avatar.getWorldPosition(currPos);
     const ignoreIds = this.getIgnoreObstaclesForAgent(agentId);
@@ -470,7 +500,7 @@ export class AgentController {
     const route = Navigation.findRouteDetailed(currPos, goal, {
       ignoreObstacleIds: ignoreIds,
       agentId,
-      autoRequestOpenDoor: false, // respect explicit manually-closed doors to allow paused_door test scenarios
+      autoRequestOpenDoor: autoOpenDoors,
     });
 
     if (route.reachable && route.points.length > 0) {
@@ -481,11 +511,14 @@ export class AgentController {
         'point',
         { targetKey: 'point', destWorld: goal },
         callbacks,
+        { routeDoorIds: route.doorIds, autoOpenDoors },
       );
       return { reachable: true, status: 'navigating' };
     }
 
     this.agentPaths.delete(agentId);
+    this.agentRouteDoors.delete(agentId);
+    this.agentAutoOpen.set(agentId, autoOpenDoors);
     this.agentGoals.set(agentId, { targetKey: 'point', destWorld: goal });
     this.navStatusMap.set(agentId, {
       status: route.status,
@@ -510,18 +543,24 @@ export class AgentController {
       const currPos = new THREE.Vector3();
       avatar.getWorldPosition(currPos);
       const ignoreIds = this.getIgnoreObstaclesForAgent(agentId);
+      const autoOpenDoors = this.agentAutoOpen.get(agentId) ?? (nav?.status !== 'paused_door');
       const route = Navigation.findRouteDetailed(currPos, goal.destWorld, {
         ignoreObstacleIds: ignoreIds,
         agentId,
-        autoRequestOpenDoor: false,
+        autoRequestOpenDoor: autoOpenDoors,
       });
 
       if (route.reachable && route.points.length > 0) {
         if (avatar.parent !== this.scene) {
-          this.beginStandingWalk(agentId, avatar, route.points, goal.targetKey, goal, callbacks);
+          this.beginStandingWalk(agentId, avatar, route.points, goal.targetKey, goal, callbacks, {
+            routeDoorIds: route.doorIds,
+            autoOpenDoors,
+          });
         } else {
           this.agentPaths.set(agentId, route.points);
           this.agentWalkTargets.set(agentId, goal.targetKey);
+          this.agentRouteDoors.set(agentId, route.doorIds);
+          this.agentAutoOpen.set(agentId, autoOpenDoors);
           this.navStatusMap.set(agentId, { status: 'navigating' });
           this.sitStates.set(agentId, goal.targetKey === 'desk' ? 'approaching' : 'walking_away');
           this.transitionClip(agentId, 'walk', 0.16);
@@ -529,6 +568,8 @@ export class AgentController {
         }
       } else if (nav?.status === 'navigating') {
         this.agentPaths.delete(agentId);
+        this.agentRouteDoors.delete(agentId);
+        doorRegistry.releaseAllForAgent(agentId);
         this.navStatusMap.set(agentId, {
           status: route.status,
           reason: route.blockedByDoorId ? `Door closed: ${route.blockedByDoorId}` : 'Obstacle blocking path',
@@ -682,6 +723,9 @@ export class AgentController {
     this.agentPaths.delete(agentId);
     this.agentWalkTargets.delete(agentId);
     this.agentGoals.delete(agentId);
+    this.agentRouteDoors.delete(agentId);
+    this.agentAutoOpen.delete(agentId);
+    doorRegistry.releaseAllForAgent(agentId);
     this.sitStates.delete(agentId);
     this.navStatusMap.delete(agentId);
     unifiedNav3D.removeAgent(agentId);
@@ -698,6 +742,9 @@ export class AgentController {
     this.agentPaths.clear();
     this.agentWalkTargets.clear();
     this.agentGoals.clear();
+    this.agentRouteDoors.clear();
+    this.agentAutoOpen.clear();
+    doorRegistry.resetDefaults();
     this.sitStates.clear();
     this.navStatusMap.clear();
     this.meetingTimer = null;
@@ -800,62 +847,123 @@ export class AgentController {
           if (path && path.length > 0) {
             const target = path[0];
             const pos = avatar.position;
-            const dir = this._dir.set(target.x - pos.x, 0, target.z - pos.z);
-            const dist = dir.length();
+            const allowAutoOpen = this.agentAutoOpen.get(item.id) ?? true;
+            const routeDoorIds = this.agentRouteDoors.get(item.id) ?? [];
 
-            const ignoreIds = this.getIgnoreObstaclesForAgent(item.id);
-            const stepLookDist = Math.min(dist, 0.24);
-            if (stepLookDist > 0.12 && dist > 0.12) {
-              const probeX = pos.x + (dir.x / dist) * stepLookDist;
-              const probeZ = pos.z + (dir.z / dist) * stepLookDist;
-              if (!Navigation.isWalkable(probeX, probeZ, ignoreIds, 0.06)) {
-                // Path dynamically obstructed by closed door or placed furniture -> replan cleanly
-                this.replanInterruptedAgents(callbacks);
-                return;
+            let waitingForDoor: string | null = null;
+            for (const door of doorRegistry.getPhysical3D()) {
+              const distToDoor = Math.hypot(pos.x - door.pos3D.x, pos.z - door.pos3D.z);
+              if (distToDoor > 1.55) {
+                doorRegistry.releaseAgentPass(door.id, item.id);
+                continue;
+              }
+              const onRoute = routeDoorIds.includes(door.id);
+              if (!onRoute) continue;
+              if (allowAutoOpen && distToDoor <= 1.45) {
+                doorRegistry.requestAgentPass(door.id, item.id);
+              }
+              if (!doorRegistry.hasPassableClearance(door.id) && distToDoor <= 1.28) {
+                const toDoorX = door.pos3D.x - pos.x;
+                const toDoorZ = door.pos3D.z - pos.z;
+                const toTargetX = target.x - pos.x;
+                const toTargetZ = target.z - pos.z;
+                const dot = toDoorX * toTargetX + toDoorZ * toTargetZ;
+                if (dot >= -0.15 || distToDoor < 0.75) {
+                  waitingForDoor = door.id;
+                  break;
+                }
               }
             }
 
-            if (dist < 0.12) {
-              path.shift();
-              if (path.length === 0) {
+            if (waitingForDoor) {
+              const doorSpec = doorRegistry.getPhysical3D().find((d) => d.id === waitingForDoor);
+              if (doorSpec) {
+                const faceYaw = Math.atan2(doorSpec.pos3D.x - pos.x, doorSpec.pos3D.z - pos.z);
+                avatar.rotation.y = rotateYawTowards(avatar.rotation.y, faceYaw, safeDt * 8.5);
+              }
+              if (st && st.current !== 'idle_stand') {
+                this.transitionClip(item.id, 'idle_stand', 0.14);
+              }
+              if (!allowAutoOpen) {
                 this.agentPaths.delete(item.id);
-                const targetKey = this.agentWalkTargets.get(item.id);
-                this.agentWalkTargets.delete(item.id);
-
-                if (targetKey === 'desk') {
-                  // Enter structured sit alignment sequence (never teleport!)
-                  this.sitStates.set(item.id, 'aligning');
-                  this.navStatusMap.set(item.id, { status: 'arrived' });
-                  this.workstationRegistry?.setSitStateByAgent(item.id, 'aligning');
-                } else if (targetKey === 'meeting_table') {
-                  this.navStatusMap.set(item.id, { status: 'arrived' });
-                  this.updateAgentStatus(item.id, 'waiting', callbacks);
-                  avatar.rotation.y = Math.atan2(
-                    MEETING_ANCHOR.x - avatar.position.x,
-                    MEETING_ANCHOR.z - avatar.position.z,
-                  );
-
-                  const allArrived = this.meetingAgents.every(id => {
-                    const agentItem = this.placedItems.find(i => i.id === id);
-                    return agentItem && (agentItem.status === 'waiting' || agentItem.status === 'idle');
-                  });
-                  if (allArrived && this.meetingTimer === null && this.meetingAgents.length > 0) {
-                    this.meetingTimer = 6.0;
-                  }
-                } else {
-                  this.navStatusMap.set(item.id, { status: 'arrived' });
-                  this.updateAgentStatus(item.id, 'idle', callbacks);
-                }
+                this.agentRouteDoors.delete(item.id);
+                doorRegistry.releaseAllForAgent(item.id);
+                this.navStatusMap.set(item.id, {
+                  status: 'paused_door',
+                  reason: `Door closed: ${waitingForDoor}`,
+                  blockedByDoorId: waitingForDoor,
+                });
+                this.updateAgentStatus(item.id, 'waiting', callbacks);
               }
             } else {
-              dir.normalize();
-              const step = Math.min(dist, WALK_SPEED * safeDt);
-              avatar.position.x += dir.x * step;
-              avatar.position.z += dir.z * step;
-              const desiredYaw = Math.atan2(dir.x, dir.z);
-              avatar.rotation.y = rotateYawTowards(avatar.rotation.y, desiredYaw, safeDt * 8.5);
-              if (st && st.current !== 'walk' && st.current !== 'stand_up') {
-                this.transitionClip(item.id, 'walk', 0.16);
+              const dir = this._dir.set(target.x - pos.x, 0, target.z - pos.z);
+              const dist = dir.length();
+
+              const ignoreIds = this.getIgnoreObstaclesForAgent(item.id);
+              const stepLookDist = Math.min(dist, 0.24);
+              let replanned = false;
+              if (stepLookDist > 0.12 && dist > 0.12) {
+                const probeX = pos.x + (dir.x / dist) * stepLookDist;
+                const probeZ = pos.z + (dir.z / dist) * stepLookDist;
+                if (
+                  !unifiedNav3D.isPointWalkable(probeX, probeZ, {
+                    ignoreClosedDoors: allowAutoOpen,
+                    ignoreObstacleIds: ignoreIds,
+                    pad: 0.06,
+                  })
+                ) {
+                  // Path dynamically obstructed by closed door or placed furniture -> replan cleanly
+                  this.replanInterruptedAgents(callbacks);
+                  replanned = true;
+                }
+              }
+
+              if (!replanned) {
+                if (dist < 0.12) {
+                  path.shift();
+                  if (path.length === 0) {
+                    this.agentPaths.delete(item.id);
+                    const targetKey = this.agentWalkTargets.get(item.id);
+                    this.agentWalkTargets.delete(item.id);
+                    this.agentRouteDoors.delete(item.id);
+                    doorRegistry.releaseAllForAgent(item.id);
+
+                    if (targetKey === 'desk') {
+                      // Enter structured sit alignment sequence (never teleport!)
+                      this.sitStates.set(item.id, 'aligning');
+                      this.navStatusMap.set(item.id, { status: 'arrived' });
+                      this.workstationRegistry?.setSitStateByAgent(item.id, 'aligning');
+                    } else if (targetKey === 'meeting_table') {
+                      this.navStatusMap.set(item.id, { status: 'arrived' });
+                      this.updateAgentStatus(item.id, 'waiting', callbacks);
+                      avatar.rotation.y = Math.atan2(
+                        MEETING_ANCHOR.x - avatar.position.x,
+                        MEETING_ANCHOR.z - avatar.position.z,
+                      );
+
+                      const allArrived = this.meetingAgents.every(id => {
+                        const agentItem = this.placedItems.find(i => i.id === id);
+                        return agentItem && (agentItem.status === 'waiting' || agentItem.status === 'idle');
+                      });
+                      if (allArrived && this.meetingTimer === null && this.meetingAgents.length > 0) {
+                        this.meetingTimer = 6.0;
+                      }
+                    } else {
+                      this.navStatusMap.set(item.id, { status: 'arrived' });
+                      this.updateAgentStatus(item.id, 'idle', callbacks);
+                    }
+                  }
+                } else {
+                  dir.normalize();
+                  const step = Math.min(dist, WALK_SPEED * safeDt);
+                  avatar.position.x += dir.x * step;
+                  avatar.position.z += dir.z * step;
+                  const desiredYaw = Math.atan2(dir.x, dir.z);
+                  avatar.rotation.y = rotateYawTowards(avatar.rotation.y, desiredYaw, safeDt * 8.5);
+                  if (st && st.current !== 'walk' && st.current !== 'stand_up') {
+                    this.transitionClip(item.id, 'walk', 0.16);
+                  }
+                }
               }
             }
           }

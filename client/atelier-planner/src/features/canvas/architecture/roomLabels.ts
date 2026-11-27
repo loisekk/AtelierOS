@@ -102,25 +102,16 @@ function createLabelTexture(text: string, subtext: string, accent: string): THRE
  *     stays north of the brain, clear of the 14-unit ring.
  */
 export const ROOM_ANCHORS: Record<RoomId, { x: number; z: number; hover?: number }> = {
-  // v4.4 — IN-ROOM placement (reference img 2/img 3): every banner sits just
-  // INSIDE its room's top (screen-up = −X) edge, horizontally centered, at a
-  // LOW hover (2.8). Inset from the rear wall: rear band 5.0, middle/front
-  // bands 4.5; z = zone center. v4.3's rear-edge + hover-4.2 anchors
-  // projected above the outer walls on the default office rig (elev ≈ 31°:
-  // hover shifts up-screen 0.86/unit, room depth only 0.52/unit).
-  home_workspace: { x: -17.5, z: 12.2 },
-  brain_chamber:  { x: -16.0, z: -0.3, hover: 4.8 }, // measured rotunda west rim — see note above
-  showcase:       { x: -17.5, z: -12.2 },
-  agent_space:    { x: -5.5,  z: 12.2 },
-  command_hub:    { x: -5.5,  z: 0 },
-  office_floor:   { x: -5.5,  z: -12.2 },
-  // v4.2.8 — front row zones v1.3: Knowledge Hub = front-left corner room,
-  // AI Club Lounge = front-right corner room, Meeting Room = middle front,
-  // Reception = the gate ONLY. Banners just inside each room's rear wall.
-  knowledge_hub:  { x: 5.5,   z: 12.2 },
-  meeting_room:   { x: 5.5,   z: 0 },
-  ai_club:        { x: 5.5,   z: -12.2 },
-  reception:      { x: 16.9,  z: 0, hover: 4.1 }, // sits cleanly above the front entry arch
+  home_workspace: { x: -16.2, z: 12.2 },
+  brain_chamber:  { x: -15.6, z: -0.3, hover: 4.5 }, // measured rotunda west rim — clear of brain rings
+  showcase:       { x: -16.2, z: -12.2 },
+  agent_space:    { x: -6.2,  z: 12.2 },
+  command_hub:    { x: 5.8,   z: -0.3 },
+  office_floor:   { x: -6.2,  z: -12.2 },
+  knowledge_hub:  { x: 8.8,   z: 12.2 },
+  meeting_room:   { x: 13.3,  z: 0.0 },
+  ai_club:        { x: 8.8,   z: -12.2 },
+  reception:      { x: 19.0,  z: 0.0, hover: 3.4 }, // sits cleanly above reconstructed reception foyer
 };
 
 interface BannerGround { x: number; z: number; hover: number }

@@ -1,5 +1,5 @@
-import { AUTHORITATIVE_DOORS, doorRegistry } from './doorGraph';
-import type { BoxXZ, NavRouteResult, ObstacleBox, Vec2XZ } from './types';
+import { AUTHORITATIVE_DOORS, doorRegistry, isPhysical3DDoor } from './doorGraph';
+import type { BoxXZ, DoorSpec, NavRouteResult, ObstacleBox, Vec2XZ } from './types';
 
 const DEFAULT_MIN_X = -24.5;
 const DEFAULT_MAX_X = 36.0;
@@ -29,6 +29,34 @@ function boxContains(box: BoxXZ, x: number, z: number, pad = 0): boolean {
     z >= box.minZ - pad &&
     z <= box.maxZ + pad
   );
+}
+
+/**
+ * True only when path segment [a, b] physically traverses the doorway opening plane,
+ * preventing corridor-parallel walks nearby from false-triggering closed doors.
+ */
+function segmentCrossesDoor3D(a: Vec2XZ, b: Vec2XZ, door: DoorSpec): boolean {
+  const { x: dx, z: dz, axis, width } = door.pos3D;
+  const halfSpan = width * 0.5 + 0.25;
+  if (Math.hypot(b.x - dx, b.z - dz) <= 0.35 || Math.hypot(a.x - dx, a.z - dz) <= 0.35) {
+    return true;
+  }
+  if (axis === 'z') {
+    const da = a.x - dx;
+    const db = b.x - dx;
+    if (da * db > 1e-4) return false;
+    const span = Math.abs(b.x - a.x);
+    const t = span > 1e-5 ? (dx - a.x) / (b.x - a.x) : 0.5;
+    const iz = a.z + (b.z - a.z) * t;
+    return Math.abs(iz - dz) <= halfSpan;
+  }
+  const da = a.z - dz;
+  const db = b.z - dz;
+  if (da * db > 1e-4) return false;
+  const span = Math.abs(b.z - a.z);
+  const t = span > 1e-5 ? (dz - a.z) / (b.z - a.z) : 0.5;
+  const ix = a.x + (b.x - a.x) * t;
+  return Math.abs(ix - dx) <= halfSpan;
 }
 
 /**
@@ -116,6 +144,42 @@ export class UnifiedNavGrid {
         }
       }
     }
+
+    // Clear unobstructed internal wing archways inside NE (AI Club) and SE (Knowledge Hub) at X=11.0
+    const archClears = [
+      { minX: 10.2, maxX: 11.8, minZ: -12.9, maxZ: -11.1 },
+      { minX: 10.2, maxX: 11.8, minZ: 10.5, maxZ: 12.3 },
+      // Clear reconstructed flat planar Reception foyer & main front opening
+      { minX: 16.55, maxX: 22.1, minZ: -4.15, maxZ: 4.15 },
+    ];
+    for (const area of archClears) {
+      const c0 = this.toCol(area.minX);
+      const c1 = this.toCol(area.maxX);
+      const r0 = this.toRow(area.minZ);
+      const r1 = this.toRow(area.maxZ);
+      for (let r = r0; r <= r1; r++) {
+        for (let c = c0; c <= c1; c++) {
+          this.wallMask[r * this.cols + c] = 0;
+        }
+      }
+    }
+
+    // Solidify the reconstructed East Reception flanking wing piers (`|Z| in [2.25..4.25]`) while keeping center open
+    const solidPiers = [
+      { minX: 20.2, maxX: 20.9, minZ: -4.25, maxZ: -2.15 },
+      { minX: 20.2, maxX: 20.9, minZ: 2.15, maxZ: 4.25 },
+    ];
+    for (const pier of solidPiers) {
+      const c0 = this.toCol(pier.minX);
+      const c1 = this.toCol(pier.maxX);
+      const r0 = this.toRow(pier.minZ);
+      const r1 = this.toRow(pier.maxZ);
+      for (let r = r0; r <= r1; r++) {
+        for (let c = c0; c <= c1; c++) {
+          this.wallMask[r * this.cols + c] = 1;
+        }
+      }
+    }
   }
 
   setObstacle(box: ObstacleBox): void {
@@ -175,7 +239,11 @@ export class UnifiedNavGrid {
     }
     if (!opts?.ignoreClosedDoors) {
       for (const d of AUTHORITATIVE_DOORS) {
-        if (d.collisionBehavior === 'solid_when_closed' && !doorRegistry.isOpen(d.id)) {
+        if (
+          isPhysical3DDoor(d) &&
+          d.collisionBehavior === 'solid_when_closed' &&
+          !doorRegistry.hasPassableClearance(d.id)
+        ) {
           if (boxContains(d.walkableThreshold3D, x, z, pad * 0.4)) {
             return false;
           }
@@ -220,17 +288,22 @@ export class UnifiedNavGrid {
 
   /**
    * Find an A* grid path respecting walls, furniture, trees, pond, and door state.
-   * When a destination is temporarily blocked only by a closed door, reports which
-   * closed door(s) sit on the alternate unlocked route so the engine can request opening
-   * or report `paused_door` / `blocked` deterministically.
+   * When `allowAutoOpenDoors` is true, agents plan cleanly through closed auto-openable
+   * doors and operate them automatically when arriving at the doorway threshold.
    */
   findPath(
     startRaw: Vec2XZ,
     goalRaw: Vec2XZ,
-    opts?: { ignoreObstacleIds?: Set<string>; agentId?: string },
+    opts?: { ignoreObstacleIds?: Set<string>; agentId?: string; allowAutoOpenDoors?: boolean },
   ): NavRouteResult {
-    const start = this.findNearestWalkable(startRaw.x, startRaw.z, { ignoreObstacleIds: opts?.ignoreObstacleIds });
-    const goal = this.findNearestWalkable(goalRaw.x, goalRaw.z, { ignoreObstacleIds: opts?.ignoreObstacleIds });
+    const start = this.findNearestWalkable(startRaw.x, startRaw.z, {
+      ignoreClosedDoors: opts?.allowAutoOpenDoors,
+      ignoreObstacleIds: opts?.ignoreObstacleIds,
+    });
+    const goal = this.findNearestWalkable(goalRaw.x, goalRaw.z, {
+      ignoreClosedDoors: opts?.allowAutoOpenDoors,
+      ignoreObstacleIds: opts?.ignoreObstacleIds,
+    });
 
     const direct = this.runAStar(start, goal, false, opts?.ignoreObstacleIds, opts?.agentId);
     if (direct.reachable) {
@@ -242,10 +315,21 @@ export class UnifiedNavGrid {
       };
     }
 
-    // Check if opening a closed door makes the route reachable (door recovery trigger)
+    // Check route assuming closed auto-openable doors can be operated
     const ghost = this.runAStar(start, goal, true, opts?.ignoreObstacleIds, opts?.agentId);
     if (ghost.reachable) {
-      const closedDoor = ghost.doorIds.find((id) => !doorRegistry.isOpen(id));
+      if (opts?.allowAutoOpenDoors) {
+        const blockedByManualLock = ghost.doorIds.find((id) => !doorRegistry.get(id)?.autoOpenForAgents);
+        if (!blockedByManualLock) {
+          return {
+            reachable: true,
+            status: 'navigating',
+            waypoints: ghost.waypoints,
+            doorIds: ghost.doorIds,
+          };
+        }
+      }
+      const closedDoor = ghost.doorIds.find((id) => !doorRegistry.hasPassableClearance(id));
       return {
         reachable: false,
         status: 'paused_door',
@@ -424,14 +508,17 @@ export class UnifiedNavGrid {
 
     const smoothed = this.smoothPath(start, rawPts, ignoreClosedDoors, ignoreObstacleIds);
 
-    // Collect doorways crossed along the final path
+    // Collect physical 3D doorways whose plane segment is genuinely traversed along rawPts
     const doorIds: string[] = [];
+    let prevPt: Vec2XZ = start;
     for (const pt of rawPts) {
       for (const d of AUTHORITATIVE_DOORS) {
-        if (boxContains(d.walkableThreshold3D, pt.x, pt.z, 0.35)) {
+        if (!isPhysical3DDoor(d)) continue;
+        if (segmentCrossesDoor3D(prevPt, pt, d)) {
           if (!doorIds.includes(d.id)) doorIds.push(d.id);
         }
       }
+      prevPt = pt;
     }
 
     return { reachable: true, waypoints: smoothed, doorIds };

@@ -284,6 +284,7 @@ export class AtelierEngine {
       this.floor.position.y = WORLD.floorY;
       this.selectionRing.position.y = WORLD.floorY + 0.12;
       this.agentController.floorY = WORLD.floorY;
+      doorRegistry.resetDefaults();
       this.doorManager = new DoorMeshManager(WORLD.floorY);
       this.scene.add(this.doorManager.group);
       this.snapToOfficeOverview();
@@ -980,8 +981,8 @@ export class AtelierEngine {
     this.agentController.walkAgentTo(agentId, dest, this.callbacks);
     this.emitWalkCommand(agentId, dest);
   }
-  public walkAgentToPoint(agentId: string, x: number, z: number) {
-    const res = this.agentController.walkAgentToPoint(agentId, x, z, this.callbacks);
+  public walkAgentToPoint(agentId: string, x: number, z: number, opts?: { autoOpenDoors?: boolean }) {
+    const res = this.agentController.walkAgentToPoint(agentId, x, z, this.callbacks, opts);
     this.emitWalkCommand(agentId, 'point');
     return res;
   }
@@ -990,13 +991,16 @@ export class AtelierEngine {
     this.agentController.replanInterruptedAgents(this.callbacks);
     return next;
   }
-  public setDoorOpen(doorId: string, open: boolean): boolean {
-    const changed = doorRegistry.setOpen(doorId, open);
+  public setDoorOpen(doorId: string, open: boolean, opts?: { instant?: boolean }): boolean {
+    const changed = doorRegistry.setOpen(doorId, open, { instant: opts?.instant ?? true, userAction: true });
     if (changed) this.agentController.replanInterruptedAgents(this.callbacks);
     return changed;
   }
   public getDoorStates() {
     return doorRegistry.getAll();
+  }
+  public getDoorRuntimeStates() {
+    return doorRegistry.getAllRuntimeStates();
   }
   public getWorkstationSpecs() {
     return this.workstationRegistry?.getAllWorkstations() ?? [];
@@ -1051,8 +1055,8 @@ export class AtelierEngine {
       },
       {
         type: 'receptionist_desk',
-        pos: new THREE.Vector3(14.65, WORLD.floorY, -1.1),
-        rotY: 0,
+        pos: new THREE.Vector3(17.85, WORLD.floorY, 0.0),
+        rotY: Math.PI / 2,
         config: { name: 'Robin Banks', model: 'gpt-4o-mini', harness: 'opencode', provider: 'OpenAI' },
       },
     ];
@@ -1174,26 +1178,39 @@ export class AtelierEngine {
     let pointerDownPos: { x: number; y: number } | null = null;
     let pointerMoved = false;
 
+    const pickDirectDoorId = (e: MouseEvent): string | null => {
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      this.mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      this.mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      this.raycaster.setFromCamera(this.mouse, this.activeCamera);
+      if (!this.doorManager) return null;
+
+      const doorHits = this.raycaster.intersectObjects(this.doorManager.getInteractiveMeshes(), false);
+      if (doorHits.length === 0) return null;
+      const hitDoor = doorHits[0];
+      const doorId = hitDoor.object.userData.doorId as string | undefined;
+      if (!doorId) return null;
+
+      const furnHits = this.raycaster.intersectObjects(Array.from(this.meshes.values()), true);
+      const wallHits = this.raycaster
+        .intersectObjects(this.buildingRoot.children, true)
+        .filter((h) => Math.abs(h.point.y - WORLD.floorY) > 0.15);
+      const minFurnDist = furnHits.length > 0 ? furnHits[0].distance : Infinity;
+      const minWallDist = wallHits.length > 0 ? wallHits[0].distance : Infinity;
+      if (hitDoor.distance <= minFurnDist + 0.05 && hitDoor.distance <= minWallDist + 0.25) {
+        return doorId;
+      }
+      return null;
+    };
+
     this.onPointerDown = (e) => {
       pointerDownPos = { x: e.clientX, y: e.clientY };
       pointerMoved = false;
       if (this.selectedItemType) return;
 
-      const rect = this.renderer.domElement.getBoundingClientRect();
-      this.mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      this.mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-      this.raycaster.setFromCamera(this.mouse, this.activeCamera);
-
-      if (this.doorManager) {
-        const doorHits = this.raycaster.intersectObjects(this.doorManager.getInteractiveMeshes(), false);
-        const furnHits = this.raycaster.intersectObjects(Array.from(this.meshes.values()), true);
-        if (doorHits.length > 0 && (furnHits.length === 0 || doorHits[0].distance < furnHits[0].distance)) {
-          const doorId = doorHits[0].object.userData.doorId as string | undefined;
-          if (doorId) {
-            this.toggleDoor(doorId);
-            return;
-          }
-        }
+      if (pickDirectDoorId(e)) {
+        // Defer toggle to pointerUp so dragging across a door orbits cleanly without toggling.
+        return;
       }
 
       const hits = this.raycaster.intersectObjects(Array.from(this.meshes.values()), true);
@@ -1298,6 +1315,11 @@ export class AtelierEngine {
           this.placeItem(this.selectedItemType, hit.point, this.ghostRotY);
           this.ghostRotY = 0;
           this.callbacks.onGhostRotate?.(0);
+        }
+      } else if (!this.selectedItemType && !pointerMoved && pointerDownPos) {
+        const doorId = pickDirectDoorId(e);
+        if (doorId) {
+          this.toggleDoor(doorId);
         }
       }
       pointerDownPos = null;
@@ -1972,6 +1994,7 @@ export class AtelierEngine {
     const t = now * 0.001;
 
     this.campus?.update?.(t, dt);
+    doorRegistry.step(dt);
     this.doorManager?.update(dt);
 
     if (this.egressArrows.length > 0) {

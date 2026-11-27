@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { AUTHORITATIVE_DOORS, doorRegistry } from '../../simulation/doorGraph';
 import type { CarveVolume3D, DoorSpec } from '../../simulation/types';
 import { unifiedNav3D } from '../../simulation/unifiedNav';
+import { getPBRTextures } from './PBRTextures';
 
 interface PolyVertex {
   pos: [number, number, number];
@@ -266,8 +267,9 @@ function carveMeshGeometry(
 }
 
 /**
- * Carve architectural doorway openings out of enclosed rooms in agent-build-v1.glb,
- * then slice horizontal chest-height geometry directly into UnifiedNavGrid.
+ * Carve architectural doorway openings, internal open archways, and remove unwanted
+ * curved/raised floor steps in agent-build-v1.glb prior to material theming, then
+ * slice post-carved chest-height wall geometry into UnifiedNavGrid.
  */
 export function carveDoorwaysAndBakeWalls(
   buildingGroup: THREE.Object3D,
@@ -278,34 +280,31 @@ export function carveDoorwaysAndBakeWalls(
   for (const d of doors) {
     if (d.pos3D.mode === 'carved_door' && d.pos3D.carveBoxes) {
       for (const b of d.pos3D.carveBoxes) {
-        // NOTE: for brain rotunda, preserve raised dais slab below +0.76m while cutting wall above
-        const minYWorld =
-          d.id === 'door_ch_brain' && b.maxX <= -3.35
-            ? floorY + 0.76
-            : floorY + b.minYRel;
         worldCarveBoxes.push({
           minX: b.minX,
           maxX: b.maxX,
           minZ: b.minZ,
           maxZ: b.maxZ,
-          minYRel: minYWorld,
+          minYRel: floorY + b.minYRel,
           maxYRel: floorY + b.maxYRel,
         });
       }
     }
   }
 
-  // Override Brain East carveBoxes with clean split preserving dais plinth + stairs
-  const brainIdx = worldCarveBoxes.findIndex((b) => b.minX <= -5.5 && b.maxX >= -2.0);
-  if (brainIdx !== -1) {
-    const orig = worldCarveBoxes[brainIdx];
-    worldCarveBoxes.splice(
-      brainIdx,
-      1,
-      { ...orig, minX: -3.55, maxX: -1.85, minYRel: floorY + 0.06 },
-      { ...orig, minX: -5.65, maxX: -3.50, minYRel: floorY + 0.76 },
-    );
-  }
+  // Unobstructed internal wing archways in NE (AI Club) & SE (Knowledge Hub) across X=11.0 divider
+  worldCarveBoxes.push(
+    { minX: 10.3, maxX: 11.75, minZ: -13.1, maxZ: -10.9, minYRel: floorY + 0.04, maxYRel: floorY + 2.38 },
+    { minX: 10.3, maxX: 11.75, minZ: 10.3, maxZ: 12.5, minYRel: floorY + 0.04, maxYRel: floorY + 2.38 },
+  );
+
+  // Completely remove unwanted curved raised floor steps, circular mound, and broken inner
+  // curved arch in Reception (replaced cleanly by planar tile-matched slab & portico piers).
+  worldCarveBoxes.push(
+    { minX: 16.55, maxX: 22.45, minZ: -4.25, maxZ: 4.25, minYRel: floorY - 0.05, maxYRel: floorY + 4.8 },
+    { minX: 19.65, maxX: 22.45, minZ: -5.45, maxZ: -4.25, minYRel: floorY - 0.05, maxYRel: floorY + 0.95 },
+    { minX: 19.65, maxX: 22.45, minZ: 4.25, maxZ: 5.45, minYRel: floorY - 0.05, maxYRel: floorY + 0.95 },
+  );
 
   buildingGroup.updateMatrixWorld(true);
   let carvedTriangles = 0;
@@ -374,6 +373,35 @@ export function carveDoorwaysAndBakeWalls(
   return { carvedTriangles, wallSegments: segments.length };
 }
 
+function applyWorldPlanarBoxUVs(
+  geom: THREE.BoxGeometry,
+  originX: number,
+  originY: number,
+  originZ: number,
+  scale: number,
+): void {
+  const pos = geom.getAttribute('position');
+  const norm = geom.getAttribute('normal');
+  const uv = geom.getAttribute('uv');
+  if (!pos || !norm || !uv) return;
+  for (let i = 0; i < pos.count; i++) {
+    const wx = pos.getX(i) + originX;
+    const wy = pos.getY(i) + originY;
+    const wz = pos.getZ(i) + originZ;
+    const ax = Math.abs(norm.getX(i));
+    const ay = Math.abs(norm.getY(i));
+    const az = Math.abs(norm.getZ(i));
+    if (ay >= ax && ay >= az) {
+      uv.setXY(i, wx * scale, wz * scale);
+    } else if (ax >= az) {
+      uv.setXY(i, wz * scale, wy * scale);
+    } else {
+      uv.setXY(i, wx * scale, wy * scale);
+    }
+  }
+  uv.needsUpdate = true;
+}
+
 interface DoorVisualHandle {
   doorId: string;
   group: THREE.Group;
@@ -382,8 +410,11 @@ interface DoorVisualHandle {
 }
 
 /**
- * Constructs physical 3D architectural doorframes, stone thresholds,
- * Brain Rotunda access steps, and swinging door leaves synced with SharedDoorRegistry.
+ * Constructs:
+ *   1) Clean, planar stone-tiled Reception floor slab & sandstone East portico piers
+ *   2) 4-step Brain Rotunda stone/brass access stairs
+ *   3) The 7 physical 3D room doors (1 room = 1 door, initialized CLOSED), driven smoothly
+ *      by SharedDoorRegistry state transitions (`CLOSED -> OPENING -> OPEN -> CLOSING`).
  */
 export class DoorMeshManager {
   readonly group = new THREE.Group();
@@ -401,6 +432,7 @@ export class DoorMeshManager {
   }
 
   private buildAll(): void {
+    const pbr = getPBRTextures();
     const stoneMat = new THREE.MeshStandardMaterial({
       color: 0xe6dac4,
       roughness: 0.78,
@@ -434,7 +466,93 @@ export class DoorMeshManager {
       metalness: 0.15,
     });
 
-    // Architectural staircase ascending from Central Spine (X=-3.2) onto Brain Core Dais (X=-5.3, +0.73m)
+    // ── Reconstructed Planar Reception Floor & Portico Wing Piers ──
+    const recFloorMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: pbr.stonePath.map,
+      normalMap: pbr.stonePath.normalMap,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: pbr.stonePath.roughnessMap,
+      roughness: 0.72,
+      metalness: 0.02,
+      envMapIntensity: 0.28,
+    });
+    const sandstoneMat = new THREE.MeshStandardMaterial({
+      color: 0xfff3e4,
+      map: pbr.sandstone.map,
+      normalMap: pbr.sandstone.normalMap,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: pbr.sandstone.roughnessMap,
+      roughness: 0.88,
+      envMapIntensity: 0.25,
+    });
+    const walnutWainscotMat = new THREE.MeshStandardMaterial({
+      color: 0xdfc4ae,
+      map: pbr.walnut.map,
+      normalMap: pbr.walnut.normalMap,
+      roughness: 0.68,
+      envMapIntensity: 0.26,
+    });
+    const copingCapMat = new THREE.MeshStandardMaterial({
+      color: 0xfff7ea,
+      map: pbr.coping.map,
+      normalMap: pbr.coping.normalMap,
+      roughness: 0.80,
+      envMapIntensity: 0.28,
+    });
+
+    const archGroup = new THREE.Group();
+    archGroup.userData.isArchitecturalAddition = true;
+    archGroup.name = 'AtelierPlanarReceptionArchitecture';
+
+    // Flat planar stone floor slab seamlessly tiling across X=[16.45..22.15], Z=[-5.40..+5.40] at floorY
+    const recSlabW = 5.7;
+    const recSlabH = 0.28;
+    const recSlabD = 10.8;
+    const recSlabX = 16.45 + recSlabW / 2;
+    const recSlabY = this.floorY - recSlabH / 2;
+    const recSlabGeo = new THREE.BoxGeometry(recSlabW, recSlabH, recSlabD);
+    applyWorldPlanarBoxUVs(recSlabGeo, recSlabX, recSlabY, 0, 0.30);
+    const recFloorMesh = new THREE.Mesh(recSlabGeo, recFloorMat);
+    recFloorMesh.name = 'rec_planar_stone_floor';
+    recFloorMesh.position.set(recSlabX, recSlabY, 0);
+    recFloorMesh.receiveShadow = true;
+    archGroup.add(recFloorMesh);
+
+    // Clean flanking sandstone/walnut East entrance piers framing wide 4.3m open front portico (|Z| in [2.18..4.25])
+    for (const sideZ of [-1, 1] as const) {
+      const pz = sideZ * 3.215;
+      const pw = 0.64;
+      const pd = 2.07;
+      const px = 20.55;
+
+      const baseGeo = new THREE.BoxGeometry(pw + 0.02, 0.72, pd + 0.02);
+      applyWorldPlanarBoxUVs(baseGeo, px, this.floorY + 0.36, pz, 0.17);
+      const baseMesh = new THREE.Mesh(baseGeo, walnutWainscotMat);
+      baseMesh.position.set(px, this.floorY + 0.36, pz);
+      baseMesh.castShadow = true;
+      baseMesh.receiveShadow = true;
+      archGroup.add(baseMesh);
+
+      const wallGeo = new THREE.BoxGeometry(pw, 2.02, pd);
+      applyWorldPlanarBoxUVs(wallGeo, px, this.floorY + 1.73, pz, 0.17);
+      const wallMesh = new THREE.Mesh(wallGeo, sandstoneMat);
+      wallMesh.position.set(px, this.floorY + 1.73, pz);
+      wallMesh.castShadow = true;
+      wallMesh.receiveShadow = true;
+      archGroup.add(wallMesh);
+
+      const capGeo = new THREE.BoxGeometry(pw + 0.12, 0.16, pd + 0.08);
+      applyWorldPlanarBoxUVs(capGeo, px, this.floorY + 2.82, pz, 0.22);
+      const capMesh = new THREE.Mesh(capGeo, copingCapMat);
+      capMesh.position.set(px, this.floorY + 2.82, pz);
+      capMesh.castShadow = true;
+      capMesh.receiveShadow = true;
+      archGroup.add(capMesh);
+    }
+    this.group.add(archGroup);
+
+    // Architectural staircase ascending from Central Spine (X=-3.2) onto Brain Core Dais (X=-5.2, +0.73m)
     const stairGroup = new THREE.Group();
     stairGroup.userData.isArchitecturalAddition = true;
     const stairCount = 4;
@@ -458,9 +576,8 @@ export class DoorMeshManager {
     }
     this.group.add(stairGroup);
 
-    // Build interactive 3D frames & hinged leaves for all carved + physical GLB doorways
-    for (const d of doorRegistry.getAll()) {
-      if (d.pos3D.mode === 'corridor_portal') continue;
+    // Build ONLY the 7 physical room doors (1 room = 1 door, initialized strictly CLOSED)
+    for (const d of doorRegistry.getPhysical3D()) {
       this.buildDoorAssembly(d, {
         timberFrameMat,
         doorLeafMat,
@@ -490,14 +607,13 @@ export class DoorMeshManager {
     const h = door.pos3D.height;
     const yBase = this.floorY + (door.pos3D.yOffset ?? 0);
     dg.position.set(door.pos3D.x, yBase, door.pos3D.z);
-    // Align local X across the doorway opening (if axis === 'z', opening spans along Z, so rotate +90deg around Y)
     if (door.pos3D.axis === 'z') {
       dg.rotation.y = Math.PI / 2;
     }
 
-    // Threshold sill plate
-    const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, 0.035, 0.42), mats.thresholdMat);
-    sill.position.set(0, 0.0175, 0);
+    // Threshold sill plate flush at base
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, 0.03, 0.42), mats.thresholdMat);
+    sill.position.set(0, 0.015, 0);
     sill.receiveShadow = true;
     dg.add(sill);
 
@@ -514,7 +630,7 @@ export class DoorMeshManager {
     rightJamb.castShadow = true;
     dg.add(rightJamb);
 
-    const header = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, 0.14, jambD + 0.04), mats.timberFrameMat);
+    const header = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, 0.14, jambD + 0.04), mats.timberFrameMat);
     header.position.set(0, h + 0.04, 0);
     header.castShadow = true;
     dg.add(header);
@@ -522,6 +638,7 @@ export class DoorMeshManager {
     const pivots: DoorVisualHandle['pivots'] = [];
     const clearW = w - jambT * 2;
     const leafH = h - 0.04;
+    const swingSign = door.pos3D.swingSign ?? -1;
 
     if (door.kind === 'double') {
       const halfW = clearW / 2 - 0.01;
@@ -541,11 +658,11 @@ export class DoorMeshManager {
         handle.position.set(-side * (halfW - 0.11), 1.0, 0);
         pivot.add(handle);
 
-        const openAng = side * (Math.PI * 0.48);
-        const startAng = door.open ? openAng : 0;
-        pivot.rotation.y = startAng;
+        const openAng = side * swingSign * (Math.PI * 0.48);
+        const frac = doorRegistry.getOpenFraction(door.id);
+        pivot.rotation.y = openAng * frac;
         dg.add(pivot);
-        pivots.push({ pivot, openAngleRad: openAng, currentAngleRad: startAng });
+        pivots.push({ pivot, openAngleRad: openAng, currentAngleRad: openAng * frac });
       }
     } else {
       const pivot = new THREE.Group();
@@ -563,16 +680,16 @@ export class DoorMeshManager {
       handle.position.set(clearW - 0.14, 1.0, 0);
       pivot.add(handle);
 
-      const openAng = -Math.PI * 0.48;
-      const startAng = door.open ? openAng : 0;
-      pivot.rotation.y = startAng;
+      const openAng = swingSign * (Math.PI * 0.48);
+      const frac = doorRegistry.getOpenFraction(door.id);
+      pivot.rotation.y = openAng * frac;
       dg.add(pivot);
-      pivots.push({ pivot, openAngleRad: openAng, currentAngleRad: startAng });
+      pivots.push({ pivot, openAngleRad: openAng, currentAngleRad: openAng * frac });
     }
 
-    // Invisible raycast click volume to toggle door manually
+    // Raycast click hitbox scoped tightly to door leaf aperture so nearby walls never trigger falsely
     const hitBox = new THREE.Mesh(
-      new THREE.BoxGeometry(w, h, 0.5),
+      new THREE.BoxGeometry(clearW, h, 0.46),
       new THREE.MeshBasicMaterial({ visible: false }),
     );
     hitBox.position.set(0, h / 2, 0);
@@ -584,22 +701,21 @@ export class DoorMeshManager {
   }
 
   private onDoorStateChanged(_doorId: string, _isOpen: boolean): void {
-    // Visual hinge angle smoothly animates in update(dt)
+    // Visual hinge angle smoothly animates in update(dt) driven by doorRegistry.step(dt)
   }
 
   getInteractiveMeshes(): THREE.Object3D[] {
     return Array.from(this.handles.values()).map((h) => h.hitBox);
   }
 
-  update(dt: number): void {
-    const rate = Math.min(1, dt * 8.5);
+  update(_dt: number): void {
     for (const handle of this.handles.values()) {
-      const open = doorRegistry.isOpen(handle.doorId);
+      const frac = doorRegistry.getOpenFraction(handle.doorId);
       for (const p of handle.pivots) {
-        const target = open ? p.openAngleRad : 0;
-        if (Math.abs(target - p.currentAngleRad) > 0.002) {
-          p.currentAngleRad += (target - p.currentAngleRad) * rate;
-          p.pivot.rotation.y = p.currentAngleRad;
+        const target = p.openAngleRad * frac;
+        if (Math.abs(target - p.currentAngleRad) > 0.001) {
+          p.currentAngleRad = target;
+          p.pivot.rotation.y = target;
         }
       }
     }
