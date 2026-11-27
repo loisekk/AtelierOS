@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { MODEL_REGISTRY, HARNESS_OPTIONS } from '../../../data/models';
-import type { AgentConfig, PlacedItemMeta } from '../../ai-agents/types';
+import type { AgentConfig, PlacedItemMeta, ShiftType } from '../../ai-agents/types';
+import { getAgentShift, inferDefaultShift, SHIFT_LIST } from '../../simulation/shiftSchedule';
 
 export interface WorkstationChoice {
   id: string;
@@ -49,6 +50,9 @@ export const AgentModal: React.FC<AgentModalProps> = ({
   );
   const [harness, setHarness] = useState(() => selectedEmployee?.config?.harness || 'opencode');
   const [model, setModel] = useState(() => selectedEmployee?.config?.model || 'glm-4');
+  const [shift, setShift] = useState<ShiftType>(() =>
+    selectedEmployee ? getAgentShift(selectedEmployee) : inferDefaultShift(initialRoleType),
+  );
   const [apiKey, setApiKey] = useState('');
 
   if (!isOpen) return null;
@@ -61,6 +65,7 @@ export const AgentModal: React.FC<AgentModalProps> = ({
       harness,
       model,
       provider: selectedModel?.provider || 'Custom',
+      shift,
     };
 
     if (selectedEmployee) {
@@ -153,6 +158,23 @@ export const AgentModal: React.FC<AgentModalProps> = ({
               {MODEL_REGISTRY.map(m => (
                 <option key={m.id} value={m.id}>
                   {m.name} {m.isFree ? '(Free)' : ''} - {m.provider}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="text-[10px] uppercase font-semibold" style={{ color: 'var(--charcoal-3)' }}>Work Shift Schedule</label>
+            <select
+              data-testid="agent-shift-select"
+              value={shift}
+              onChange={(e) => setShift(e.target.value as ShiftType)}
+              className="mt-1 w-full px-3 py-2 text-[12px] rounded-md border outline-none"
+              style={{ borderColor: 'var(--line)', background: 'var(--surface-2)', color: 'var(--charcoal)' }}
+            >
+              {SHIFT_LIST.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label} ({s.hoursLabel})
                 </option>
               ))}
             </select>

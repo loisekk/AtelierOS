@@ -29,6 +29,7 @@ import { PostFX } from './PostFX';
 import { setupCampus, type CampusEnvironment } from '../architecture/CampusEnvironment';
 import { DAYTIME_ENVIRONMENT_PRESET, evaluateEnvironmentAtTime } from '../architecture/EnvironmentConfig';
 import { AtmosphericSky } from '../environment/AtmosphericSky';
+import { LightingZoneManager, type LightingZoneMetrics } from '../lighting/LightingZoneManager';
 import { simulationTime, type DayPhaseId, type SimulationTimeState } from '../../simulation/SimulationTimeService';
 import { AtelierWarmMaterials } from '../architecture/MaterialTheme';
 import { NeuralBrainCore } from '../brain/NeuralBrainCore';
@@ -94,6 +95,7 @@ export class AtelierEngine {
   private hemiLight!: THREE.HemisphereLight;
   private ambientLight!: THREE.AmbientLight;
   private atmosphericSky?: AtmosphericSky;
+  private lightingZones?: LightingZoneManager;
   private lastSunShadowMinutes = -999;
   private orthoCamera: THREE.OrthographicCamera;
   private activeCamera: THREE.Camera;
@@ -279,6 +281,8 @@ export class AtelierEngine {
     this.commandAccentLight = new THREE.PointLight(0x49D8EC, 0.95, 9.5, 2);
     this.commandAccentLight.position.set(0, 4, 1.5);
     this.scene.add(this.commandAccentLight);
+
+    this.lightingZones = new LightingZoneManager(this.scene, WORLD.floorY);
 
     // Compact foundation plinth tucked strictly under building footprint (no protruding brown slab)
     this.plinth = new THREE.Mesh(new THREE.BoxGeometry(45.5, 0.8, 33.5), AtelierWarmMaterials.wallDark);
@@ -994,6 +998,7 @@ export class AtelierEngine {
       evaluateEnvironmentAtTime(simState.minutesOfDay),
       simState.minutesOfDay,
       performance.now() * 0.001,
+      true,
     );
     this.renderer.shadowMap.needsUpdate = true;
     this.postfx.render();
@@ -1021,6 +1026,25 @@ export class AtelierEngine {
 
   public setDayLengthRealMinutes(minutesPerDay: number): SimulationTimeState {
     return simulationTime.setDayLengthRealMinutes(minutesPerDay);
+  }
+
+  public getLightingMetrics(): LightingZoneMetrics {
+    return this.lightingZones?.getMetrics() ?? {
+      isNightMode: false,
+      nightFactor: 0,
+      activeRoomIds: [],
+      dimmedRoomIds: [],
+      pooledPointLightsUsed: 0,
+      activeNightShiftAgents: 0,
+      ledFixturesCount: 0,
+    };
+  }
+
+  private resolveRoomZoneAt(x: number, z: number): RoomId | null {
+    for (const r of ROOM_ZONES) {
+      if (x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) return r.id;
+    }
+    return null;
   }
 
   private applyEnvironmentState(
@@ -1052,6 +1076,9 @@ export class AtelierEngine {
     this.scene.environmentIntensity = env.envIntensity;
     this.postfx.setBloomParams(env.bloomStrength);
     this.atmosphericSky?.update(env, elapsedSeconds);
+    if (forceShadowRefresh) {
+      this.lightingZones?.update(1.2, env.nightFactor, minutesOfDay, this.placedItems, (x, z) => this.resolveRoomZoneAt(x, z));
+    }
 
     if (forceShadowRefresh || Math.abs(minutesOfDay - this.lastSunShadowMinutes) >= 2.0) {
       this.renderer.shadowMap.needsUpdate = true;
@@ -1127,43 +1154,43 @@ export class AtelierEngine {
         type: 'ceo_desk',
         pos: new THREE.Vector3(-13.8, WORLD.floorY, 12.6),
         rotY: -Math.PI / 2,
-        config: { name: 'Marcus Vance', model: 'claude-3-5-sonnet', harness: 'opencode', provider: 'Anthropic' },
+        config: { name: 'Marcus Vance', model: 'claude-3-5-sonnet', harness: 'opencode', provider: 'Anthropic', shift: 'day' as const },
       },
       {
         type: 'frontend_desk',
         pos: new THREE.Vector3(-4.225, WORLD.floorY, 15.14),
         rotY: -Math.PI / 2,
-        config: { name: 'Alice Chen', model: 'glm-4', harness: 'opencode', provider: 'Zhipu' },
+        config: { name: 'Alice Chen', model: 'glm-4', harness: 'opencode', provider: 'Zhipu', shift: 'day' as const },
       },
       {
         type: 'backend_desk',
         pos: new THREE.Vector3(-4.225, WORLD.floorY, 9.36),
         rotY: -Math.PI / 2,
-        config: { name: 'Bob Smith', model: 'glm-4', harness: 'opencode', provider: 'Zhipu' },
+        config: { name: 'Bob Smith', model: 'glm-4', harness: 'opencode', provider: 'Zhipu', shift: 'night' as const },
       },
       {
         type: 'qa_desk',
         pos: new THREE.Vector3(-6.975, WORLD.floorY, -9.7),
         rotY: -Math.PI / 2,
-        config: { name: 'Charlie Day', model: 'gpt-4o', harness: 'opencode', provider: 'OpenAI' },
+        config: { name: 'Charlie Day', model: 'gpt-4o', harness: 'opencode', provider: 'OpenAI', shift: 'night' as const },
       },
       {
         type: 'operations_desk',
         pos: new THREE.Vector3(4.048, WORLD.floorY, -0.615),
         rotY: Math.PI / 2,
-        config: { name: 'Diana Prince', model: 'claude-3-5-haiku', harness: 'opencode', provider: 'Anthropic' },
+        config: { name: 'Diana Prince', model: 'claude-3-5-haiku', harness: 'opencode', provider: 'Anthropic', shift: 'day' as const },
       },
       {
         type: 'research_desk',
         pos: new THREE.Vector3(3.6, WORLD.floorY, 14.1),
         rotY: 0,
-        config: { name: 'Dr. Elena Rostova', model: 'o1-preview', harness: 'opencode', provider: 'OpenAI' },
+        config: { name: 'Dr. Elena Rostova', model: 'o1-preview', harness: 'opencode', provider: 'OpenAI', shift: 'evening' as const },
       },
       {
         type: 'receptionist_desk',
         pos: new THREE.Vector3(17.85, WORLD.floorY, 0.0),
         rotY: Math.PI / 2,
-        config: { name: 'Robin Banks', model: 'gpt-4o-mini', harness: 'opencode', provider: 'OpenAI' },
+        config: { name: 'Robin Banks', model: 'gpt-4o-mini', harness: 'opencode', provider: 'OpenAI', shift: 'night' as const },
       },
     ];
 
@@ -2102,6 +2129,7 @@ export class AtelierEngine {
     const simState = simulationTime.step(dt);
     const envState = evaluateEnvironmentAtTime(simState.minutesOfDay);
     this.applyEnvironmentState(envState, simState.minutesOfDay, t);
+    this.lightingZones?.update(dt, envState.nightFactor, simState.minutesOfDay, this.placedItems, (x, z) => this.resolveRoomZoneAt(x, z));
 
     this.campus?.update?.(t, dt);
     doorRegistry.step(dt);
@@ -2210,6 +2238,7 @@ export class AtelierEngine {
     if (this.doorManager) { this.doorManager.dispose(); this.doorManager = null; }
     this.controls.dispose();
     this.postfx.dispose(); // Phase 13 H1 — release composer render targets
+    if (this.lightingZones) { this.lightingZones.dispose(); this.lightingZones = undefined; }
     if (this.atmosphericSky) { this.atmosphericSky.dispose(); this.atmosphericSky = undefined; }
     if (this.campus) { this.campus.dispose(); this.campus = null; } // campus owns its subtree — out before the generic traverse
     const sharedMats = new Set<THREE.Material>(Object.values(AtelierWarmMaterials));

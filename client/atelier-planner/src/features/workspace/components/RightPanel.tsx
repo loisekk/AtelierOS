@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import type { FC } from 'react';
 import type { PlacedItemMeta, AgentStatus, Task } from '../../ai-agents/types';
+import { getAgentShift, isAgentOnDuty, SHIFT_DEFINITIONS } from '../../simulation/shiftSchedule';
+import { simulationTime } from '../../simulation/SimulationTimeService';
 import type {
   AgentRuntimeState2D,
   HelperBotCapability,
@@ -329,6 +331,21 @@ export const RightPanel: FC<RightPanelProps> = ({
                       {selectedEmployee.role}
                       {selectedEmployee.config?.model ? ` · ${selectedEmployee.config.model}` : ''}
                     </div>
+                    {(() => {
+                      const shift = getAgentShift(selectedEmployee);
+                      const def = SHIFT_DEFINITIONS[shift];
+                      const onDuty = isAgentOnDuty(selectedEmployee, simulationTime.getState().minutesOfDay);
+                      return (
+                        <div className="mt-1 flex items-center gap-1.5 text-[10px] font-mono" data-testid="employee-shift-badge">
+                          <span className="px-1.5 py-0.5 rounded border" style={{ borderColor: def.badgeColor, color: def.badgeColor }}>
+                            {def.shortLabel}
+                          </span>
+                          <span style={{ color: onDuty ? 'var(--success)' : 'var(--charcoal-3)' }}>
+                            {onDuty ? 'On Duty' : 'Off Shift'}
+                          </span>
+                        </div>
+                      );
+                    })()}
                   </div>
                   <span
                     className="text-[9.5px] font-mono px-1.5 py-0.5 rounded uppercase"
@@ -555,6 +572,20 @@ export const RightPanel: FC<RightPanelProps> = ({
                 <div className="text-[10px] uppercase" style={{ color: 'var(--charcoal-3)' }}>Role</div>
                 <div className="text-[13px] font-mono" style={{ color: 'var(--charcoal)' }}>{selectedEmployee.role}</div>
               </div>
+              {(() => {
+                const shift = getAgentShift(selectedEmployee);
+                const def = SHIFT_DEFINITIONS[shift];
+                const onDuty = isAgentOnDuty(selectedEmployee, simulationTime.getState().minutesOfDay);
+                return (
+                  <div>
+                    <div className="text-[10px] uppercase" style={{ color: 'var(--charcoal-3)' }}>Work Shift</div>
+                    <div className="flex items-center justify-between text-[11px] font-mono mt-0.5" data-testid="employee-shift-badge-3d">
+                      <span style={{ color: def.badgeColor }}>{def.label} ({def.hoursLabel})</span>
+                      <span style={{ color: onDuty ? 'var(--success)' : 'var(--charcoal-3)' }}>{onDuty ? 'On Duty' : 'Off Shift'}</span>
+                    </div>
+                  </div>
+                );
+              })()}
               <div>
                 <div className="text-[10px] uppercase" style={{ color: 'var(--charcoal-3)' }}>Status</div>
                 <div className="text-[13px] font-mono" style={{ color: selectedEmployee.status === 'working' ? 'var(--success)' : selectedEmployee.status === 'error' ? 'var(--danger)' : 'var(--charcoal)' }}>

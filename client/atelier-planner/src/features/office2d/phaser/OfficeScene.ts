@@ -28,7 +28,9 @@ import { persist } from './persist';
 import { doorRegistry } from '../../simulation/doorGraph';
 import { BRAIN_COLOR_PRESETS, type BrainColorPresetId } from '../../simulation/brainPresets';
 import { simulationTime } from '../../simulation/SimulationTimeService';
+import { isAgentOnDuty } from '../../simulation/shiftSchedule';
 import { evaluateEnvironmentAtTime } from '../../canvas/architecture/EnvironmentConfig';
+import { ROOM_ZONES, type RoomId } from '../../canvas/architecture/SpatialConfig';
 import { resolve2DSeatFacing } from '../../simulation/orientation';
 import type { SpriteFacing2D } from '../../simulation/types';
 import {
@@ -219,6 +221,7 @@ export class OfficeScene extends Phaser.Scene {
   }> = [];
   private campusLampGlows: Array<{ img: Phaser.GameObjects.Image; baseAlpha: number; phase: number }> = [];
   private atmosphereOverlay: Phaser.GameObjects.Rectangle | null = null;
+  private roomLightZones = new Map<RoomId, Phaser.GameObjects.Rectangle>();
   private last2DBgHex = '';
   private pondDetailsSprite: Phaser.GameObjects.Sprite | Phaser.GameObjects.Image | null = null;
   private exteriorImage: Phaser.GameObjects.Image | null = null;
@@ -412,6 +415,15 @@ export class OfficeScene extends Phaser.Scene {
     this.buildHelperBots();
     this.buildPlaques();
     this.buildLabels();
+    for (const r of ROOM_ZONES) {
+      if (r.id === 'brain_chamber') continue;
+      const cx = (r.minX + r.maxX) * 0.5;
+      const cz = (r.minZ + r.maxZ) * 0.5;
+      const w = r.maxX - r.minX;
+      const h = r.maxZ - r.minZ;
+      const rect = this.add.rectangle(cx, cz, w, h, 0xffe0a3, 1).setAlpha(0).setDepth(1.55);
+      this.roomLightZones.set(r.id, rect);
+    }
     this.atmosphereOverlay = this.add.rectangle(0, 0, 260, 260, 0x121e36, 1).setAlpha(0).setDepth(6.3);
     this.plaqueLayer?.setVisible(this.state.labelsVisible && !this.plaquesForcedHidden);
 
@@ -2108,6 +2120,29 @@ export class OfficeScene extends Phaser.Scene {
     }
     if (this.atmosphereOverlay) {
       this.atmosphereOverlay.setFillStyle(env2d.ambientTint2D.color, 1).setAlpha(env2d.ambientTint2D.alpha);
+    }
+    if (this.roomLightZones.size > 0) {
+      const litRooms = new Set<RoomId>(['reception']);
+      if (env2d.nightFactor > 0.25) {
+        for (const a of this.state.items) {
+          if (!a.role) continue;
+          const rt = this.runtimeAgents.get(a.id);
+          const ax = rt ? rt.x : a.position.x;
+          const az = rt ? rt.z : a.position.z;
+          if (!isAgentOnDuty(a, sim.minutesOfDay)) continue;
+          const zRoom = ROOM_ZONES.find((r) => ax >= r.minX && ax <= r.maxX && az >= r.minZ && az <= r.maxZ);
+          if (zRoom) litRooms.add(zRoom.id);
+        }
+      }
+      for (const [rid, rect] of this.roomLightZones.entries()) {
+        if (env2d.nightFactor <= 0.25) {
+          rect.setAlpha(0);
+        } else if (litRooms.has(rid)) {
+          rect.setFillStyle(0xffdfa0, 1).setAlpha(0.14 * env2d.nightFactor);
+        } else {
+          rect.setFillStyle(0x0b1224, 1).setAlpha(0.28 * env2d.nightFactor);
+        }
+      }
     }
     let extTint = 0xffffff;
     if (env2d.nightFactor > 0.25) {

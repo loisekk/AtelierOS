@@ -2,11 +2,14 @@ import * as THREE from 'three';
 
 export type AgentStatus = 'idle' | 'working' | 'waiting' | 'error' | 'walking' | 'celebrate' | 'on_leave';
 
+export type ShiftType = 'day' | 'evening' | 'night' | 'flexible';
+
 export interface AgentConfig {
   name: string;
   harness: string;
   model: string;
   provider: string;
+  shift?: ShiftType;
 }
 
 export interface PlacedItemMeta {
