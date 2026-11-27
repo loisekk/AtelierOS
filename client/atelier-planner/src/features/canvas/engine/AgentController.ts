@@ -803,6 +803,10 @@ export class AgentController {
     return this.idleWalkManager.getSnapshots(this.placedItems);
   }
 
+  public getAgentSitStates(): ReadonlyMap<string, SitAnimationState> {
+    return this.sitStates;
+  }
+
   public advanceIdleTimers(seconds: number): void {
     this.idleWalkManager.advanceIdleTimers(seconds);
   }

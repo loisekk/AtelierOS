@@ -1,5 +1,9 @@
 import * as THREE from 'three';
+import type { PlacedItemMeta } from '../../ai-agents/types';
+import type { SitAnimationState, WorkstationSpec } from '../../simulation/types';
 import { DAG_SCREEN_MOUNT } from '../architecture/SpatialConfig';
+import type { WallSurfaceIndex } from '../architecture/WallSurfaceIndex';
+import { renderStandbyMonitor, renderWorkingMonitor } from './SmartScreenRenderer';
 
 /** Shape of a DAG step streamed from the Cognitive Engine / App.tsx (structural match). */
 export interface DagStep {
@@ -11,6 +15,47 @@ export interface CanvasTextureBundle {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
   texture: THREE.CanvasTexture;
+}
+
+export interface DisplayVisibilityMetrics {
+  totalScreens: number;
+  visibleScreens: number;
+  suspendedScreens: number;
+  occludedScreens: number;
+  activeWorkingScreens: number;
+  standbyScreens: number;
+  canvasRedraws: number;
+  textureUploads: number;
+  roomScreensTracked: number;
+}
+
+interface SmartTerminalRecord {
+  placedId: string;
+  deskGroup: THREE.Group;
+  mesh: THREE.Mesh;
+  slot: number;
+  bundle: CanvasTextureBundle;
+  visible: boolean;
+  occluded: boolean;
+  suspended: boolean;
+  mode: 'standby' | 'working';
+  lastSignature: string;
+  animTick: number;
+  lastDrawMs: number;
+  dirty: boolean;
+}
+
+export interface SmartDisplayUpdateParams {
+  camera: THREE.Camera;
+  placedItems: PlacedItemMeta[];
+  workstations: WorkstationSpec[];
+  sitStates: ReadonlyMap<string, SitAnimationState>;
+  wallSurfaceIndex: WallSurfaceIndex | null;
+  floorY: number;
+  simTimeHHMM: string;
+  isConnected: boolean;
+  nowMs?: number;
+  force?: boolean;
 }
 
 export class ScreenManager {
@@ -30,6 +75,19 @@ export class ScreenManager {
 
   private dagScreens: THREE.Mesh[] = [];
   private dagShared: CanvasTextureBundle | null = null;
+  private dagDrawnOnce = false;
+  private dagDirty = false;
+  private dagAnyVisible = true;
+
+  private terminalRecords: SmartTerminalRecord[] = [];
+  private roomBoardScreens: THREE.Mesh[] = [];
+  private readonly frustum = new THREE.Frustum();
+  private readonly projMatrix = new THREE.Matrix4();
+  private readonly tmpPos = new THREE.Vector3();
+  private readonly lastCamPos = new THREE.Vector3(Infinity, Infinity, Infinity);
+  private lastVisibilityRunMs = 0;
+  private canvasRedrawsCount = 0;
+  private textureUploadsCount = 0;
 
   initHUD(scene: THREE.Scene) {
     this.hudCanvas = document.createElement('canvas');
@@ -116,7 +174,13 @@ export class ScreenManager {
 
   public updateDAG(_scene: THREE.Scene, steps: DagStep[]) {
     this.dagNodes = steps;
+    if (!this.dagAnyVisible && this.dagDrawnOnce) {
+      this.dagDirty = true;
+      return;
+    }
     if (this.dagMesh) this.drawDAGScreen(this.dagMesh, steps);
+    this.dagDrawnOnce = true;
+    this.dagDirty = false;
   }
 
   private drawDAGScreen(mesh: THREE.Mesh, steps: DagStep[]) {
@@ -249,6 +313,11 @@ export class ScreenManager {
 
   public updateAgentScreenStatus(mesh: THREE.Group, status: string) {
     const update = (c: THREE.Mesh) => {
+      const rec = this.terminalRecords.find(r => r.mesh === c);
+      if (rec) {
+        rec.dirty = true;
+        return;
+      }
       if (c.userData.isScreen && c.userData.screenType === 'status') {
         if (!c.userData.screenData) return;
         const { ctx, texture } = c.userData.screenData as CanvasTextureBundle;
@@ -266,6 +335,8 @@ export class ScreenManager {
         ctx.fillStyle = '#6b7280';
         ctx.fillText('ATELIER OS', 20, 50);
         texture.needsUpdate = true;
+        this.canvasRedrawsCount++;
+        this.textureUploadsCount++;
       }
     };
     mesh.traverse(c => { if (c instanceof THREE.Mesh) update(c); });
@@ -281,6 +352,12 @@ export class ScreenManager {
         if (!c.userData.logs) c.userData.logs = [];
         c.userData.logs.push(log);
         if (c.userData.logs.length > 8) c.userData.logs.shift();
+        const rec = this.terminalRecords.find(r => r.mesh === c);
+        if (rec) {
+          rec.dirty = true;
+          return;
+        }
+        if (c.userData.screenSuspended) return;
         const { ctx, texture } = c.userData.screenData as CanvasTextureBundle;
         ctx.fillStyle = '#111827';
         ctx.fillRect(0, 0, 512, 256);
@@ -290,11 +367,297 @@ export class ScreenManager {
           ctx.fillText(`> ${line.substring(0, 40)}`, 10, 30 + i * 28),
         );
         texture.needsUpdate = true;
+        this.canvasRedrawsCount++;
+        this.textureUploadsCount++;
       }
     };
     mesh.traverse(c => { if (c instanceof THREE.Mesh) update(c); });
     if (mesh.userData.linkedScreens) {
       mesh.userData.linkedScreens.forEach((s: THREE.Mesh) => update(s));
     }
+  }
+
+  public registerTerminalScreen(
+    placedId: string,
+    deskGroup: THREE.Group,
+    screenMesh: THREE.Mesh,
+    slot: number,
+    bundle: CanvasTextureBundle,
+  ): void {
+    if (!screenMesh.geometry.boundingSphere) {
+      screenMesh.geometry.computeBoundingSphere();
+    }
+    const existing = this.terminalRecords.find(r => r.mesh === screenMesh);
+    if (existing) {
+      existing.placedId = placedId;
+      existing.deskGroup = deskGroup;
+      existing.slot = slot;
+      existing.bundle = bundle;
+      existing.dirty = true;
+      return;
+    }
+
+    // Draw initial dim standby desktop so zero monitors start as featureless blank black
+    renderStandbyMonitor(bundle.ctx, {
+      mode: 'standby',
+      slot,
+      role: '',
+      agentName: '',
+      simTimeHHMM: '09:00',
+      isConnected: false,
+      logs: [],
+      animTick: 0,
+    });
+    bundle.texture.needsUpdate = true;
+    screenMesh.userData.screenSuspended = false;
+
+    this.terminalRecords.push({
+      placedId,
+      deskGroup,
+      mesh: screenMesh,
+      slot,
+      bundle,
+      visible: true,
+      occluded: false,
+      suspended: false,
+      mode: 'standby',
+      lastSignature: 'init_standby',
+      animTick: 0,
+      lastDrawMs: 0,
+      dirty: true,
+    });
+  }
+
+  public registerRoomBoardScreen(screenMesh: THREE.Mesh): void {
+    if (!screenMesh.geometry.boundingSphere) {
+      screenMesh.geometry.computeBoundingSphere();
+    }
+    if (!this.roomBoardScreens.includes(screenMesh)) {
+      this.roomBoardScreens.push(screenMesh);
+    }
+  }
+
+  public unregisterScreensInObject(root: THREE.Object3D): void {
+    const meshesToRemove = new Set<THREE.Mesh>();
+    root.traverse((c) => {
+      if (c instanceof THREE.Mesh) meshesToRemove.add(c);
+    });
+    if (meshesToRemove.size === 0) return;
+    this.terminalRecords = this.terminalRecords.filter((r) => !meshesToRemove.has(r.mesh));
+    this.roomBoardScreens = this.roomBoardScreens.filter((m) => !meshesToRemove.has(m));
+    this.dagScreens = this.dagScreens.filter((m) => !meshesToRemove.has(m));
+  }
+
+  public clearSmartScreens(): void {
+    this.terminalRecords = [];
+    this.roomBoardScreens = [];
+    this.dagScreens = [];
+    this.lastVisibilityRunMs = 0;
+  }
+
+  private testMeshVisibility(
+    mesh: THREE.Mesh,
+    cam: THREE.Camera,
+    wallSurfaceIndex: WallSurfaceIndex | null,
+    floorY: number,
+  ): { visible: boolean; occluded: boolean } {
+    mesh.updateWorldMatrix(true, false);
+    if (!mesh.geometry.boundingSphere) {
+      mesh.geometry.computeBoundingSphere();
+    }
+    if (!this.frustum.intersectsObject(mesh)) {
+      return { visible: false, occluded: false };
+    }
+
+    mesh.getWorldPosition(this.tmpPos);
+    const dist = cam.position.distanceTo(this.tmpPos);
+    if (dist > 62) {
+      return { visible: false, occluded: false };
+    }
+
+    if (wallSurfaceIndex && (cam as THREE.PerspectiveCamera).isPerspectiveCamera) {
+      const dx = this.tmpPos.x - cam.position.x;
+      const dz = this.tmpPos.z - cam.position.z;
+      const horizDist = Math.hypot(dx, dz);
+      if (horizDist > 1.2) {
+        const hit = wallSurfaceIndex.raycastHorizontal(
+          cam.position.x,
+          floorY + 1.45,
+          cam.position.z,
+          dx,
+          dz,
+          horizDist - 0.35,
+        );
+        if (hit && hit.dist < horizDist - 0.55) {
+          const t = hit.dist / horizDist;
+          const rayYAtWall = cam.position.y + (this.tmpPos.y - cam.position.y) * t;
+          // If 3D sightline hits below physical top of cutaway wall (~2.95m), wall occludes monitor
+          if (rayYAtWall < floorY + 2.95) {
+            return { visible: false, occluded: true };
+          }
+        }
+      }
+    }
+
+    return { visible: true, occluded: false };
+  }
+
+  public updateSmartDisplays(params: SmartDisplayUpdateParams): DisplayVisibilityMetrics {
+    const nowMs = params.nowMs ?? performance.now();
+    const camMovedDist = params.camera.position.distanceTo(this.lastCamPos);
+    const anyDirty = this.terminalRecords.some((r) => r.dirty);
+
+    // Throttle visibility sweeps (~6Hz) unless forced, camera jumped, or screen state invalidated
+    if (!params.force && !anyDirty && camMovedDist < 0.35 && nowMs - this.lastVisibilityRunMs < 165) {
+      return this.getDisplayVisibilityMetrics();
+    }
+
+    this.lastVisibilityRunMs = nowMs;
+    this.lastCamPos.copy(params.camera.position);
+    params.camera.updateMatrixWorld();
+    this.projMatrix.multiplyMatrices(params.camera.projectionMatrix, params.camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.projMatrix);
+
+    const agentById = new Map<string, PlacedItemMeta>();
+    for (const item of params.placedItems) {
+      if (item.role) agentById.set(item.id, item);
+    }
+    const wsByDeskId = new Map<string, WorkstationSpec>();
+    for (const ws of params.workstations) {
+      if (ws.deskItemId) wsByDeskId.set(ws.deskItemId, ws);
+    }
+
+    // Update room boards & DAG screens visibility state
+    for (const rb of this.roomBoardScreens) {
+      const vis = this.testMeshVisibility(rb, params.camera, params.wallSurfaceIndex, params.floorY);
+      rb.userData.screenSuspended = !vis.visible;
+    }
+
+    let anyDagVis = false;
+    for (const dag of this.dagScreens) {
+      const vis = this.testMeshVisibility(dag, params.camera, params.wallSurfaceIndex, params.floorY);
+      dag.userData.screenSuspended = !vis.visible;
+      if (vis.visible) anyDagVis = true;
+    }
+    if (this.dagMesh) {
+      const vis = this.testMeshVisibility(this.dagMesh, params.camera, params.wallSurfaceIndex, params.floorY);
+      this.dagMesh.userData.screenSuspended = !vis.visible;
+      if (vis.visible) anyDagVis = true;
+    }
+    const prevDagVis = this.dagAnyVisible;
+    this.dagAnyVisible = this.dagScreens.length === 0 && !this.dagMesh ? true : anyDagVis;
+    if (this.dagAnyVisible && (!prevDagVis || this.dagDirty) && this.dagMesh) {
+      this.drawDAGScreen(this.dagMesh, this.dagNodes);
+      this.dagDirty = false;
+      this.canvasRedrawsCount++;
+      this.textureUploadsCount++;
+    }
+
+    // Update every workstation monitor cleanly
+    for (const rec of this.terminalRecords) {
+      const vis = this.testMeshVisibility(rec.mesh, params.camera, params.wallSurfaceIndex, params.floorY);
+      const wasSuspended = rec.suspended;
+      rec.visible = vis.visible;
+      rec.occluded = vis.occluded;
+      rec.suspended = !vis.visible;
+      rec.mesh.userData.screenSuspended = rec.suspended;
+
+      const directAgent = agentById.get(rec.placedId);
+      const linkedAgentId = wsByDeskId.get(rec.placedId)?.occupiedByAgentId ?? null;
+      const occupant = directAgent ?? (linkedAgentId ? agentById.get(linkedAgentId) : undefined);
+
+      const sitState = occupant ? params.sitStates.get(occupant.id) : undefined;
+      const isSeatedAtDesk = sitState !== 'walking_away' && sitState !== 'standing_up';
+      const isWorking = Boolean(
+        occupant &&
+          isSeatedAtDesk &&
+          (occupant.status === 'working' || occupant.status === 'celebrate'),
+      );
+      const mode: 'standby' | 'working' = isWorking ? 'working' : 'standby';
+      rec.mode = mode;
+
+      // CRITICAL PERF & BEHAVIOR GUARANTEE: Off-camera / occluded screens NEVER redraw or upload textures
+      if (rec.suspended) {
+        continue;
+      }
+
+      const role = occupant?.role ?? '';
+      const agentName = occupant?.name ?? '';
+      const logs = Array.isArray(rec.mesh.userData.logs) ? (rec.mesh.userData.logs as string[]) : [];
+      const lastLog = logs.length > 0 ? logs[logs.length - 1] : '';
+      const stateSig = `${mode}|${role}|${agentName}|${params.simTimeHHMM}|${params.isConnected ? 1 : 0}|${logs.length}:${lastLog}|${rec.slot}`;
+
+      const stateChanged = rec.dirty || wasSuspended || rec.lastSignature !== stateSig;
+      const workingTickDue = mode === 'working' && nowMs - rec.lastDrawMs >= 1650;
+
+      if (!stateChanged && !workingTickDue) {
+        continue;
+      }
+
+      if (workingTickDue && !stateChanged) {
+        rec.animTick++;
+      }
+
+      const renderArgs = {
+        mode,
+        slot: rec.slot,
+        role,
+        agentName,
+        simTimeHHMM: params.simTimeHHMM,
+        isConnected: params.isConnected,
+        logs,
+        animTick: rec.animTick,
+      };
+      if (mode === 'working') {
+        renderWorkingMonitor(rec.bundle.ctx, renderArgs);
+      } else {
+        renderStandbyMonitor(rec.bundle.ctx, renderArgs);
+      }
+
+      const mat = rec.mesh.material as THREE.MeshStandardMaterial;
+      mat.emissiveIntensity = mode === 'working' ? 0.80 : 0.42;
+      rec.bundle.texture.needsUpdate = true;
+      rec.lastSignature = stateSig;
+      rec.lastDrawMs = nowMs;
+      rec.dirty = false;
+      this.canvasRedrawsCount++;
+      this.textureUploadsCount++;
+    }
+
+    return this.getDisplayVisibilityMetrics();
+  }
+
+  public getDisplayVisibilityMetrics(): DisplayVisibilityMetrics {
+    let visible = 0;
+    let suspended = 0;
+    let occluded = 0;
+    let working = 0;
+    let standby = 0;
+
+    for (const r of this.terminalRecords) {
+      if (r.visible) visible++;
+      if (r.suspended) suspended++;
+      if (r.occluded) occluded++;
+      if (r.mode === 'working') working++;
+      else standby++;
+    }
+
+    const extraVisibleRoomScreens =
+      this.roomBoardScreens.filter((m) => !m.userData.screenSuspended).length +
+      this.dagScreens.filter((m) => !m.userData.screenSuspended).length;
+    const extraTotalRoomScreens = this.roomBoardScreens.length + this.dagScreens.length;
+    const extraSuspendedRoomScreens = extraTotalRoomScreens - extraVisibleRoomScreens;
+
+    return {
+      totalScreens: this.terminalRecords.length + extraTotalRoomScreens,
+      visibleScreens: visible + extraVisibleRoomScreens,
+      suspendedScreens: suspended + extraSuspendedRoomScreens,
+      occludedScreens: occluded,
+      activeWorkingScreens: working,
+      standbyScreens: standby,
+      canvasRedraws: this.canvasRedrawsCount,
+      textureUploads: this.textureUploadsCount,
+      roomScreensTracked: extraTotalRoomScreens,
+    };
   }
 }

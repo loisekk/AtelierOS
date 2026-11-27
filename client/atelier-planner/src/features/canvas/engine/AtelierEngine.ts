@@ -12,6 +12,7 @@ import {
 } from '../architecture/GlassArchitecture';
 import { WallArtGallery, type WallArtMetrics } from '../architecture/WallArtGallery';
 import { WallSurfaceIndex } from '../architecture/WallSurfaceIndex';
+import type { DisplayVisibilityMetrics } from './ScreenManager';
 import { glassLibrary, type GlassMetrics } from '../materials/GlassPresets';
 import { OfficePets3D, type PetSnapshot3D } from '../simulation/OfficePets3D';
 import type { IdleBehaviorAgentSnapshot } from '../simulation/IdleWalkManager';
@@ -148,6 +149,7 @@ export class AtelierEngine {
   private doorManager: DoorMeshManager | null = null;
   private glassArchitecture: ArchitecturalGlazingBundle | null = null;
   private wallArtGallery: WallArtGallery | null = null;
+  private wallSurfaceIndex: WallSurfaceIndex | null = null;
   private officePets: OfficePets3D | null = null;
   private walkCommandSeq = 0;
   private walkListeners = new Set<(cmd: WalkCommandEvent) => void>();
@@ -342,6 +344,7 @@ export class AtelierEngine {
       this.doorManager = new DoorMeshManager(WORLD.floorY);
       this.scene.add(this.doorManager.group);
       const wallSurfaceIndex = new WallSurfaceIndex(building, WORLD.floorY);
+      this.wallSurfaceIndex = wallSurfaceIndex;
       this.glassArchitecture = buildGlassAndBrandingArchitecture(building, WORLD.floorY, wallSurfaceIndex);
       this.scene.add(this.glassArchitecture.group);
       glassLibrary.applyQualityTier(this.qualityTier);
@@ -1033,8 +1036,28 @@ export class AtelierEngine {
       performance.now() * 0.001,
       true,
     );
+    this.updateSmartDisplays(true);
     this.renderer.shadowMap.needsUpdate = true;
     this.postfx.render();
+  }
+
+  private updateSmartDisplays(force = false): DisplayVisibilityMetrics {
+    const simState = simulationTime.getState();
+    return this.screenManager.updateSmartDisplays({
+      camera: this.activeCamera,
+      placedItems: this.placedItems,
+      workstations: this.workstationRegistry?.getAllWorkstations() ?? [],
+      sitStates: this.agentController.getAgentSitStates(),
+      wallSurfaceIndex: this.wallSurfaceIndex,
+      floorY: WORLD.floorY,
+      simTimeHHMM: simState.formattedTime,
+      isConnected: this.liveDisplayContext.isConnected,
+      force,
+    });
+  }
+
+  public getDisplayVisibilityMetrics(): DisplayVisibilityMetrics {
+    return this.screenManager.getDisplayVisibilityMetrics();
   }
 
   public getSimulationTimeState(): SimulationTimeState {
@@ -1711,11 +1734,15 @@ export class AtelierEngine {
     this.scene.add(mesh);
     this.meshes.set(id, mesh);
 
+    let terminalSlot = 0;
     mesh.traverse(c => {
       if (c.userData.isAvatar) {
         const avatarGroup = c as THREE.Group;
         this.avatars.set(id, avatarGroup);
         this.agentController.registerAvatar(id, avatarGroup, true);
+      }
+      if (c instanceof THREE.Mesh && c.userData.isScreen && c.userData.screenType === 'room_board') {
+        this.screenManager.registerRoomBoardScreen(c);
       }
       if (c instanceof THREE.Mesh && c.userData.isScreen &&
         (c.userData.screenType === 'terminal' || c.userData.screenType === 'status' || c.userData.screenType === 'dag')) {
@@ -1740,6 +1767,9 @@ export class AtelierEngine {
             mat.emissiveIntensity = 0.72;
             mat.needsUpdate = true;
             c.userData.screenData = screenData;
+            if (c.userData.screenType === 'terminal') {
+              this.screenManager.registerTerminalScreen(id, mesh, c, terminalSlot++, screenData);
+            }
           }
         }
       }
@@ -1882,6 +1912,7 @@ export class AtelierEngine {
     const mesh = this.meshes.get(id);
     this.releaseWorkstation(id);
     if (mesh) {
+      this.screenManager.unregisterScreensInObject(mesh);
       this.restoreHiddenChair(mesh);
       this.disposeObject(mesh);
       this.scene.remove(mesh);
@@ -1919,6 +1950,7 @@ export class AtelierEngine {
 
     const id = this.selectedId;
     if (mesh) {
+      this.screenManager.unregisterScreensInObject(mesh);
       this.restoreHiddenChair(mesh);
       this.disposeObject(mesh);
       this.scene.remove(mesh);
@@ -1939,6 +1971,7 @@ export class AtelierEngine {
   public clearAll() {
     // Geometry-only disposal: catalog materials are shared module-level — never dispose them.
     this.agentController.clearAll();
+    this.screenManager.clearSmartScreens();
     this.meshes.forEach(m => { this.restoreHiddenChair(m); this.disposeObject(m); this.scene.remove(m); });
     this.meshes.clear(); this.avatars.clear();
     this.placedItems = []; this.history = [];
@@ -2337,6 +2370,7 @@ export class AtelierEngine {
     // room's top edge under ANY camera (parallax-compensated ground targets).
     if (this.roomLabelsGroup) updateBannerPlacement(this.roomLabelsGroup, this.activeCamera, WORLD.floorY);
     if (!this.renderingPaused) {
+      this.updateSmartDisplays(false);
       if (now - this.lastShadowUpdate > 160 && this.placedItems.some(i => i.status === 'walking' || i.status === 'celebrate')) {
         this.renderer.shadowMap.needsUpdate = true;
         this.lastShadowUpdate = now;
