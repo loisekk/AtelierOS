@@ -7,6 +7,13 @@ import { addRoomLabels, updateBannerPlacement } from '../architecture/roomLabels
 import { loadBuildingGLB } from '../architecture/BuildingLoader';
 import { DoorMeshManager } from '../architecture/BuildingDoorCarver';
 import {
+  buildGlassAndBrandingArchitecture,
+  type ArchitecturalGlazingBundle,
+} from '../architecture/GlassArchitecture';
+import { WallArtGallery, type WallArtMetrics } from '../architecture/WallArtGallery';
+import { WallSurfaceIndex } from '../architecture/WallSurfaceIndex';
+import { glassLibrary, type GlassMetrics } from '../materials/GlassPresets';
+import {
   buildArchitecturalDiagnosticsGroup,
   runArchitecturalSurfaceAudit,
   type ArchitecturalAuditReport,
@@ -137,6 +144,8 @@ export class AtelierEngine {
   private selectedId: string | null = null;
   private draggingId: string | null = null;
   private doorManager: DoorMeshManager | null = null;
+  private glassArchitecture: ArchitecturalGlazingBundle | null = null;
+  private wallArtGallery: WallArtGallery | null = null;
   private walkCommandSeq = 0;
   private walkListeners = new Set<(cmd: WalkCommandEvent) => void>();
   private dragOffset = new THREE.Vector3();
@@ -223,7 +232,13 @@ export class AtelierEngine {
     this.renderer.shadowMap.needsUpdate = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = envPreset.exposure;
+    this.renderer.transmissionResolutionScale = 0.45;
     container.appendChild(this.renderer.domElement);
+
+    const glCtx = this.renderer.getContext();
+    const dbg = glCtx.getExtension('WEBGL_debug_renderer_info');
+    const rendererStr = dbg ? String(glCtx.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '') : '';
+    glassLibrary.setSoftwareRenderer(/swiftshader|llvmpipe|software|microsoft basic/i.test(rendererStr));
 
     // Phase 13 H1 — cinematic post-processing (bloom + tone-mapped output).
     this.postfx = new PostFX(this.renderer, this.scene, this.camera);
@@ -322,12 +337,21 @@ export class AtelierEngine {
       doorRegistry.resetDefaults();
       this.doorManager = new DoorMeshManager(WORLD.floorY);
       this.scene.add(this.doorManager.group);
+      const wallSurfaceIndex = new WallSurfaceIndex(building, WORLD.floorY);
+      this.glassArchitecture = buildGlassAndBrandingArchitecture(building, WORLD.floorY, wallSurfaceIndex);
+      this.scene.add(this.glassArchitecture.group);
+      glassLibrary.applyQualityTier(this.qualityTier);
       this.snapToOfficeOverview();
       console.log(`🏗️ Interior floor height synced: ${WORLD.floorY.toFixed(3)}`);
 
       this.workstationRegistry = new WorkstationRegistry(building, this.buildingRoot);
       this.agentController.setWorkstationRegistry(this.workstationRegistry);
       this.autoFurnish();
+      const screenPositions = this.placedItems
+        .filter((item) => item.type === 'wall_screen' || item.type === 'projector_screen')
+        .map((item) => ({ x: item.position.x, z: item.position.z }));
+      this.wallArtGallery = new WallArtGallery(building, WORLD.floorY, screenPositions, wallSurfaceIndex);
+      this.scene.add(this.wallArtGallery.group);
       this.rebuildDynamicNavObstacles();
       this.spawnDefaultTeam(false);
       this.roomLabelsGroup = addRoomLabels(this.scene, WORLD.floorY);
@@ -1061,6 +1085,15 @@ export class AtelierEngine {
     }
     this.atmosphericSky?.setCloudsEnabled(cfg.cloudsEnabled);
     this.campus?.setQualityTier(tier);
+    glassLibrary.applyQualityTier(tier);
+  }
+
+  public getGlassMetrics(): GlassMetrics {
+    return glassLibrary.getMetrics();
+  }
+
+  public getWallArtMetrics(): WallArtMetrics | null {
+    return this.wallArtGallery?.getMetrics() ?? null;
   }
 
   public getEnvironmentMetrics(): CampusEnvironmentMetrics | null {
@@ -1104,6 +1137,7 @@ export class AtelierEngine {
     this.postfx.setBloomParams(env.bloomStrength);
     this.atmosphericSky?.update(env, elapsedSeconds);
     this.campus?.updateAtmosphere(env);
+    this.glassArchitecture?.update(env.nightFactor);
     if (forceShadowRefresh) {
       this.lightingZones?.update(1.2, env.nightFactor, minutesOfDay, this.placedItems, (x, z) => this.resolveRoomZoneAt(x, z));
     }

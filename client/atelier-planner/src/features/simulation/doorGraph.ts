@@ -86,7 +86,7 @@ export const ROOM_ARCHITECTURE_3D: Record<RoomId, RoomArchitectureSpec> = {
     roomId: 'showcase',
     wingGroup: 'nw_wing',
     boundaries: ZONE_BOUNDS_3D.showcase,
-    entranceDoorId: 'door_corr_e_office',
+    entranceDoorId: 'door_sc_office',
     wallSide: 'right',
   },
   agent_space: {
@@ -100,7 +100,7 @@ export const ROOM_ARCHITECTURE_3D: Record<RoomId, RoomArchitectureSpec> = {
     roomId: 'home_workspace',
     wingGroup: 'sw_wing',
     boundaries: ZONE_BOUNDS_3D.home_workspace,
-    entranceDoorId: 'door_corr_w_agent',
+    entranceDoorId: 'door_hw_agent',
     wallSide: 'right',
   },
   command_hub: {
@@ -136,7 +136,11 @@ export const ROOM_ARCHITECTURE_3D: Record<RoomId, RoomArchitectureSpec> = {
 };
 
 export function isPhysical3DDoor(door: DoorSpec): boolean {
-  return door.pos3D.mode === 'carved_door' || door.pos3D.mode === 'glb_opening';
+  return (
+    door.pos3D.mode === 'carved_door' ||
+    door.pos3D.mode === 'glb_opening' ||
+    door.pos3D.mode === 'glass_partition_door'
+  );
 }
 
 /**
@@ -176,7 +180,8 @@ export const AUTHORITATIVE_DOORS: readonly DoorSpec[] = [
     navConnection: ['exterior_plaza', 'reception'],
   },
 
-  // ── 2. Reception <-> Meeting Room: Single entrance behind Reception desk (`X=16.25`) ──
+  // ── 2. Reception <-> Meeting Room: Shifted to LEFT (+Z) side of Reception rear wall (`X=16.38, Z=+2.75`)
+  // keeping center wall open behind receptionist counter for backlit AtelierOS brand signage ──
   {
     id: 'door_rec_meeting',
     label: 'Reception to Meeting Room Door',
@@ -185,23 +190,23 @@ export const AUTHORITATIVE_DOORS: readonly DoorSpec[] = [
     kind: 'single',
     pos2D: { x: -0.02, z: 11.15, axis: 'x', width: 2.2, facing: 'south' },
     pos3D: {
-      x: 16.3,
-      z: 0.0,
+      x: 16.38,
+      z: 2.75,
       axis: 'z',
-      width: 2.0,
+      width: 1.68,
       height: 2.35,
       facing: 'west',
-      swingSign: 1, // swings -X cleanly into open east side of Meeting Room, clear of Robin & table
+      swingSign: 1, // swings -X cleanly into open SE corner of Meeting Room, clear of Robin & curved desk
       mode: 'carved_door',
       carveBoxes: [
-        { minX: 15.6, maxX: 16.85, minZ: -1.0, maxZ: 1.0, minYRel: 0.04, maxYRel: 2.38 },
+        { minX: 15.65, maxX: 16.95, minZ: 1.91, maxZ: 3.59, minYRel: 0.04, maxYRel: 2.38 },
       ],
     },
     walkableThreshold2D: { minX: -1.12, maxX: 1.08, minZ: 10.6, maxZ: 11.7 },
-    walkableThreshold3D: { minX: 15.5, maxX: 17.0, minZ: -1.1, maxZ: 1.1 },
+    walkableThreshold3D: { minX: 15.5, maxX: 17.05, minZ: 1.85, maxZ: 3.65 },
     interactionPoint2D: { x: -0.02, z: 10.1 },
-    interactionPoint3DA: { x: 17.3, z: 0.0 },
-    interactionPoint3DB: { x: 15.1, z: 0.0 },
+    interactionPoint3DA: { x: 17.35, z: 2.75 },
+    interactionPoint3DB: { x: 15.1, z: 2.75 },
     open: false,
     defaultOpen: false,
     autoOpenForAgents: true,
@@ -274,32 +279,34 @@ export const AUTHORITATIVE_DOORS: readonly DoorSpec[] = [
     navConnection: ['command_hub', 'brain_chamber'],
   },
 
-  // ── 5. Home Workspace <-> Agent Space: Continuous open SW Wing (no dividing GLB wall) ──
+  // ── 5. Home Workspace <-> Agent Space: Bronze-framed architectural glass partition & operable glass door ──
   {
     id: 'door_hw_agent',
-    label: 'Home Workspace to Agent Space Passage',
+    label: 'Home Workspace Framed Glass Door',
     roomA: 'home_workspace',
     roomB: 'agent_space',
     kind: 'single',
     pos2D: { x: -12.625, z: -8.15, axis: 'x', width: 2.2, facing: 'south' },
     pos3D: {
-      x: -10.2,
+      x: -9.65,
       z: 11.4,
       axis: 'z',
-      width: 2.2,
-      height: 2.3,
+      width: 1.85,
+      height: 2.35,
       facing: 'east',
-      mode: 'corridor_portal',
+      swingSign: -1,
+      doorStyle: 'framed_glass',
+      mode: 'glass_partition_door',
     },
     walkableThreshold2D: { minX: -13.73, maxX: -11.53, minZ: -8.7, maxZ: -7.6 },
-    walkableThreshold3D: { minX: -10.8, maxX: -9.6, minZ: 10.3, maxZ: 12.5 },
+    walkableThreshold3D: { minX: -10.4, maxX: -8.9, minZ: 10.45, maxZ: 12.35 },
     interactionPoint2D: { x: -12.625, z: -7.1 },
-    interactionPoint3DA: { x: -11.1, z: 11.4 },
-    interactionPoint3DB: { x: -9.2, z: 11.4 },
-    open: true,
-    defaultOpen: true,
+    interactionPoint3DA: { x: -10.85, z: 11.4 },
+    interactionPoint3DB: { x: -8.45, z: 11.4 },
+    open: false,
+    defaultOpen: false,
     autoOpenForAgents: true,
-    collisionBehavior: 'open_passage',
+    collisionBehavior: 'solid_when_closed',
     navConnection: ['home_workspace', 'agent_space'],
   },
 
@@ -336,32 +343,34 @@ export const AUTHORITATIVE_DOORS: readonly DoorSpec[] = [
     navConnection: ['agent_space', 'knowledge_hub'],
   },
 
-  // ── 7. Showcase <-> Office Floor: Continuous open NW Wing (no dividing GLB wall) ──
+  // ── 7. Showcase <-> Office Floor: Bronze-framed architectural glass partition & operable glass door ──
   {
     id: 'door_sc_office',
-    label: 'Showcase to Office Floor Passage',
+    label: 'Workspace Showcase Framed Glass Door',
     roomA: 'showcase',
     roomB: 'office_floor',
     kind: 'single',
     pos2D: { x: 15.075, z: -7.45, axis: 'x', width: 2.2, facing: 'south' },
     pos3D: {
-      x: -10.2,
+      x: -9.65,
       z: -12.0,
       axis: 'z',
-      width: 2.2,
-      height: 2.3,
+      width: 1.85,
+      height: 2.35,
       facing: 'east',
-      mode: 'corridor_portal',
+      swingSign: -1,
+      doorStyle: 'framed_glass',
+      mode: 'glass_partition_door',
     },
     walkableThreshold2D: { minX: 13.98, maxX: 16.18, minZ: -8.0, maxZ: -6.9 },
-    walkableThreshold3D: { minX: -10.8, maxX: -9.6, minZ: -13.1, maxZ: -10.9 },
+    walkableThreshold3D: { minX: -10.4, maxX: -8.9, minZ: -12.95, maxZ: -11.05 },
     interactionPoint2D: { x: 15.075, z: -6.4 },
-    interactionPoint3DA: { x: -11.1, z: -12.0 },
-    interactionPoint3DB: { x: -9.2, z: -12.0 },
-    open: true,
-    defaultOpen: true,
+    interactionPoint3DA: { x: -10.85, z: -12.0 },
+    interactionPoint3DB: { x: -8.45, z: -12.0 },
+    open: false,
+    defaultOpen: false,
     autoOpenForAgents: true,
-    collisionBehavior: 'open_passage',
+    collisionBehavior: 'solid_when_closed',
     navConnection: ['showcase', 'office_floor'],
   },
 
@@ -414,6 +423,7 @@ export const AUTHORITATIVE_DOORS: readonly DoorSpec[] = [
       height: 2.3,
       facing: 'east',
       swingSign: -1, // swings +X into Spine
+      doorStyle: 'framed_glass',
       mode: 'glb_opening',
     },
     walkableThreshold2D: { minX: -8.05, maxX: -7.45, minZ: -2.65, maxZ: -0.95 },
@@ -564,6 +574,7 @@ export const AUTHORITATIVE_DOORS: readonly DoorSpec[] = [
       height: 2.3,
       facing: 'east',
       swingSign: -1, // swings +X into Spine
+      doorStyle: 'framed_glass',
       mode: 'glb_opening',
     },
     walkableThreshold2D: { minX: 7.5, maxX: 8.1, minZ: -2.65, maxZ: -0.95 },

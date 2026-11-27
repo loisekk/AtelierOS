@@ -445,24 +445,29 @@ export const ITEM_CATALOG: Catalog = {
       const g = new THREE.Group();
       const c = document.createElement('canvas'); c.width = 512; c.height = 256;
       const ctx = c.getContext('2d')!;
-      ctx.fillStyle = '#4A2E1F';
-      // rounded rect (roundRect fallback for older browsers)
+      // Clean warm woven charcoal-taupe architectural mat with subtle brass inlay (no floor lettering)
+      ctx.fillStyle = '#362c26';
       if (typeof ctx.roundRect === 'function') {
-        ctx.beginPath(); ctx.roundRect(8, 8, 496, 240, 26); ctx.fill();
-        ctx.strokeStyle = '#B96D3D'; ctx.lineWidth = 8; ctx.stroke();
+        ctx.beginPath(); ctx.roundRect(8, 8, 496, 240, 22); ctx.fill();
+        ctx.strokeStyle = '#c89b5b'; ctx.lineWidth = 5; ctx.stroke();
+        ctx.strokeStyle = 'rgba(241, 231, 216, 0.16)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.roundRect(24, 24, 464, 208, 14); ctx.stroke();
       } else {
         ctx.fillRect(8, 8, 496, 240);
-        ctx.strokeStyle = '#B96D3D'; ctx.lineWidth = 8; ctx.strokeRect(16, 16, 480, 224);
+        ctx.strokeStyle = '#c89b5b'; ctx.lineWidth = 5; ctx.strokeRect(14, 14, 484, 228);
       }
-      ctx.font = 'bold 64px Archivo, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#F1E7D8'; ctx.fillText('ATELIER', 256, 128);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+      ctx.lineWidth = 1;
+      for (let y = 32; y < 224; y += 8) {
+        ctx.beginPath(); ctx.moveTo(32, y); ctx.lineTo(480, y); ctx.stroke();
+      }
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
       const mat = new THREE.Mesh(
-        new THREE.BoxGeometry(3.2, 0.04, 1.8),
-        new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 }),
+        new THREE.BoxGeometry(3.2, 0.032, 1.8),
+        new THREE.MeshStandardMaterial({ map: tex, roughness: 0.94 }),
       );
-      mat.position.y = 0.02; mat.receiveShadow = true; g.add(mat);
+      mat.position.y = 0.016; mat.receiveShadow = true; g.add(mat);
       return g;
     }
   },

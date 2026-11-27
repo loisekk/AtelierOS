@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { AUTHORITATIVE_DOORS, doorRegistry } from '../../simulation/doorGraph';
 import type { CarveVolume3D, DoorSpec } from '../../simulation/types';
 import { unifiedNav3D } from '../../simulation/unifiedNav';
+import { glassLibrary } from '../materials/GlassPresets';
 import { getPBRTextures } from './PBRTextures';
 
 interface PolyVertex {
@@ -368,6 +369,15 @@ export function carveDoorwaysAndBakeWalls(
       }
     }
   });
+
+  // Include fixed glazed partition sidelights flanking Home Workspace (SW) & Showcase (NW) glass doors
+  // in nav wall segments so agents strictly traverse the operable glass doorway thresholds.
+  segments.push(
+    { ax: -9.65, az: 6.65, bx: -9.65, bz: 10.47, },
+    { ax: -9.65, az: 12.33, bx: -9.65, bz: 15.88 },
+    { ax: -9.65, az: -15.88, bx: -9.65, bz: -12.93 },
+    { ax: -9.65, az: -11.07, bx: -9.65, bz: -7.52 },
+  );
 
   unifiedNav3D.bakeWallMaskFromSegments(segments);
   return { carvedTriangles, wallSegments: segments.length };
@@ -753,8 +763,11 @@ export class DoorMeshManager {
 
     this.group.add(archGroup);
 
-    // Build ONLY the 7 physical room doors (1 room = 1 door, initialized strictly CLOSED)
+    // Build all physical room doors (initialized strictly CLOSED), counting framed glass doors
+    glassLibrary.resetMeshes();
+    let glassDoors = 0;
     for (const d of doorRegistry.getPhysical3D()) {
+      if (d.pos3D.doorStyle === 'framed_glass') glassDoors++;
       this.buildDoorAssembly(d, {
         timberFrameMat,
         doorLeafMat,
@@ -762,6 +775,68 @@ export class DoorMeshManager {
         brassMat,
         thresholdMat,
       });
+    }
+    glassLibrary.setCounts({ doors: glassDoors });
+  }
+
+  private buildGlassPartitionWing(
+    dg: THREE.Group,
+    door: DoorSpec,
+    h: number,
+  ): void {
+    const spans: Array<[number, number]> =
+      door.id === 'door_hw_agent'
+        ? [
+            [6.65, door.pos3D.z - door.pos3D.width * 0.5],
+            [door.pos3D.z + door.pos3D.width * 0.5, 15.88],
+          ]
+        : [
+            [-15.88, door.pos3D.z - door.pos3D.width * 0.5],
+            [door.pos3D.z + door.pos3D.width * 0.5, -7.52],
+          ];
+
+    const bronze = glassLibrary.bronzeFrameMat;
+    const mullion = glassLibrary.bronzeMullionMat;
+
+    for (const [z0, z1] of spans) {
+      const len = z1 - z0;
+      if (len <= 0.25) continue;
+      // In dg local space (rotation.y = +PI/2): worldZ = door.pos3D.z - localX  => localX = -(worldZ - door.pos3D.z)
+      const zMid = (z0 + z1) * 0.5;
+      const lxMid = -(zMid - door.pos3D.z);
+
+      const baseTrack = new THREE.Mesh(new THREE.BoxGeometry(len, 0.055, 0.08), bronze);
+      baseTrack.position.set(lxMid, 0.028, 0);
+      dg.add(baseTrack);
+
+      const topTrack = new THREE.Mesh(new THREE.BoxGeometry(len, 0.065, 0.085), bronze);
+      topTrack.position.set(lxMid, h + 0.01, 0);
+      dg.add(topTrack);
+
+      const bayCount = Math.max(1, Math.round(len / 1.45));
+      const bayW = len / bayCount;
+      for (let i = 0; i <= bayCount; i++) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.055, h, 0.075), i === 0 || i === bayCount ? bronze : mullion);
+        post.position.set(lxMid - len * 0.5 + i * bayW, h * 0.5, 0);
+        post.castShadow = true;
+        dg.add(post);
+      }
+
+      const glassMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(len - 0.04, h - 0.09, 0.022),
+        glassLibrary.getMaterial('clear'),
+      );
+      glassMesh.position.set(lxMid, h * 0.5, 0);
+      glassLibrary.registerGlassMesh(glassMesh, 'clear');
+      dg.add(glassMesh);
+
+      const safetyStrip = new THREE.Mesh(
+        new THREE.BoxGeometry(len - 0.06, 0.075, 0.026),
+        glassLibrary.getMaterial('frosted'),
+      );
+      safetyStrip.position.set(lxMid, 1.08, 0);
+      glassLibrary.registerGlassMesh(safetyStrip, 'frosted');
+      dg.add(safetyStrip);
     }
   }
 
@@ -775,9 +850,13 @@ export class DoorMeshManager {
       thresholdMat: THREE.Material;
     },
   ): void {
+    const isGlassDoor = door.pos3D.doorStyle === 'framed_glass';
+    const frameMat = isGlassDoor ? glassLibrary.bronzeFrameMat : mats.timberFrameMat;
+
     const dg = new THREE.Group();
     dg.name = `door_assembly_${door.id}`;
     dg.userData.doorId = door.id;
+    dg.userData.doorStyle = isGlassDoor ? 'framed_glass' : 'wood';
     dg.userData.isArchitecturalAddition = true;
 
     const w = door.pos3D.width;
@@ -788,27 +867,39 @@ export class DoorMeshManager {
       dg.rotation.y = Math.PI / 2;
     }
 
+    if (door.pos3D.mode === 'glass_partition_door') {
+      this.buildGlassPartitionWing(dg, door, h);
+    }
+
     // Threshold sill plate flush at base
-    const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, 0.03, 0.52), mats.thresholdMat);
-    sill.position.set(0, 0.015, 0);
+    const sill = new THREE.Mesh(
+      new THREE.BoxGeometry(w + 0.12, 0.026, door.pos3D.mode === 'glass_partition_door' ? 0.18 : 0.52),
+      isGlassDoor ? glassLibrary.bronzeMullionMat : mats.thresholdMat,
+    );
+    sill.position.set(0, 0.013, 0);
     sill.receiveShadow = true;
     dg.add(sill);
 
-    // Left & right jambs + top lintel header casing (deep enough to lap cleanly over carved GLB wall cuts)
-    const jambT = 0.11;
-    const jambD = door.pos3D.mode === 'glb_opening' ? 0.62 : 0.50;
-    const leftJamb = new THREE.Mesh(new THREE.BoxGeometry(jambT, h, jambD), mats.timberFrameMat);
+    // Left & right jambs + top lintel header casing
+    const jambT = isGlassDoor ? 0.075 : 0.11;
+    const jambD =
+      door.pos3D.mode === 'glass_partition_door'
+        ? 0.11
+        : door.pos3D.mode === 'glb_opening'
+          ? 0.62
+          : 0.50;
+    const leftJamb = new THREE.Mesh(new THREE.BoxGeometry(jambT, h, jambD), frameMat);
     leftJamb.position.set(-w / 2 + jambT / 2, h / 2, 0);
     leftJamb.castShadow = true;
     dg.add(leftJamb);
 
-    const rightJamb = new THREE.Mesh(new THREE.BoxGeometry(jambT, h, jambD), mats.timberFrameMat);
+    const rightJamb = new THREE.Mesh(new THREE.BoxGeometry(jambT, h, jambD), frameMat);
     rightJamb.position.set(w / 2 - jambT / 2, h / 2, 0);
     rightJamb.castShadow = true;
     dg.add(rightJamb);
 
-    const header = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, 0.14, jambD + 0.04), mats.timberFrameMat);
-    header.position.set(0, h + 0.04, 0);
+    const header = new THREE.Mesh(new THREE.BoxGeometry(w + (isGlassDoor ? 0.04 : 0.12), isGlassDoor ? 0.09 : 0.14, jambD + 0.02), frameMat);
+    header.position.set(0, h + 0.025, 0);
     header.castShadow = true;
     dg.add(header);
 
@@ -817,23 +908,76 @@ export class DoorMeshManager {
     const leafH = h - 0.04;
     const swingSign = door.pos3D.swingSign ?? -1;
 
+    const addFramedGlassLeaf = (targetPivot: THREE.Group, leafW: number, dirSign: 1 | -1) => {
+      const center = dirSign * (leafW / 2);
+      const stileW = 0.07;
+      const railH = 0.085;
+      // Bronze outer stile & rail perimeter
+      for (const sx of [-1, 1] as const) {
+        const stile = new THREE.Mesh(new THREE.BoxGeometry(stileW, leafH, 0.052), glassLibrary.bronzeFrameMat);
+        stile.position.set(center + sx * (leafW * 0.5 - stileW * 0.5), leafH * 0.5, 0);
+        stile.castShadow = true;
+        targetPivot.add(stile);
+      }
+      for (const ry of [railH * 0.5, leafH - railH * 0.5]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(leafW - 0.01, railH, 0.052), glassLibrary.bronzeFrameMat);
+        rail.position.set(center, ry, 0);
+        targetPivot.add(rail);
+      }
+      // Mid transom bar + safety manifestation line (IOC visual reference aesthetic)
+      const midRail = new THREE.Mesh(new THREE.BoxGeometry(leafW - stileW * 2, 0.042, 0.044), glassLibrary.bronzeMullionMat);
+      midRail.position.set(center, leafH * 0.62, 0);
+      targetPivot.add(midRail);
+
+      const pane = new THREE.Mesh(
+        new THREE.BoxGeometry(leafW - stileW * 2, leafH - railH * 2, 0.022),
+        glassLibrary.getMaterial('clear'),
+      );
+      pane.position.set(center, leafH * 0.5, 0);
+      glassLibrary.registerGlassMesh(pane, 'clear');
+      targetPivot.add(pane);
+
+      const safetyBand = new THREE.Mesh(
+        new THREE.BoxGeometry(leafW - stileW * 2 - 0.02, 0.072, 0.026),
+        glassLibrary.getMaterial('frosted'),
+      );
+      safetyBand.position.set(center, 1.05, 0);
+      glassLibrary.registerGlassMesh(safetyBand, 'frosted');
+      targetPivot.add(safetyBand);
+
+      // Brushed champagne-brass vertical tubular pull handle on both faces
+      const pullX = dirSign * (leafW - stileW - 0.08);
+      for (const zSide of [-0.052, 0.052]) {
+        const bar = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.016, 0.016, 0.56, 10),
+          glassLibrary.brushedBrassPullMat,
+        );
+        bar.position.set(pullX, 1.05, zSide);
+        targetPivot.add(bar);
+      }
+    };
+
     if (door.kind === 'double') {
       const halfW = clearW / 2 - 0.01;
       for (const side of [-1, 1] as const) {
         const pivot = new THREE.Group();
         pivot.position.set(side * (clearW / 2), 0.03, 0);
-        const leaf = new THREE.Mesh(new THREE.BoxGeometry(halfW, leafH, 0.055), mats.doorLeafMat);
-        leaf.position.set(-side * (halfW / 2), leafH / 2, 0);
-        leaf.castShadow = true;
-        pivot.add(leaf);
+        if (isGlassDoor) {
+          addFramedGlassLeaf(pivot, halfW, (-side) as 1 | -1);
+        } else {
+          const leaf = new THREE.Mesh(new THREE.BoxGeometry(halfW, leafH, 0.055), mats.doorLeafMat);
+          leaf.position.set(-side * (halfW / 2), leafH / 2, 0);
+          leaf.castShadow = true;
+          pivot.add(leaf);
 
-        const glass = new THREE.Mesh(new THREE.BoxGeometry(halfW * 0.56, leafH * 0.54, 0.065), mats.glassPanelMat);
-        glass.position.set(-side * (halfW / 2), leafH * 0.58, 0);
-        pivot.add(glass);
+          const glass = new THREE.Mesh(new THREE.BoxGeometry(halfW * 0.56, leafH * 0.54, 0.065), mats.glassPanelMat);
+          glass.position.set(-side * (halfW / 2), leafH * 0.58, 0);
+          pivot.add(glass);
 
-        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.22, 0.11), mats.brassMat);
-        handle.position.set(-side * (halfW - 0.11), 1.0, 0);
-        pivot.add(handle);
+          const handle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.22, 0.11), mats.brassMat);
+          handle.position.set(-side * (halfW - 0.11), 1.0, 0);
+          pivot.add(handle);
+        }
 
         const openAng = side * swingSign * (Math.PI * 0.48);
         const frac = doorRegistry.getOpenFraction(door.id);
@@ -844,18 +988,22 @@ export class DoorMeshManager {
     } else {
       const pivot = new THREE.Group();
       pivot.position.set(-clearW / 2, 0.03, 0);
-      const leaf = new THREE.Mesh(new THREE.BoxGeometry(clearW - 0.02, leafH, 0.055), mats.doorLeafMat);
-      leaf.position.set(clearW / 2, leafH / 2, 0);
-      leaf.castShadow = true;
-      pivot.add(leaf);
+      if (isGlassDoor) {
+        addFramedGlassLeaf(pivot, clearW - 0.02, 1);
+      } else {
+        const leaf = new THREE.Mesh(new THREE.BoxGeometry(clearW - 0.02, leafH, 0.055), mats.doorLeafMat);
+        leaf.position.set(clearW / 2, leafH / 2, 0);
+        leaf.castShadow = true;
+        pivot.add(leaf);
 
-      const glass = new THREE.Mesh(new THREE.BoxGeometry(clearW * 0.5, leafH * 0.45, 0.064), mats.glassPanelMat);
-      glass.position.set(clearW / 2, leafH * 0.62, 0);
-      pivot.add(glass);
+        const glass = new THREE.Mesh(new THREE.BoxGeometry(clearW * 0.5, leafH * 0.45, 0.064), mats.glassPanelMat);
+        glass.position.set(clearW / 2, leafH * 0.62, 0);
+        pivot.add(glass);
 
-      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.18, 0.11), mats.brassMat);
-      handle.position.set(clearW - 0.14, 1.0, 0);
-      pivot.add(handle);
+        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.18, 0.11), mats.brassMat);
+        handle.position.set(clearW - 0.14, 1.0, 0);
+        pivot.add(handle);
+      }
 
       const openAng = swingSign * (Math.PI * 0.48);
       const frac = doorRegistry.getOpenFraction(door.id);

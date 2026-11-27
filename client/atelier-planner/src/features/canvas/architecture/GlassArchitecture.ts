@@ -1,0 +1,544 @@
+import * as THREE from 'three';
+import { AUTHORITATIVE_DOORS } from '../../simulation/doorGraph';
+import { glassLibrary } from '../materials/GlassPresets';
+import { BRAIN_ANCHOR } from './SpatialConfig';
+import { WallSurfaceIndex } from './WallSurfaceIndex';
+
+interface DetectedOpening {
+  center: THREE.Vector3;
+  normal: THREE.Vector3;
+  tangent: THREE.Vector3;
+  width: number;
+  height: number;
+  rotY: number;
+}
+
+export interface ReceptionSignHandle {
+  group: THREE.Group;
+  updateLighting: (nightFactor: number) => void;
+}
+
+/**
+ * Architectural wall-mounted backlit `AtelierOS` sign installed directly behind the
+ * receptionist on Reception's center west dividing wall (x ≈ 16.56, z = 0).
+ */
+export function buildReceptionBrandSign(floorY: number): ReceptionSignHandle {
+  const group = new THREE.Group();
+  group.name = 'ReceptionAtelierBrandSign';
+  group.userData.isArchitecturalAddition = true;
+  // Mount flush on East face (+X) of the x≈16.44 Reception dividing wall, above curved desk & seated Robin
+  group.position.set(16.56, floorY + 2.02, 0.0);
+  group.rotation.y = Math.PI / 2;
+
+  const boardW = 2.52;
+  const boardH = 0.80;
+
+  // Dark walnut / charcoal architectural backboard
+  const backMat = new THREE.MeshStandardMaterial({
+    color: 0x221b17,
+    roughness: 0.48,
+    metalness: 0.22,
+  });
+  const backBoard = new THREE.Mesh(new THREE.BoxGeometry(boardW, boardH, 0.045), backMat);
+  backBoard.castShadow = true;
+  backBoard.receiveShadow = true;
+  group.add(backBoard);
+
+  // Architectural brushed-brass perimeter bezel trim
+  const trimMat = glassLibrary.brushedBrassPullMat;
+  for (const sy of [-1, 1] as const) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(boardW + 0.06, 0.032, 0.065), trimMat);
+    rail.position.set(0, sy * (boardH * 0.5 + 0.012), 0.008);
+    group.add(rail);
+  }
+  for (const sx of [-1, 1] as const) {
+    const stile = new THREE.Mesh(new THREE.BoxGeometry(0.032, boardH + 0.056, 0.065), trimMat);
+    stile.position.set(sx * (boardW * 0.5 + 0.014), 0, 0.008);
+    group.add(stile);
+  }
+
+  // Vertical acoustic wood slats flanking the wordmark centerpiece
+  const slatMat = new THREE.MeshStandardMaterial({ color: 0x3b2a20, roughness: 0.62, metalness: 0.1 });
+  for (const x of [-1.12, -1.04, 1.04, 1.12]) {
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(0.03, boardH - 0.08, 0.02), slatMat);
+    slat.position.set(x, 0, 0.025);
+    group.add(slat);
+  }
+
+  // Warm backlit architectural halo bar behind the illuminated emblem face
+  const haloMat = new THREE.MeshStandardMaterial({
+    color: 0xfff1d6,
+    emissive: 0xffcd85,
+    emissiveIntensity: 0.72,
+    roughness: 0.25,
+  });
+  for (const sy of [-1, 1] as const) {
+    const halo = new THREE.Mesh(new THREE.BoxGeometry(boardW - 0.26, 0.018, 0.025), haloMat);
+    halo.position.set(0, sy * (boardH * 0.5 - 0.035), 0.024);
+    group.add(halo);
+  }
+
+  // High-resolution AtelierOS architectural plaque face
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 320;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 1024, 320);
+  grad.addColorStop(0, '#1e1713');
+  grad.addColorStop(0.5, '#2a201a');
+  grad.addColorStop(1, '#1c1512');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1024, 320);
+
+  // Subtle brass frame inset line
+  ctx.strokeStyle = 'rgba(226, 186, 114, 0.45)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(18, 18, 988, 284);
+
+  // Subtle architectural monogram icon (glowing neural emblem left of wordmark)
+  const cx = 196;
+  const cy = 152;
+  const badgeGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, 62);
+  badgeGrad.addColorStop(0, '#c084fc');
+  badgeGrad.addColorStop(0.55, '#8b5cf6');
+  badgeGrad.addColorStop(1, 'rgba(139, 92, 246, 0.08)');
+  ctx.fillStyle = badgeGrad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 60, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#f3d49b';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 40, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = '#fff5e4';
+  ctx.font = 'bold 46px Archivo, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('A', cx, cy + 2);
+
+  // Primary bold serif/geometric brand mark
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#f8efe2';
+  ctx.font = 'bold 104px Archivo, sans-serif';
+  ctx.fillText('AtelierOS', 284, 136);
+
+  // Subtitle tracking line
+  ctx.fillStyle = '#dfb56b';
+  ctx.font = '600 28px Manrope, sans-serif';
+  ctx.fillText('AI COMPANY OS  ·  HQ RECEPTION', 290, 224);
+
+  const plaqueTex = new THREE.CanvasTexture(canvas);
+  plaqueTex.colorSpace = THREE.SRGBColorSpace;
+  plaqueTex.anisotropy = 4;
+  plaqueTex.needsUpdate = true;
+
+  const plaqueMat = new THREE.MeshStandardMaterial({
+    map: plaqueTex,
+    emissiveMap: plaqueTex,
+    emissive: new THREE.Color(0xffe7c4),
+    emissiveIntensity: 0.42,
+    roughness: 0.32,
+    metalness: 0.18,
+  });
+
+  const plaqueFace = new THREE.Mesh(new THREE.PlaneGeometry(boardW - 0.16, boardH - 0.12), plaqueMat);
+  plaqueFace.position.set(0, 0, 0.032);
+  group.add(plaqueFace);
+
+  return {
+    group,
+    updateLighting: (nightFactor: number) => {
+      const f = Math.max(0, Math.min(1, nightFactor));
+      haloMat.emissiveIntensity = 0.65 + f * 1.15;
+      plaqueMat.emissiveIntensity = 0.36 + f * 0.58;
+    },
+  };
+}
+
+/**
+ * Installs 4 curved tempered glass screen partitions between selected perimeter sandstone
+ * piers around the Brain Core dais while leaving `door_ch_brain` east entrance unobstructed.
+ */
+function buildBrainCoreGlassPartitions(floorY: number): { group: THREE.Group; count: number } {
+  const group = new THREE.Group();
+  group.name = 'BrainCoreCurvedGlassPartitions';
+  group.userData.isArchitecturalAddition = true;
+
+  // Center aligned to Brain Rotunda measured center; arcs leave East stairwell (-38°..+38°) & cardinal piers open
+  const cx = BRAIN_ANCHOR.x;
+  const cz = BRAIN_ANCHOR.z;
+  const radius = 5.42;
+  const baseY = floorY + 0.98;
+  const glassH = 1.46;
+
+  const arcSpansDeg: Array<[number, number]> = [
+    [40, 76],
+    [104, 146],
+    [-146, -104],
+    [-76, -40],
+  ];
+
+  const bronze = glassLibrary.bronzeFrameMat;
+  const mullion = glassLibrary.bronzeMullionMat;
+  let arcCount = 0;
+
+  for (const [startDeg, endDeg] of arcSpansDeg) {
+    const startRad = (startDeg * Math.PI) / 180;
+    const endRad = (endDeg * Math.PI) / 180;
+    const thetaLength = endRad - startRad;
+    const segs = 3; // faceted architectural chord panels per bay
+    const subSpan = thetaLength / segs;
+
+    for (let s = 0; s < segs; s++) {
+      const a0 = startRad + s * subSpan;
+      const a1 = a0 + subSpan;
+      const aMid = (a0 + a1) * 0.5;
+      const px = cx + Math.cos(aMid) * radius;
+      const pz = cz + Math.sin(aMid) * radius;
+      const chordW = 2 * radius * Math.sin(subSpan * 0.5) - 0.04;
+      const panelGroup = new THREE.Group();
+      panelGroup.position.set(px, baseY, pz);
+      // Local +Z points radially outward along (cos(aMid), sin(aMid))
+      panelGroup.rotation.y = Math.atan2(Math.cos(aMid), Math.sin(aMid));
+
+      const shoe = new THREE.Mesh(new THREE.BoxGeometry(chordW + 0.04, 0.06, 0.08), bronze);
+      shoe.position.y = 0.03;
+      panelGroup.add(shoe);
+
+      const topRail = new THREE.Mesh(new THREE.BoxGeometry(chordW + 0.04, 0.055, 0.075), bronze);
+      topRail.position.y = glassH - 0.025;
+      panelGroup.add(topRail);
+
+      const glassMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(chordW, glassH - 0.09, 0.024),
+        glassLibrary.getMaterial('brain'),
+      );
+      glassMesh.position.y = glassH * 0.5;
+      glassLibrary.registerGlassMesh(glassMesh, 'brain');
+      panelGroup.add(glassMesh);
+
+      group.add(panelGroup);
+    }
+
+    // End + interior vertical mullions along the arc
+    for (let s = 0; s <= segs; s++) {
+      const a = startRad + s * subSpan;
+      const mx = cx + Math.cos(a) * radius;
+      const mz = cz + Math.sin(a) * radius;
+      const isEndPost = s === 0 || s === segs;
+      const post = new THREE.Mesh(
+        new THREE.BoxGeometry(isEndPost ? 0.085 : 0.055, glassH + 0.04, isEndPost ? 0.095 : 0.07),
+        isEndPost ? bronze : mullion,
+      );
+      post.position.set(mx, baseY + glassH * 0.5, mz);
+      post.rotation.y = Math.atan2(Math.cos(a), Math.sin(a));
+      post.castShadow = true;
+      group.add(post);
+    }
+
+    arcCount++;
+  }
+
+  return { group, count: arcCount };
+}
+
+/**
+ * Raycasts perimeter GLB walls at window heights to locate true architectural openings
+ * (excluding doorways & the open Reception portico), then installs reusable bronze
+ * frames, sills, mullions, and refractive glass panes across every opening.
+ */
+function buildPerimeterWindowGlazing(
+  wallIndex: WallSurfaceIndex,
+  floorY: number,
+): { group: THREE.Group; windowCount: number } {
+  const group = new THREE.Group();
+  group.name = 'BuildingPerimeterWindowGlazing';
+  group.userData.isArchitecturalAddition = true;
+
+  const shoot = (ox: number, oyRel: number, oz: number, dx: number, dz: number): number | null => {
+    const hit = wallIndex.raycastHorizontal(ox, floorY + oyRel, oz, dx, dz, 14.0);
+    return hit ? hit.dist : null;
+  };
+
+  const nearPhysicalDoor = (x: number, z: number): boolean => {
+    for (const d of AUTHORITATIVE_DOORS) {
+      if (d.pos3D.mode === 'removed') continue;
+      if (Math.hypot(x - d.pos3D.x, z - d.pos3D.z) < 1.9) return true;
+    }
+    return false;
+  };
+
+  interface FacadeScanSpec {
+    axis: 'x' | 'z';
+    scanCoordRange: [number, number];
+    step: number;
+    rayOutsideOffset: number;
+    dir: [number, number];
+    expectedWallDepthMax: number;
+    normal: [number, number];
+    rotY: number;
+    yBands: Array<{ sillRel: number; headRel: number; probeY: number }>;
+    skipSample?: (coord: number, wallHitPos: number) => boolean;
+  }
+
+  // Facade scans aligned to real outer perimeter faces of agent-build-v1.glb
+  const scans: FacadeScanSpec[] = [
+    // 1. West facade (+X ray from X=-25.5)
+    {
+      axis: 'z',
+      scanCoordRange: [-15.2, 15.2],
+      step: 0.32,
+      rayOutsideOffset: -25.5,
+      dir: [1, 0],
+      expectedWallDepthMax: 9.2,
+      normal: [-1, 0],
+      rotY: -Math.PI / 2,
+      yBands: [{ sillRel: 0.55, headRel: 2.55, probeY: 1.65 }],
+    },
+    // 2. East facade (-X ray from X=+24.8), strictly outside open Reception portico
+    {
+      axis: 'z',
+      scanCoordRange: [-15.0, 15.0],
+      step: 0.32,
+      rayOutsideOffset: 24.8,
+      dir: [-1, 0],
+      expectedWallDepthMax: 7.2,
+      normal: [1, 0],
+      rotY: Math.PI / 2,
+      yBands: [{ sillRel: 0.55, headRel: 2.55, probeY: 1.65 }],
+      skipSample: (z) => Math.abs(z) <= 5.4,
+    },
+    // 3. North facade (+Z ray from Z=-20.5) main & upper clerestory
+    {
+      axis: 'x',
+      scanCoordRange: [-15.8, 16.5],
+      step: 0.32,
+      rayOutsideOffset: -20.5,
+      dir: [0, 1],
+      expectedWallDepthMax: 5.5,
+      normal: [0, -1],
+      rotY: Math.PI,
+      yBands: [
+        { sillRel: 0.55, headRel: 2.45, probeY: 1.65 },
+        { sillRel: 2.55, headRel: 3.92, probeY: 3.30 },
+      ],
+    },
+    // 4. South facade (-Z ray from Z=+20.5), outside central Reception portico apron
+    {
+      axis: 'x',
+      scanCoordRange: [-16.2, 16.5],
+      step: 0.32,
+      rayOutsideOffset: 20.5,
+      dir: [0, -1],
+      expectedWallDepthMax: 5.6,
+      normal: [0, 1],
+      rotY: 0,
+      yBands: [{ sillRel: 0.55, headRel: 2.55, probeY: 1.65 }],
+    },
+  ];
+
+  const openings: DetectedOpening[] = [];
+
+  for (const spec of scans) {
+    for (const band of spec.yBands) {
+      let runCoords: number[] = [];
+      let runDepths: number[] = [];
+
+      const flushRun = () => {
+        if (runCoords.length >= 2) {
+          const cStart = runCoords[0];
+          const cEnd = runCoords[runCoords.length - 1];
+          const width = cEnd - cStart + spec.step * 0.72;
+          if (width >= 0.58 && width <= 4.4) {
+            const avgDist = runDepths.reduce((s, v) => s + v, 0) / runDepths.length;
+            const cMid = (cStart + cEnd) * 0.5;
+            const wallCoord =
+              spec.axis === 'z'
+                ? spec.rayOutsideOffset + spec.dir[0] * avgDist + (spec.dir[0] > 0 ? 0.14 : -0.14)
+                : spec.rayOutsideOffset + spec.dir[1] * avgDist + (spec.dir[1] > 0 ? 0.14 : -0.14);
+            const wx = spec.axis === 'z' ? wallCoord : cMid;
+            const wz = spec.axis === 'z' ? cMid : wallCoord;
+            if (!nearPhysicalDoor(wx, wz)) {
+              const h = band.headRel - band.sillRel;
+              openings.push({
+                center: new THREE.Vector3(wx, floorY + band.sillRel + h * 0.5, wz),
+                normal: new THREE.Vector3(spec.normal[0], 0, spec.normal[1]),
+                tangent: new THREE.Vector3(spec.axis === 'z' ? 0 : 1, 0, spec.axis === 'z' ? 1 : 0),
+                width,
+                height: h,
+                rotY: spec.rotY,
+              });
+            }
+          }
+        }
+        runCoords = [];
+        runDepths = [];
+      };
+
+      for (let coord = spec.scanCoordRange[0]; coord <= spec.scanCoordRange[1]; coord += spec.step) {
+        const ox = spec.axis === 'z' ? spec.rayOutsideOffset : coord;
+        const oz = spec.axis === 'z' ? coord : spec.rayOutsideOffset;
+        const dBase = shoot(ox, 0.42, oz, spec.dir[0], spec.dir[1]);
+        const dMidA = shoot(ox, band.probeY - 0.25, oz, spec.dir[0], spec.dir[1]);
+        const dMidB = shoot(ox, band.probeY + 0.25, oz, spec.dir[0], spec.dir[1]);
+        const dMid =
+          dMidA !== null && dMidB !== null ? Math.max(dMidA, dMidB) : dMidA ?? dMidB;
+
+        const isWallAtBase = dBase !== null && dBase <= spec.expectedWallDepthMax;
+        const hitWallCoord =
+          dBase !== null ? spec.rayOutsideOffset + (spec.axis === 'z' ? spec.dir[0] : spec.dir[1]) * dBase : 0;
+
+        if (spec.skipSample?.(coord, hitWallCoord)) {
+          flushRun();
+          continue;
+        }
+
+        const isWindowGap = isWallAtBase && (dMid === null || dMid - dBase > 0.85);
+        if (isWindowGap && dBase !== null) {
+          runCoords.push(coord);
+          runDepths.push(dBase);
+        } else {
+          flushRun();
+        }
+      }
+      flushRun();
+    }
+  }
+
+  // Known architectural bay glazing behind stone GLB lattice grilles & chamfer facades
+  const fallbackArchitecturalWindows: Array<{ x: number; yRel: number; z: number; w: number; h: number; rotY: number }> = [
+    // East Knowledge Hub + AI Club chamfer/wing windows visible from approach plaza
+    { x: 20.68, yRel: 1.75, z: -9.8, w: 1.95, h: 1.78, rotY: Math.PI / 2 },
+    { x: 20.68, yRel: 1.75, z: 9.2, w: 1.95, h: 1.78, rotY: Math.PI / 2 },
+    { x: 18.8, yRel: 1.80, z: 14.3, w: 2.20, h: 1.85, rotY: Math.PI * 0.25 },
+    { x: 18.8, yRel: 1.80, z: -14.1, w: 2.20, h: 1.85, rotY: Math.PI * 0.75 },
+    // North upper arched stone-mullion clerestory bays above Office Floor & Showcase
+    { x: -13.1, yRel: 2.95, z: -17.52, w: 2.30, h: 1.90, rotY: Math.PI },
+    { x: -9.4, yRel: 3.15, z: -17.52, w: 2.45, h: 2.25, rotY: Math.PI },
+    { x: -5.6, yRel: 2.95, z: -17.52, w: 2.30, h: 1.90, rotY: Math.PI },
+    // Home Workspace south & west recessed bay panes
+    { x: -13.5, yRel: 1.72, z: 16.22, w: 2.15, h: 1.85, rotY: 0 },
+    { x: -21.4, yRel: 1.72, z: 13.4, w: 2.15, h: 1.85, rotY: -Math.PI / 2 },
+  ];
+
+  for (const fw of fallbackArchitecturalWindows) {
+    const duplicate = openings.some(
+      (op) => Math.hypot(op.center.x - fw.x, op.center.z - fw.z) < 1.35 && Math.abs(op.center.y - (floorY + fw.yRel)) < 0.9,
+    );
+    if (!duplicate) {
+      openings.push({
+        center: new THREE.Vector3(fw.x, floorY + fw.yRel, fw.z),
+        normal: new THREE.Vector3(Math.sin(fw.rotY), 0, Math.cos(fw.rotY)),
+        tangent: new THREE.Vector3(Math.cos(fw.rotY), 0, -Math.sin(fw.rotY)),
+        width: fw.w,
+        height: fw.h,
+        rotY: fw.rotY,
+      });
+    }
+  }
+
+  const bronze = glassLibrary.bronzeFrameMat;
+  const mullion = glassLibrary.bronzeMullionMat;
+
+  for (let i = 0; i < openings.length; i++) {
+    const op = openings[i];
+    const wg = new THREE.Group();
+    wg.name = `glazed_window_${i}`;
+    wg.position.copy(op.center);
+    wg.rotation.y = op.rotY;
+
+    const frameT = 0.055;
+    const frameD = 0.14;
+    const w = op.width;
+    const h = op.height;
+
+    // Top header & bottom stone/bronze sill
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.065, frameD + 0.05), bronze);
+    sill.position.set(0, -h * 0.5 + 0.02, 0);
+    sill.castShadow = true;
+    wg.add(sill);
+
+    const head = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, frameT, frameD), bronze);
+    head.position.set(0, h * 0.5 - frameT * 0.5, 0);
+    wg.add(head);
+
+    // Side jambs
+    for (const sx of [-1, 1] as const) {
+      const jamb = new THREE.Mesh(new THREE.BoxGeometry(frameT, h, frameD), bronze);
+      jamb.position.set(sx * (w * 0.5 - frameT * 0.5), 0, 0);
+      jamb.castShadow = true;
+      wg.add(jamb);
+    }
+
+    // Center mullions (vertical + subtle transom bar on taller windows)
+    const numCols = w > 1.75 ? 2 : 1;
+    for (let c = 1; c < numCols + 1; c++) {
+      if (numCols === 1 && w < 1.05) continue;
+      const frac = numCols === 1 ? 0 : c === 1 ? -w * 0.17 : w * 0.17;
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.036, h - frameT * 2, 0.055), mullion);
+      bar.position.set(frac, 0, 0);
+      wg.add(bar);
+    }
+    if (h >= 1.35) {
+      const transom = new THREE.Mesh(new THREE.BoxGeometry(w - frameT * 2, 0.036, 0.055), mullion);
+      transom.position.set(0, h * 0.14, 0);
+      wg.add(transom);
+    }
+
+    // Glazed pane using shared GlassPresets tinted architectural glass
+    const pane = new THREE.Mesh(
+      new THREE.BoxGeometry(w - frameT * 2, h - frameT * 2, 0.02),
+      glassLibrary.getMaterial('tinted'),
+    );
+    glassLibrary.registerGlassMesh(pane, 'tinted');
+    wg.add(pane);
+
+    group.add(wg);
+  }
+
+  return { group, windowCount: openings.length };
+}
+
+export interface ArchitecturalGlazingBundle {
+  group: THREE.Group;
+  receptionSign: ReceptionSignHandle;
+  update: (nightFactor: number) => void;
+}
+
+export function buildGlassAndBrandingArchitecture(
+  buildingRoot: THREE.Object3D,
+  floorY: number,
+  sharedWallIndex?: WallSurfaceIndex,
+): ArchitecturalGlazingBundle {
+  const wallIndex = sharedWallIndex ?? new WallSurfaceIndex(buildingRoot, floorY);
+  const group = new THREE.Group();
+  group.name = 'AtelierGlassAndBrandingArchitecture';
+  group.userData.isArchitecturalAddition = true;
+
+  const receptionSign = buildReceptionBrandSign(floorY);
+  group.add(receptionSign.group);
+
+  const brainPartitions = buildBrainCoreGlassPartitions(floorY);
+  group.add(brainPartitions.group);
+
+  const glazing = buildPerimeterWindowGlazing(wallIndex, floorY);
+  group.add(glazing.group);
+
+  glassLibrary.setCounts({
+    windows: glazing.windowCount,
+    brainArcs: brainPartitions.count,
+  });
+
+  return {
+    group,
+    receptionSign,
+    update: (nightFactor: number) => {
+      receptionSign.updateLighting(nightFactor);
+    },
+  };
+}

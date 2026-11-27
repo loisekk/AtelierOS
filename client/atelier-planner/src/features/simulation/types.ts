@@ -136,8 +136,10 @@ export interface DoorSpec {
     yOffset?: number;
     /** Sign of hinge swing in local door group Y rotation (+1 or -1). */
     swingSign?: 1 | -1;
+    /** Door visual leaf construction style (default 'wood'). */
+    doorStyle?: 'wood' | 'framed_glass';
     carveBoxes?: CarveVolume3D[];
-    mode: 'glb_opening' | 'carved_door' | 'corridor_portal' | 'removed';
+    mode: 'glb_opening' | 'carved_door' | 'glass_partition_door' | 'corridor_portal' | 'removed';
   };
   walkableThreshold2D: BoxXZ;
   walkableThreshold3D: BoxXZ;
