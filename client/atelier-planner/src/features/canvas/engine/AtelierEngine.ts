@@ -337,6 +337,7 @@ export class AtelierEngine {
       this.floor.position.y = WORLD.floorY;
       this.selectionRing.position.y = WORLD.floorY + 0.12;
       this.agentController.floorY = WORLD.floorY;
+      this.lightingZones?.syncFloorY(WORLD.floorY);
       doorRegistry.resetDefaults();
       this.doorManager = new DoorMeshManager(WORLD.floorY);
       this.scene.add(this.doorManager.group);
@@ -1069,6 +1070,9 @@ export class AtelierEngine {
       pooledPointLightsUsed: 0,
       activeNightShiftAgents: 0,
       ledFixturesCount: 0,
+      trofferFixturesCount: 0,
+      corridorSafetyStripsCount: 0,
+      activeWorkstationTaskLights: 0,
     };
   }
 
@@ -1163,7 +1167,14 @@ export class AtelierEngine {
     this.campus?.updateAtmosphere(env);
     this.glassArchitecture?.update(env.nightFactor);
     if (forceShadowRefresh) {
-      this.lightingZones?.update(1.2, env.nightFactor, minutesOfDay, this.placedItems, (x, z) => this.resolveRoomZoneAt(x, z));
+      this.lightingZones?.update(
+        1.2,
+        env.nightFactor,
+        minutesOfDay,
+        this.placedItems,
+        (x, z) => this.resolveRoomZoneAt(x, z),
+        this.workstationRegistry?.getAllWorkstations() ?? [],
+      );
     }
 
     if (forceShadowRefresh || Math.abs(minutesOfDay - this.lastSunShadowMinutes) >= 2.0) {
@@ -2252,7 +2263,14 @@ export class AtelierEngine {
     const simState = simulationTime.step(dt);
     const envState = evaluateEnvironmentAtTime(simState.minutesOfDay);
     this.applyEnvironmentState(envState, simState.minutesOfDay, t);
-    this.lightingZones?.update(dt, envState.nightFactor, simState.minutesOfDay, this.placedItems, (x, z) => this.resolveRoomZoneAt(x, z));
+    this.lightingZones?.update(
+      dt,
+      envState.nightFactor,
+      simState.minutesOfDay,
+      this.placedItems,
+      (x, z) => this.resolveRoomZoneAt(x, z),
+      this.workstationRegistry?.getAllWorkstations() ?? [],
+    );
 
     this.campus?.update?.(t, dt);
     doorRegistry.step(dt);
