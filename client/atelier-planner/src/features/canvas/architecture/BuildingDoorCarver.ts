@@ -297,7 +297,7 @@ export function carveDoorwaysAndBakeWalls(
   // SE archway shifted toward -Z (right of 13 ARCHIVE UNITS display) cleanly away from the wall screen
   worldCarveBoxes.push(
     { minX: 10.3, maxX: 11.75, minZ: -13.1, maxZ: -10.9, minYRel: floorY + 0.04, maxYRel: floorY + 2.38 },
-    { minX: 10.3, maxX: 11.75, minZ: 9.10, maxZ: 11.20, minYRel: floorY + 0.04, maxYRel: floorY + 2.38 },
+    { minX: 10.3, maxX: 11.75, minZ: 8.30, maxZ: 10.50, minYRel: floorY + 0.04, maxYRel: floorY + 2.38 },
   );
 
   // Carve protruding 0.34m threshold floor curbs beneath Central Spine glass corridor openings & Spine East bevel tabs
@@ -880,7 +880,7 @@ export class DoorMeshManager {
     // ── Clean Sandstone + Walnut Archway Casings for NE & SE Wing Dividers (seals open carve ends) ──
     for (const arch of [
       { x: 11.0, z: -12.0, w: 2.24, h: 2.42 },
-      { x: 11.0, z: 10.15, w: 2.18, h: 2.42 },
+      { x: 11.0, z: 9.40, w: 2.18, h: 2.42 },
     ]) {
       const ag = new THREE.Group();
       ag.name = `wing_archway_${arch.z < 0 ? 'ne' : 'se'}`;

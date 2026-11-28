@@ -244,28 +244,28 @@ export const ITEM_CATALOG: Catalog = {
     }
   },
   wall_screen: {
-    name: 'TV Wall Screen', icon: 'fa-tv', price: 1200, seats: 0, dim: [2.75, 0.2],
+    name: 'TV Wall Screen', icon: 'fa-tv', price: 1200, seats: 0, dim: [4.2, 0.2],
     factory: () => {
       const g = new THREE.Group();
-      // Heavy architectural VESA wall anchor plate + twin cantilevered arms extending to flush wall contact
-      const wallPlate = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.36, 0.032), metalMat);
-      wallPlate.position.set(0, 1.48, -0.095);
+      // Architectural VESA wall anchor plate + cantilevered arms scaled to the 4.2x2.4 presentation display
+      const wallPlate = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.48, 0.032), metalMat);
+      wallPlate.position.set(0, 1.7, -0.095);
       wallPlate.castShadow = true;
       g.add(wallPlate);
-      const mountRail = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.22, 0.065), metalMat);
-      mountRail.position.set(0, 1.48, -0.052);
+      const mountRail = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.28, 0.065), metalMat);
+      mountRail.position.set(0, 1.7, -0.052);
       g.add(mountRail);
-      [-0.58, 0.58].forEach((bx) => {
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.56, 0.075), darkMat);
-        arm.position.set(bx, 1.48, -0.055);
+      [-0.88, 0.88].forEach((bx) => {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.84, 0.075), darkMat);
+        arm.position.set(bx, 1.7, -0.055);
         g.add(arm);
       });
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(2.75, 1.56, 0.07), darkMat);
-      frame.position.set(0, 1.48, 0);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.4, 0.08), darkMat);
+      frame.position.set(0, 1.7, 0);
       frame.castShadow = true;
       g.add(frame);
-      const scr = new THREE.Mesh(new THREE.PlaneGeometry(2.59, 1.42), screenGlowMat.clone());
-      scr.position.set(0, 1.48, 0.04);
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(4.0, 2.2), screenGlowMat.clone());
+      scr.position.set(0, 1.7, 0.05);
       scr.userData.isScreen = true;
       scr.userData.screenType = 'room_board';
       g.add(scr);
@@ -279,42 +279,38 @@ export const ITEM_CATALOG: Catalog = {
   // deletable — that ADOPTS the shared DAG canvas (engine wires it after
   // placement), so every projector streams the live task decomposition.
   projector_screen: {
-    name: 'Projector Screen', icon: 'fa-projection-screen', price: 2400, seats: 0, dim: [3.5, 0.85],
+    name: 'Projector Screen', icon: 'fa-projection-screen', price: 2400, seats: 0, dim: [6.4, 1.4],
     factory: () => {
       const g = new THREE.Group();
-      const base = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.10, 0.68), woodDarkMat);
-      base.position.y = 0.05;
+      const base = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.18, 1.4), woodDarkMat);
+      base.position.y = 0.09;
       base.castShadow = true;
       base.receiveShadow = true;
       g.add(base);
-      [-1.25, 1.25].forEach(x => {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.24, 0.12), metalMat);
-        leg.position.set(x, 1.12, -0.065);
+      [-2.55, 2.55].forEach(x => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.5, 0.22), metalMat);
+        leg.position.set(x, 1.25, 0);
         leg.castShadow = true;
         g.add(leg);
-        const footGusset = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.56), metalMat);
-        footGusset.position.set(x, 0.12, -0.02);
+        const footGusset = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.92), metalMat);
+        footGusset.position.set(x, 0.17, 0);
         footGusset.castShadow = true;
         g.add(footGusset);
       });
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.09, 0.14), metalMat);
-      beam.position.set(0, 0.74, -0.02);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.16, 0.24), metalMat);
+      beam.position.set(0, 2.42, 0);
       beam.castShadow = true;
       g.add(beam);
-      const topBeam = new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.09, 0.11), metalMat);
-      topBeam.position.set(0, 2.18, -0.06);
-      topBeam.castShadow = true;
-      g.add(topBeam);
-      const backShroud = new THREE.Mesh(new THREE.BoxGeometry(3.38, 1.80, 0.03), darkMat);
-      backShroud.position.set(0, 1.66, -0.055);
+      const backShroud = new THREE.Mesh(new THREE.BoxGeometry(6.28, 3.28, 0.04), darkMat);
+      backShroud.position.set(0, 3.7, -0.055);
       backShroud.castShadow = true;
       g.add(backShroud);
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(3.45, 1.88, 0.09), new THREE.MeshStandardMaterial({ color: 0x292827, roughness: 0.4, metalness: 0.6 }));
-      frame.position.set(0, 1.66, 0);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.4, 0.12), new THREE.MeshStandardMaterial({ color: 0x292827, roughness: 0.4, metalness: 0.6 }));
+      frame.position.set(0, 3.7, 0);
       frame.castShadow = true;
       g.add(frame);
-      const scr = new THREE.Mesh(new THREE.PlaneGeometry(3.25, 1.68), new THREE.MeshBasicMaterial({ color: 0x0A0A12, transparent: true, side: THREE.DoubleSide }));
-      scr.position.set(0, 1.66, 0.055);
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(6.0, 3.0), new THREE.MeshBasicMaterial({ color: 0x0A0A12, transparent: true, side: THREE.DoubleSide }));
+      scr.position.set(0, 3.7, 0.075);
       scr.userData.isScreen = true;
       scr.userData.screenType = 'dag';   // engine adopts the shared DAG canvas
       g.add(scr);

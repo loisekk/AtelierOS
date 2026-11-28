@@ -425,15 +425,6 @@ function buildPerimeterWindowGlazing(
     { x: 20.68, yRel: 1.75, z: 9.2, w: 1.95, h: 1.78, rotY: Math.PI / 2 },
     { x: 18.8, yRel: 1.80, z: 14.3, w: 2.20, h: 1.85, rotY: Math.PI * 0.25 },
     { x: 18.8, yRel: 1.80, z: -14.1, w: 2.20, h: 1.85, rotY: Math.PI * 0.75 },
-    // North upper arched stone-mullion clerestory bays above Office Floor & Showcase
-    { x: -13.1, yRel: 2.95, z: -17.52, w: 2.30, h: 1.90, rotY: Math.PI },
-    { x: -9.4, yRel: 3.15, z: -17.52, w: 2.45, h: 2.25, rotY: Math.PI },
-    { x: -5.6, yRel: 2.95, z: -17.52, w: 2.30, h: 1.90, rotY: Math.PI },
-    // Home Workspace south & west recessed bay panes
-    { x: -13.5, yRel: 1.72, z: 16.22, w: 2.15, h: 1.85, rotY: 0 },
-    { x: -21.4, yRel: 1.72, z: 13.4, w: 2.15, h: 1.85, rotY: -Math.PI / 2 },
-    // Office Floor NW recessed bay pane (symmetrical twin of SW)
-    { x: -21.4, yRel: 1.72, z: -13.4, w: 2.15, h: 1.85, rotY: -Math.PI / 2 },
   ];
 
   for (const fw of fallbackArchitecturalWindows) {

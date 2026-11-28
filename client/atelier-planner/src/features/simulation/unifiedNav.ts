@@ -233,7 +233,7 @@ export class UnifiedNavGrid {
     // Clear unobstructed internal wing archways inside NE (AI Club) and SE (Knowledge Hub) at X=11.0
     const archClears = [
       { minX: 10.2, maxX: 11.8, minZ: -12.9, maxZ: -11.1 },
-      { minX: 10.2, maxX: 11.8, minZ: 9.25, maxZ: 11.05 },
+      { minX: 10.2, maxX: 11.8, minZ: 8.45, maxZ: 10.35 },
       // Clear carved Spine end curb zones so oak floor runs flush up to rectilinear North/South end walls
       { minX: -2.62, maxX: 1.05, minZ: 15.60, maxZ: 16.35 },
       { minX: -2.62, maxX: 1.05, minZ: -16.75, maxZ: -15.65 },
