@@ -265,7 +265,7 @@ export const AUTHORITATIVE_DOORS: readonly DoorSpec[] = [
       ],
     },
     walkableThreshold2D: { minX: -1.15, maxX: 1.1, minZ: -7.9, maxZ: -6.8 },
-    walkableThreshold3D: { minX: -3.25, maxX: -1.2, minZ: -1.45, maxZ: 0.85 },
+    walkableThreshold3D: { minX: -2.65, maxX: -1.55, minZ: -1.45, maxZ: 0.85 },
     interactionPoint2D: { x: -0.02, z: -8.45 },
     interactionPoint3DA: { x: -1.0, z: -0.3 },
     interactionPoint3DB: { x: -3.75, z: -0.3 },

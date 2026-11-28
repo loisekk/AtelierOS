@@ -626,6 +626,67 @@ export class DoorMeshManager {
     seamSealCap.receiveShadow = true;
     archGroup.add(seamSealCap);
 
+    // ── Grand Exterior East Reception Staircase connecting elevated portico (X=22.15, floorY) to Campus Plaza (X=40.15, Y=0.03) ──
+    {
+      const stairStartX = 22.15;
+      const stairRunX = 18.0;
+      const stairWidth = 4.46; // Z in [-2.23, +2.23] cleanly fits inside Reception open portico & East Plaza strip
+      const numSteps = 32;
+      const treadRun = stairRunX / numSteps;
+      const totalRise = Math.max(0.5, this.floorY - 0.03);
+      const stepRise = totalRise / numSteps;
+
+      for (let s = 0; s < numSteps; s++) {
+        const tx = stairStartX + (s + 0.5) * treadRun;
+        const topY = this.floorY - (s + 1) * stepRise;
+        const isLanding = s === 10 || s === 21;
+        const depthH = Math.max(0.28, topY + 0.08);
+        const centerY = depthH * 0.5 - 0.04;
+
+        const bodyGeo = new THREE.BoxGeometry(treadRun + 0.04, depthH, stairWidth);
+        applyWorldPlanarBoxUVs(bodyGeo, tx, centerY, 0, 0.25);
+        const bodyMesh = new THREE.Mesh(bodyGeo, sandstoneMat);
+        bodyMesh.position.set(tx, centerY, 0);
+        bodyMesh.castShadow = true;
+        bodyMesh.receiveShadow = true;
+        archGroup.add(bodyMesh);
+
+        const nosingGeo = new THREE.BoxGeometry(treadRun * 0.42, 0.045, stairWidth + 0.04);
+        applyWorldPlanarBoxUVs(nosingGeo, tx - treadRun * 0.24, topY + 0.015, 0, 0.28);
+        const nosingMat = isLanding ? copingCapMat : recFloorMat;
+        const nosingMesh = new THREE.Mesh(nosingGeo, nosingMat);
+        nosingMesh.position.set(tx - treadRun * 0.24, topY + 0.015, 0);
+        nosingMesh.receiveShadow = true;
+        archGroup.add(nosingMesh);
+      }
+
+      // Stepped sandstone & walnut balustrade cheeks flanking Grand Exterior Staircase (|Z| = 2.34)
+      const numCheekSegs = 6;
+      const segRun = stairRunX / numCheekSegs;
+      for (let k = 0; k < numCheekSegs; k++) {
+        const cx = stairStartX + (k + 0.5) * segRun;
+        const segTop = this.floorY - (k * totalRise) / numCheekSegs + 0.92;
+        const segBaseH = Math.max(1.05, segTop);
+        for (const sideZ of [-1, 1] as const) {
+          const cz = sideZ * 2.34;
+          const cheekGeo = new THREE.BoxGeometry(segRun + 0.06, segBaseH, 0.28);
+          applyWorldPlanarBoxUVs(cheekGeo, cx, segBaseH * 0.5 - 0.04, cz, 0.18);
+          const cheek = new THREE.Mesh(cheekGeo, sandstoneMat);
+          cheek.position.set(cx, segBaseH * 0.5 - 0.04, cz);
+          cheek.castShadow = true;
+          cheek.receiveShadow = true;
+          archGroup.add(cheek);
+
+          const capGeo = new THREE.BoxGeometry(segRun + 0.12, 0.12, 0.36);
+          applyWorldPlanarBoxUVs(capGeo, cx, segTop + 0.02, cz, 0.22);
+          const cap = new THREE.Mesh(capGeo, copingCapMat);
+          cap.position.set(cx, segTop + 0.02, cz);
+          cap.castShadow = true;
+          archGroup.add(cap);
+        }
+      }
+    }
+
     // ── Integrated Brain Core Entrance Vestibule, Sandstone Portal & Unburied Staircase ──
     const vestGroup = new THREE.Group();
     vestGroup.name = 'BrainCoreEntranceVestibule';

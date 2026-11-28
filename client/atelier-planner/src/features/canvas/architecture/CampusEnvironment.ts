@@ -563,7 +563,7 @@ export function setupCampus(
 
   const canPlaceTree = (tx: number, tz: number): boolean => {
     if (Math.abs(tx) < bSize.x / 2 + 3.2 && Math.abs(tz) < bSize.z / 2 + 3.2) return false;
-    if (tx > 21.5 && tx < 35.5 && Math.abs(tz) < 6.8) return false; // clear entrance promenade
+    if (tx > 21.5 && tx < 48.0 && Math.abs(tz) < 6.8) return false; // clear entrance promenade & Grand Staircase apron
     if (Math.hypot(tx + 31.2, tz + 2.5) < 4.5) return false;       // clear west kiosk
     if (Math.hypot((tx - pondX) / 7.8, (tz - pondZ) / 9.4) < 1.0) return false; // clear koi pond
     return true;
