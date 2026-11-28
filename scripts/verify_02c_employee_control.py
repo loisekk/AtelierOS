@@ -166,9 +166,9 @@ def main() -> int:
             assert stayed["locationLabel"] == "Knowledge Hub", f"Agent snapped back to desk! {stayed}"
             print("3 & 4. Native drag, camera isolation, A* walk & persistence verified.")
 
-            # 5. Test Closed Door blocking + [Open Blocking Door] automatic recovery (Bob in Agent Space -> Meeting Room while doors closed)
+            # 5. Test Closed Door blocking + [Open Blocking Door] automatic recovery (Bob in Agent Space -> sealed Home Workspace while door_hw_agent is closed)
             walker_id = init["bob"]["id"]
-            page.evaluate("""(wid) => window.__office2d.commandAgentToPreset(wid, 'meeting_table')""", walker_id)
+            page.evaluate("""(wid) => window.__office2d.commandMoveAgent(wid, -15.35, -14.2, { label: 'Home Workspace' })""", walker_id)
             page.wait_for_timeout(200)
             walker_blocked = page.evaluate("""(wid) => window.__office2d.getAgentStatesSnapshot().find(a => a.id === wid)""", walker_id)
             print("DOOR BLOCKED TEST:", walker_blocked)
