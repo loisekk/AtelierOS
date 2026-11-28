@@ -51,6 +51,9 @@ import {
   type BrainColorPresetId,
 } from '../../simulation/brainPresets';
 import type { DagStep } from './ScreenManager';
+import { CEOPlayerEntity } from './CEOPlayerEntity';
+import { CEOFirstPersonController } from './CEOFirstPersonController';
+import type { CeoExplorerSnapshot } from '../../simulation/ceoSync';
 
 // ── Rotation (Customize Mode): Q/E = ±15° fine, R/Shift+R = ±45° snap, wheel = ±15° ──
 const ROT_FINE = Math.PI / 12; // 15°
@@ -153,6 +156,25 @@ export class AtelierEngine {
   private officePets: OfficePets3D | null = null;
   private walkCommandSeq = 0;
   private walkListeners = new Set<(cmd: WalkCommandEvent) => void>();
+  private ceoEntity: CEOPlayerEntity | null = null;
+  private ceoController: CEOFirstPersonController | null = null;
+  private isCeoFirstPerson = false;
+  private lastCeoEmitTime = 0;
+  private lastCeoSig = '';
+  private ceoPoseListeners = new Set<(snap: CeoExplorerSnapshot) => void>();
+  private ceoViewListeners = new Set<(active: boolean) => void>();
+  private ceoNoticeListeners = new Set<(msg: string) => void>();
+  private savedOverviewState: {
+    view: 'office' | 'ceo' | 'command' | 'knowledge' | 'top';
+    activeIsOrtho: boolean;
+    perspPos: THREE.Vector3;
+    perspTarget: THREE.Vector3;
+    perspFov: number;
+    perspZoom: number;
+    orthoPos: THREE.Vector3;
+    orthoTarget: THREE.Vector3;
+    orthoZoom: number;
+  } | null = null;
   private dragOffset = new THREE.Vector3();
 
   private brandColor = '#B96D3D';
@@ -362,6 +384,25 @@ export class AtelierEngine {
       this.rebuildDynamicNavObstacles();
       this.officePets = new OfficePets3D(this.scene, this.getWalkableFloorY);
       this.spawnDefaultTeam(false);
+      this.ceoEntity = new CEOPlayerEntity(this.scene, 20.1, WORLD.floorY, 2.35, -Math.PI * 0.68);
+      this.ceoController = new CEOFirstPersonController(
+        this.container.clientWidth / Math.max(1, this.container.clientHeight),
+        {
+          domElement: this.renderer.domElement,
+          entity: this.ceoEntity,
+          getFloorYAt: this.getWalkableFloorY,
+          getDoorManager: () => this.doorManager,
+          getAvatars: () => this.avatars,
+          getPlacedMeshes: () => this.meshes,
+          getPlacedItems: () => this.placedItems,
+          getOfficePets: () => this.officePets,
+          onToggleDoor: (doorId) => this.toggleDoor(doorId),
+          onSelectEntity: (id) => this.setSelected(id),
+          onInteractionNotice: (msg) => this.ceoNoticeListeners.forEach((cb) => cb(msg)),
+          onRequestExit: () => this.exitCeoView(),
+        },
+      );
+      this.emitCeoPoseSnapshot();
       this.roomLabelsGroup = addRoomLabels(this.scene, WORLD.floorY);
       this.initBrain(this.detectBrainAnchor(building));
       this.markShadowsDirty();
@@ -405,14 +446,31 @@ export class AtelierEngine {
   private clampZ = (z: number) => Math.max(BOUNDS.minZ, Math.min(BOUNDS.maxZ, z));
 
   /**
-   * Resolves exact walkable surface Y at world (x, z): exterior terrain (y = 0),
-   * raised Brain rotunda dais (floorY + BRAIN_DAIS_Y), or main building slab (floorY).
+   * Resolves exact walkable surface Y at world (x, z): exterior terrain / sculpted hills,
+   * Grand East Reception Staircase ramp (connecting floorY down to plaza), raised Brain
+   * rotunda dais (floorY + BRAIN_DAIS_Y), or main building slab (floorY).
    * Uses O(1) calibrated zone geometry so per-frame agent grounding never raycasts
    * against the 1M-vertex merged GLB mesh.
    */
   public getWalkableFloorY = (x: number, z: number): number => {
+    // Exterior Grand Reception Stairway descending smoothly from East Terrace (X=22.15) down to Plaza (X=40.15)
+    if (x >= 22.15 && x <= 40.15 && Math.abs(z) <= 2.26) {
+      const frac = Math.min(1, Math.max(0, (x - 22.15) / 18.0));
+      return WORLD.floorY * (1 - frac) + 0.03 * frac;
+    }
+
     const insideBuilding = x >= -23.3 && x <= 23.3 && z >= -17.45 && z <= 17.45;
-    if (!insideBuilding) return 0;
+    if (!insideBuilding) {
+      const padX = Math.max(0, Math.abs(x - 1.5) - 39);
+      const padZ = Math.max(0, Math.abs(z) - 27);
+      const padDist = Math.hypot(padX, padZ);
+      if (padDist <= 0.01) return 0.03;
+      const hillMask = THREE.MathUtils.smoothstep(padDist, 2, 46);
+      const wave1 = Math.sin(x * 0.042 + 0.5) * Math.cos(z * 0.038 - 0.3) * 3.4;
+      const wave2 = Math.sin((x + z) * 0.085) * 1.15;
+      const ridge = Math.max(0, Math.sin(x * 0.024 - z * 0.022 + 1.2)) * 2.8;
+      return 0.03 + hillMask * Math.max(0, wave1 + wave2 + ridge + 1.4);
+    }
     // Smooth 4-step staircase between Central Spine landing (-3.05) and Brain Core Dais (-5.25)
     if (z >= -1.42 && z <= 0.82 && x <= -3.05 && x >= -5.25) {
       const frac = Math.min(1, Math.max(0, (-3.05 - x) / (5.25 - 3.05)));
@@ -1280,6 +1338,156 @@ export class AtelierEngine {
   public probeNavRoute(fromX: number, fromZ: number, toX: number, toZ: number, allowAutoOpenDoors = true) {
     return unifiedNav3D.findPath({ x: fromX, z: fromZ }, { x: toX, z: toZ }, { allowAutoOpenDoors });
   }
+
+  private emitCeoPoseSnapshot(force = true): void {
+    if (!this.ceoController) return;
+    const snap = this.ceoController.getSnapshot();
+    const sig = `${snap.x.toFixed(2)},${snap.y.toFixed(2)},${snap.z.toFixed(2)},${snap.yaw.toFixed(2)},${snap.isFirstPerson},${snap.isSprinting},${snap.pointerLocked},${snap.promptText ?? ''},${snap.roomLabel}`;
+    if (!force && sig === this.lastCeoSig) return;
+    this.lastCeoSig = sig;
+    this.ceoPoseListeners.forEach((cb) => cb(snap));
+  }
+
+  public subscribeCeoPose(cb: (snap: CeoExplorerSnapshot) => void): () => void {
+    this.ceoPoseListeners.add(cb);
+    if (this.ceoController) cb(this.ceoController.getSnapshot());
+    return () => {
+      this.ceoPoseListeners.delete(cb);
+    };
+  }
+
+  public subscribeCeoViewChange(cb: (active: boolean) => void): () => void {
+    this.ceoViewListeners.add(cb);
+    cb(this.isCeoFirstPerson);
+    return () => {
+      this.ceoViewListeners.delete(cb);
+    };
+  }
+
+  public subscribeCeoNotice(cb: (msg: string) => void): () => void {
+    this.ceoNoticeListeners.add(cb);
+    return () => {
+      this.ceoNoticeListeners.delete(cb);
+    };
+  }
+
+  public isCeoViewActive(): boolean {
+    return this.isCeoFirstPerson;
+  }
+
+  public getCeoSnapshot(): CeoExplorerSnapshot | null {
+    return this.ceoController ? this.ceoController.getSnapshot() : null;
+  }
+
+  public lockCeoPointer(): void {
+    if (this.isCeoFirstPerson) {
+      this.ceoController?.tryRequestPointerLock();
+    }
+  }
+
+  public interactCeo() {
+    if (!this.isCeoFirstPerson || !this.ceoController) return null;
+    const res = this.ceoController.interact();
+    this.emitCeoPoseSnapshot();
+    return res;
+  }
+
+  public setCeoPose(x: number, z: number, yaw?: number, pitch?: number): boolean {
+    if (!this.ceoController) return false;
+    const ok = this.ceoController.teleportTo(x, z, yaw, pitch);
+    this.emitCeoPoseSnapshot();
+    return ok;
+  }
+
+  public enterCeoView(): boolean {
+    if (!this.ceoController || !this.ceoEntity) return false;
+    if (this.isCeoFirstPerson) return true;
+
+    this.cancelCameraTween();
+    if (this.customizing) this.setCustomizing(false);
+    this.setSelectedItemType(null);
+    this.setSelected(null);
+
+    this.savedOverviewState = {
+      view: this.view,
+      activeIsOrtho: this.activeCamera === this.orthoCamera,
+      perspPos: this.camera.position.clone(),
+      perspTarget: this.controls.target.clone(),
+      perspFov: this.camera.fov,
+      perspZoom: this.camera.zoom,
+      orthoPos: this.orthoCamera.position.clone(),
+      orthoTarget: this.controls.target.clone(),
+      orthoZoom: this.orthoCamera.zoom,
+    };
+
+    this.controls.autoRotate = false;
+    this.controls.enabled = false;
+    this.isCeoFirstPerson = true;
+
+    const w = this.container.clientWidth;
+    const h = Math.max(1, this.container.clientHeight);
+    this.ceoController.resize(w / h);
+    this.ceoController.setEnabled(true);
+
+    this.activeCamera = this.ceoController.camera;
+    this.postfx.setCamera(this.ceoController.camera);
+    this.ceoViewListeners.forEach((cb) => cb(true));
+    this.emitCeoPoseSnapshot();
+    return true;
+  }
+
+  public exitCeoView(): boolean {
+    if (!this.isCeoFirstPerson) return false;
+    this.isCeoFirstPerson = false;
+    this.ceoController?.setEnabled(false);
+
+    const saved = this.savedOverviewState;
+    this.savedOverviewState = null;
+
+    if (saved) {
+      this.view = saved.view;
+      this.camera.position.copy(saved.perspPos);
+      this.camera.fov = saved.perspFov;
+      this.camera.zoom = saved.perspZoom;
+      this.camera.updateProjectionMatrix();
+
+      this.orthoCamera.position.copy(saved.orthoPos);
+      this.orthoCamera.zoom = saved.orthoZoom;
+      this.orthoCamera.updateProjectionMatrix();
+
+      if (saved.activeIsOrtho) {
+        this.activeCamera = this.orthoCamera;
+        this.controls.object = this.orthoCamera;
+        this.controls.target.copy(saved.orthoTarget);
+        this.relaxOrbitLimits();
+      } else {
+        this.activeCamera = this.camera;
+        this.controls.object = this.camera;
+        this.controls.target.copy(saved.perspTarget);
+        if (saved.view === 'ceo') this.relaxOrbitLimits();
+        else this.applyOrbitLimits();
+      }
+    } else {
+      this.activeCamera = this.camera;
+      this.controls.object = this.camera;
+      this.applyOrbitLimits();
+    }
+
+    this.controls.enabled = true;
+    this.controls.update();
+    this.postfx.setCamera(this.activeCamera);
+    this.ceoViewListeners.forEach((cb) => cb(false));
+    this.emitCeoPoseSnapshot();
+    return true;
+  }
+
+  public toggleCeoView(): boolean {
+    if (this.isCeoFirstPerson) {
+      this.exitCeoView();
+      return false;
+    }
+    return this.enterCeoView();
+  }
   public returnAgentToDesk(agentId: string) {
     this.agentController.returnAgentToDesk(agentId, this.callbacks);
     this.emitWalkCommand(agentId, 'desk');
@@ -1510,6 +1718,7 @@ export class AtelierEngine {
     };
 
     this.onPointerDown = (e) => {
+      if (this.isCeoFirstPerson) return;
       pointerDownPos = { x: e.clientX, y: e.clientY };
       pointerMoved = false;
       if (this.selectedItemType) return;
@@ -1555,6 +1764,7 @@ export class AtelierEngine {
     };
 
     this.onPointerMove = (e) => {
+      if (this.isCeoFirstPerson) return;
       if (pointerDownPos) {
         const dx = e.clientX - pointerDownPos.x;
         const dy = e.clientY - pointerDownPos.y;
@@ -1595,6 +1805,7 @@ export class AtelierEngine {
     };
 
     this.onPointerUp = (e) => {
+      if (this.isCeoFirstPerson) { pointerDownPos = null; return; }
       if (this.draggingId) {
         this.controls.enabled = true;
         const draggedItem = this.placedItems.find(i => i.id === this.draggingId);
@@ -1637,6 +1848,7 @@ export class AtelierEngine {
     };
 
     this.onWheel = (e) => {
+      if (this.isCeoFirstPerson) return;
       if (this.selectedItemType && this.ghostItem) {
         e.preventDefault();
         this.rotateGhost((e.deltaY > 0 ? -1 : 1) * ROT_FINE);
@@ -1649,6 +1861,7 @@ export class AtelierEngine {
     };
 
     this.onKeyDown = (e) => {
+      if (this.isCeoFirstPerson) return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (e.ctrlKey || e.metaKey || e.altKey) return; // leave Ctrl+Z etc. to App
@@ -2142,6 +2355,7 @@ export class AtelierEngine {
   }
 
   public setView(view: 'office' | 'ceo' | 'command' | 'knowledge' | 'top') {
+    if (this.isCeoFirstPerson) this.exitCeoView();
     this.view = view;
     this.lastInteraction = performance.now();
     this.controls.autoRotate = false;
@@ -2173,6 +2387,7 @@ export class AtelierEngine {
   }
 
   public focusRoom(roomId: RoomId): void {
+    if (this.isCeoFirstPerson) this.exitCeoView();
     const rig = ROOM_CAMERA_RIGS[roomId];
     if (!rig) {
       this.setView('office');
@@ -2186,6 +2401,7 @@ export class AtelierEngine {
   }
 
   public focusEntity(id: string): void {
+    if (this.isCeoFirstPerson) this.exitCeoView();
     const mesh = this.meshes.get(id);
     const avatar = this.avatars.get(id);
     if (!mesh && !avatar) return;
@@ -2205,6 +2421,7 @@ export class AtelierEngine {
   }
 
   public zoomBy(factor: number): void {
+    if (this.isCeoFirstPerson) return;
     this.lastInteraction = performance.now();
     this.controls.autoRotate = false;
     this.cancelCameraTween();
@@ -2358,6 +2575,11 @@ export class AtelierEngine {
     if (!this.renderingPaused) {
       this.officePets?.update(dt, t);
     }
+    this.ceoController?.update(dt);
+    if (this.isCeoFirstPerson && now - this.lastCeoEmitTime >= 120) {
+      this.lastCeoEmitTime = now;
+      this.emitCeoPoseSnapshot(false);
+    }
 
     const audioBytes = this.simAudioOverride ?? this.voiceAudioProvider?.() ?? null;
     const activeTasks = this.liveDisplayContext.tasks.filter(tsk => tsk.status === 'running').length;
@@ -2373,11 +2595,13 @@ export class AtelierEngine {
       this.brainLight.intensity = 1.15 + Math.sin(t * 2) * 0.25;
     }
 
-    this.updateTurntable(); // turntable B+ — idle drift along the office rail (must precede update)
-    this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, -46, 46);
-    this.controls.target.z = THREE.MathUtils.clamp(this.controls.target.z, -42, 42);
-    this.controls.target.y = THREE.MathUtils.clamp(this.controls.target.y, 0.2, WORLD.floorY + 6.0);
-    this.controls.update();
+    if (!this.isCeoFirstPerson) {
+      this.updateTurntable(); // turntable B+ — idle drift along the office rail (must precede update)
+      this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, -46, 46);
+      this.controls.target.z = THREE.MathUtils.clamp(this.controls.target.z, -42, 42);
+      this.controls.target.y = THREE.MathUtils.clamp(this.controls.target.y, 0.2, WORLD.floorY + 6.0);
+      this.controls.update();
+    }
     // Per-frame camera safety net: keep perspective camera safely above interior slab / exterior terrain
     if (this.camera === this.activeCamera) {
       const overBuilding =
@@ -2393,7 +2617,7 @@ export class AtelierEngine {
     if (this.roomLabelsGroup) updateBannerPlacement(this.roomLabelsGroup, this.activeCamera, WORLD.floorY);
     if (!this.renderingPaused) {
       this.updateSmartDisplays(false);
-      if (now - this.lastShadowUpdate > 160 && this.placedItems.some(i => i.status === 'walking' || i.status === 'celebrate')) {
+      if (now - this.lastShadowUpdate > 160 && (this.isCeoFirstPerson || this.placedItems.some(i => i.status === 'walking' || i.status === 'celebrate'))) {
         this.renderer.shadowMap.needsUpdate = true;
         this.lastShadowUpdate = now;
       }
@@ -2403,11 +2627,11 @@ export class AtelierEngine {
       const elapsedMs = performance.now() - frameStart;
       // On slow software WebGL (e.g. headless SwiftShader > 45ms/frame), yield a macrotask
       // breather so DOM input events & Playwright click hit-testing never starve behind rAF.
-      if (elapsedMs > 45) {
+      if (elapsedMs > 50) {
         this.frameYieldTimer = window.setTimeout(() => {
           this.frameYieldTimer = null;
           if (!this.disposed) this.animFrameId = requestAnimationFrame(this.animate);
-        }, 16);
+        }, 32);
       } else {
         this.animFrameId = requestAnimationFrame(this.animate);
       }
@@ -2419,6 +2643,7 @@ export class AtelierEngine {
     const h = this.container.clientHeight;
     if (w === 0 || h === 0) return;
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    this.ceoController?.resize(w / h);
     const aspect = w / h; const frustumSize = 52;
     this.orthoCamera.left = -frustumSize * aspect / 2; this.orthoCamera.right = frustumSize * aspect / 2;
     this.orthoCamera.top = frustumSize / 2; this.orthoCamera.bottom = -frustumSize / 2;
@@ -2452,6 +2677,13 @@ export class AtelierEngine {
     this.neuralBrain = null;
     if (this.egressGroup) { this.disposeObject(this.egressGroup, true); this.scene.remove(this.egressGroup); this.egressGroup = null; this.egressArrows = []; }
 
+    this.ceoController?.dispose();
+    this.ceoController = null;
+    this.ceoEntity?.dispose(this.scene);
+    this.ceoEntity = null;
+    this.ceoPoseListeners.clear();
+    this.ceoViewListeners.clear();
+    this.ceoNoticeListeners.clear();
     this.agentController.dispose();
     this.officePets?.dispose();
     this.officePets = null;
