@@ -164,10 +164,11 @@ export class UnifiedNavGrid {
       }
     }
 
-    // Solidify the reconstructed East Reception flanking wing piers (`|Z| in [2.25..4.25]`) while keeping center open
+    // Solidify the reconstructed East Reception flanking wing piers (`|Z| in [2.25..4.25]`) + sealed SE Reception-Meeting corner seam
     const solidPiers = [
       { minX: 20.2, maxX: 20.9, minZ: -4.25, maxZ: -2.15 },
       { minX: 20.2, maxX: 20.9, minZ: 2.15, maxZ: 4.25 },
+      { minX: 16.18, maxX: 16.72, minZ: 3.35, maxZ: 4.40 },
     ];
     for (const pier of solidPiers) {
       const c0 = this.toCol(pier.minX);

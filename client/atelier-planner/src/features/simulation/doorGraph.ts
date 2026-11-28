@@ -112,14 +112,14 @@ export const ROOM_ARCHITECTURE_3D: Record<RoomId, RoomArchitectureSpec> = {
   meeting_room: {
     roomId: 'meeting_room',
     boundaries: ZONE_BOUNDS_3D.meeting_room,
-    entranceDoorId: 'door_rec_meeting',
-    wallSide: 'right',
+    entranceDoorId: 'door_corr_w_meeting',
+    wallSide: 'bottom',
   },
   reception: {
     roomId: 'reception',
     boundaries: ZONE_BOUNDS_3D.reception,
-    entranceDoorId: 'door_rec_meeting',
-    wallSide: 'left',
+    entranceDoorId: 'door_rec_entrance',
+    wallSide: 'right',
   },
   ai_club: {
     roomId: 'ai_club',
@@ -182,9 +182,10 @@ export const AUTHORITATIVE_DOORS: readonly DoorSpec[] = [
 
   // ── 2. Reception <-> Meeting Room: Shifted to LEFT (+Z) side of Reception rear wall (`X=16.38, Z=+2.75`)
   // keeping center wall open behind receptionist counter for backlit AtelierOS brand signage ──
+  // ── 2. Reception <-> Meeting Room: REMOVED in 3D (restored wall with gallery art; Meeting Room enters from South Hallway) ──
   {
     id: 'door_rec_meeting',
-    label: 'Reception to Meeting Room Door',
+    label: 'Reception West Wall (Restored Partition)',
     roomA: 'reception',
     roomB: 'meeting_room',
     kind: 'single',
@@ -196,11 +197,7 @@ export const AUTHORITATIVE_DOORS: readonly DoorSpec[] = [
       width: 1.68,
       height: 2.35,
       facing: 'west',
-      swingSign: 1, // swings -X cleanly into open SE corner of Meeting Room, clear of Robin & curved desk
-      mode: 'carved_door',
-      carveBoxes: [
-        { minX: 15.65, maxX: 16.95, minZ: 1.91, maxZ: 3.59, minYRel: 0.04, maxYRel: 2.38 },
-      ],
+      mode: 'removed',
     },
     walkableThreshold2D: { minX: -1.12, maxX: 1.08, minZ: 10.6, maxZ: 11.7 },
     walkableThreshold3D: { minX: 15.5, maxX: 17.05, minZ: 1.85, maxZ: 3.65 },
@@ -209,7 +206,7 @@ export const AUTHORITATIVE_DOORS: readonly DoorSpec[] = [
     interactionPoint3DB: { x: 15.1, z: 2.75 },
     open: false,
     defaultOpen: false,
-    autoOpenForAgents: true,
+    autoOpenForAgents: false,
     collisionBehavior: 'solid_when_closed',
     navConnection: ['reception', 'meeting_room'],
   },
@@ -500,32 +497,37 @@ export const AUTHORITATIVE_DOORS: readonly DoorSpec[] = [
     navConnection: ['corridor_west', 'command_hub'],
   },
 
-  // ── 12. Meeting Room South Wall Door: REMOVED in 3D ──
+  // ── 12. Meeting Room South Wall Entrance (`hall_south_east` <-> `meeting_room`, relocated wooden door) ──
   {
     id: 'door_corr_w_meeting',
-    label: 'Meeting Room South Wall (Closed Partition)',
+    label: 'Meeting Room Wooden Entrance',
     roomA: 'hall_south_east',
     roomB: 'meeting_room',
-    kind: 'side_portal',
+    kind: 'single',
     pos2D: { x: -5.35, z: 7.4, axis: 'z', width: 0.42, facing: 'west' },
     pos3D: {
-      x: 13.6,
-      z: 3.9,
+      x: 14.35,
+      z: 3.95,
       axis: 'x',
-      width: 2.0,
-      height: 2.3,
-      facing: 'north',
-      mode: 'removed',
+      width: 1.68,
+      height: 2.35,
+      facing: 'south',
+      swingSign: 1, // swings -Z into empty SE corner of Meeting Room, clear of round_table (maxX=13.15)
+      doorStyle: 'wood',
+      mode: 'carved_door',
+      carveBoxes: [
+        { minX: 13.49, maxX: 15.21, minZ: 3.25, maxZ: 4.55, minYRel: 0.04, maxYRel: 2.38 },
+      ],
     },
     walkableThreshold2D: { minX: -5.65, maxX: -5.05, minZ: 6.55, maxZ: 8.25 },
-    walkableThreshold3D: { minX: 12.6, maxX: 14.6, minZ: 3.4, maxZ: 4.4 },
+    walkableThreshold3D: { minX: 13.55, maxX: 15.15, minZ: 3.2, maxZ: 4.65 },
     interactionPoint2D: { x: -6.2, z: 7.4 },
-    interactionPoint3DA: { x: 13.6, z: 4.95 },
-    interactionPoint3DB: { x: 13.6, z: 2.8 },
+    interactionPoint3DA: { x: 14.35, z: 5.05 },
+    interactionPoint3DB: { x: 14.35, z: 3.05 },
     open: false,
     defaultOpen: false,
-    autoOpenForAgents: false,
-    collisionBehavior: 'open_passage',
+    autoOpenForAgents: true,
+    collisionBehavior: 'solid_when_closed',
     navConnection: ['corridor_west', 'meeting_room'],
   },
 

@@ -601,6 +601,31 @@ export class DoorMeshManager {
       archGroup.add(curbMesh);
     }
 
+    // Seal vertical corner seam/slit + base bevel tabs between Reception West wall (X=16.39) and Meeting Room South wall (Z=3.95)
+    const seamSealBaseGeo = new THREE.BoxGeometry(0.68, 0.72, 1.34);
+    applyWorldPlanarBoxUVs(seamSealBaseGeo, 16.37, this.floorY + 0.36, 3.80, 0.17);
+    const seamSealBase = new THREE.Mesh(seamSealBaseGeo, walnutWainscotMat);
+    seamSealBase.position.set(16.37, this.floorY + 0.36, 3.80);
+    seamSealBase.castShadow = true;
+    seamSealBase.receiveShadow = true;
+    archGroup.add(seamSealBase);
+
+    const seamSealWallGeo = new THREE.BoxGeometry(0.54, 2.02, 1.08);
+    applyWorldPlanarBoxUVs(seamSealWallGeo, 16.41, this.floorY + 1.73, 3.88, 0.17);
+    const seamSealWall = new THREE.Mesh(seamSealWallGeo, sandstoneMat);
+    seamSealWall.position.set(16.41, this.floorY + 1.73, 3.88);
+    seamSealWall.castShadow = true;
+    seamSealWall.receiveShadow = true;
+    archGroup.add(seamSealWall);
+
+    const seamSealCapGeo = new THREE.BoxGeometry(0.62, 0.16, 1.16);
+    applyWorldPlanarBoxUVs(seamSealCapGeo, 16.41, this.floorY + 2.82, 3.88, 0.22);
+    const seamSealCap = new THREE.Mesh(seamSealCapGeo, copingCapMat);
+    seamSealCap.position.set(16.41, this.floorY + 2.82, 3.88);
+    seamSealCap.castShadow = true;
+    seamSealCap.receiveShadow = true;
+    archGroup.add(seamSealCap);
+
     // ── Integrated Brain Core Entrance Vestibule, Sandstone Portal & Unburied Staircase ──
     const vestGroup = new THREE.Group();
     vestGroup.name = 'BrainCoreEntranceVestibule';
@@ -991,16 +1016,25 @@ export class DoorMeshManager {
       if (isGlassDoor) {
         addFramedGlassLeaf(pivot, clearW - 0.02, 1);
       } else {
-        const leaf = new THREE.Mesh(new THREE.BoxGeometry(clearW - 0.02, leafH, 0.055), mats.doorLeafMat);
+        const leaf = new THREE.Mesh(new THREE.BoxGeometry(clearW - 0.02, leafH, 0.062), mats.doorLeafMat);
         leaf.position.set(clearW / 2, leafH / 2, 0);
         leaf.castShadow = true;
+        leaf.receiveShadow = true;
         pivot.add(leaf);
 
-        const glass = new THREE.Mesh(new THREE.BoxGeometry(clearW * 0.5, leafH * 0.45, 0.064), mats.glassPanelMat);
-        glass.position.set(clearW / 2, leafH * 0.62, 0);
-        pivot.add(glass);
+        // Crafted solid paneled timber molding (warm oak inner inset panel on both faces + brass handle)
+        const panelMat = new THREE.MeshStandardMaterial({
+          color: 0x8f5d38,
+          roughness: 0.42,
+          metalness: 0.04,
+        });
+        for (const py of [leafH * 0.30, leafH * 0.72]) {
+          const panel = new THREE.Mesh(new THREE.BoxGeometry(clearW * 0.62, leafH * 0.28, 0.072), panelMat);
+          panel.position.set(clearW / 2, py, 0);
+          pivot.add(panel);
+        }
 
-        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.18, 0.11), mats.brassMat);
+        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.18, 0.115), mats.brassMat);
         handle.position.set(clearW - 0.14, 1.0, 0);
         pivot.add(handle);
       }

@@ -45,6 +45,9 @@ const ART_CANDIDATES: readonly WallArtCandidate[] = [
   { id: 'art_know_06', zoneLabel: 'Knowledge Hub Lounge', theme: 'botanical_pines', probe: [9.2, 8.8], rayDir: [1, 0], width: 1.15, height: 0.88 },
   { id: 'art_aiclub_07', zoneLabel: 'AI Club Lounge', theme: 'neural_horizon', probe: [9.2, -9.2], rayDir: [1, 0], width: 1.15, height: 0.88 },
   { id: 'art_meeting_08', zoneLabel: 'Meeting Room West-North', theme: 'terracotta_geometry', probe: [12.3, -3.3], rayDir: [0, -1], width: 1.16, height: 0.84 },
+  // Restored Reception West Wall (replacing removed wrong Meeting Room doorway, balanced flanking AtelierOS sign)
+  { id: 'art_rec_south_09', zoneLabel: 'Reception Gallery South', theme: 'chiaroscuro_gold', probe: [17.4, 2.25], rayDir: [-1, 0], width: 0.96, height: 0.80 },
+  { id: 'art_rec_north_10', zoneLabel: 'Reception Gallery North', theme: 'bauhaus_arches', probe: [17.4, -2.35], rayDir: [-1, 0], width: 0.96, height: 0.80 },
 ];
 
 function paintArtworkCanvas(theme: WallArtTheme, wPx: number, hPx: number): HTMLCanvasElement {
