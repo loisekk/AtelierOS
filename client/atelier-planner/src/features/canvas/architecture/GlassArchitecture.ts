@@ -252,10 +252,18 @@ function buildBrainCoreGlassPartitions(floorY: number): { group: THREE.Group; co
  * (excluding doorways & the open Reception portico), then installs reusable bronze
  * frames, sills, mullions, and refractive glass panes across every opening.
  */
+export interface WindowColliderBox {
+  id: string;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
 function buildPerimeterWindowGlazing(
   wallIndex: WallSurfaceIndex,
   floorY: number,
-): { group: THREE.Group; windowCount: number } {
+): { group: THREE.Group; windowCount: number; colliders: WindowColliderBox[] } {
   const group = new THREE.Group();
   group.name = 'BuildingPerimeterWindowGlazing';
   group.userData.isArchitecturalAddition = true;
@@ -424,6 +432,8 @@ function buildPerimeterWindowGlazing(
     // Home Workspace south & west recessed bay panes
     { x: -13.5, yRel: 1.72, z: 16.22, w: 2.15, h: 1.85, rotY: 0 },
     { x: -21.4, yRel: 1.72, z: 13.4, w: 2.15, h: 1.85, rotY: -Math.PI / 2 },
+    // Office Floor NW recessed bay pane (symmetrical twin of SW)
+    { x: -21.4, yRel: 1.72, z: -13.4, w: 2.15, h: 1.85, rotY: -Math.PI / 2 },
   ];
 
   for (const fw of fallbackArchitecturalWindows) {
@@ -442,8 +452,85 @@ function buildPerimeterWindowGlazing(
     }
   }
 
+  // Scan and install floor-to-ceiling framed glass windows in the two full-height perimeter openings
+  // (North center office facade & South center agent-space facade where GLB has full-height breaks)
+  const fullHeightBays: Array<{
+    name: string;
+    xRange: [number, number];
+    oz: number;
+    dirZ: 1 | -1;
+    rotY: number;
+    fallbackX: number;
+    fallbackW: number;
+    fallbackZ: number;
+  }> = [
+    {
+      name: 'south_center',
+      xRange: [-1.45, 0.75],
+      oz: 18.4,
+      dirZ: -1,
+      rotY: 0,
+      fallbackX: -0.26,
+      fallbackW: 1.24,
+      fallbackZ: 17.20,
+    },
+    {
+      name: 'north_center',
+      xRange: [-1.45, 0.75],
+      oz: -18.4,
+      dirZ: 1,
+      rotY: Math.PI,
+      fallbackX: -0.27,
+      fallbackW: 1.24,
+      fallbackZ: -17.29,
+    },
+  ];
+
+  for (const bay of fullHeightBays) {
+    let gapStart: number | null = null;
+    let gapEnd: number | null = null;
+    const jambHitZs: number[] = [];
+    for (let x = bay.xRange[0]; x <= bay.xRange[1]; x += 0.025) {
+      const dMid = shoot(x, 1.25, bay.oz, 0, bay.dirZ);
+      const isFlankWall = dMid !== null && dMid <= 2.35;
+      if (!isFlankWall) {
+        if (gapStart === null) gapStart = x;
+        gapEnd = x;
+      } else {
+        jambHitZs.push(bay.oz + bay.dirZ * dMid);
+      }
+    }
+    const cx = gapStart !== null && gapEnd !== null ? (gapStart + gapEnd) * 0.5 : bay.fallbackX;
+    const spanW = gapStart !== null && gapEnd !== null ? Math.max(1.12, Math.min(2.25, gapEnd - gapStart + 0.22)) : bay.fallbackW + 0.12;
+    const planeZ = jambHitZs.length > 0 ? jambHitZs.reduce((s, v) => s + v, 0) / jambHitZs.length - bay.dirZ * 0.06 : bay.fallbackZ;
+    // Measure exact masonry header soffit height above floor so transom fits flush with zero top gap
+    let measuredTopY = 2.68;
+    for (let yProbe = 2.15; yProbe <= 3.18; yProbe += 0.04) {
+      const dHead = shoot(cx, yProbe, bay.oz, 0, bay.dirZ);
+      if (dHead !== null && dHead <= 2.35) {
+        measuredTopY = yProbe + 0.05;
+        break;
+      }
+    }
+    const fullH = Math.max(2.48, Math.min(3.15, measuredTopY));
+    const duplicate = openings.some(
+      (op) => Math.hypot(op.center.x - cx, op.center.z - planeZ) < 1.15 && Math.abs(op.center.y - (floorY + fullH * 0.5)) < 1.0,
+    );
+    if (!duplicate) {
+      openings.push({
+        center: new THREE.Vector3(cx, floorY + fullH * 0.5, planeZ),
+        normal: new THREE.Vector3(0, 0, -bay.dirZ),
+        tangent: new THREE.Vector3(1, 0, 0),
+        width: spanW,
+        height: fullH,
+        rotY: bay.rotY,
+      });
+    }
+  }
+
   const bronze = glassLibrary.bronzeFrameMat;
   const mullion = glassLibrary.bronzeMullionMat;
+  const colliders: WindowColliderBox[] = [];
 
   for (let i = 0; i < openings.length; i++) {
     const op = openings[i];
@@ -452,8 +539,8 @@ function buildPerimeterWindowGlazing(
     wg.position.copy(op.center);
     wg.rotation.y = op.rotY;
 
-    const frameT = 0.055;
-    const frameD = 0.14;
+    const frameT = op.height >= 2.25 ? 0.075 : 0.055;
+    const frameD = op.height >= 2.25 ? 0.18 : 0.14;
     const w = op.width;
     const h = op.height;
 
@@ -463,11 +550,11 @@ function buildPerimeterWindowGlazing(
     sill.castShadow = true;
     wg.add(sill);
 
-    const head = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, frameT, frameD), bronze);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, frameT, frameD + 0.02), bronze);
     head.position.set(0, h * 0.5 - frameT * 0.5, 0);
     wg.add(head);
 
-    // Side jambs
+    // Side jambs (slightly wider on floor-to-ceiling assemblies so jamb channels seal into adjacent stonework)
     for (const sx of [-1, 1] as const) {
       const jamb = new THREE.Mesh(new THREE.BoxGeometry(frameT, h, frameD), bronze);
       jamb.position.set(sx * (w * 0.5 - frameT * 0.5), 0, 0);
@@ -499,13 +586,30 @@ function buildPerimeterWindowGlazing(
     wg.add(pane);
 
     group.add(wg);
+
+    // Export XZ navigation & capsule collision box for every ground-level window pane
+    if (op.center.y - floorY < 2.2) {
+      const isFullBay = h >= 2.2;
+      const halfSpan = w * 0.5 + (isFullBay ? 0.22 : 0.10);
+      const halfThick = isFullBay ? 0.46 : 0.30;
+      const hx = Math.abs(op.tangent.x) * halfSpan + Math.abs(op.normal.x) * halfThick;
+      const hz = Math.abs(op.tangent.z) * halfSpan + Math.abs(op.normal.z) * halfThick;
+      colliders.push({
+        id: `fixed_window_${i}`,
+        minX: op.center.x - hx,
+        maxX: op.center.x + hx,
+        minZ: op.center.z - hz,
+        maxZ: op.center.z + hz,
+      });
+    }
   }
 
-  return { group, windowCount: openings.length };
+  return { group, windowCount: openings.length, colliders };
 }
 
 export interface ArchitecturalGlazingBundle {
   group: THREE.Group;
+  windowColliders: WindowColliderBox[];
   receptionSign: ReceptionSignHandle;
   update: (nightFactor: number) => void;
 }
@@ -536,6 +640,7 @@ export function buildGlassAndBrandingArchitecture(
 
   return {
     group,
+    windowColliders: glazing.colliders,
     receptionSign,
     update: (nightFactor: number) => {
       receptionSign.updateLighting(nightFactor);

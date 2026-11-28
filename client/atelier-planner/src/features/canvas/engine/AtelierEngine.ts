@@ -411,7 +411,7 @@ export class AtelierEngine {
    * against the 1M-vertex merged GLB mesh.
    */
   public getWalkableFloorY = (x: number, z: number): number => {
-    const insideBuilding = x >= -23.0 && x <= 23.0 && z >= -17.0 && z <= 17.0;
+    const insideBuilding = x >= -23.3 && x <= 23.3 && z >= -17.45 && z <= 17.45;
     if (!insideBuilding) return 0;
     // Smooth 4-step staircase between Central Spine landing (-3.05) and Brain Core Dais (-5.25)
     if (z >= -1.42 && z <= 0.82 && x <= -3.05 && x >= -5.25) {
@@ -477,9 +477,25 @@ export class AtelierEngine {
   public rebuildDynamicNavObstacles(): void {
     unifiedNav3D.clearObstaclesByKind('furniture');
     unifiedNav3D.clearObstaclesByKind('vegetation');
+    unifiedNav3D.clearObstaclesByKind('wall');
+
+    // Lock all fixed architectural glass windows (including full-height perimeter bays) as non-walkable wall barriers
+    if (this.glassArchitecture) {
+      for (const wc of this.glassArchitecture.windowColliders) {
+        unifiedNav3D.setObstacle({
+          id: wc.id,
+          kind: 'wall',
+          minX: wc.minX,
+          maxX: wc.maxX,
+          minZ: wc.minZ,
+          maxZ: wc.maxZ,
+        });
+      }
+    }
 
     const footprintSizes: Record<string, [number, number]> = {
       conference_table: [1.62, 0.56],
+      projector_screen: [1.75, 0.42],
       reading_table: [0.85, 0.45],
       round_table: [0.54, 0.54],
       coffee_table: [0.45, 0.32],
@@ -1257,6 +1273,12 @@ export class AtelierEngine {
   }
   public getWorkstationSpecs() {
     return this.workstationRegistry?.getAllWorkstations() ?? [];
+  }
+  public isNavPointWalkable(x: number, z: number, opts?: { ignoreClosedDoors?: boolean; pad?: number }): boolean {
+    return unifiedNav3D.isPointWalkable(x, z, opts);
+  }
+  public probeNavRoute(fromX: number, fromZ: number, toX: number, toZ: number, allowAutoOpenDoors = true) {
+    return unifiedNav3D.findPath({ x: fromX, z: fromZ }, { x: toX, z: toZ }, { allowAutoOpenDoors });
   }
   public returnAgentToDesk(agentId: string) {
     this.agentController.returnAgentToDesk(agentId, this.callbacks);

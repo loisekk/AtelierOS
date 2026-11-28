@@ -163,9 +163,11 @@ class SharedGlassLibrary {
 
   setSoftwareRenderer(isSoftware: boolean): void {
     this.softwareRenderer = isSoftware;
+    // Keep physical clear glass crisp without multi-pass transmission FBO occlusion of animated agents/props behind panes
     const clearHigh = this.presets.clear.high as THREE.MeshPhysicalMaterial;
-    clearHigh.transmission = isSoftware ? 0 : 0.52;
-    clearHigh.thickness = isSoftware ? 0 : 0.14;
+    clearHigh.transmission = 0;
+    clearHigh.thickness = 0;
+    clearHigh.opacity = 0.24;
     clearHigh.needsUpdate = true;
   }
 
@@ -176,6 +178,7 @@ class SharedGlassLibrary {
   registerGlassMesh(mesh: THREE.Mesh, preset: GlassPresetKind): void {
     mesh.userData.glassPreset = preset;
     mesh.material = this.getMaterial(preset);
+    mesh.renderOrder = 4;
     this.meshes.add(mesh);
   }
 
