@@ -21,7 +21,9 @@ export const TopBar: React.FC<{
   onToggleTimePause?: () => void;
   onSetTimeMinutes?: (minutes: number) => void;
   onSetDayPhase?: (phase: DayPhaseId) => void;
-}> = ({ view, viewMode, setView, brandColor, setBrandColor, toggleFire, fireActive, openExport, openHelp, openSettings, openDispatch, isListening, toggleListening, labelsVisible, toggleLabels, fullscreen2d = false, toggleFullscreen2d, simTime, onToggleTimePause, onSetTimeMinutes, onSetDayPhase }) => {
+  ceoViewActive?: boolean;
+  onToggleCeoView?: () => void;
+}> = ({ view, viewMode, setView, brandColor, setBrandColor, toggleFire, fireActive, openExport, openHelp, openSettings, openDispatch, isListening, toggleListening, labelsVisible, toggleLabels, fullscreen2d = false, toggleFullscreen2d, simTime, onToggleTimePause, onSetTimeMinutes, onSetDayPhase, ceoViewActive = false, onToggleCeoView }) => {
   const [timeMenuOpen, setTimeMenuOpen] = useState(false);
   const timePopoverRef = useRef<HTMLDivElement>(null);
 
@@ -67,20 +69,20 @@ export const TopBar: React.FC<{
           <i className="fa-solid fa-brain text-white text-lg"></i>
         </div>
         <div>
-          <div className="font-display font-bold text-[15px] leading-none" style={{ color: 'var(--charcoal)' }}>AtelierOS</div>
-          <div className="text-[9px] tracking-[0.18em] uppercase mt-0.5" style={{ color: 'var(--charcoal-3)' }}>AI Company OS</div>
+          <div className="font-display font-bold text-[15px] leading-none whitespace-nowrap" style={{ color: 'var(--charcoal)' }}>AtelierOS</div>
+          <div className="text-[9px] tracking-[0.16em] uppercase mt-0.5 whitespace-nowrap" style={{ color: 'var(--charcoal-3)' }}>AI Company OS</div>
         </div>
       </div>
 
-      <div className="flex items-center gap-2.5">
-        <button className="btn btn-accent" onClick={openDispatch}>
+      <div className="flex items-center gap-2">
+        <button className="btn btn-accent whitespace-nowrap" onClick={openDispatch}>
           <i className="fa-solid fa-paper-plane text-[11px]"></i>
           <span>Dispatch Task</span>
         </button>
 
         <div className="glass-chip">
           <button
-            className={`btn ${isListening ? 'active' : ''}`}
+            className={`btn whitespace-nowrap ${isListening ? 'active' : ''}`}
             style={{ border: 'none', background: isListening ? 'var(--danger)' : 'transparent', color: isListening ? 'white' : 'var(--charcoal)', boxShadow: isListening ? '0 4px 12px rgba(220, 38, 38, 0.3)' : 'none' }}
             onClick={toggleListening}
           >
@@ -98,16 +100,16 @@ export const TopBar: React.FC<{
           ] as const).map(([v, icon, label]) => {
             const is2D = v === '2d';
             const is3D = v === 'top';
-            const isAct = is2D ? viewMode === '2d' : is3D ? viewMode === '3d' : view === v && viewMode === '3d';
+            const isAct = !ceoViewActive && (is2D ? viewMode === '2d' : is3D ? viewMode === '3d' : view === v && viewMode === '3d');
             const clickTarget = is2D ? '2d' : is3D ? 'office' : v;
             
             return (
               <button
                 key={v}
                 data-testid={is2D ? 'mode-2d-btn' : is3D ? 'mode-3d-btn' : undefined}
-                className={is2D && isAct ? 'btn-mode-2d-active' : ''}
+                className={is2D && isAct ? 'btn-mode-2d-active whitespace-nowrap' : 'whitespace-nowrap'}
                 style={{
-                  padding: '5px 11px',
+                  padding: '5px 9px',
                   border: 'none',
                   background: is2D && isAct ? '#7c3aed' : isAct ? (v === 'ceo' ? '#7c3aed' : 'var(--accent)') : 'transparent',
                   color: isAct ? '#ffffff' : v === 'ceo' ? '#c084fc' : 'var(--charcoal-2)',
@@ -128,6 +130,31 @@ export const TopBar: React.FC<{
               </button>
             );
           })}
+          {onToggleCeoView && (
+            <button
+              type="button"
+              data-testid="ceo-view-btn"
+              aria-pressed={ceoViewActive}
+              onClick={onToggleCeoView}
+              className="whitespace-nowrap"
+              style={{
+                padding: '5px 10px',
+                border: ceoViewActive ? '1px solid rgba(251, 191, 36, 0.55)' : '1px solid transparent',
+                background: ceoViewActive ? 'linear-gradient(135deg, #d97706, #b45309)' : 'transparent',
+                color: ceoViewActive ? '#ffffff' : '#fbbf24',
+                fontSize: '11px',
+                borderRadius: '7px',
+                cursor: 'pointer',
+                fontWeight: 700,
+                letterSpacing: '0.04em',
+                transition: 'all 0.2s',
+                boxShadow: ceoViewActive ? '0 2px 12px rgba(217, 119, 6, 0.5)' : 'none',
+              }}
+              title="Enter CEO First-Person Exploration Mode (WASD + Mouse Look + E)"
+            >
+              <i className="fa-solid fa-person-walking text-[10px]"></i> CEO VIEW
+            </button>
+          )}
         </div>
 
         <div className="glass-chip">

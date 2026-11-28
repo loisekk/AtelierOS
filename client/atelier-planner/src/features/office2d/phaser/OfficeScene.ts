@@ -71,6 +71,7 @@ export interface Office2DAppState {
   fireActive: boolean;
   pixelArtMode?: boolean;
   isConnected?: boolean;
+  ceoPose?: { x: number; z: number; yaw2d: number; isFirstPerson: boolean; roomLabel: string } | null;
 }
 
 export interface ViewportSafeInsets {
@@ -2198,6 +2199,37 @@ export class OfficeScene extends Phaser.Scene {
         this.fx.arc(MEETING_ANCHOR_2D.x, MEETING_ANCHOR_2D.z, 2.3, a0, a1);
         this.fx.strokePath();
       }
+    }
+
+    // Persistent CEO Explorer Position & Heading Marker (synced live from 3D CEOPlayerEntity)
+    const ceo = this.state.ceoPose;
+    if (ceo) {
+      const pulse = 0.5 + 0.5 * Math.sin(t * 4.5);
+      const coneHalf = 0.42;
+      const coneLen = ceo.isFirstPerson ? 2.15 : 1.35;
+      // Subtle directional field-of-view wedge
+      this.fx.fillStyle(0xf59e0b, ceo.isFirstPerson ? 0.24 : 0.14);
+      this.fx.beginPath();
+      this.fx.moveTo(ceo.x, ceo.z);
+      this.fx.arc(ceo.x, ceo.z, coneLen, ceo.yaw2d - coneHalf, ceo.yaw2d + coneHalf);
+      this.fx.closePath();
+      this.fx.fillPath();
+
+      // Pulsing outer amber ring + solid terracotta core
+      this.fx.lineStyle(0.08, 0xfbbf24, 0.72 + 0.28 * pulse);
+      this.fx.strokeCircle(ceo.x, ceo.z, 0.52 + 0.08 * pulse);
+      this.fx.fillStyle(0xd4622b, 0.96);
+      this.fx.fillCircle(ceo.x, ceo.z, 0.36);
+      this.fx.lineStyle(0.055, 0xffffff, 0.95);
+      this.fx.strokeCircle(ceo.x, ceo.z, 0.36);
+
+      // Heading tip dot
+      this.fx.fillStyle(0xfef3c7, 0.98);
+      this.fx.fillCircle(
+        ceo.x + Math.cos(ceo.yaw2d) * 0.58,
+        ceo.z + Math.sin(ceo.yaw2d) * 0.58,
+        0.13,
+      );
     }
 
     // Brain animations & luminous neural orbital telemetry (synced with shared brainPreset)

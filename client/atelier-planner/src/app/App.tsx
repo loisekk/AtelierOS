@@ -14,6 +14,7 @@ import { AgentModal } from '../features/workspace/components/AgentModal';
 import type { WorkstationChoice } from '../features/workspace/components/AgentModal';
 import { DispatchModal } from '../features/workspace/components/DispatchModal';
 import { RotationHud } from '../features/workspace/components/RotationHud';
+import { CeoHudOverlay } from '../features/workspace/components/CeoHudOverlay';
 import { PixelTransitionOverlay } from '../features/workspace/components/PixelTransitionOverlay';
 import type { PixelTransitionTrigger } from '../features/workspace/components/PixelTransitionOverlay';
 import { Office2DCanvas } from '../features/office2d';
@@ -161,6 +162,39 @@ function App() {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 2200);
   }, []);
+
+  const [ceoViewActive, setCeoViewActive] = useState(false);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const unsubView = engine.subscribeCeoViewChange((active) => setCeoViewActive(active));
+    const unsubNotice = engine.subscribeCeoNotice((msg) => showToast(msg));
+    return () => {
+      unsubView();
+      unsubNotice();
+    };
+  }, [engineRef, showToast, placedItems.length]);
+
+  const handleToggleCeoView = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    if (viewMode === '2d') {
+      setPixelTransition(null);
+      setFullscreen2d(false);
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+      setViewMode('3d');
+      engine.setRenderingPaused(false);
+      engine.setRoomLabelsVisible(labelsVisibleRef.current);
+      engine.enterCeoView();
+      return;
+    }
+    engine.toggleCeoView();
+  }, [engineRef, viewMode]);
+
+  const handleExitCeoView = useCallback(() => {
+    engineRef.current?.exitCeoView();
+  }, [engineRef]);
 
   const handleGatewayMessage = useCallback((msg: GatewayMessage) => {
     if (msg.type === 'agent_status' && msg.agent_id && msg.status) {
@@ -365,6 +399,9 @@ function App() {
     v: 'office' | 'ceo' | 'command' | 'knowledge' | 'top' | '2d',
     origin?: { x: number; y: number },
   ) => {
+    if (ceoViewActive) {
+      engineRef.current?.exitCeoView();
+    }
     const targetMode: '2d' | '3d' = v === '2d' ? '2d' : '3d';
     if (v !== '2d') pendingView3DRef.current = v;
 
@@ -600,6 +637,7 @@ function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (ceoViewActive) return;
       const tag = (document.activeElement as HTMLElement | null)?.tagName ?? '';
       const inInput = tag === 'INPUT' || tag === 'TEXTAREA';
       if (e.key === 'Escape') {
@@ -633,7 +671,7 @@ function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [helpOpen, settingsOpen, agentModalOpen, dispatchModalOpen, engineRef, isCustomizing, handleExitCustomize, fullscreen2d, viewMode, toggleFullscreen2d, sendCameraCmd]);
+  }, [ceoViewActive, helpOpen, settingsOpen, agentModalOpen, dispatchModalOpen, engineRef, isCustomizing, handleExitCustomize, fullscreen2d, viewMode, toggleFullscreen2d, sendCameraCmd]);
 
   const selectedItem = placedItems.find(i => i.id === selectedId);
   const breakdown = placedItems.reduce<Record<string, { count: number; unit: number }>>((acc, i) => {
@@ -683,12 +721,23 @@ function App() {
         onToggleTimePause={() => simulationTime.togglePaused()}
         onSetTimeMinutes={(m) => engineRef.current?.setSimulationTimeMinutes(m) ?? simulationTime.setTimeMinutes(m)}
         onSetDayPhase={(p) => engineRef.current?.setDayPhase(p) ?? simulationTime.setPhasePreset(p)}
+        ceoViewActive={ceoViewActive}
+        onToggleCeoView={handleToggleCeoView}
         isListening={isListening} toggleListening={toggleListening}
         labelsVisible={labelsVisible} toggleLabels={toggleLabels}
         fullscreen2d={fullscreen2d} toggleFullscreen2d={toggleFullscreen2d}
       />
 
-      <div className="floating-left">
+      {ceoViewActive && viewMode === '3d' && (
+        <CeoHudOverlay
+          engineRef={engineRef}
+          onExit={handleExitCeoView}
+          onLockPointer={() => engineRef.current?.lockCeoPointer()}
+          onInteract={() => engineRef.current?.interactCeo()}
+        />
+      )}
+
+      <div className="floating-left" style={{ display: ceoViewActive ? 'none' : undefined }}>
         <LeftPanel
           mode={isCustomizing ? 'settings' : 'main'}
           viewMode={viewMode}
@@ -708,7 +757,7 @@ function App() {
         />
       </div>
 
-        <div className="stage-hud-layer">
+        <div className="stage-hud-layer" style={{ display: ceoViewActive ? 'none' : undefined }}>
           {viewMode === '3d' && (
             <div className="hud hud-tr">
               <div className="flex items-center gap-4 text-[10.5px]">
@@ -816,7 +865,7 @@ function App() {
           />
         </div>
 
-      <div className="floating-right">
+      <div className="floating-right" style={{ display: ceoViewActive ? 'none' : undefined }}>
         <RightPanel 
           mode={isCustomizing ? 'settings' : 'main'} 
           viewMode={viewMode}

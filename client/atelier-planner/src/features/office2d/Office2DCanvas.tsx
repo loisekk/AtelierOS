@@ -40,6 +40,7 @@ interface Office2DCanvasProps {
   /** v2 — fire-egress drill state (3D Fire-button parity in the 2D view). */
   fireActive: boolean;
   isConnected?: boolean;
+  ceoPose?: { x: number; z: number; yaw2d: number; isFirstPerson: boolean; roomLabel: string } | null;
   /** Phase D P03 — edge-to-edge locked fullscreen frame mode. */
   fullscreenLocked?: boolean;
   /** Phase D P03 — programmatic camera focus / zoom / reset command. */
@@ -161,6 +162,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   brainPreset = 'neural_violet',
   fireActive,
   isConnected = false,
+  ceoPose = null,
   fullscreenLocked = false,
   cameraCommand = null,
   sceneAction = null,
@@ -174,6 +176,21 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   const sceneRef = useRef<OfficeScene | null>(null);
   const [mode, setMode] = useState<'loading' | 'phaser' | 'fallback'>('loading');
   const [tooltip, setTooltip] = useState<Tooltip | null>(null);
+  const [liveCeoPose, setLiveCeoPose] = useState<Office2DAppState['ceoPose']>(ceoPose);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    return engine.subscribeCeoPose((snap) => {
+      setLiveCeoPose({
+        x: snap.pos2d.x,
+        z: snap.pos2d.z,
+        yaw2d: snap.pos2d.yaw2d,
+        isFirstPerson: snap.isFirstPerson,
+        roomLabel: snap.roomLabel,
+      });
+    });
+  }, [engineRef, mode]);
 
   const onSelectRef = useRef(onSelect);
   useEffect(() => { onSelectRef.current = onSelect; }, [onSelect]);
@@ -332,10 +349,10 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   // App state -> scene (no re-init; the game loop picks it up next frame).
   useEffect(() => {
     const state: Office2DAppState = {
-      items, selectedId, labelsVisible, zonesVisible, brainActive, brainPreset, fireActive, isConnected,
+      items, selectedId, labelsVisible, zonesVisible, brainActive, brainPreset, fireActive, isConnected, ceoPose: liveCeoPose,
     };
     sceneRef.current?.setAppState(state);
-  }, [items, selectedId, labelsVisible, zonesVisible, brainActive, brainPreset, fireActive, isConnected, mode]);
+  }, [items, selectedId, labelsVisible, zonesVisible, brainActive, brainPreset, fireActive, isConnected, liveCeoPose, mode]);
 
   return (
     <div className="office2d-root" style={{ backgroundColor: '#201F2B' }} onContextMenu={(e) => e.preventDefault()}>
