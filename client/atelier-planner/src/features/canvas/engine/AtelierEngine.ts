@@ -2632,7 +2632,7 @@ export class AtelierEngine {
     if (this.roomLabelsGroup) updateBannerPlacement(this.roomLabelsGroup, this.activeCamera, WORLD.floorY);
     if (!this.renderingPaused) {
       this.updateSmartDisplays(false);
-      if (now - this.lastShadowUpdate > 160 && (this.isCeoFirstPerson || this.placedItems.some(i => i.status === 'walking' || i.status === 'celebrate'))) {
+      if (now - this.lastShadowUpdate > 240 && this.placedItems.some(i => i.status === 'walking' || i.status === 'celebrate')) {
         this.renderer.shadowMap.needsUpdate = true;
         this.lastShadowUpdate = now;
       }

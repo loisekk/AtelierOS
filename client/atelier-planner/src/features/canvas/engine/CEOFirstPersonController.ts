@@ -102,8 +102,8 @@ export class CEOFirstPersonController {
     this.controls.maxPolarAngle = Math.PI * 0.5 + PITCH_LIMIT;
     this.controls.pointerSpeed = 0.9;
 
-    // Initial spawn look direction: angled across Receptionist Robin, AtelierOS sign, and SE Hallway
-    this.setLookAngles(-Math.PI * 0.68, -0.05);
+    // Initial spawn look direction: level horizon aimed across Receptionist Robin, AtelierOS sign, and SE Hallway
+    this.setLookAngles(-Math.PI * 0.68, 0);
     this.syncCameraToEntity(0);
     this.attachEvents();
   }
@@ -408,6 +408,24 @@ export class CEOFirstPersonController {
     return { moved: movedAny, blocked: hitWall };
   }
 
+  private isOccludedByWall(targetX: number, targetZ: number): boolean {
+    const camX = this.camera.position.x;
+    const camZ = this.camera.position.z;
+    const dx = targetX - camX;
+    const dz = targetZ - camZ;
+    const dist = Math.hypot(dx, dz);
+    if (dist <= 0.45) return false;
+    const nx = dx / dist;
+    const nz = dz / dist;
+    const maxMarch = dist - 0.65;
+    for (let t = 0.25; t < maxMarch; t += 0.20) {
+      if (unifiedNav3D.isWallNear(camX + nx * t, camZ + nz * t, 0.01)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private findBestInteractable(): InteractTarget | null {
     this.controls.getDirection(this.tmpDir);
     this.tmpDir.normalize();
@@ -417,14 +435,14 @@ export class CEOFirstPersonController {
     const px = this.deps.entity.root.position.x;
     const pz = this.deps.entity.root.position.z;
 
-    // 1. Direct raycast on doors
+    // 1. Direct raycast on doors (wall-occluded so walls block doors behind them)
     const doorMgr = this.deps.getDoorManager();
     if (doorMgr) {
       const hits = this.raycaster.intersectObjects(doorMgr.getInteractiveMeshes(), false);
-      if (hits.length > 0) {
-        const doorId = hits[0].object.userData.doorId as string | undefined;
+      for (const hit of hits) {
+        const doorId = hit.object.userData.doorId as string | undefined;
         const spec = doorId ? AUTHORITATIVE_DOORS.find((d) => d.id === doorId) : undefined;
-        if (doorId && spec && isPhysical3DDoor(spec)) {
+        if (doorId && spec && isPhysical3DDoor(spec) && !this.isOccludedByWall(hit.point.x, hit.point.z)) {
           const isOpen = doorRegistry.isOpen(doorId);
           return {
             kind: 'door',
@@ -435,7 +453,7 @@ export class CEOFirstPersonController {
       }
     }
 
-    // 2. Proximity-hybrid doorway check (if standing right in front of a door looking toward it)
+    // 2. Proximity-hybrid doorway check (line-of-sight verified across walls)
     let bestDoor: InteractTarget | null = null;
     let bestDoorDist = 2.25;
     for (const d of AUTHORITATIVE_DOORS) {
@@ -445,7 +463,7 @@ export class CEOFirstPersonController {
       const dist = Math.hypot(dx, dz);
       if (dist <= bestDoorDist && dist > 1e-4) {
         const dot = (dx * this.tmpDir.x + dz * this.tmpDir.z) / dist;
-        if (dot > 0.35) {
+        if (dot > 0.45 && !this.isOccludedByWall(d.pos3D.x, d.pos3D.z)) {
           bestDoorDist = dist;
           const isOpen = doorRegistry.isOpen(d.id);
           bestDoor = {
@@ -464,7 +482,7 @@ export class CEOFirstPersonController {
       const petMeshes = pets.getInteractiveMeshes?.() ?? [];
       if (petMeshes.length > 0) {
         const pHits = this.raycaster.intersectObjects(petMeshes, true);
-        if (pHits.length > 0) {
+        if (pHits.length > 0 && !this.isOccludedByWall(pHits[0].point.x, pHits[0].point.z)) {
           let cur: THREE.Object3D | null = pHits[0].object;
           while (cur) {
             if (cur.userData.petId) {
@@ -484,7 +502,7 @@ export class CEOFirstPersonController {
     const avatarObjs = Array.from(this.deps.getAvatars().values());
     if (avatarObjs.length > 0) {
       const aHits = this.raycaster.intersectObjects(avatarObjs, true);
-      if (aHits.length > 0) {
+      if (aHits.length > 0 && !this.isOccludedByWall(aHits[0].point.x, aHits[0].point.z)) {
         let cur: THREE.Object3D | null = aHits[0].object;
         while (cur) {
           const placedId = cur.userData.placedId as string | undefined;
@@ -515,7 +533,7 @@ export class CEOFirstPersonController {
     }
     if (screenObjs.length > 0) {
       const sHits = this.raycaster.intersectObjects(screenObjs, true);
-      if (sHits.length > 0) {
+      if (sHits.length > 0 && !this.isOccludedByWall(sHits[0].point.x, sHits[0].point.z)) {
         let cur: THREE.Object3D | null = sHits[0].object;
         while (cur) {
           const placedId = cur.userData.placedId as string | undefined;
@@ -534,16 +552,15 @@ export class CEOFirstPersonController {
       }
     }
 
-    // Check proximity to stairs entry hint
+    // Check proximity to Reception entrance terrace stairs hint
     if (px >= 20.5 && px <= 22.8 && Math.abs(pz) <= 2.2) {
       return {
         kind: 'stairs',
         id: 'reception_stairs',
-        label: 'Walk East onto Grand Stairway to Outdoor Campus',
+        label: 'Walk East onto Entrance Terrace to Outdoor Campus',
       };
     }
 
-    // Ensure tmpWorldPos stays bound clean in case needed later
     void this.tmpWorldPos;
     return null;
   }

@@ -62,22 +62,22 @@ export class CEOPlayerEntity {
   }
 
   /**
-   * Hide ONLY the head/face/glasses/neck bone hierarchy while First-Person Camera B
-   * sits inside the eye anchor, restoring it cleanly when returning to Overview Camera A.
+   * Hide the entire CEO player rig in First-Person Camera B mode so looking down
+   * never exposes torso/pelvis/suit polygons, and restore it cleanly on exit.
    */
   public setFirstPersonMode(active: boolean): void {
     this.firstPersonHidden = active;
+    this.root.visible = !active;
     if (this.headBone) {
       this.headBone.visible = !active;
     }
-    // Slight chest retraction in FP view prevents looking straight down from clipping suit lapels
     if (this.chestBone) {
       this.chestBone.visible = !active;
     }
   }
 
   public isHeadVisible(): boolean {
-    return this.headBone ? this.headBone.visible : !this.firstPersonHidden;
+    return this.root.visible && (this.headBone ? this.headBone.visible : !this.firstPersonHidden);
   }
 
   public playInteract(): void {

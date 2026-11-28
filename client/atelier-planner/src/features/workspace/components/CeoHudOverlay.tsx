@@ -27,6 +27,12 @@ export const CeoHudOverlay: React.FC<CeoHudOverlayProps> = ({
   const location = snapshot?.roomLabel ?? 'Reception';
   const speedMode = snapshot?.isSprinting ? 'SPRINT' : 'WALK';
   const promptText = snapshot?.promptText ?? null;
+  const promptKind = snapshot?.promptKind ?? null;
+  const isDoorPrompt = promptKind === 'door' && Boolean(promptText);
+  const isDoorClose = Boolean(promptText && promptText.startsWith('[E] Close '));
+  const doorNameOnly = isDoorPrompt && promptText
+    ? promptText.replace(/^\[E\]\s*(Open|Close)\s+/i, '')
+    : null;
   const pointerLocked = snapshot?.pointerLocked ?? false;
 
   return (
@@ -79,7 +85,8 @@ export const CeoHudOverlay: React.FC<CeoHudOverlayProps> = ({
             <button
               type="button"
               data-testid="ceo-lock-look-btn"
-              onClick={onLockPointer}
+              onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              onClick={(e) => { e.currentTarget.blur(); onLockPointer(); }}
               className="px-3 py-1.5 rounded-xl text-[11px] font-medium border transition-colors"
               style={{
                 background: 'rgba(16, 13, 12, 0.78)',
@@ -96,7 +103,8 @@ export const CeoHudOverlay: React.FC<CeoHudOverlayProps> = ({
           <button
             type="button"
             data-testid="ceo-exit-btn"
-            onClick={onExit}
+            onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
+            onClick={(e) => { e.currentTarget.blur(); onExit(); }}
             className="px-3.5 py-1.5 rounded-xl text-[11.5px] font-semibold border transition-colors cursor-pointer flex items-center gap-1.5"
             style={{
               background: 'linear-gradient(135deg, #D4622B, #B45309)',
@@ -134,17 +142,42 @@ export const CeoHudOverlay: React.FC<CeoHudOverlayProps> = ({
           <button
             type="button"
             data-testid="ceo-hud-prompt"
-            onClick={onInteract}
-            className="pointer-events-auto px-4 py-1.5 rounded-xl text-[12px] font-semibold border transition-all cursor-pointer"
+            onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
+            onClick={(e) => {
+              e.stopPropagation();
+              e.currentTarget.blur();
+              onInteract();
+            }}
+            className="pointer-events-auto px-4 py-1.5 rounded-xl text-[12px] font-semibold border transition-all cursor-pointer flex items-center gap-2.5"
             style={{
-              background: 'rgba(24, 18, 14, 0.88)',
-              borderColor: 'rgba(245, 158, 11, 0.65)',
-              color: '#FDE68A',
-              boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+              background: isDoorPrompt
+                ? isDoorClose
+                  ? 'rgba(120, 53, 15, 0.92)'
+                  : 'rgba(21, 94, 117, 0.92)'
+                : 'rgba(24, 18, 14, 0.88)',
+              borderColor: isDoorPrompt
+                ? isDoorClose
+                  ? 'rgba(251, 146, 60, 0.85)'
+                  : 'rgba(56, 189, 248, 0.85)'
+                : 'rgba(245, 158, 11, 0.65)',
+              color: isDoorPrompt ? '#FFFFFF' : '#FDE68A',
+              boxShadow: '0 8px 24px rgba(0, 0, 0, 0.48)',
               backdropFilter: 'blur(12px)',
             }}
           >
-            {promptText}
+            {isDoorPrompt ? (
+              <>
+                <span className="px-1.5 py-0.5 rounded bg-black/35 font-mono text-[10.5px] text-[#FDE68A]">E</span>
+                <span className="tracking-wider font-bold">
+                  {isDoorClose ? 'CLOSE DOOR' : 'OPEN DOOR'}
+                </span>
+                {doorNameOnly && (
+                  <span className="text-white/80 font-normal text-[11px]">· {doorNameOnly}</span>
+                )}
+              </>
+            ) : (
+              promptText
+            )}
           </button>
         )}
 
