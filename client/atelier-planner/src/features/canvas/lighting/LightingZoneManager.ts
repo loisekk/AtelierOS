@@ -57,102 +57,102 @@ const ROOM_LED_SPECS: readonly LedLuminaireSpec[] = [
   {
     roomId: 'home_workspace',
     x: -16.2,
-    z: 6.75,
-    len: 5.2,
+    z: 9.2,
+    len: 4.8,
     rotY: 0,
     lightX: -16.2,
     lightZ: 11.2,
     safetyMinGlow: 0.08,
     priorityBoost: 1,
-    trofferOffset: { dx: 0, dz: 3.1, rotY: 0 },
+    trofferOffset: { dx: 0, dz: 2.6, rotY: 0 },
   },
   {
     roomId: 'showcase',
     x: -16.2,
-    z: -7.45,
-    len: 5.2,
+    z: -9.2,
+    len: 4.8,
     rotY: 0,
     lightX: -16.2,
     lightZ: -11.5,
     safetyMinGlow: 0.08,
     priorityBoost: 1,
-    trofferOffset: { dx: 0, dz: -3.2, rotY: 0 },
+    trofferOffset: { dx: 0, dz: -2.6, rotY: 0 },
   },
   {
     roomId: 'agent_space',
     x: -6.4,
-    z: 6.75,
+    z: 9.2,
     len: 4.4,
     rotY: 0,
     lightX: -6.4,
     lightZ: 11.4,
     safetyMinGlow: 0.08,
     priorityBoost: 1,
-    trofferOffset: { dx: 0, dz: 3.3, rotY: 0 },
+    trofferOffset: { dx: 0, dz: 2.6, rotY: 0 },
   },
   {
     roomId: 'office_floor',
     x: -6.4,
-    z: -7.45,
+    z: -9.2,
     len: 4.4,
     rotY: 0,
     lightX: -6.4,
     lightZ: -11.6,
     safetyMinGlow: 0.12,
     priorityBoost: 2,
-    trofferOffset: { dx: 0, dz: -3.2, rotY: 0 },
+    trofferOffset: { dx: 0, dz: -2.6, rotY: 0 },
   },
   {
     roomId: 'command_hub',
     x: 5.8,
-    z: -4.55,
-    len: 5.0,
+    z: -3.2,
+    len: 4.6,
     rotY: 0,
     lightX: 5.8,
     lightZ: -0.5,
     safetyMinGlow: 0.24,
     priorityBoost: 3,
-    trofferOffset: { dx: -0.8, dz: 2.2, rotY: 0 },
+    trofferOffset: { dx: -0.8, dz: 1.8, rotY: 0 },
   },
   {
     roomId: 'meeting_room',
     x: 13.3,
-    z: -4.55,
-    len: 3.6,
+    z: -2.6,
+    len: 3.4,
     rotY: 0,
     lightX: 13.3,
     lightZ: -0.5,
     safetyMinGlow: 0.06,
     priorityBoost: 0,
-    trofferOffset: { dx: -0.4, dz: 2.2, rotY: Math.PI / 2 },
+    trofferOffset: { dx: -0.4, dz: 1.8, rotY: Math.PI / 2 },
   },
   {
     roomId: 'knowledge_hub',
-    x: 11.5,
-    z: 6.45,
-    len: 6.2,
+    x: 15.2,
+    z: 9.2,
+    len: 4.6,
     rotY: 0,
     lightX: 11.5,
     lightZ: 11.4,
     safetyMinGlow: 0.08,
     priorityBoost: 1,
-    trofferOffset: { dx: -2.0, dz: 3.5, rotY: 0 },
+    trofferOffset: { dx: -1.6, dz: 2.8, rotY: 0 },
   },
   {
     roomId: 'ai_club',
-    x: 11.5,
-    z: -7.45,
-    len: 6.2,
+    x: 15.2,
+    z: -9.2,
+    len: 4.6,
     rotY: 0,
     lightX: 11.5,
     lightZ: -11.5,
     safetyMinGlow: 0.10,
     priorityBoost: 0,
-    trofferOffset: { dx: -1.8, dz: -3.1, rotY: 0 },
+    trofferOffset: { dx: -1.6, dz: -2.8, rotY: 0 },
   },
   {
     roomId: 'reception',
-    x: 18.2,
+    x: 18.4,
     z: 0.0,
     len: 4.6,
     rotY: Math.PI / 2,
@@ -167,9 +167,9 @@ const ROOM_LED_SPECS: readonly LedLuminaireSpec[] = [
 const CORRIDOR_SAFETY_STRIPS: readonly CorridorStripSpec[] = [
   { id: 'spine_west', x: -4.88, z: 0.0, len: 10.6, rotY: Math.PI / 2 },
   { id: 'spine_east', x: 1.45, z: -1.4, len: 7.4, rotY: Math.PI / 2 },
-  { id: 'hall_ne', x: 5.4, z: -6.65, len: 4.4, rotY: 0 },
-  { id: 'hall_se', x: 5.4, z: 6.05, len: 4.4, rotY: 0 },
-  { id: 'reception_threshold', x: 16.52, z: 0.2, len: 3.2, rotY: Math.PI / 2 },
+  { id: 'hall_ne', x: 5.4, z: -5.85, len: 4.4, rotY: 0 },
+  { id: 'hall_se', x: 5.4, z: 5.45, len: 4.4, rotY: 0 },
+  { id: 'reception_threshold', x: 17.15, z: 0.2, len: 3.2, rotY: Math.PI / 2 },
 ];
 
 /**
@@ -379,6 +379,11 @@ export class LightingZoneManager {
         g.name = `ws_task_bar_${ws.id}`;
         const visor = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.024, 0.044), this.housingMat);
         visor.position.y = 0.012;
+        // Clip-on rear counterbalance jaw + neck anchoring physically onto the upper monitor bezel
+        const neckArm = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.036, 0.036), this.housingMat);
+        neckArm.position.set(0, -0.008, -0.026);
+        const clampJaw = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.042, 0.028), this.housingMat);
+        clampJaw.position.set(0, -0.024, -0.036);
         const diffuserMat = new THREE.MeshStandardMaterial({
           color: 0xF5EFE6,
           emissive: 0xFFE3B3,
@@ -388,14 +393,16 @@ export class LightingZoneManager {
         });
         const bar = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.014, 0.030), diffuserMat);
         bar.position.y = -0.005;
-        g.add(visor, bar);
+        g.add(visor, neckArm, clampJaw, bar);
         this.taskLightsGroup.add(g);
         entry = { group: g, diffuserMat };
         this.taskBars.set(ws.id, entry);
       }
 
-      // Mount discreetly atop workstation monitor edge facing desk work surface
-      entry.group.position.set(ws.monitorPosition.x, 1.34, ws.monitorPosition.z);
+      // Mount flush onto the upper bezel edge of each workstation's monitor (respecting dais/reception/console height)
+      const localMonY = ws.monitorPosition.y - this.floorY;
+      const mountY = Math.max(0.95, localMonY + 0.195);
+      entry.group.position.set(ws.monitorPosition.x, mountY, ws.monitorPosition.z);
       entry.group.rotation.y = ws.deskOrientationRad;
 
       const targetEmissive = isActive
