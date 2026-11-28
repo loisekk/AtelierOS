@@ -690,65 +690,180 @@ export class DoorMeshManager {
     seamSealCap.receiveShadow = true;
     archGroup.add(seamSealCap);
 
-    // ── Grand Exterior East Reception Staircase connecting elevated portico (X=22.15, floorY) to Campus Plaza (X=40.15, Y=0.03) ──
+    // ── Proportionate Architectural Switchback Entrance Terrace (X=22.15..26.75, Z=-1.90..+9.70) ──
+    // Replaces the oversized 18m monolith with an airy open-stringer switchback stair + glass guardrails.
     {
-      const stairStartX = 22.15;
-      const stairRunX = 18.0;
-      const stairWidth = 4.46; // Z in [-2.23, +2.23] cleanly fits inside Reception open portico & East Plaza strip
-      const numSteps = 32;
-      const treadRun = stairRunX / numSteps;
-      const totalRise = Math.max(0.5, this.floorY - 0.03);
-      const stepRise = totalRise / numSteps;
+      const deckX0 = 22.15;
+      const deckX1 = 24.45;
+      const midX0 = 22.25;
+      const lowerX0 = 24.60;
+      const outerX1 = 26.75;
+      const midY = 6.08;
+      const groundY = 0.03;
 
-      for (let s = 0; s < numSteps; s++) {
-        const tx = stairStartX + (s + 0.5) * treadRun;
-        const topY = this.floorY - (s + 1) * stepRise;
-        const isLanding = s === 10 || s === 21;
-        const depthH = Math.max(0.28, topY + 0.08);
-        const centerY = depthH * 0.5 - 0.04;
+      const treadMat = recFloorMat;
+      const columnMat = timberFrameMat;
+      const railPostMat = glassLibrary.bronzeFrameMat;
+      const railGlassMat = glassLibrary.getMaterial('clear');
+      const slabT = 0.28;
 
-        const bodyGeo = new THREE.BoxGeometry(treadRun + 0.04, depthH, stairWidth);
-        applyWorldPlanarBoxUVs(bodyGeo, tx, centerY, 0, 0.25);
-        const bodyMesh = new THREE.Mesh(bodyGeo, sandstoneMat);
-        bodyMesh.position.set(tx, centerY, 0);
-        bodyMesh.castShadow = true;
-        bodyMesh.receiveShadow = true;
-        archGroup.add(bodyMesh);
-
-        const nosingGeo = new THREE.BoxGeometry(treadRun * 0.42, 0.045, stairWidth + 0.04);
-        applyWorldPlanarBoxUVs(nosingGeo, tx - treadRun * 0.24, topY + 0.015, 0, 0.28);
-        const nosingMat = isLanding ? copingCapMat : recFloorMat;
-        const nosingMesh = new THREE.Mesh(nosingGeo, nosingMat);
-        nosingMesh.position.set(tx - treadRun * 0.24, topY + 0.015, 0);
-        nosingMesh.receiveShadow = true;
-        archGroup.add(nosingMesh);
-      }
-
-      // Stepped sandstone & walnut balustrade cheeks flanking Grand Exterior Staircase (|Z| = 2.34)
-      const numCheekSegs = 6;
-      const segRun = stairRunX / numCheekSegs;
-      for (let k = 0; k < numCheekSegs; k++) {
-        const cx = stairStartX + (k + 0.5) * segRun;
-        const segTop = this.floorY - (k * totalRise) / numCheekSegs + 0.92;
-        const segBaseH = Math.max(1.05, segTop);
-        for (const sideZ of [-1, 1] as const) {
-          const cz = sideZ * 2.34;
-          const cheekGeo = new THREE.BoxGeometry(segRun + 0.06, segBaseH, 0.28);
-          applyWorldPlanarBoxUVs(cheekGeo, cx, segBaseH * 0.5 - 0.04, cz, 0.18);
-          const cheek = new THREE.Mesh(cheekGeo, sandstoneMat);
-          cheek.position.set(cx, segBaseH * 0.5 - 0.04, cz);
-          cheek.castShadow = true;
-          cheek.receiveShadow = true;
-          archGroup.add(cheek);
-
-          const capGeo = new THREE.BoxGeometry(segRun + 0.12, 0.12, 0.36);
-          applyWorldPlanarBoxUVs(capGeo, cx, segTop + 0.02, cz, 0.22);
-          const cap = new THREE.Mesh(capGeo, copingCapMat);
-          cap.position.set(cx, segTop + 0.02, cz);
-          cap.castShadow = true;
-          archGroup.add(cap);
+      const addGuardSegment = (
+        ax: number,
+        az: number,
+        ay: number,
+        bx: number,
+        bz: number,
+        by: number,
+        railH = 0.98,
+      ) => {
+        const dx = bx - ax;
+        const dz = bz - az;
+        const dy = by - ay;
+        const planLen = Math.hypot(dx, dz);
+        if (planLen < 0.2) return;
+        const slopeLen = Math.hypot(planLen, dy);
+        const angleY = Math.atan2(dx, dz);
+        const pitchX = Math.atan2(-dy, planLen);
+        const rg = new THREE.Group();
+        rg.position.set((ax + bx) * 0.5, (ay + by) * 0.5, (az + bz) * 0.5);
+        rg.rotation.y = angleY;
+        const postCount = Math.max(2, Math.round(planLen / 1.45) + 1);
+        for (let i = 0; i < postCount; i++) {
+          const frac = i / (postCount - 1) - 0.5;
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.055, railH, 0.055), railPostMat);
+          post.position.set(0, frac * dy + railH * 0.5, frac * planLen);
+          post.castShadow = true;
+          rg.add(post);
         }
+        const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.055, slopeLen + 0.06), railPostMat);
+        topRail.position.set(0, railH, 0);
+        topRail.rotation.x = pitchX;
+        rg.add(topRail);
+        const midRail = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.032, slopeLen), railPostMat);
+        midRail.position.set(0, railH * 0.16, 0);
+        midRail.rotation.x = pitchX;
+        rg.add(midRail);
+        const gPane = new THREE.Mesh(new THREE.BoxGeometry(0.02, railH - 0.20, slopeLen - 0.08), railGlassMat);
+        gPane.position.set(0, railH * 0.54, 0);
+        gPane.rotation.x = pitchX;
+        glassLibrary.registerGlassMesh(gPane, 'clear');
+        rg.add(gPane);
+        archGroup.add(rg);
+      };
+
+      const addColumn = (cx: number, cz: number, topY: number) => {
+        const h = topY - groundY;
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.32, h, 0.32), columnMat);
+        col.position.set(cx, groundY + h * 0.5, cz);
+        col.castShadow = true;
+        col.receiveShadow = true;
+        archGroup.add(col);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.42), sandstoneMat);
+        cap.position.set(cx, groundY + 0.06, cz);
+        archGroup.add(cap);
+      };
+
+      // 1. Upper Reception Balcony Deck (X=22.15..24.45, Z=-2.25..+2.25, Y=floorY)
+      const deckW = deckX1 - deckX0;
+      const deckGeo = new THREE.BoxGeometry(deckW, slabT, 4.5);
+      applyWorldPlanarBoxUVs(deckGeo, (deckX0 + deckX1) * 0.5, this.floorY - slabT * 0.5, 0, 0.30);
+      const deckMesh = new THREE.Mesh(deckGeo, treadMat);
+      deckMesh.position.set((deckX0 + deckX1) * 0.5, this.floorY - slabT * 0.5, 0);
+      deckMesh.castShadow = true;
+      deckMesh.receiveShadow = true;
+      archGroup.add(deckMesh);
+
+      addColumn(deckX1 - 0.25, -2.02, this.floorY - slabT);
+      addColumn(deckX1 - 0.25, 2.02, this.floorY - slabT);
+      addGuardSegment(deckX0, -2.20, this.floorY, deckX1, -2.20, this.floorY);
+      addGuardSegment(deckX1 - 0.04, -2.20, this.floorY, deckX1 - 0.04, 2.10, this.floorY);
+
+      // 2. Upper Open-Stringer Flight (X=22.25..24.35, Z=+2.10 -> +7.60, floorY -> midY)
+      const upperSteps = 12;
+      const uRun = (7.60 - 2.10) / upperSteps;
+      const uRise = (this.floorY - midY) / upperSteps;
+      const uWidth = 2.10;
+      const uCx = (midX0 + deckX1 - 0.10) * 0.5;
+      for (let s = 0; s < upperSteps; s++) {
+        const tz = 2.10 + (s + 0.5) * uRun;
+        const ty = this.floorY - (s + 1) * uRise;
+        const stepGeo = new THREE.BoxGeometry(uWidth, 0.14, uRun + 0.05);
+        applyWorldPlanarBoxUVs(stepGeo, uCx, ty - 0.07, tz, 0.28);
+        const stepMesh = new THREE.Mesh(stepGeo, treadMat);
+        stepMesh.position.set(uCx, ty - 0.07, tz);
+        stepMesh.castShadow = true;
+        stepMesh.receiveShadow = true;
+        archGroup.add(stepMesh);
       }
+      // Twin slim stringer beams strictly beneath steps (+ continuous sloped glass-and-bronze guardrails)
+      const uDiagLen = Math.hypot(7.60 - 2.10, this.floorY - midY);
+      const uSlope = Math.atan2(this.floorY - midY, 7.60 - 2.10);
+      for (const sx of [midX0 + 0.24, deckX1 - 0.30]) {
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, uDiagLen), railPostMat);
+        beam.position.set(sx, (this.floorY + midY) * 0.5 - 0.68, (2.10 + 7.60) * 0.5);
+        beam.rotation.x = uSlope;
+        beam.castShadow = true;
+        archGroup.add(beam);
+      }
+      addGuardSegment(midX0 + 0.04, 2.10, this.floorY, midX0 + 0.04, 7.60, midY, 1.0);
+      addGuardSegment(deckX1 - 0.04, 2.10, this.floorY, deckX1 - 0.04, 7.60, midY, 1.0);
+
+      // 3. Mid-Terrace Overlook Landing (X=22.25..26.75, Z=+7.60..+9.70, Y=midY)
+      const midW = outerX1 - midX0;
+      const midD = 2.10;
+      const midCx = (midX0 + outerX1) * 0.5;
+      const midCz = 8.65;
+      const midGeo = new THREE.BoxGeometry(midW, slabT, midD);
+      applyWorldPlanarBoxUVs(midGeo, midCx, midY - slabT * 0.5, midCz, 0.30);
+      const midMesh = new THREE.Mesh(midGeo, treadMat);
+      midMesh.position.set(midCx, midY - slabT * 0.5, midCz);
+      midMesh.castShadow = true;
+      midMesh.receiveShadow = true;
+      archGroup.add(midMesh);
+      addColumn(midX0 + 0.25, 9.45, midY - slabT);
+      addColumn(outerX1 - 0.25, 9.45, midY - slabT);
+      addColumn(outerX1 - 0.25, 7.75, midY - slabT);
+      addColumn(midX0 + 0.25, 7.75, midY - slabT);
+      addGuardSegment(midX0 + 0.05, 9.65, midY, outerX1 - 0.05, 9.65, midY);
+      addGuardSegment(midX0 + 0.05, 7.60, midY, midX0 + 0.05, 9.65, midY);
+      addGuardSegment(outerX1 - 0.05, 7.60, midY, outerX1 - 0.05, 9.65, midY);
+
+      // 4. Lower Open-Stringer Flight (X=24.60..26.75, Z=+7.60 -> -1.90, midY -> groundY)
+      const lowerSteps = 16;
+      const lRun = (7.60 - -1.90) / lowerSteps;
+      const lRise = (midY - groundY) / lowerSteps;
+      const lW = outerX1 - lowerX0;
+      const lCx = (lowerX0 + outerX1) * 0.5;
+      for (let s = 0; s < lowerSteps; s++) {
+        const tz = 7.60 - (s + 0.5) * lRun;
+        const ty = midY - (s + 1) * lRise;
+        const stepGeo = new THREE.BoxGeometry(lW, 0.14, lRun + 0.05);
+        applyWorldPlanarBoxUVs(stepGeo, lCx, ty - 0.07, tz, 0.28);
+        const stepMesh = new THREE.Mesh(stepGeo, treadMat);
+        stepMesh.position.set(lCx, ty - 0.07, tz);
+        stepMesh.castShadow = true;
+        stepMesh.receiveShadow = true;
+        archGroup.add(stepMesh);
+      }
+      const lDiagLen = Math.hypot(9.50, midY - groundY);
+      const lSlope = Math.atan2(midY - groundY, 9.50);
+      for (const sx of [lowerX0 + 0.24, outerX1 - 0.24]) {
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, lDiagLen), railPostMat);
+        beam.position.set(sx, (midY + groundY) * 0.5 - 0.66, (7.60 + -1.90) * 0.5);
+        beam.rotation.x = -lSlope;
+        beam.castShadow = true;
+        archGroup.add(beam);
+      }
+      addGuardSegment(outerX1 - 0.05, 7.60, midY, outerX1 - 0.05, -1.90, groundY, 0.98);
+      addGuardSegment(lowerX0 + 0.05, 7.60, midY, lowerX0 + 0.05, 2.0, midY * 0.41, 0.98);
+
+      // 5. East Courtyard Arrival Plaza Apron connecting Stair Foot (-1.90..-4.2) cleanly into main walkway
+      const apronGeo = new THREE.BoxGeometry(4.4, 0.07, 6.4);
+      applyWorldPlanarBoxUVs(apronGeo, 26.6, groundY - 0.005, -0.6, 0.30);
+      const apronMesh = new THREE.Mesh(apronGeo, treadMat);
+      apronMesh.position.set(26.6, groundY - 0.005, -0.6);
+      apronMesh.receiveShadow = true;
+      archGroup.add(apronMesh);
     }
 
     // ── Integrated Brain Core Entrance Vestibule, Sandstone Portal & Unburied Staircase ──

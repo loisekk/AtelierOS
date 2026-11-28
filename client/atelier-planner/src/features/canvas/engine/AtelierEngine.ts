@@ -453,10 +453,24 @@ export class AtelierEngine {
    * against the 1M-vertex merged GLB mesh.
    */
   public getWalkableFloorY = (x: number, z: number): number => {
-    // Exterior Grand Reception Stairway descending smoothly from East Terrace (X=22.15) down to Plaza (X=40.15)
-    if (x >= 22.15 && x <= 40.15 && Math.abs(z) <= 2.26) {
-      const frac = Math.min(1, Math.max(0, (x - 22.15) / 18.0));
-      return WORLD.floorY * (1 - frac) + 0.03 * frac;
+    // Compact Switchback East Entrance Terrace:
+    //  - Portico Balcony Deck: X in [22.15, 24.45], |Z| <= 2.25 => floorY
+    //  - Upper Flight (+Z): X in [22.25, 24.45], Z in (2.10, 7.60] => floorY..6.08
+    //  - Mid-Terrace Overlook Landing: X in [22.25, 26.75], Z in (7.60, 9.75] => 6.08
+    //  - Lower Flight (-Z): X in [24.58, 26.75], Z in [-1.90, 7.60] => 6.08..0.03
+    if (x >= 22.15 && x <= 24.48 && Math.abs(z) <= 2.25) {
+      return WORLD.floorY;
+    }
+    if (x >= 22.22 && x <= 24.45 && z > 2.10 && z <= 7.60) {
+      const frac = Math.min(1, Math.max(0, (z - 2.10) / 5.50));
+      return WORLD.floorY * (1 - frac) + 6.08 * frac;
+    }
+    if (x >= 22.22 && x <= 26.78 && z > 7.60 && z <= 9.75) {
+      return 6.08;
+    }
+    if (x >= 24.55 && x <= 26.78 && z >= -1.90 && z <= 7.60) {
+      const frac = Math.min(1, Math.max(0, (7.60 - z) / 9.50));
+      return 6.08 * (1 - frac) + 0.03 * frac;
     }
 
     const insideBuilding = x >= -23.3 && x <= 23.3 && z >= -17.45 && z <= 17.45;

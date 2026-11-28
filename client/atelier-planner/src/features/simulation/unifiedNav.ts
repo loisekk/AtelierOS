@@ -166,9 +166,17 @@ export class UnifiedNavGrid {
       // East wing outer walls leaving ONLY door_rec_entrance (|Z| <= 2.1) open
       { minX: 20.1, maxX: 20.9, minZ: -14.2, maxZ: -2.15 },
       { minX: 20.1, maxX: 20.9, minZ: 2.15, maxZ: 14.2 },
-      // Reception flanking masonry piers & SE/NE meeting corner seams
+      // Reception flanking masonry piers & SE/NE meeting corner seams + terrace perimeter guardrails
       { minX: 16.18, maxX: 16.72, minZ: 3.35, maxZ: 4.4 },
       { minX: 16.18, maxX: 16.72, minZ: -4.4, maxZ: -3.35 },
+      { minX: 20.5, maxX: 22.35, minZ: -5.5, maxZ: -1.95 },
+      { minX: 20.5, maxX: 22.35, minZ: 2.05, maxZ: 5.5 },
+      // Exterior switchback Reception entrance guardrails (>= 2 cells thick so outdoor agents descend cleanly via flights)
+      { minX: 21.8, maxX: 24.75, minZ: -2.65, maxZ: -1.95 },
+      { minX: 24.15, maxX: 24.75, minZ: -2.55, maxZ: 7.55 },
+      { minX: 21.75, maxX: 22.35, minZ: 2.0, maxZ: 9.9 },
+      { minX: 21.85, maxX: 26.95, minZ: 9.45, maxZ: 10.05 },
+      { minX: 26.55, maxX: 27.15, minZ: -1.95, maxZ: 9.9 },
       // Full-height internal glass partitions separating West rooms (`X = -9.65`)
       { minX: -9.85, maxX: -9.45, minZ: 6.25, maxZ: 17.0 },
       { minX: -9.85, maxX: -9.45, minZ: -17.7, maxZ: -7.1 },
@@ -237,8 +245,11 @@ export class UnifiedNavGrid {
       // Clear carved Spine end curb zones so oak floor runs flush up to rectilinear North/South end walls
       { minX: -2.62, maxX: 1.05, minZ: 15.60, maxZ: 16.35 },
       { minX: -2.62, maxX: 1.05, minZ: -16.75, maxZ: -15.65 },
-      // Clear reconstructed flat planar Reception foyer & main front opening
-      { minX: 16.55, maxX: 22.1, minZ: -4.15, maxZ: 4.15 },
+      // Clear reconstructed flat planar Reception foyer, front opening & switchback stairs
+      { minX: 16.55, maxX: 23.95, minZ: -1.65, maxZ: 1.95 },
+      { minX: 16.55, maxX: 20.4, minZ: -4.15, maxZ: 4.15 },
+      { minX: 22.45, maxX: 23.95, minZ: 1.95, maxZ: 9.25 },
+      { minX: 24.95, maxX: 26.35, minZ: -1.65, maxZ: 9.25 },
     ];
     for (const area of archClears) {
       const c0 = this.toCol(area.minX);

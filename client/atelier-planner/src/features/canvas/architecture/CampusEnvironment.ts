@@ -265,7 +265,7 @@ export function setupCampus(
   // Sculpted Raised Soil Flowerbeds flanking Reception Plaza & West Kiosk
   const bedCoords: Array<[number, number, number, number]> = [
     [25.8, -5.6, 4.4, 2.2],
-    [25.8, 5.6, 4.4, 2.2],
+    [30.2, 5.8, 4.4, 2.2],
     [-25.6, -12.6, 3.6, 2.2],
     [-25.6, 12.6, 3.6, 2.2],
     [12.0, -20.2, 6.4, 2.1],
@@ -508,7 +508,7 @@ export function setupCampus(
     roughness: 0.28,
   }));
   const lampCoords: Array<[number, number]> = [
-    [24.2, -3.5], [24.2, 3.5],
+    [24.2, -3.5], [27.8, 2.8],
     [29.5, -3.5], [29.5, 3.5],
     [-25.4, -8.5], [-25.4, 8.5],
     [-14.5, -18.8], [14.5, -18.8],
@@ -563,7 +563,7 @@ export function setupCampus(
 
   const canPlaceTree = (tx: number, tz: number): boolean => {
     if (Math.abs(tx) < bSize.x / 2 + 3.2 && Math.abs(tz) < bSize.z / 2 + 3.2) return false;
-    if (tx > 21.5 && tx < 48.0 && Math.abs(tz) < 6.8) return false; // clear entrance promenade & Grand Staircase apron
+    if (tx > 21.5 && tx < 34.5 && Math.abs(tz) < 11.2) return false; // clear entrance promenade & switchback terrace apron
     if (Math.hypot(tx + 31.2, tz + 2.5) < 4.5) return false;       // clear west kiosk
     if (Math.hypot((tx - pondX) / 7.8, (tz - pondZ) / 9.4) < 1.0) return false; // clear koi pond
     return true;

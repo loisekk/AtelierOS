@@ -39,7 +39,7 @@ const PITCH_LIMIT = Math.PI * 0.44;
 
 const EXTERIOR_PLANTER_BOXES: readonly (readonly [number, number, number, number])[] = [
   [25.8, -5.6, 4.75, 2.55],
-  [25.8, 5.6, 4.75, 2.55],
+  [30.2, 5.8, 4.75, 2.55],
   [-25.6, -12.6, 3.95, 2.55],
   [-25.6, 12.6, 3.95, 2.55],
   [12.0, -20.2, 6.75, 2.45],
@@ -279,8 +279,9 @@ export class CEOFirstPersonController {
     // Prevent walking through solid lower building plinth walls from outside ground level
     if (x >= -23.7 && x <= 22.25 && z >= -17.75 && z <= 17.75) return false;
 
-    // Block walking underneath the enclosed sandstone flank masonry under the Grand East Stairway
-    if (x >= 22.15 && x < 39.75 && Math.abs(z) <= 2.65) return false;
+    // Prevent walking underneath the structural upper stair/terrace piers at ground level
+    if (x >= 22.2 && x <= 24.48 && z >= -2.35 && z <= 9.85) return false;
+    if (x >= 24.48 && x <= 26.85 && z >= 2.2 && z <= 9.85) return false;
 
     // Koi Pond water shoreline ellipse around (31, -12.8)
     const pondNormSq = ((x - 31) / 5.5) ** 2 + ((z + 12.8) / 7.2) ** 2;
@@ -300,16 +301,21 @@ export class CEOFirstPersonController {
   private isSingleSampleClear(px: number, pz: number, refY: number, prevY: number): boolean {
     const floorY = WORLD.floorY;
 
-    // 1. Continuous Grand East Reception Staircase surface check (X=22.15..40.25, |Z|<=1.98)
-    // Allow traversing stairs whenever current/target elevation matches the stair slope,
-    // while blocking walking under the enclosed masonry cheek walls at ground Y=0.03!
-    if (px >= 22.15 && px <= 40.25 && Math.abs(pz) <= 1.98) {
-      const stairFrac = Math.min(1, Math.max(0, (px - 22.15) / 18.0));
-      const stairY = floorY * (1 - stairFrac) + 0.03 * stairFrac;
-      if (Math.max(refY, prevY) >= stairY - 0.60) {
+    // 1. Compact Switchback East Entrance Terrace surface & balustrade collision check
+    const inPorticoDeck = px >= 22.10 && px <= 24.40 && Math.abs(pz) <= 2.10;
+    const inUpperFlight = px >= 22.30 && px <= 24.34 && pz > 2.05 && pz <= 7.60;
+    const inMidTerrace = px >= 22.30 && px <= 26.70 && pz > 7.60 && pz <= 9.60;
+    const inLowerFlight = px >= 24.64 && px <= 26.70 && pz >= -1.95 && pz <= 7.60;
+    if (inPorticoDeck || inUpperFlight || inMidTerrace || inLowerFlight) {
+      const stairY = this.deps.getFloorYAt(px, pz);
+      if (Math.max(refY, prevY) >= stairY - 0.65 && Math.abs(stairY - prevY) <= 0.88) {
         return true;
       }
     }
+
+    // Divider balustrade between Upper Deck/Flight & Lower Flight
+    if (px > 24.34 && px < 24.64 && pz >= -2.25 && pz <= 7.60) return false;
+    if (px > 26.70 && px <= 26.90 && pz >= -1.85 && pz <= 9.85 && refY > 0.35) return false;
 
     // 2. Interior upper building slab (floorY + Brain dais)
     if (refY >= floorY - 0.55) {

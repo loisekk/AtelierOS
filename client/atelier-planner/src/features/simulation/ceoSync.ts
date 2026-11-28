@@ -72,12 +72,12 @@ export function map3DTo2DCeoPose(
   const dir2Z = forwardX3;
   const yaw2d = Math.atan2(dir2Z, dir2X);
 
-  // Exterior plaza / Grand East Stairway / Campus grounds
+  // Exterior plaza / Compact Switchback Terrace / Campus grounds
   if (x3 >= 21.8 || Math.abs(z3) > 17.5 || x3 < -22.5) {
-    if (x3 >= 21.8 && Math.abs(z3) <= 4.5) {
-      // Grand East Reception Stairway -> Reception South Courtyard promenade in 2D
+    if (x3 >= 21.8 && x3 <= 27.5 && z3 >= -4.5 && z3 <= 10.2) {
+      // Compact Reception Switchback Terrace -> Reception South Courtyard promenade in 2D
       const x2 = THREE_CLAMP(-z3 * 0.9, -2.5, 2.5);
-      const z2 = 21.4 + Math.min(6.0, (x3 - 21.8) * 0.33);
+      const z2 = 21.4 + Math.min(4.5, (x3 - 21.8) * 0.78);
       return { x: x2, z: z2, yaw2d };
     }
     return {
@@ -118,7 +118,7 @@ export function describeCeoLocation3D(x: number, z: number): {
   roomId: RoomId | 'exterior';
   roomLabel: string;
 } {
-  if (x > 40.0 || Math.abs(z) > 17.6 || x < -23.4) {
+  if (x > 27.2 || Math.abs(z) > 17.6 || x < -23.4) {
     if (Math.hypot(x - 31, z + 12.8) < 9.8) {
       return { zoneId: 'exterior_plaza', roomId: 'exterior', roomLabel: 'Outdoor Campus · Koi Pond' };
     }
@@ -127,8 +127,8 @@ export function describeCeoLocation3D(x: number, z: number): {
     }
     return { zoneId: 'exterior_plaza', roomId: 'exterior', roomLabel: 'Outdoor Campus' };
   }
-  if (x >= 22.15 && Math.abs(z) <= 2.35) {
-    return { zoneId: 'exterior_plaza', roomId: 'exterior', roomLabel: 'Reception Grand Stairway' };
+  if (x >= 22.15 && z >= -2.35 && z <= 9.95) {
+    return { zoneId: 'exterior_plaza', roomId: 'exterior', roomLabel: 'Reception Entrance Terrace' };
   }
   const zoneId = inferZone3D(x, z);
   const roomId = zoneId === 'exterior_plaza' ? 'exterior' : inferRoomId3D(x, z);
