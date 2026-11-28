@@ -32,7 +32,7 @@ export class AtmosphericSky {
       'gl_FragColor = vec4( texColor, 1.0 );',
       `
       vec3 skyOut = (texColor * 0.34) / (vec3(1.0) + texColor * 0.46);
-      vec3 nightZenith = mix(vec3(0.055, 0.088, 0.175), vec3(0.025, 0.042, 0.095), max(0.0, direction.y));
+      vec3 nightZenith = mix(vec3(0.022, 0.036, 0.078), vec3(0.008, 0.015, 0.038), max(0.0, direction.y));
       skyOut = max(skyOut, nightZenith * uNightFloor);
       skyOut = min(skyOut, vec3(0.86));
       gl_FragColor = vec4( skyOut, 1.0 );

@@ -379,6 +379,7 @@ export class AtelierEngine {
       const screenPositions = this.placedItems
         .filter((item) => item.type === 'wall_screen' || item.type === 'projector_screen')
         .map((item) => ({ x: item.position.x, z: item.position.z }));
+      this.lightingZones?.attachWallLuminaires(wallSurfaceIndex, screenPositions);
       this.wallArtGallery = new WallArtGallery(building, WORLD.floorY, screenPositions, wallSurfaceIndex);
       this.scene.add(this.wallArtGallery.group);
       this.rebuildDynamicNavObstacles();

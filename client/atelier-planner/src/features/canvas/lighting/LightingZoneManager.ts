@@ -1,27 +1,36 @@
 import * as THREE from 'three';
 import type { PlacedItemMeta } from '../../ai-agents/types';
 import type { RoomId, WorkstationSpec } from '../../simulation/types';
-import { ROOM_ZONES } from '../architecture/SpatialConfig';
+import { AUTHORITATIVE_DOORS } from '../../simulation/doorGraph';
+import { BRAIN_ANCHOR, ROOM_ZONES } from '../architecture/SpatialConfig';
+import { WallSurfaceIndex } from '../architecture/WallSurfaceIndex';
 import { isAgentOnDuty } from '../../simulation/shiftSchedule';
+
+interface WallProbeCandidate {
+  probeX: number;
+  probeZ: number;
+  dirX: number;
+  dirZ: number;
+  len?: number;
+}
 
 interface LedLuminaireSpec {
   roomId: RoomId;
-  x: number;
-  z: number;
+  wallCandidates: readonly WallProbeCandidate[];
+  fallbackX: number;
+  fallbackZ: number;
+  fallbackRotY: number;
   len: number;
-  rotY: number;
   lightX: number;
   lightZ: number;
   safetyMinGlow: number;
   priorityBoost: number;
-  trofferOffset?: { dx: number; dz: number; rotY?: number };
 }
 
 interface BuiltLuminaire {
   spec: LedLuminaireSpec;
   group: THREE.Group;
   diffuserMat: THREE.MeshStandardMaterial;
-  trofferDiffuserMat: THREE.MeshStandardMaterial | null;
   currentLevel: number;
 }
 
@@ -52,129 +61,166 @@ export interface LightingZoneMetrics {
 }
 
 const POOL_SIZE = 5;
+const SCONCE_MOUNT_REL_Y = 2.18;
 
 const ROOM_LED_SPECS: readonly LedLuminaireSpec[] = [
   {
     roomId: 'home_workspace',
-    x: -16.2,
-    z: 9.2,
-    len: 4.8,
-    rotY: 0,
-    lightX: -16.2,
-    lightZ: 11.2,
+    wallCandidates: [
+      { probeX: -11.4, probeZ: 12.2, dirX: 1, dirZ: 0 },
+      { probeX: -12.6, probeZ: 7.4, dirX: 0, dirZ: -1 },
+      { probeX: -19.5, probeZ: 15.2, dirX: 0, dirZ: 1 },
+    ],
+    fallbackX: -10.22,
+    fallbackZ: 12.2,
+    fallbackRotY: -Math.PI / 2,
+    len: 1.18,
+    lightX: -15.6,
+    lightZ: 11.4,
     safetyMinGlow: 0.08,
     priorityBoost: 1,
-    trofferOffset: { dx: 0, dz: 2.6, rotY: 0 },
   },
   {
     roomId: 'showcase',
-    x: -16.2,
-    z: -9.2,
-    len: 4.8,
-    rotY: 0,
-    lightX: -16.2,
-    lightZ: -11.5,
+    wallCandidates: [
+      { probeX: -11.4, probeZ: -12.2, dirX: 1, dirZ: 0 },
+      { probeX: -13.0, probeZ: -8.0, dirX: 0, dirZ: 1 },
+      { probeX: -19.5, probeZ: -15.2, dirX: 0, dirZ: -1 },
+    ],
+    fallbackX: -10.22,
+    fallbackZ: -12.2,
+    fallbackRotY: -Math.PI / 2,
+    len: 1.18,
+    lightX: -15.6,
+    lightZ: -11.6,
     safetyMinGlow: 0.08,
     priorityBoost: 1,
-    trofferOffset: { dx: 0, dz: -2.6, rotY: 0 },
   },
   {
     roomId: 'agent_space',
-    x: -6.4,
-    z: 9.2,
-    len: 4.4,
-    rotY: 0,
+    wallCandidates: [
+      { probeX: -8.6, probeZ: 11.6, dirX: -1, dirZ: 0 },
+      { probeX: -4.1, probeZ: 11.6, dirX: 1, dirZ: 0 },
+      { probeX: -6.4, probeZ: 8.0, dirX: 0, dirZ: -1 },
+    ],
+    fallbackX: -9.85,
+    fallbackZ: 11.6,
+    fallbackRotY: Math.PI / 2,
+    len: 1.16,
     lightX: -6.4,
     lightZ: 11.4,
     safetyMinGlow: 0.08,
     priorityBoost: 1,
-    trofferOffset: { dx: 0, dz: 2.6, rotY: 0 },
   },
   {
     roomId: 'office_floor',
-    x: -6.4,
-    z: -9.2,
-    len: 4.4,
-    rotY: 0,
+    wallCandidates: [
+      { probeX: -8.6, probeZ: -12.0, dirX: -1, dirZ: 0 },
+      { probeX: -4.1, probeZ: -12.0, dirX: 1, dirZ: 0 },
+      { probeX: -6.4, probeZ: -8.4, dirX: 0, dirZ: 1 },
+    ],
+    fallbackX: -9.85,
+    fallbackZ: -12.0,
+    fallbackRotY: Math.PI / 2,
+    len: 1.16,
     lightX: -6.4,
     lightZ: -11.6,
     safetyMinGlow: 0.12,
     priorityBoost: 2,
-    trofferOffset: { dx: 0, dz: -2.6, rotY: 0 },
   },
   {
     roomId: 'command_hub',
-    x: 5.8,
-    z: -3.2,
-    len: 4.6,
-    rotY: 0,
+    wallCandidates: [
+      { probeX: 8.6, probeZ: -2.0, dirX: 1, dirZ: 0 },
+      { probeX: 8.6, probeZ: 2.0, dirX: 1, dirZ: 0 },
+      { probeX: 6.4, probeZ: -2.6, dirX: 0, dirZ: -1 },
+    ],
+    fallbackX: 9.92,
+    fallbackZ: -2.0,
+    fallbackRotY: -Math.PI / 2,
+    len: 1.14,
     lightX: 5.8,
-    lightZ: -0.5,
+    lightZ: -0.4,
     safetyMinGlow: 0.24,
     priorityBoost: 3,
-    trofferOffset: { dx: -0.8, dz: 1.8, rotY: 0 },
   },
   {
     roomId: 'meeting_room',
-    x: 13.3,
-    z: -2.6,
-    len: 3.4,
-    rotY: 0,
-    lightX: 13.3,
-    lightZ: -0.5,
+    wallCandidates: [
+      { probeX: 13.8, probeZ: -2.6, dirX: 0, dirZ: -1 },
+      { probeX: 13.8, probeZ: 2.6, dirX: 0, dirZ: 1 },
+      { probeX: 11.4, probeZ: -2.2, dirX: -1, dirZ: 0 },
+    ],
+    fallbackX: 13.8,
+    fallbackZ: -3.72,
+    fallbackRotY: 0,
+    len: 1.14,
+    lightX: 13.2,
+    lightZ: -0.3,
     safetyMinGlow: 0.06,
     priorityBoost: 0,
-    trofferOffset: { dx: -0.4, dz: 1.8, rotY: Math.PI / 2 },
   },
   {
     roomId: 'knowledge_hub',
-    x: 15.2,
-    z: 9.2,
-    len: 4.6,
-    rotY: 0,
-    lightX: 11.5,
+    wallCandidates: [
+      { probeX: 14.2, probeZ: 8.2, dirX: 0, dirZ: -1 },
+      { probeX: 4.8, probeZ: 8.2, dirX: 0, dirZ: -1 },
+      { probeX: 3.1, probeZ: 14.4, dirX: -1, dirZ: 0 },
+    ],
+    fallbackX: 14.2,
+    fallbackZ: 6.45,
+    fallbackRotY: 0,
+    len: 1.18,
+    lightX: 12.2,
     lightZ: 11.4,
     safetyMinGlow: 0.08,
     priorityBoost: 1,
-    trofferOffset: { dx: -1.6, dz: 2.8, rotY: 0 },
   },
   {
     roomId: 'ai_club',
-    x: 15.2,
-    z: -9.2,
-    len: 4.6,
-    rotY: 0,
-    lightX: 11.5,
+    wallCandidates: [
+      { probeX: 14.2, probeZ: -8.6, dirX: 0, dirZ: 1 },
+      { probeX: 4.8, probeZ: -8.6, dirX: 0, dirZ: 1 },
+      { probeX: 3.1, probeZ: -14.6, dirX: -1, dirZ: 0 },
+    ],
+    fallbackX: 14.2,
+    fallbackZ: -7.15,
+    fallbackRotY: Math.PI,
+    len: 1.18,
+    lightX: 12.2,
     lightZ: -11.5,
     safetyMinGlow: 0.10,
     priorityBoost: 0,
-    trofferOffset: { dx: -1.6, dz: -2.8, rotY: 0 },
   },
   {
     roomId: 'reception',
-    x: 18.4,
-    z: 0.0,
-    len: 4.6,
-    rotY: Math.PI / 2,
-    lightX: 18.4,
+    wallCandidates: [
+      { probeX: 17.6, probeZ: 2.25, dirX: -1, dirZ: 0 },
+      { probeX: 17.6, probeZ: -2.35, dirX: -1, dirZ: 0 },
+      { probeX: 19.8, probeZ: 3.2, dirX: 1, dirZ: 0 },
+    ],
+    fallbackX: 16.62,
+    fallbackZ: 2.25,
+    fallbackRotY: Math.PI / 2,
+    len: 0.96,
+    lightX: 18.5,
     lightZ: 0.0,
     safetyMinGlow: 0.65,
     priorityBoost: 4,
-    trofferOffset: { dx: 0.2, dz: 0, rotY: Math.PI / 2 },
   },
 ];
 
 const CORRIDOR_SAFETY_STRIPS: readonly CorridorStripSpec[] = [
-  { id: 'spine_west', x: -4.88, z: 0.0, len: 10.6, rotY: Math.PI / 2 },
-  { id: 'spine_east', x: 1.45, z: -1.4, len: 7.4, rotY: Math.PI / 2 },
-  { id: 'hall_ne', x: 5.4, z: -5.85, len: 4.4, rotY: 0 },
-  { id: 'hall_se', x: 5.4, z: 5.45, len: 4.4, rotY: 0 },
-  { id: 'reception_threshold', x: 17.15, z: 0.2, len: 3.2, rotY: Math.PI / 2 },
+  { id: 'spine_east', x: 1.48, z: -1.4, len: 7.0, rotY: Math.PI / 2 },
+  { id: 'hall_ne', x: 5.4, z: -5.85, len: 4.2, rotY: 0 },
+  { id: 'hall_se', x: 5.4, z: 5.45, len: 4.2, rotY: 0 },
+  { id: 'reception_threshold', x: 17.15, z: 0.2, len: 3.0, rotY: Math.PI / 2 },
 ];
 
 /**
- * Commercial Office Architectural LED Zone Manager.
- * Installs sleek linear anodized LED luminaires, commercial ceiling troffer panels,
+ * Commercial Office Architectural Wall-Sconce & Lighting Zone Manager.
+ * Installs sleek wall-anchored architectural linear sconces directly on solid masonry
+ * interior walls via WallSurfaceIndex (zero mid-air floating bars over cutaway rooms),
  * low-glare corridor plinth safety strips, and active workstation task-lighting bars,
  * synced cleanly to true building floorY within a strict 5-light GPU budget.
  */
@@ -182,13 +228,15 @@ export class LightingZoneManager {
   public readonly group = new THREE.Group();
   private floorY: number;
   private readonly luminaires: BuiltLuminaire[] = [];
+  private readonly wallSconcesGroup = new THREE.Group();
   private readonly lightPool: THREE.PointLight[] = [];
+  private readonly porticoGroup = new THREE.Group();
   private readonly porticoStripMat: THREE.MeshStandardMaterial;
   private readonly corridorSafetyMat: THREE.MeshStandardMaterial;
   private readonly housingMat: THREE.MeshStandardMaterial;
   private readonly taskLightsGroup = new THREE.Group();
   private readonly taskBars = new Map<string, TaskBarEntry>();
-  private trofferCount = 0;
+  private mountedSconcesCount = 0;
 
   private lastMetrics: LightingZoneMetrics = {
     isNightMode: false,
@@ -209,120 +257,45 @@ export class LightingZoneManager {
     this.group.position.y = floorY;
 
     this.housingMat = new THREE.MeshStandardMaterial({
-      color: 0x262930,
-      roughness: 0.36,
-      metalness: 0.78,
+      color: 0x3A3128,
+      roughness: 0.34,
+      metalness: 0.72,
     });
 
-    for (const spec of ROOM_LED_SPECS) {
-      const fixture = new THREE.Group();
-      fixture.name = `led_luminaire_${spec.roomId}`;
-      fixture.position.set(spec.x, 2.86, spec.z);
-      fixture.rotation.y = spec.rotY;
+    this.wallSconcesGroup.name = 'WallMountedSconces';
+    this.group.add(this.wallSconcesGroup);
+    this.buildInitialLuminaires();
 
-      const channel = new THREE.Mesh(
-        new THREE.BoxGeometry(spec.len, 0.06, 0.16),
-        this.housingMat,
-      );
-      channel.position.y = 0.025;
-      fixture.add(channel);
-
-      const diffuserMat = new THREE.MeshStandardMaterial({
-        color: 0xF5F1EA,
-        emissive: 0xFFE3B8,
-        emissiveIntensity: 0.25,
-        roughness: 0.25,
-        metalness: 0.05,
-      });
-      const diffuser = new THREE.Mesh(
-        new THREE.BoxGeometry(spec.len - 0.14, 0.028, 0.11),
-        diffuserMat,
-      );
-      diffuser.position.y = -0.012;
-      fixture.add(diffuser);
-      this.group.add(fixture);
-
-      let trofferDiffuserMat: THREE.MeshStandardMaterial | null = null;
-      if (spec.trofferOffset) {
-        const troffer = new THREE.Group();
-        troffer.name = `ceiling_troffer_${spec.roomId}`;
-        troffer.position.set(
-          spec.x + spec.trofferOffset.dx,
-          2.88,
-          spec.z + spec.trofferOffset.dz,
-        );
-        troffer.rotation.y = spec.trofferOffset.rotY ?? 0;
-
-        const bezel = new THREE.Mesh(
-          new THREE.BoxGeometry(1.52, 0.042, 0.34),
-          this.housingMat,
-        );
-        bezel.position.y = 0.016;
-        troffer.add(bezel);
-
-        trofferDiffuserMat = new THREE.MeshStandardMaterial({
-          color: 0xFAF6EE,
-          emissive: 0xFFE6BE,
-          emissiveIntensity: 0.22,
-          roughness: 0.22,
-          metalness: 0.06,
-        });
-        // Dual low-glare louver diffuser strips
-        for (const zOff of [-0.075, 0.075]) {
-          const panel = new THREE.Mesh(
-            new THREE.BoxGeometry(1.40, 0.018, 0.11),
-            trofferDiffuserMat,
-          );
-          panel.position.set(0, -0.01, zOff);
-          troffer.add(panel);
-        }
-
-        this.group.add(troffer);
-        this.trofferCount++;
-      }
-
-      this.luminaires.push({
-        spec,
-        group: fixture,
-        diffuserMat,
-        trofferDiffuserMat,
-        currentLevel: 0.2,
-      });
-    }
-
-    // Continuous low-glare corridor plinth safety guide strips (emissive-only, 0 PointLights)
+    // Flush low-profile corridor plinth guide strips (emissive only at dusk/night)
     this.corridorSafetyMat = new THREE.MeshStandardMaterial({
       color: 0x4A3A28,
       emissive: 0xFFCE8A,
-      emissiveIntensity: 0.03,
+      emissiveIntensity: 0,
       roughness: 0.35,
       metalness: 0.15,
     });
     for (const c of CORRIDOR_SAFETY_STRIPS) {
       const stripGroup = new THREE.Group();
       stripGroup.name = `corridor_safety_${c.id}`;
-      stripGroup.position.set(c.x, 0.045, c.z);
+      stripGroup.position.set(c.x, 0.016, c.z);
       stripGroup.rotation.y = c.rotY;
 
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(c.len, 0.032, 0.045), this.housingMat);
-      const lens = new THREE.Mesh(new THREE.BoxGeometry(c.len - 0.06, 0.018, 0.052), this.corridorSafetyMat);
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(c.len, 0.014, 0.036), this.housingMat);
+      const lens = new THREE.Mesh(new THREE.BoxGeometry(c.len - 0.06, 0.010, 0.042), this.corridorSafetyMat);
       lens.position.y = 0.004;
       stripGroup.add(trim, lens);
       this.group.add(stripGroup);
     }
 
-    // Reception entrance facade architectural LED soffit strip
+    // Reception flanking entrance wall sconces (anchored to solid portico masonry piers, never mid-air)
     this.porticoStripMat = new THREE.MeshStandardMaterial({
       color: 0xF8F4ED,
       emissive: 0xFFDDA8,
-      emissiveIntensity: 0.2,
+      emissiveIntensity: 0,
       roughness: 0.28,
     });
-    const porticoHousing = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 5.2), this.housingMat);
-    porticoHousing.position.set(22.15, 3.05, 0);
-    const porticoLens = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.03, 5.05), this.porticoStripMat);
-    porticoLens.position.set(22.15, 3.01, 0);
-    this.group.add(porticoHousing, porticoLens);
+    this.porticoGroup.name = 'ReceptionPorticoSconces';
+    this.group.add(this.porticoGroup);
 
     // Workstation task-lighting group (synced cleanly per occupied desk)
     this.taskLightsGroup.name = 'WorkstationTaskLights';
@@ -330,15 +303,186 @@ export class LightingZoneManager {
 
     // Fixed WebGL-safe PointLight pool (strict <= 5 dynamic interior point lights)
     for (let i = 0; i < POOL_SIZE; i++) {
-      const pl = new THREE.PointLight(0xFFE7C2, 0, 14.5, 1.75);
+      const pl = new THREE.PointLight(0xFFE7C2, 0, 16.5, 1.65);
       pl.castShadow = false;
       pl.name = `pooled_room_led_${i}`;
-      pl.position.set(0, 2.58, 0);
+      pl.position.set(0, 2.28, 0);
       this.group.add(pl);
       this.lightPool.push(pl);
     }
 
     scene.add(this.group);
+  }
+
+  private createSconceMesh(len: number, diffuserMat: THREE.MeshStandardMaterial): THREE.Group {
+    const sconce = new THREE.Group();
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(len, 0.056, 0.072), this.housingMat);
+    const diffuser = new THREE.Mesh(new THREE.BoxGeometry(len - 0.10, 0.022, 0.058), diffuserMat);
+    diffuser.position.set(0, -0.024, 0.008);
+    sconce.add(housing, diffuser);
+    return sconce;
+  }
+
+  private buildInitialLuminaires(): void {
+    this.luminaires.length = 0;
+    this.wallSconcesGroup.clear();
+    for (const spec of ROOM_LED_SPECS) {
+      const diffuserMat = new THREE.MeshStandardMaterial({
+        color: 0xEFE6D8,
+        emissive: 0xFFE3B8,
+        emissiveIntensity: 0,
+        roughness: 0.26,
+        metalness: 0.06,
+      });
+      const fixture = this.createSconceMesh(spec.len, diffuserMat);
+      fixture.name = `wall_sconce_${spec.roomId}`;
+      // Provisional position until attachWallLuminaires snaps onto real masonry wall faces
+      fixture.position.set(spec.fallbackX, SCONCE_MOUNT_REL_Y, spec.fallbackZ);
+      fixture.rotation.y = spec.fallbackRotY;
+      fixture.visible = false;
+      this.wallSconcesGroup.add(fixture);
+
+      this.luminaires.push({
+        spec,
+        group: fixture,
+        diffuserMat,
+        currentLevel: 0.2,
+      });
+    }
+  }
+
+  /**
+   * Probes actual GLB sandstone masonry via WallSurfaceIndex and anchors each room's
+   * architectural sconce + Reception pier sconces directly against solid walls
+   * (strictly avoiding doors, windows, wall screens, and Brain Core curves).
+   */
+  public attachWallLuminaires(
+    wallIndex: WallSurfaceIndex,
+    screenPositions: Array<{ x: number; z: number }>,
+  ): void {
+    const yWorld = this.floorY + SCONCE_MOUNT_REL_Y;
+    const tangent = new THREE.Vector3();
+    let mounted = 0;
+
+    const findValidWallHit = (cand: WallProbeCandidate, sconceLen: number, roomId: RoomId) => {
+      const len = cand.len ?? sconceLen;
+      const dir = new THREE.Vector2(cand.dirX, cand.dirZ).normalize();
+      tangent.set(-dir.y, 0, dir.x);
+      const center = wallIndex.raycastHorizontal(cand.probeX, yWorld, cand.probeZ, dir.x, dir.y, 3.2);
+      if (!center || center.dist < 0.22 || Math.abs(center.normal.y) > 0.25) return null;
+
+      // Normal must face back toward room interior probe
+      if (center.normal.x * -dir.x + center.normal.z * -dir.y < 0.72) return null;
+
+      // Require continuous masonry across the sconce span & vertical clearance
+      const hw = len * 0.45;
+      const left = wallIndex.raycastHorizontal(
+        cand.probeX + tangent.x * hw,
+        yWorld,
+        cand.probeZ + tangent.z * hw,
+        dir.x,
+        dir.y,
+        3.2,
+      );
+      const right = wallIndex.raycastHorizontal(
+        cand.probeX - tangent.x * hw,
+        yWorld,
+        cand.probeZ - tangent.z * hw,
+        dir.x,
+        dir.y,
+        3.2,
+      );
+      const low = wallIndex.raycastHorizontal(cand.probeX, yWorld - 0.16, cand.probeZ, dir.x, dir.y, 3.2);
+      const high = wallIndex.raycastHorizontal(cand.probeX, yWorld + 0.16, cand.probeZ, dir.x, dir.y, 3.2);
+
+      if (!left || !right || !low || !high) return null;
+      if (
+        Math.abs(left.dist - center.dist) > 0.14 ||
+        Math.abs(right.dist - center.dist) > 0.14 ||
+        Math.abs(low.dist - center.dist) > 0.14 ||
+        Math.abs(high.dist - center.dist) > 0.14
+      ) {
+        return null;
+      }
+
+      const wx = center.point.x;
+      const wz = center.point.z;
+      const zone = ROOM_ZONES.find((z) => z.id === roomId);
+      if (zone) {
+        const inX = wx + center.normal.x * 0.22;
+        const inZ = wz + center.normal.z * 0.22;
+        if (inX < zone.minX - 0.4 || inX > zone.maxX + 0.4 || inZ < zone.minZ - 0.4 || inZ > zone.maxZ + 0.4) {
+          return null;
+        }
+      }
+      if (Math.hypot(wx - BRAIN_ANCHOR.x, wz - BRAIN_ANCHOR.z) < 6.4) return null;
+      if (
+        AUTHORITATIVE_DOORS.some(
+          (dr) => dr.pos3D.mode !== 'removed' && Math.hypot(wx - dr.pos3D.x, wz - dr.pos3D.z) < 1.35,
+        )
+      ) {
+        return null;
+      }
+      if (screenPositions.some((sp) => Math.hypot(wx - sp.x, wz - sp.z) < 1.85)) return null;
+
+      return { hit: center, len };
+    };
+
+    for (const lum of this.luminaires) {
+      let placed = false;
+      for (const cand of lum.spec.wallCandidates) {
+        const res = findValidWallHit(cand, lum.spec.len, lum.spec.roomId);
+        if (!res) continue;
+        const { hit, len } = res;
+        lum.group.position.set(
+          hit.point.x + hit.normal.x * 0.042,
+          SCONCE_MOUNT_REL_Y,
+          hit.point.z + hit.normal.z * 0.042,
+        );
+        lum.group.rotation.y = Math.atan2(hit.normal.x, hit.normal.z);
+        if (Math.abs(len - lum.spec.len) > 0.05) {
+          lum.group.scale.x = len / lum.spec.len;
+        } else {
+          lum.group.scale.x = 1;
+        }
+        lum.group.visible = true;
+        placed = true;
+        mounted++;
+        break;
+      }
+      if (!placed) {
+        lum.group.visible = false;
+      }
+    }
+
+    // Mount compact vertical architectural sconces flanking Reception on solid interior piers
+    this.porticoGroup.clear();
+    const pierProbes: readonly WallProbeCandidate[] = [
+      { probeX: 17.6, probeZ: -1.4, dirX: -1, dirZ: 0, len: 0.42 },
+      { probeX: 17.6, probeZ: 1.4, dirX: -1, dirZ: 0, len: 0.42 },
+    ];
+    for (let i = 0; i < pierProbes.length; i++) {
+      const p = pierProbes[i];
+      const dir = new THREE.Vector2(p.dirX, p.dirZ).normalize();
+      const hit = wallIndex.raycastHorizontal(p.probeX, yWorld, p.probeZ, dir.x, dir.y, 3.0);
+      if (hit && hit.dist > 0.25 && Math.abs(hit.normal.y) <= 0.25) {
+        const sconce = new THREE.Group();
+        sconce.name = `reception_pier_sconce_${i}`;
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.56, 0.075), this.housingMat);
+        const lens = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.48, 0.082), this.porticoStripMat);
+        lens.position.z = 0.008;
+        sconce.add(body, lens);
+        sconce.position.set(
+          hit.point.x + hit.normal.x * 0.042,
+          SCONCE_MOUNT_REL_Y - 0.12,
+          hit.point.z + hit.normal.z * 0.042,
+        );
+        sconce.rotation.y = Math.atan2(hit.normal.x, hit.normal.z);
+        this.porticoGroup.add(sconce);
+      }
+    }
+
+    this.mountedSconcesCount = mounted;
   }
 
   /** Aligns all architectural fixtures & pooled lights cleanly once building floorY resolves. */
@@ -379,7 +523,6 @@ export class LightingZoneManager {
         g.name = `ws_task_bar_${ws.id}`;
         const visor = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.024, 0.044), this.housingMat);
         visor.position.y = 0.012;
-        // Clip-on rear counterbalance jaw + neck anchoring physically onto the upper monitor bezel
         const neckArm = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.036, 0.036), this.housingMat);
         neckArm.position.set(0, -0.008, -0.026);
         const clampJaw = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.042, 0.028), this.housingMat);
@@ -387,7 +530,7 @@ export class LightingZoneManager {
         const diffuserMat = new THREE.MeshStandardMaterial({
           color: 0xF5EFE6,
           emissive: 0xFFE3B3,
-          emissiveIntensity: 0.05,
+          emissiveIntensity: 0,
           roughness: 0.25,
           metalness: 0.05,
         });
@@ -399,17 +542,19 @@ export class LightingZoneManager {
         this.taskBars.set(ws.id, entry);
       }
 
-      // Mount flush onto the upper bezel edge of each workstation's monitor (respecting dais/reception/console height)
       const localMonY = ws.monitorPosition.y - this.floorY;
       const mountY = Math.max(0.95, localMonY + 0.195);
       entry.group.position.set(ws.monitorPosition.x, mountY, ws.monitorPosition.z);
       entry.group.rotation.y = ws.deskOrientationRad;
 
-      const targetEmissive = isActive
-        ? 0.35 + duskBoost * 1.25
-        : isNightMode
-          ? 0.04
-          : 0.02;
+      // Suppress emissive task glow in bright daytime so hardware looks natural
+      const targetEmissive = duskBoost <= 0.01
+        ? 0
+        : isActive
+          ? duskBoost * 1.45
+          : isNightMode
+            ? 0.04
+            : 0;
       entry.diffuserMat.emissiveIntensity = targetEmissive;
 
       if (isActive) {
@@ -418,7 +563,6 @@ export class LightingZoneManager {
       }
     }
 
-    // Hide any removed desk task bars cleanly
     for (const [id, entry] of this.taskBars.entries()) {
       const stillExists = workstations.some((ws) => ws.id === id && ws.hasMonitor);
       entry.group.visible = stillExists;
@@ -470,14 +614,11 @@ export class LightingZoneManager {
 
       lum.currentLevel += (targetLevel - lum.currentLevel) * smoothRate;
 
-      // Emissive LED bar + ceiling troffer panel response
-      const beamEmissive = 0.28 + lum.currentLevel * (0.28 + duskBoost * 1.45);
+      // Wall sconces stay off in bright daytime (duskBoost == 0) and glow warmly at dusk/night
+      const beamEmissive = duskBoost <= 0.01
+        ? 0
+        : duskBoost * (0.28 + lum.currentLevel * 1.55);
       lum.diffuserMat.emissiveIntensity = beamEmissive;
-      if (lum.trofferDiffuserMat) {
-        lum.trofferDiffuserMat.emissiveIntensity = isLit
-          ? 0.26 + duskBoost * (0.85 + Math.min(0.6, onDutyCount * 0.2))
-          : 0.08 + duskBoost * lum.spec.safetyMinGlow * 0.8;
-      }
 
       const zone = ROOM_ZONES.find((z) => z.id === rid);
       const occupiedFactor = onDutyCount > 0 ? 10 + onDutyCount * 3 : 0;
@@ -485,9 +626,8 @@ export class LightingZoneManager {
       rankedCandidates.push({ lum, score, target: lum.currentLevel });
     }
 
-    this.porticoStripMat.emissiveIntensity = 0.25 + duskBoost * 1.35;
-    // Continuous low-glare warm plinth safety guides along main hallways & reception threshold
-    this.corridorSafetyMat.emissiveIntensity = 0.02 + duskBoost * 0.42;
+    this.porticoStripMat.emissiveIntensity = duskBoost <= 0.01 ? 0 : duskBoost * 1.55;
+    this.corridorSafetyMat.emissiveIntensity = duskBoost <= 0.01 ? 0 : duskBoost * 0.48;
 
     const activeTaskLights = this.syncWorkstationTaskLights(
       placedItems,
@@ -497,18 +637,17 @@ export class LightingZoneManager {
       isNightMode,
     );
 
-    // Sort highest-priority lit rooms and bind the 5 pooled PointLights cleanly
     rankedCandidates.sort((a, b) => b.score - a.score);
     let lightsUsed = 0;
     for (let i = 0; i < this.lightPool.length; i++) {
       const pl = this.lightPool[i];
       const cand = rankedCandidates[i];
-      if (!cand || duskBoost < 0.08 || cand.target < 0.2) {
+      if (!cand || duskBoost < 0.08 || cand.target < 0.16) {
         pl.intensity = 0;
         continue;
       }
-      pl.position.set(cand.lum.spec.lightX, 2.58, cand.lum.spec.lightZ);
-      pl.intensity = duskBoost * cand.target * 4.4;
+      pl.position.set(cand.lum.spec.lightX, 2.28, cand.lum.spec.lightZ);
+      pl.intensity = duskBoost * cand.target * 6.2;
       lightsUsed++;
     }
 
@@ -519,8 +658,8 @@ export class LightingZoneManager {
       dimmedRoomIds: dimmedRooms,
       pooledPointLightsUsed: lightsUsed,
       activeNightShiftAgents: nightWorkers,
-      ledFixturesCount: this.luminaires.length + 1,
-      trofferFixturesCount: this.trofferCount,
+      ledFixturesCount: this.mountedSconcesCount + this.porticoGroup.children.length,
+      trofferFixturesCount: 0,
       corridorSafetyStripsCount: CORRIDOR_SAFETY_STRIPS.length,
       activeWorkstationTaskLights: activeTaskLights,
     };
