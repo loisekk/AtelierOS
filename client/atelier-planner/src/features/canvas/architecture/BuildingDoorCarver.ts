@@ -294,9 +294,24 @@ export function carveDoorwaysAndBakeWalls(
   }
 
   // Unobstructed internal wing archways in NE (AI Club) & SE (Knowledge Hub) across X=11.0 divider
+  // SE archway shifted toward -Z (right of 13 ARCHIVE UNITS display) cleanly away from the wall screen
   worldCarveBoxes.push(
     { minX: 10.3, maxX: 11.75, minZ: -13.1, maxZ: -10.9, minYRel: floorY + 0.04, maxYRel: floorY + 2.38 },
-    { minX: 10.3, maxX: 11.75, minZ: 10.3, maxZ: 12.5, minYRel: floorY + 0.04, maxYRel: floorY + 2.38 },
+    { minX: 10.3, maxX: 11.75, minZ: 9.10, maxZ: 11.20, minYRel: floorY + 0.04, maxYRel: floorY + 2.38 },
+  );
+
+  // Carve protruding 0.34m threshold floor curbs beneath Central Spine glass corridor openings & Spine East bevel tabs
+  worldCarveBoxes.push(
+    { minX: -3.28, maxX: -2.54, minZ: 10.26, maxZ: 12.54, minYRel: floorY + 0.03, maxYRel: floorY + 0.45 },
+    { minX: -3.28, maxX: -2.54, minZ: -13.26, maxZ: -10.98, minYRel: floorY + 0.03, maxYRel: floorY + 0.45 },
+    { minX: 1.08, maxX: 1.56, minZ: 4.12, maxZ: 4.35, minYRel: floorY + 0.03, maxYRel: floorY + 0.45 },
+  );
+
+  // Carve raised 0.34m floor steps & irregular chamfered corridor walls at North/South ends of Central Spine
+  // prior to reconstructing crisp 90-degree rectangular corridor ends in DoorMeshManager.
+  worldCarveBoxes.push(
+    { minX: -2.84, maxX: 1.24, minZ: 15.72, maxZ: 17.45, minYRel: floorY + 0.03, maxYRel: floorY + 3.85 },
+    { minX: -2.84, maxX: 1.24, minZ: -18.05, maxZ: -15.72, minYRel: floorY + 0.03, maxYRel: floorY + 3.85 },
   );
 
   // Completely remove unwanted curved raised floor steps & mound inside Reception while preserving
@@ -510,10 +525,59 @@ export class DoorMeshManager {
       roughness: 0.80,
       envMapIntensity: 0.28,
     });
+    const oakFloorMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: pbr.oak.map,
+      normalMap: pbr.oak.normalMap,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: pbr.oak.roughnessMap,
+      roughness: 0.78,
+      metalness: 0.02,
+      envMapIntensity: 0.30,
+    });
 
     const archGroup = new THREE.Group();
     archGroup.userData.isArchitecturalAddition = true;
     archGroup.name = 'AtelierPlanarReceptionArchitecture';
+
+    const addMasonrySegment = (
+      target: THREE.Group,
+      cx: number,
+      cz: number,
+      w: number,
+      d: number,
+      hTotal: number,
+      wainscotH = 0.72,
+    ): void => {
+      const capH = 0.14;
+      const bodyH = Math.max(0.2, hTotal - wainscotH - capH);
+      if (wainscotH > 0.05) {
+        const bGeo = new THREE.BoxGeometry(w, wainscotH, d);
+        applyWorldPlanarBoxUVs(bGeo, cx, this.floorY + wainscotH * 0.5, cz, 0.17);
+        const bMesh = new THREE.Mesh(bGeo, walnutWainscotMat);
+        bMesh.position.set(cx, this.floorY + wainscotH * 0.5, cz);
+        bMesh.castShadow = true;
+        bMesh.receiveShadow = true;
+        target.add(bMesh);
+      }
+      const wGeo = new THREE.BoxGeometry(Math.max(0.08, w - 0.02), bodyH, Math.max(0.08, d - 0.02));
+      const bodyY = this.floorY + wainscotH + bodyH * 0.5;
+      applyWorldPlanarBoxUVs(wGeo, cx, bodyY, cz, 0.17);
+      const wMesh = new THREE.Mesh(wGeo, sandstoneMat);
+      wMesh.position.set(cx, bodyY, cz);
+      wMesh.castShadow = true;
+      wMesh.receiveShadow = true;
+      target.add(wMesh);
+
+      const cGeo = new THREE.BoxGeometry(w + 0.08, capH, d + 0.08);
+      const capY = this.floorY + hTotal - capH * 0.5;
+      applyWorldPlanarBoxUVs(cGeo, cx, capY, cz, 0.22);
+      const cMesh = new THREE.Mesh(cGeo, copingCapMat);
+      cMesh.position.set(cx, capY, cz);
+      cMesh.castShadow = true;
+      cMesh.receiveShadow = true;
+      target.add(cMesh);
+    };
 
     // Flat planar stone floor slab seamlessly tiling across X=[16.45..22.15], Z=[-5.40..+5.40] at floorY
     const recSlabW = 5.7;
@@ -816,7 +880,7 @@ export class DoorMeshManager {
     // ── Clean Sandstone + Walnut Archway Casings for NE & SE Wing Dividers (seals open carve ends) ──
     for (const arch of [
       { x: 11.0, z: -12.0, w: 2.24, h: 2.42 },
-      { x: 11.0, z: 11.4, w: 2.24, h: 2.42 },
+      { x: 11.0, z: 10.15, w: 2.18, h: 2.42 },
     ]) {
       const ag = new THREE.Group();
       ag.name = `wing_archway_${arch.z < 0 ? 'ne' : 'se'}`;
@@ -847,6 +911,75 @@ export class DoorMeshManager {
       archGroup.add(ag);
     }
 
+    // ── WP02 Clean 90-Degree Rectilinear Spine End Walls, Corner Pocket Seals & T-Junction Seals ──
+    const corrGroup = new THREE.Group();
+    corrGroup.name = 'AtelierRectilinearCorridors';
+    corrGroup.userData.isArchitecturalAddition = true;
+
+    // 1. Central Spine Mid-Junction 90-degree corner pocket seals (eliminates diagonal Rotunda cheek pockets)
+    for (const signZ of [-1, 1] as const) {
+      addMasonrySegment(corrGroup, -1.91, signZ * 5.40, 0.38, 3.38, 3.70);
+      addMasonrySegment(corrGroup, -2.40, signZ * 6.96, 1.36, 0.38, 3.68);
+      // Spine East Hallway crisp 90-degree jamb piers flanking NE & SE hallway portals
+      addMasonrySegment(corrGroup, 1.35, signZ < 0 ? -6.96 : 6.30, 0.38, 0.44, 3.04);
+      addMasonrySegment(corrGroup, 1.35, signZ < 0 ? -4.90 : 4.05, 0.38, 0.38, 3.02);
+    }
+
+    // 2. North & South Spine End planar oak floor slabs & crisp 90-degree rectangular end facades
+    for (const endSpec of [
+      { zWall: 16.65, zFloorMid: 16.48, dFloor: 1.02 },
+      { zWall: -17.05, zFloorMid: -16.72, dFloor: 1.06 },
+    ]) {
+      const fGeo = new THREE.BoxGeometry(4.32, 0.14, endSpec.dFloor);
+      applyWorldPlanarBoxUVs(fGeo, -0.78, this.floorY - 0.072, endSpec.zFloorMid, 0.35);
+      const fMesh = new THREE.Mesh(fGeo, oakFloorMat);
+      fMesh.position.set(-0.78, this.floorY - 0.072, endSpec.zFloorMid);
+      fMesh.receiveShadow = true;
+      corrGroup.add(fMesh);
+
+      // Left pier (X = -3.08..-1.68), Right jamb pier (X = 0.28..0.54), East return pier (X = 0.54..1.54)
+      addMasonrySegment(corrGroup, -2.38, endSpec.zWall, 1.40, 0.36, 3.64);
+      addMasonrySegment(corrGroup, 0.41, endSpec.zWall, 0.26, 0.36, 3.64);
+      addMasonrySegment(corrGroup, 1.04, endSpec.zWall, 1.00, 0.36, 3.05);
+
+      // Window header lintel spanning X = -1.68..+0.28 above Y = 2.74m up to 3.64m
+      const headH = 0.76;
+      const hGeo = new THREE.BoxGeometry(1.98, headH, 0.34);
+      applyWorldPlanarBoxUVs(hGeo, -0.70, this.floorY + 2.74 + headH * 0.5, endSpec.zWall, 0.17);
+      const hMesh = new THREE.Mesh(hGeo, sandstoneMat);
+      hMesh.position.set(-0.70, this.floorY + 2.74 + headH * 0.5, endSpec.zWall);
+      hMesh.castShadow = true;
+      corrGroup.add(hMesh);
+      const hCap = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.14, 0.44), copingCapMat);
+      hCap.position.set(-0.70, this.floorY + 3.57, endSpec.zWall);
+      hCap.castShadow = true;
+      corrGroup.add(hCap);
+    }
+
+    // 3. KH South (Z=+6.35) & AI Club North (Z=-7.05) T-junction corner seals + stepped portal surrounds around doors
+    for (const wingZ of [6.35, -7.05] as const) {
+      const nSign = wingZ > 0 ? 1 : -1;
+      // Seal vertical wall slit between X=10.35 and X=11.82 plus return leg into X=11.0 divider
+      addMasonrySegment(corrGroup, 11.08, wingZ, 1.46, 0.42, 3.05);
+      addMasonrySegment(corrGroup, 11.00, wingZ + nSign * 0.58, 0.40, 1.18, 3.05);
+      // Seal small SW/NW hallway-to-wing corner slit at X=1.78
+      addMasonrySegment(corrGroup, 1.78, wingZ, 0.44, 0.42, 2.95);
+      // Portal piers + coping lintel cleanly framing door_agent_know / door_office_aiclub (centered X=9.45) above low 1.84m cutaway wall
+      addMasonrySegment(corrGroup, 8.48, wingZ, 0.28, 0.44, 2.34);
+      addMasonrySegment(corrGroup, 10.42, wingZ, 0.28, 0.44, 2.34);
+      const pLintel = new THREE.Mesh(new THREE.BoxGeometry(2.20, 0.14, 0.42), sandstoneMat);
+      applyWorldPlanarBoxUVs(pLintel.geometry as THREE.BoxGeometry, 9.45, this.floorY + 2.17, wingZ, 0.17);
+      pLintel.position.set(9.45, this.floorY + 2.17, wingZ);
+      pLintel.castShadow = true;
+      corrGroup.add(pLintel);
+      const pCap = new THREE.Mesh(new THREE.BoxGeometry(2.30, 0.10, 0.50), copingCapMat);
+      pCap.position.set(9.45, this.floorY + 2.29, wingZ);
+      pCap.castShadow = true;
+      corrGroup.add(pCap);
+    }
+
+    archGroup.add(corrGroup);
+
     this.group.add(archGroup);
 
     // Build all physical room doors (initialized strictly CLOSED), counting framed glass doors
@@ -860,6 +993,7 @@ export class DoorMeshManager {
         glassPanelMat,
         brassMat,
         thresholdMat,
+        oakFloorMat,
       });
     }
     glassLibrary.setCounts({ doors: glassDoors });
@@ -934,9 +1068,11 @@ export class DoorMeshManager {
       glassPanelMat: THREE.Material;
       brassMat: THREE.Material;
       thresholdMat: THREE.Material;
+      oakFloorMat: THREE.Material;
     },
   ): void {
     const isGlassDoor = door.pos3D.doorStyle === 'framed_glass';
+    const isGlbOpening = door.pos3D.mode === 'glb_opening';
     const frameMat = isGlassDoor ? glassLibrary.bronzeFrameMat : mats.timberFrameMat;
 
     const dg = new THREE.Group();
@@ -947,6 +1083,7 @@ export class DoorMeshManager {
 
     const w = door.pos3D.width;
     const h = door.pos3D.height;
+    const totalOpeningH = isGlbOpening ? 3.58 : h;
     const yBase = this.floorY + (door.pos3D.yOffset ?? 0);
     dg.position.set(door.pos3D.x, yBase, door.pos3D.z);
     if (door.pos3D.axis === 'z') {
@@ -957,30 +1094,38 @@ export class DoorMeshManager {
       this.buildGlassPartitionWing(dg, door, h);
     }
 
+    // Flush oak threshold fill under carved glb_opening curbs so floor continues seamlessly
+    if (isGlbOpening) {
+      const flushFloor = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.045, 0.46), mats.oakFloorMat);
+      flushFloor.position.set(0, -0.02, 0);
+      flushFloor.receiveShadow = true;
+      dg.add(flushFloor);
+    }
+
     // Threshold sill plate flush at base
     const sill = new THREE.Mesh(
-      new THREE.BoxGeometry(w + 0.12, 0.026, door.pos3D.mode === 'glass_partition_door' ? 0.18 : 0.52),
+      new THREE.BoxGeometry(w + 0.12, 0.026, door.pos3D.mode === 'glass_partition_door' ? 0.18 : 0.44),
       isGlassDoor ? glassLibrary.bronzeMullionMat : mats.thresholdMat,
     );
     sill.position.set(0, 0.013, 0);
     sill.receiveShadow = true;
     dg.add(sill);
 
-    // Left & right jambs + top lintel header casing
-    const jambT = isGlassDoor ? 0.075 : 0.11;
+    // Left & right jambs + top lintel header casing (extending up to GLB soffit on glb_opening doors)
+    const jambT = isGlassDoor ? 0.08 : 0.11;
     const jambD =
       door.pos3D.mode === 'glass_partition_door'
         ? 0.11
-        : door.pos3D.mode === 'glb_opening'
-          ? 0.62
-          : 0.50;
-    const leftJamb = new THREE.Mesh(new THREE.BoxGeometry(jambT, h, jambD), frameMat);
-    leftJamb.position.set(-w / 2 + jambT / 2, h / 2, 0);
+        : isGlbOpening
+          ? 0.42
+          : 0.46;
+    const leftJamb = new THREE.Mesh(new THREE.BoxGeometry(jambT, totalOpeningH, jambD), frameMat);
+    leftJamb.position.set(-w / 2 + jambT / 2, totalOpeningH / 2, 0);
     leftJamb.castShadow = true;
     dg.add(leftJamb);
 
-    const rightJamb = new THREE.Mesh(new THREE.BoxGeometry(jambT, h, jambD), frameMat);
-    rightJamb.position.set(w / 2 - jambT / 2, h / 2, 0);
+    const rightJamb = new THREE.Mesh(new THREE.BoxGeometry(jambT, totalOpeningH, jambD), frameMat);
+    rightJamb.position.set(w / 2 - jambT / 2, totalOpeningH / 2, 0);
     rightJamb.castShadow = true;
     dg.add(rightJamb);
 
@@ -988,6 +1133,27 @@ export class DoorMeshManager {
     header.position.set(0, h + 0.025, 0);
     header.castShadow = true;
     dg.add(header);
+
+    // Full-height glazed transom spanning door header -> GLB lintel soffit on full-height corridor openings
+    if (isGlbOpening && totalOpeningH > h + 0.25) {
+      const transomH = totalOpeningH - h - 0.08;
+      const transomCenterY = h + 0.04 + transomH * 0.5;
+      const topRail = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.08, jambD + 0.02), frameMat);
+      topRail.position.set(0, totalOpeningH - 0.04, 0);
+      dg.add(topRail);
+
+      const centerMullion = new THREE.Mesh(new THREE.BoxGeometry(0.055, transomH, jambD * 0.45), glassLibrary.bronzeMullionMat);
+      centerMullion.position.set(0, transomCenterY, 0);
+      dg.add(centerMullion);
+
+      const transomPane = new THREE.Mesh(
+        new THREE.BoxGeometry(w - jambT * 2, transomH - 0.04, 0.026),
+        glassLibrary.getMaterial('clear'),
+      );
+      transomPane.position.set(0, transomCenterY, 0);
+      glassLibrary.registerGlassMesh(transomPane, 'clear');
+      dg.add(transomPane);
+    }
 
     const pivots: DoorVisualHandle['pivots'] = [];
     const clearW = w - jambT * 2;

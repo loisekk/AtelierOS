@@ -463,30 +463,45 @@ function buildPerimeterWindowGlazing(
     fallbackX: number;
     fallbackW: number;
     fallbackZ: number;
+    exactRect?: { x: number; z: number; w: number; h: number };
   }> = [
     {
       name: 'south_center',
-      xRange: [-1.45, 0.75],
+      xRange: [-1.68, 0.28],
       oz: 18.4,
       dirZ: -1,
       rotY: 0,
-      fallbackX: -0.26,
-      fallbackW: 1.24,
-      fallbackZ: 17.20,
+      fallbackX: -0.70,
+      fallbackW: 1.98,
+      fallbackZ: 16.65,
+      exactRect: { x: -0.70, z: 16.65, w: 1.98, h: 2.74 },
     },
     {
       name: 'north_center',
-      xRange: [-1.45, 0.75],
+      xRange: [-1.68, 0.28],
       oz: -18.4,
       dirZ: 1,
       rotY: Math.PI,
-      fallbackX: -0.27,
-      fallbackW: 1.24,
-      fallbackZ: -17.29,
+      fallbackX: -0.70,
+      fallbackW: 1.98,
+      fallbackZ: -17.05,
+      exactRect: { x: -0.70, z: -17.05, w: 1.98, h: 2.74 },
     },
   ];
 
   for (const bay of fullHeightBays) {
+    if (bay.exactRect) {
+      const r = bay.exactRect;
+      openings.push({
+        center: new THREE.Vector3(r.x, floorY + r.h * 0.5, r.z),
+        normal: new THREE.Vector3(0, 0, -bay.dirZ),
+        tangent: new THREE.Vector3(1, 0, 0),
+        width: r.w,
+        height: r.h,
+        rotY: bay.rotY,
+      });
+      continue;
+    }
     let gapStart: number | null = null;
     let gapEnd: number | null = null;
     const jambHitZs: number[] = [];

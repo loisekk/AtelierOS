@@ -172,12 +172,18 @@ export class UnifiedNavGrid {
       // Full-height internal glass partitions separating West rooms (`X = -9.65`)
       { minX: -9.85, maxX: -9.45, minZ: 6.25, maxZ: 17.0 },
       { minX: -9.85, maxX: -9.45, minZ: -17.7, maxZ: -7.1 },
-      // Knowledge Hub south divider & AI Club north divider
-      { minX: 1.35, maxX: 20.4, minZ: 5.95, maxZ: 6.65 },
-      { minX: 1.35, maxX: 20.4, minZ: -7.65, maxZ: -6.85 },
-      // Central Spine west dividing walls (`X = -2.95`)
-      { minX: -3.2, maxX: -2.65, minZ: -16.8, maxZ: -7.1 },
-      { minX: -3.2, maxX: -2.65, minZ: 6.2, maxZ: 16.6 },
+      // Knowledge Hub south divider & AI Club north divider (+ T-junction X=11.0 seam piers)
+      { minX: 1.35, maxX: 20.4, minZ: 5.95, maxZ: 6.72 },
+      { minX: 1.35, maxX: 20.4, minZ: -7.45, maxZ: -6.68 },
+      { minX: 10.65, maxX: 11.35, minZ: 6.3, maxZ: 7.5 },
+      { minX: 10.65, maxX: 11.35, minZ: -7.5, maxZ: -6.3 },
+      // Central Spine west dividing walls (`X = -2.95`), Rotunda pocket seals (`X = -1.91`), & rectilinear N/S ends
+      { minX: -3.2, maxX: -2.65, minZ: -17.1, maxZ: -7.0 },
+      { minX: -3.2, maxX: -2.65, minZ: 6.8, maxZ: 16.8 },
+      { minX: -2.12, maxX: -1.68, minZ: -7.1, maxZ: -3.7 },
+      { minX: -2.12, maxX: -1.68, minZ: 3.7, maxZ: 7.1 },
+      { minX: -3.1, maxX: 1.5, minZ: 16.45, maxZ: 17.05 },
+      { minX: -3.1, maxX: 1.5, minZ: -17.35, maxZ: -16.75 },
     ];
     for (const wall of solidWalls) {
       const c0 = this.toCol(wall.minX);
@@ -227,7 +233,10 @@ export class UnifiedNavGrid {
     // Clear unobstructed internal wing archways inside NE (AI Club) and SE (Knowledge Hub) at X=11.0
     const archClears = [
       { minX: 10.2, maxX: 11.8, minZ: -12.9, maxZ: -11.1 },
-      { minX: 10.2, maxX: 11.8, minZ: 10.5, maxZ: 12.3 },
+      { minX: 10.2, maxX: 11.8, minZ: 9.25, maxZ: 11.05 },
+      // Clear carved Spine end curb zones so oak floor runs flush up to rectilinear North/South end walls
+      { minX: -2.62, maxX: 1.05, minZ: 15.60, maxZ: 16.35 },
+      { minX: -2.62, maxX: 1.05, minZ: -16.75, maxZ: -15.65 },
       // Clear reconstructed flat planar Reception foyer & main front opening
       { minX: 16.55, maxX: 22.1, minZ: -4.15, maxZ: 4.15 },
     ];
