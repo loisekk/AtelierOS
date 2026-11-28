@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { FC } from 'react';
-import type { PlacedItemMeta, AgentStatus, Task } from '../../ai-agents/types';
+import { isStaffEmployee, type PlacedItemMeta, type AgentStatus, type Task } from '../../ai-agents/types';
 import { getAgentShift, isAgentOnDuty, SHIFT_DEFINITIONS } from '../../simulation/shiftSchedule';
 import { simulationTime } from '../../simulation/SimulationTimeService';
 import type {
@@ -138,8 +138,8 @@ export const RightPanel: FC<RightPanelProps> = ({
   const pct = maxCapacity > 0 ? Math.min(100, Math.round((seats / maxCapacity) * 100)) : 0;
   const overCapacity = seats > maxCapacity;
 
-  const employees = placedItems.filter(i => i.role);
-  const selectedEmployee = placedItems.find(i => i.id === selectedId && i.role);
+  const employees = placedItems.filter(isStaffEmployee);
+  const selectedEmployee = placedItems.find(i => i.id === selectedId && isStaffEmployee(i));
   const selectedRuntime = selectedEmployee ? agentRuntimeMap[selectedEmployee.id] : undefined;
   const selectedBot = helperBots.find(b => b.id === selectedBotId) ?? null;
 

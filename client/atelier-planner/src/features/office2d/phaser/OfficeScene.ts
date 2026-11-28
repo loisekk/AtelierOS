@@ -285,6 +285,7 @@ export class OfficeScene extends Phaser.Scene {
   private brainGlow!: Phaser.GameObjects.Image;
   private brainDots: Phaser.GameObjects.Image[] = [];
   private sprites = new Map<string, AgentSprite>();
+  private ceoDeskSprite?: AgentSprite;
   private runtimeAgents = new Map<string, RuntimeAgent2D>();
   private navFurnBoxes: ObstacleBox2D[] = [];
   private draggingAgentId: string | null = null;
@@ -2010,6 +2011,30 @@ export class OfficeScene extends Phaser.Scene {
       const hiddenByRole = npc.replacesRole ? activeRolesAtDesk.has(npc.replacesRole) : false;
       const hiddenByProximity = agents.some(a => Math.hypot(a.x - npc.x, a.z - npc.z) < 1.15);
       npc.sprite.setVisible(!hiddenByRole && !hiddenByProximity);
+    }
+
+    // sync permanent seated Home Workspace CEO Desk Avatar (separate from walkable employee roster)
+    const ceoSeat = this.workstationMap.ceo;
+    if (ceoSeat) {
+      const ceoDeskAgent: Agent2D = {
+        id: 'ceo_desk_resident',
+        name: 'Marcus Vance',
+        role: 'CEO',
+        status: 'working',
+        motionState: 'working',
+        x: ceoSeat.x,
+        z: ceoSeat.z,
+        seated: true,
+        facing: (ceoSeat.facing ?? 'down') as Agent2D['facing'],
+      };
+      if (!this.ceoDeskSprite) {
+        this.ceoDeskSprite = new AgentSprite(this, ceoDeskAgent);
+      }
+      this.ceoDeskSprite.sync(ceoDeskAgent, zoom, t);
+      const ceoDepth = groundContactDepth(ceoSeat.z + 0.14);
+      this.ceoDeskSprite.glyph.setDepth(ceoDepth);
+      this.ceoDeskSprite.aura.setDepth(ceoDepth - 0.02);
+      this.ceoDeskSprite.pill.setDepth(DEPTH_BAND.UI_LABELS);
     }
 
     // sync agent sprites + register native Phaser draggability once per sprite + ground-contact depth sorting

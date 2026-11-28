@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ITEM_CATALOG } from '../../furniture/catalog';
-import type { PlacedItemMeta, AgentStatus, AgentConfig } from '../../ai-agents/types';
+import { isStaffEmployee, type PlacedItemMeta, type AgentStatus, type AgentConfig } from '../../ai-agents/types';
 import { addRoomLabels, updateBannerPlacement } from '../architecture/roomLabels';
 import { loadBuildingGLB } from '../architecture/BuildingLoader';
 import { DoorMeshManager } from '../architecture/BuildingDoorCarver';
@@ -1750,12 +1750,12 @@ export class AtelierEngine {
           if (n.userData.placedId) {
             const pid: string = n.userData.placedId;
             const item = this.placedItems.find(i => i.id === pid);
-            if (item?.role) {
+            if (item && isStaffEmployee(item)) {
               // v4.2 — AGENTS ARE ALWAYS CLICKABLE (select/configure), even
               // with furniture frozen outside Customize Mode. Never draggable.
               if (this.selectedId === item.id) this.setSelected(null);
               else this.setSelected(item.id);
-            } else if (this.customizing) {
+            } else if (this.customizing && item && !item.role) {
               // v4.0: furniture is FROZEN outside Customize Mode — clicking it can
               // never select or start a drag; camera orbit/pan/zoom stay fully alive.
               if (this.selectedId === n.userData.placedId) this.setSelected(null);
@@ -2035,7 +2035,7 @@ export class AtelierEngine {
       position: { x: mesh.position.x, z: mesh.position.z },
       y: mesh.position.y, // preserve stacking height (laptops on tables, pendants)
       rotation: rotY, role: item.role,
-      status: item.role ? 'idle' : undefined,
+      status: type === 'ceo_desk' ? 'working' : item.role ? 'idle' : undefined,
       config
     };
     this.placedItems.push(meta);
@@ -2103,7 +2103,7 @@ export class AtelierEngine {
     config: AgentConfig,
     opts?: { seatId?: string | null; walkIn?: boolean },
   ): string {
-    const catalogType = ITEM_CATALOG[type] ? type : 'frontend_desk';
+    const catalogType = type !== 'ceo_desk' && ITEM_CATALOG[type] ? type : 'frontend_desk';
     const anchors = this.workstationRegistry?.getAllAnchors() ?? [];
     let seat = opts?.seatId ? anchors.find(a => a.id === opts.seatId && !a.occupied) ?? null : null;
     if (!seat) {
@@ -2118,7 +2118,7 @@ export class AtelierEngine {
         seat.spec.seatAnchor.z,
       )
       : new THREE.Vector3(
-        this.clampX(-3.2 + (this.placedItems.filter(i => i.role).length % 4) * 1.4),
+        this.clampX(-3.2 + (this.placedItems.filter(isStaffEmployee).length % 4) * 1.4),
         WORLD.floorY,
         this.clampZ(11.5),
       );
@@ -2142,14 +2142,14 @@ export class AtelierEngine {
   }
 
   public deactivateEmployee(id: string): boolean {
-    const item = this.placedItems.find(i => i.id === id && i.role);
+    const item = this.placedItems.find(i => i.id === id && isStaffEmployee(i));
     if (!item) return false;
     this.updateAgentStatus(id, 'on_leave');
     return true;
   }
 
   public reactivateEmployee(id: string): boolean {
-    const item = this.placedItems.find(i => i.id === id && i.role);
+    const item = this.placedItems.find(i => i.id === id && isStaffEmployee(i));
     if (!item) return false;
     this.updateAgentStatus(id, 'idle');
     this.returnAgentToDesk(id);
@@ -2157,7 +2157,7 @@ export class AtelierEngine {
   }
 
   public offboardEmployee(id: string): boolean {
-    const idx = this.placedItems.findIndex(i => i.id === id && i.role);
+    const idx = this.placedItems.findIndex(i => i.id === id && isStaffEmployee(i));
     if (idx < 0) return false;
     const mesh = this.meshes.get(id);
     this.releaseWorkstation(id);

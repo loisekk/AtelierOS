@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { AgentStatus, PlacedItemMeta } from '../../ai-agents/types';
+import { isStaffEmployee, type AgentStatus, type PlacedItemMeta } from '../../ai-agents/types';
 import { MEETING_ANCHOR, WORLD } from '../architecture/SpatialConfig';
 import type { WorkstationRegistry } from '../architecture/WorkstationRegistry';
 import { getCharacterClips } from '../../furniture/factories/avatars';
@@ -260,11 +260,15 @@ export class AgentController {
   }
 
   public startMeeting(agentIds: string[]) {
-    if (agentIds.length === 0) return;
-    this.meetingAgents = agentIds;
+    const staffIds = agentIds.filter((id) => {
+      const item = this.placedItems.find((i) => i.id === id);
+      return item ? isStaffEmployee(item) : false;
+    });
+    if (staffIds.length === 0) return;
+    this.meetingAgents = staffIds;
     this.meetingBubble.visible = true;
     this.meetingBubbleLight.intensity = 3;
-    agentIds.forEach(id => this.walkAgentTo(id, 'meeting_table'));
+    staffIds.forEach(id => this.walkAgentTo(id, 'meeting_table'));
   }
 
   /**
@@ -304,7 +308,7 @@ export class AgentController {
   public arriveAgentFromReception(agentId: string, _targetPos?: THREE.Vector3, callbacks?: EngineCallbacksLike) {
     const item = this.placedItems.find(i => i.id === agentId);
     const avatar = this.avatars.get(agentId);
-    if (!item || !avatar) return;
+    if (!item || !avatar || !isStaffEmployee(item)) return;
 
     if (avatar.parent !== this.scene) this.scene.attach(avatar);
 
@@ -447,11 +451,11 @@ export class AgentController {
       this.walkAgentBackToDesk(agentId, callbacks);
       return;
     }
-    this.idleWalkManager.markExternalWalk(agentId);
 
     const item = this.placedItems.find(i => i.id === agentId);
     const avatar = this.avatars.get(agentId);
-    if (!item || !avatar) return;
+    if (!item || !avatar || !isStaffEmployee(item)) return;
+    this.idleWalkManager.markExternalWalk(agentId);
 
     const currPos = new THREE.Vector3();
     avatar.getWorldPosition(currPos);
@@ -502,8 +506,9 @@ export class AgentController {
     status: AgentNavStatus;
     blockedByDoorId?: string;
   } {
+    const item = this.placedItems.find(i => i.id === agentId);
     const avatar = this.avatars.get(agentId);
-    if (!avatar) return { reachable: false, status: 'blocked' };
+    if (!item || !avatar || !isStaffEmployee(item)) return { reachable: false, status: 'blocked' };
 
     const targetKey = opts?.targetKey ?? 'point';
     if (targetKey !== 'idle_wander') {
@@ -655,7 +660,7 @@ export class AgentController {
     const q = new THREE.Quaternion();
     const fwd = new THREE.Vector3();
     return this.placedItems
-      .filter(i => i.role)
+      .filter(i => isStaffEmployee(i))
       .flatMap(i => {
         const avatar = this.avatars.get(i.id);
         if (!avatar) return [];
@@ -833,7 +838,7 @@ export class AgentController {
   ): boolean {
     const item = this.placedItems.find((i) => i.id === agentId);
     const av = this.avatars.get(agentId);
-    if (!item || !item.role || !av || item.status !== 'idle') return false;
+    if (!item || !isStaffEmployee(item) || !av || item.status !== 'idle') return false;
     const req = this.idleWalkManager.pickDestinationForAgent(
       item,
       av.position,

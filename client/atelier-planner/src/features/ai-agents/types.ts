@@ -27,6 +27,14 @@ export interface PlacedItemMeta {
   ws?: boolean; // screen-linked workstation desk (registry mirrors this via deskItemId)
 }
 
+/**
+ * True for hireable/walkable staff employees; false for the permanent Home Workspace
+ * CEO Desk Avatar (`ceo_desk`), which stays seated at the executive computer.
+ */
+export function isStaffEmployee(item: { type?: string | null; role?: string | null }): boolean {
+  return Boolean(item.role && item.type !== 'ceo_desk');
+}
+
 export interface CatalogItem {
   name: string;
   icon: string;

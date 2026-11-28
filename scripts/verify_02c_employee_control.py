@@ -80,8 +80,8 @@ def main() -> int:
             init = page.evaluate("""() => {
                 const s = window.__office2d;
                 const agents = s.getAgentStatesSnapshot();
-                const target = agents.find(a => a.locationLabel === 'Agent Space') || agents[0];
-                const ceo = agents.find(a => a.role.toLowerCase().includes('ceo')) || agents[0];
+                const target = agents.find(a => a.name.includes('Alice')) || agents.find(a => a.locationLabel === 'Agent Space') || agents[0];
+                const bob = agents.find(a => a.id !== target.id && a.locationLabel === 'Agent Space') || agents.find(a => a.id !== target.id) || agents[0];
                 const cam = s.cameras.main;
                 const toScreen = (wx, wz) => ({
                     x: (wx - cam.worldView.x) * cam.zoom,
@@ -93,14 +93,14 @@ def main() -> int:
                 return {
                     agentCount: agents.length,
                     target,
-                    ceo,
+                    bob,
                     camBefore: s.getCameraState(),
                     screenStart: { x: rect.left + pt.x, y: rect.top + pt.y },
                     screenDragEnd: { x: rect.left + rect.width * 0.44, y: rect.top + rect.height * 0.68 },
                     worldTargetOpen: { x: -16.5, z: 11.4 }, // Knowledge Hub (open via West Corridor or door)
                 };
             }""")
-            print("INIT AGENTS:", init["agentCount"], "target=", init["target"]["name"], "ceo=", init["ceo"]["name"])
+            print("INIT AGENTS:", init["agentCount"], "target=", init["target"]["name"], "bob=", init["bob"]["name"])
             sx, sy = init["screenStart"]["x"], init["screenStart"]["y"]
 
             # Click employee to select & inspect
@@ -166,24 +166,24 @@ def main() -> int:
             assert stayed["locationLabel"] == "Knowledge Hub", f"Agent snapped back to desk! {stayed}"
             print("3 & 4. Native drag, camera isolation, A* walk & persistence verified.")
 
-            # 5. Test Closed Door blocking + [Open Blocking Door] automatic recovery (CEO -> Meeting Room while door_hw_agent closed)
-            ceo_id = init["ceo"]["id"]
-            page.evaluate("""(cid) => window.__office2d.commandAgentToPreset(cid, 'meeting_table')""", ceo_id)
+            # 5. Test Closed Door blocking + [Open Blocking Door] automatic recovery (Bob in Agent Space -> Meeting Room while doors closed)
+            walker_id = init["bob"]["id"]
+            page.evaluate("""(wid) => window.__office2d.commandAgentToPreset(wid, 'meeting_table')""", walker_id)
             page.wait_for_timeout(200)
-            ceo_blocked = page.evaluate("""(cid) => window.__office2d.getAgentStatesSnapshot().find(a => a.id === cid)""", ceo_id)
-            print("CEO BLOCKED TEST:", ceo_blocked)
-            assert ceo_blocked["motionState"] == "blocked" and ceo_blocked["blockingDoorId"], f"Expected closed door block: {ceo_blocked}"
+            walker_blocked = page.evaluate("""(wid) => window.__office2d.getAgentStatesSnapshot().find(a => a.id === wid)""", walker_id)
+            print("DOOR BLOCKED TEST:", walker_blocked)
+            assert walker_blocked["motionState"] == "blocked" and walker_blocked["blockingDoorId"], f"Expected closed door block: {walker_blocked}"
 
-            # Select CEO and click [Open Blocking Door] button in RightPanel
-            page.evaluate("""(cid) => window.atelierEngine.setSelected(cid)""", ceo_id)
+            # Select blocked employee and click [Open Blocking Door] button in RightPanel
+            page.evaluate("""(wid) => window.atelierEngine.setSelected(wid)""", walker_id)
             page.wait_for_timeout(200)
             open_btn = page.locator('button:has-text("Open Blocking Door")')
             assert open_btn.count() == 1, "Expected Open Blocking Door button in RightPanel!"
             open_btn.click()
             page.wait_for_timeout(300)
-            ceo_resumed = page.evaluate("""(cid) => window.__office2d.getAgentStatesSnapshot().find(a => a.id === cid)""", ceo_id)
-            print("CEO RESUMED AFTER OPENING DOOR:", ceo_resumed)
-            assert ceo_resumed["motionState"] == "walking" and ceo_resumed["pathLength"] > 0, f"CEO did not resume walking after opening door: {ceo_resumed}"
+            walker_resumed = page.evaluate("""(wid) => window.__office2d.getAgentStatesSnapshot().find(a => a.id === wid)""", walker_id)
+            print("RESUMED AFTER OPENING DOOR:", walker_resumed)
+            assert walker_resumed["motionState"] == "walking" and walker_resumed["pathLength"] > 0, f"Employee did not resume walking after opening door: {walker_resumed}"
 
             # 6. Command Return Desk for target employee -> must arrive seated back at workstation
             page.evaluate("""(id) => window.atelierEngine.setSelected(id)""", init["target"]["id"])

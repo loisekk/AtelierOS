@@ -63,15 +63,15 @@ def main() -> int:
             page.wait_for_selector('button:has-text("2D")', timeout=15000)
             page.click('button:has-text("2D")')
             page.wait_for_function(
-                "() => Boolean(window.__office2d && window.__office2d.created && window.__office2d.getAgentStatesSnapshot().length === 7)",
+                "() => Boolean(window.__office2d && window.__office2d.created && window.__office2d.getAgentStatesSnapshot().length === 6)",
                 timeout=20000,
             )
             page.wait_for_timeout(800)
 
             seats_before = page.evaluate("() => window.atelierEngine.getAvailableWorkstations().length")
             left_text_0 = page.inner_text(".floating-left")
-            assert "7 Employees" in left_text_0, f"Expected 7 Employees in LeftPanel, got:\n{left_text_0}"
-            print("1. Initial 7 employees verified; free workstations before hire:", seats_before)
+            assert "6 Employees" in left_text_0, f"Expected 6 Employees in LeftPanel (CEO excluded), got:\n{left_text_0}"
+            print("1. Initial 6 staff employees verified; free workstations before hire:", seats_before)
 
             # 2. Hire Grace Hopper from 2D UI + Workstation Seat Picker
             page.click('[data-testid="hire-employee-2d-btn"]')
@@ -88,10 +88,10 @@ def main() -> int:
                 grace2d: window.__office2d.getAgentStatesSnapshot().find(a => a.name === 'Grace Hopper'),
             })""")
             print("2. AFTER HIRE:", snap_after_hire)
-            assert snap_after_hire["engCount"] == 8 and snap_after_hire["p2Count"] == 8, f"2D/3D hire desync: {snap_after_hire}"
+            assert snap_after_hire["engCount"] == 7 and snap_after_hire["p2Count"] == 7, f"2D/3D hire desync: {snap_after_hire}"
             assert snap_after_hire["grace2d"] is not None, "Grace Hopper missing in 2D runtime!"
             assert snap_after_hire["seatsFree"] == seats_before - 1, f"Workstation not reserved on hire: {seats_before} -> {snap_after_hire['seatsFree']}"
-            assert "8 Employees" in page.inner_text(".floating-left"), "LeftPanel count did not update to 8!"
+            assert "7 Employees" in page.inner_text(".floating-left"), "LeftPanel count did not update to 7!"
             assert "Grace Hopper" in page.inner_text('[data-testid="employee-inspection-card"]'), "Hired employee not inspected!"
 
             # Switch 2D -> 3D -> 2D and verify shared employee persists identically
@@ -152,11 +152,11 @@ def main() -> int:
             })""", grace_id)
             audit_text = page.inner_text('[data-testid="lifecycle-audit-list"]')
             print("4. AFTER OFFBOARD:", after_offboard, "AUDIT:", audit_text)
-            assert after_offboard["engCount"] == 7 and after_offboard["p2Count"] == 7, f"Offboard count mismatch: {after_offboard}"
+            assert after_offboard["engCount"] == 6 and after_offboard["p2Count"] == 6, f"Offboard count mismatch: {after_offboard}"
             assert not after_offboard["hasGrace2d"], "Removed employee still present in 2D runtime!"
             assert not after_offboard["botStillAssigned"], "Helper bot still assigned to offboarded employee!"
             assert after_offboard["seatsFree"] == seats_before, f"Workstation not released on offboard: {after_offboard['seatsFree']} vs {seats_before}"
-            assert "7 Employees" in page.inner_text(".floating-left"), "LeftPanel count did not drop back to 7!"
+            assert "6 Employees" in page.inner_text(".floating-left"), "LeftPanel count did not drop back to 6!"
             assert "Hired Grace Hopper" in audit_text and "Offboarded Grace Hopper" in audit_text
 
             assert len(page_errors) == 0, f"Page errors: {page_errors}"

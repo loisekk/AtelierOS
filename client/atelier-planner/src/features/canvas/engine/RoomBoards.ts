@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ROOM_ZONES } from '../architecture/SpatialConfig';
 import { roomBannerFor } from '../architecture/roomLabels';
-import type { PlacedItemMeta } from '../../ai-agents/types';
+import { isStaffEmployee, type PlacedItemMeta } from '../../ai-agents/types';
 import type { ScreenManager } from './ScreenManager';
 
 export interface RoomLiveContext {
@@ -128,7 +128,7 @@ export class RoomBoards {
     placedItems: PlacedItemMeta[],
   ): RoomDisplayModel {
     const banner = roomBannerFor(rid);
-    const allAgents = placedItems.filter(i => i.role);
+    const allAgents = placedItems.filter(isStaffEmployee);
     const roomAgents = allAgents.filter(i => RoomBoards.zoneIdAt(i.position.x, i.position.z) === rid);
     const roomItems = placedItems.filter(i => !i.role && RoomBoards.zoneIdAt(i.position.x, i.position.z) === rid);
     const roomLogs = this.roomLogs.get(rid) ?? [];
@@ -165,14 +165,14 @@ export class RoomBoards {
           ],
           rows: tasks.length > 0
             ? tasks.slice(0, 4).map(t => ({
-                text: `[${t.status.toUpperCase()}] ${t.prompt}`,
-                color: t.status === 'running' ? '#34d399' : '#cbd5e1',
-              }))
+              text: `[${t.status.toUpperCase()}] ${t.prompt}`,
+              color: t.status === 'running' ? '#34d399' : '#cbd5e1',
+            }))
             : [
-                { text: 'CEO Residence: Marcus Vance · Ready', color: '#E8A15D' },
-                { text: `Workforce: ${allAgents.length - walkingCount} seated · ${walkingCount} en route`, color: '#cbd5e1' },
-                { text: isConnected ? 'Gateway link healthy — awaiting task prompt' : 'Gateway disconnected — local simulation mode', color: isConnected ? '#34d399' : '#fbbf24' },
-              ],
+              { text: 'CEO Residence: Marcus Vance · Ready', color: '#E8A15D' },
+              { text: `Workforce: ${allAgents.length - walkingCount} seated · ${walkingCount} en route`, color: '#cbd5e1' },
+              { text: isConnected ? 'Gateway link healthy — awaiting task prompt' : 'Gateway disconnected — local simulation mode', color: isConnected ? '#34d399' : '#fbbf24' },
+            ],
           footerLines: auditLog.slice(0, 2).map(a => `[${a.time}] ${a.text}`),
         };
 
@@ -207,14 +207,14 @@ export class RoomBoards {
           ],
           rows: tasks.length > 0
             ? tasks.slice(0, 4).map(t => ({
-                text: `◆ ${t.prompt} [${t.status.toUpperCase()}]`,
-                color: t.status === 'completed' ? '#34d399' : '#38bdf8',
-              }))
+              text: `◆ ${t.prompt} [${t.status.toUpperCase()}]`,
+              color: t.status === 'completed' ? '#34d399' : '#38bdf8',
+            }))
             : [
-                { text: '◆ AtelierOS Hybrid 2D / 3D Simulation Engine', color: '#49D8EC' },
-                { text: '◆ Multi-Agent Task Orchestration & Live Telemetry', color: '#cbd5e1' },
-                { text: `◆ ${allAgents.length} AI Roles Deployed Across ${ROOM_ZONES.length} Rooms`, color: '#94a3b8' },
-              ],
+              { text: '◆ AtelierOS Hybrid 2D / 3D Simulation Engine', color: '#49D8EC' },
+              { text: '◆ Multi-Agent Task Orchestration & Live Telemetry', color: '#cbd5e1' },
+              { text: `◆ ${allAgents.length} AI Roles Deployed Across ${ROOM_ZONES.length} Rooms`, color: '#94a3b8' },
+            ],
           footerLines: roomLogs.length > 0 ? roomLogs.slice(-2) : ['Use Dispatch Task to preview live project builds'],
           dagSteps: dagNodes,
         };
@@ -287,10 +287,10 @@ export class RoomBoards {
             rows: brainResponses.length > 0
               ? brainResponses.slice(0, 4).map(r => ({ text: r, color: '#dbeafe' }))
               : [
-                  { text: 'DOC: AtelierOS Architecture & Coordinate Map', color: '#9FBEE8' },
-                  { text: 'DOC: Hybrid 2D/3D Agent Simulation Protocol', color: '#cbd5e1' },
-                  { text: 'DOC: Safety Gates & Escalation Runbook', color: '#94a3b8' },
-                ],
+                { text: 'DOC: AtelierOS Architecture & Coordinate Map', color: '#9FBEE8' },
+                { text: 'DOC: Hybrid 2D/3D Agent Simulation Protocol', color: '#cbd5e1' },
+                { text: 'DOC: Safety Gates & Escalation Runbook', color: '#94a3b8' },
+              ],
             footerLines: roomLogs.slice(-2),
           };
         }
@@ -327,10 +327,10 @@ export class RoomBoards {
             rows: auditLog.length > 0
               ? auditLog.slice(0, 4).map(e => ({ text: `[${e.time}] ${e.text}`, color: '#fde68a' }))
               : [
-                  { text: '1. Review 3D restoration & hybrid sync health', color: '#fde68a' },
-                  { text: '2. Align workstation capacity & role hiring plan', color: '#cbd5e1' },
-                  { text: '3. Dispatch next engineering sprint objective', color: '#94a3b8' },
-                ],
+                { text: '1. Review 3D restoration & hybrid sync health', color: '#fde68a' },
+                { text: '2. Align workstation capacity & role hiring plan', color: '#cbd5e1' },
+                { text: '3. Dispatch next engineering sprint objective', color: '#94a3b8' },
+              ],
             footerLines: roomLogs.slice(-2),
           };
         }
@@ -347,10 +347,10 @@ export class RoomBoards {
           rows: tasks.length > 0
             ? tasks.slice(0, 4).map((t, i) => ({ text: `AGENDA #${i + 1}: ${t.prompt}`, color: '#fde68a' }))
             : [
-                { text: 'AGENDA #1: Sprint Architecture Review', color: '#fde68a' },
-                { text: 'AGENDA #2: Agent Utilization & Capacity Check', color: '#cbd5e1' },
-                { text: `Use "Call Team Meeting" to convene all ${allAgents.length} agents`, color: '#94a3b8' },
-              ],
+              { text: 'AGENDA #1: Sprint Architecture Review', color: '#fde68a' },
+              { text: 'AGENDA #2: Agent Utilization & Capacity Check', color: '#cbd5e1' },
+              { text: `Use "Call Team Meeting" to convene all ${allAgents.length} agents`, color: '#94a3b8' },
+            ],
           footerLines: attendees.length > 0 ? [`Convened: ${attendees.map(a => a.config?.name || a.name).join(', ')}`] : [],
         };
       }
@@ -370,10 +370,10 @@ export class RoomBoards {
             rows: auditLog.length > 0
               ? auditLog.slice(0, 4).map(a => ({ text: `★ ${a.text}`, color: '#e9d5ff' }))
               : [
-                  { text: '★ Team milestone celebrations appear here', color: '#e9d5ff' },
-                  { text: '★ Coffee & brainstorm corner active all day', color: '#cbd5e1' },
-                  { text: `★ ${allAgents.length} members registered in Atelier HQ`, color: '#94a3b8' },
-                ],
+                { text: '★ Team milestone celebrations appear here', color: '#e9d5ff' },
+                { text: '★ Coffee & brainstorm corner active all day', color: '#cbd5e1' },
+                { text: `★ ${allAgents.length} members registered in Atelier HQ`, color: '#94a3b8' },
+              ],
             footerLines: roomLogs.slice(-2),
           };
         }
@@ -390,9 +390,9 @@ export class RoomBoards {
           rows: roomAgents.length > 0
             ? agentRows(roomAgents)
             : [
-                { text: 'Lounge Status: Open for team coffee & social breaks', color: '#e9d5ff' },
-                { text: `Team Pulse: ${workingCount} focused · ${allAgents.length - workingCount} available`, color: '#cbd5e1' },
-              ],
+              { text: 'Lounge Status: Open for team coffee & social breaks', color: '#e9d5ff' },
+              { text: `Team Pulse: ${workingCount} focused · ${allAgents.length - workingCount} available`, color: '#cbd5e1' },
+            ],
           footerLines: roomLogs.slice(-2),
         };
       }

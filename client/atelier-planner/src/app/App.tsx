@@ -43,7 +43,7 @@ import {
   loadSavedBrainPresetId,
   type BrainColorPresetId,
 } from '../features/simulation/brainPresets';
-import type { AgentStatus, AgentConfig, PlacedItemMeta, Task } from '../features/ai-agents/types';
+import { isStaffEmployee, type AgentStatus, type AgentConfig, type PlacedItemMeta, type Task } from '../features/ai-agents/types';
 
 const ROOM_AREA = 1800;
 const MAX_CAPACITY = 100;
@@ -214,7 +214,7 @@ function App() {
     } else if (msg.type === 'approval_required' && msg.command && msg.sub_task_id) {
       setApprovalData({ taskId: msg.task_id, command: msg.command, subTaskId: msg.sub_task_id });
       engineRef.current?.updateAgentStatus(msg.sub_task_id, 'waiting');
-      const targetEmployee = placedItems.find(i => i.role);
+      const targetEmployee = placedItems.find(isStaffEmployee);
       if (targetEmployee) {
         engineRef.current?.updateAgentStatus(targetEmployee.id, 'waiting');
         engineRef.current?.updateAgentLog(targetEmployee.id, `REQ APPROVAL: ${msg.command}`);
@@ -239,7 +239,7 @@ function App() {
       dagStepsRef.current = newSteps;
       engineRef.current?.updateDAG(newSteps);
 
-      const targetEmployee = placedItems.find(i => i.role?.toLowerCase() === msg.role?.toLowerCase());
+      const targetEmployee = placedItems.find(i => isStaffEmployee(i) && i.role?.toLowerCase() === msg.role?.toLowerCase());
       if (targetEmployee) {
         engineRef.current?.updateAgentLog(targetEmployee.id, logMessage);
         setLogs(prev => {
@@ -255,7 +255,7 @@ function App() {
           }, 2500);
         }
       } else {
-        const fallbackEmployee = placedItems.find(i => i.role);
+        const fallbackEmployee = placedItems.find(isStaffEmployee);
         if (fallbackEmployee) {
           engineRef.current?.updateAgentLog(fallbackEmployee.id, logMessage);
         }
@@ -301,7 +301,7 @@ function App() {
 
   const handleTranscript = useCallback((text: string) => {
     showToast(`Heard: "${text}"`);
-    const employees = placedItems.filter(i => i.role);
+    const employees = placedItems.filter(isStaffEmployee);
 
     // Phase 15A — the router gets first refusal; only unhandled free speech
     // falls through to the legacy dispatch-to-first-employee path.
@@ -371,7 +371,7 @@ function App() {
 
   const seats = placedItems.reduce((s, i) => s + i.seats, 0);
   const total = placedItems.reduce((s, i) => s + i.price, 0);
-  const employees = placedItems.filter(i => i.role);
+  const employees = placedItems.filter(isStaffEmployee);
   // Phase 14.4 — live Brain state for the 2D rotunda core: active while any
   // task runs or a HITL approval pends. (DAG steps live in a ref, not state —
   // tasks/approvalData are the React-visible truth of "the Brain is busy".)
@@ -524,7 +524,7 @@ function App() {
   };
 
   const handleDeactivateEmployee = (id: string) => {
-    const emp = placedItems.find(i => i.id === id && i.role);
+    const emp = placedItems.find(i => i.id === id && isStaffEmployee(i));
     if (!emp) return;
     if (engineRef.current?.deactivateEmployee(id)) {
       setSceneAction2D(prev => ({
@@ -539,7 +539,7 @@ function App() {
   };
 
   const handleReactivateEmployee = (id: string) => {
-    const emp = placedItems.find(i => i.id === id && i.role);
+    const emp = placedItems.find(i => i.id === id && isStaffEmployee(i));
     if (!emp) return;
     if (engineRef.current?.reactivateEmployee(id)) {
       const nm = emp.config?.name || emp.name;
@@ -746,7 +746,7 @@ function App() {
           onUndo={handleUndo}
           onClear={handleClear}
           onExitCustomize={handleExitCustomize}
-          placedCount={placedItems.filter(i => i.role).length}
+          placedCount={employees.length}
           employeesCount={employees.length}
           onHireClick={handleHireClick}
           onOpenHireModal={handleOpenHireModal}
@@ -959,9 +959,9 @@ function App() {
 
       {/* key remounts the modal per employee/hire session — enables lazy state init in AgentModal */}
       <AgentModal 
-        key={selectedItem?.role ? selectedItem.id : `hire-${hiringType ?? 'none'}-${agentModalOpen ? '1' : '0'}`}
+        key={selectedItem && isStaffEmployee(selectedItem) ? selectedItem.id : `hire-${hiringType ?? 'none'}-${agentModalOpen ? '1' : '0'}`}
         isOpen={agentModalOpen} onClose={() => setAgentModalOpen(false)} onHire={handleHire} 
-        onUpdate={handleUpdateAgent} selectedEmployee={selectedItem?.role ? selectedItem : null} hiringType={hiringType}
+        onUpdate={handleUpdateAgent} selectedEmployee={selectedItem && isStaffEmployee(selectedItem) ? selectedItem : null} hiringType={hiringType}
         availableWorkstations={availableWorkstations}
       />
 

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { AgentStatus, PlacedItemMeta } from '../../ai-agents/types';
+import { isStaffEmployee, type AgentStatus, type PlacedItemMeta } from '../../ai-agents/types';
 import type { SitAnimationState } from '../../simulation/types';
 import { Navigation, WAYPOINTS } from '../engine/Navigation';
 
@@ -216,7 +216,7 @@ export class IdleWalkManager {
     // Receptionist Robin can briefly inspect nearby lounges too, but prefers closer zones (Meeting/Spine/Knowledge)
     const isReceptionist = agent.role?.toLowerCase().includes('reception');
     const colleagues = placedItems.filter(
-      (other) => other.role && other.id !== agent.id && other.status !== 'on_leave',
+      (other) => isStaffEmployee(other) && other.id !== agent.id && other.status !== 'on_leave',
     );
 
     const candidates: Array<{ label: string; raw: THREE.Vector3; faceTargetXZ: { x: number; z: number } | null }> = [];
@@ -303,7 +303,7 @@ export class IdleWalkManager {
   ): void {
     let activeWanderCount = 0;
     for (const item of placedItems) {
-      if (!item.role) continue;
+      if (!isStaffEmployee(item)) continue;
       const entry = this.ensureEntry(item.id);
       if (entry.phase !== 'at_desk') {
         activeWanderCount++;
@@ -311,7 +311,7 @@ export class IdleWalkManager {
     }
 
     for (const item of placedItems) {
-      if (!item.role) continue;
+      if (!isStaffEmployee(item)) continue;
       const entry = this.ensureEntry(item.id);
 
       // Update dwelling countdown
@@ -360,7 +360,7 @@ export class IdleWalkManager {
   public getSnapshots(placedItems: PlacedItemMeta[]): IdleBehaviorAgentSnapshot[] {
     const out: IdleBehaviorAgentSnapshot[] = [];
     for (const item of placedItems) {
-      if (!item.role) continue;
+      if (!isStaffEmployee(item) || !item.role) continue;
       const e = this.ensureEntry(item.id);
       out.push({
         id: item.id,

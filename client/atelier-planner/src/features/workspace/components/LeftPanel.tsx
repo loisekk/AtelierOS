@@ -58,7 +58,7 @@ export const LeftPanel: FC<LeftPanelProps> = ({
   onFocusRoom3D,
   activeNavRoom,
 }) => {
-  const employees = Object.entries(ITEM_CATALOG).filter(([_, item]) => item.role);
+  const employees = Object.entries(ITEM_CATALOG).filter(([key, item]) => Boolean(item.role) && key !== 'ceo_desk');
   const furniture = Object.entries(ITEM_CATALOG).filter(([_, item]) => !item.role);
 
   return (
