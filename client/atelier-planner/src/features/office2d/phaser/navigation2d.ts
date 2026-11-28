@@ -373,12 +373,18 @@ export function findGridPath2D(
     }
   }
 
+  const startInsideBuilding = isInsideBuildingInterior(start.x, start.z);
+  const goalInsideBuilding = isInsideBuildingInterior(snappedGoalPt.x, snappedGoalPt.z);
+  const restrictToInterior = startInsideBuilding && goalInsideBuilding;
+
   const isCellWalkable = (c: number, r: number): boolean => {
     if (c < 0 || r < 0 || c >= NAV_GRID.cols || r >= NAV_GRID.rows) return false;
     const idx = r * NAV_GRID.cols + c;
     if (walkableCache[idx] !== 0) return walkableCache[idx] === 1;
     const wp = toWorld(c, r);
-    const ok = isNavPointWalkable(wp.x, wp.z, openDoors, furnBoxes, walls);
+    const ok =
+      (!restrictToInterior || isInsideBuildingInterior(wp.x, wp.z)) &&
+      isNavPointWalkable(wp.x, wp.z, openDoors, furnBoxes, walls);
     walkableCache[idx] = ok ? 1 : -1;
     return ok;
   };

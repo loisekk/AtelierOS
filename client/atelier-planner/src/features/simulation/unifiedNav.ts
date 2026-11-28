@@ -22,6 +22,31 @@ export const CAMPUS_STATIC_OBSTACLES: readonly ObstacleBox[] = [
 // Explicit structural fallback barriers where stairwell / raised parapet / exterior deck borders exist
 const AGENT_CLEARANCE_RADIUS = 0.24;
 
+/**
+ * Authoritative interior envelope of the 3D building (`agent-build-v1.glb`).
+ * Used to guarantee indoor-to-indoor navigation NEVER steps outside the facade
+ * onto the campus perimeter, while still allowing outdoor trips (e.g. pond/plaza)
+ * when start or goal originates outside the building via `door_rec_entrance`.
+ */
+export function isInsideBuildingInterior3D(x: number, z: number): boolean {
+  // West Brain Core rotunda projection along -X near Z=0
+  if (x >= -17.65 && x <= -15.6 && z >= -5.6 && z <= 5.6) {
+    return true;
+  }
+  // Reception east portico foyer up to main entrance line (X=21.15)
+  if (x >= 16.2 && x <= 21.15 && z >= -4.8 && z <= 4.8) {
+    return true;
+  }
+  // Main building rectangle (excluding diagonal NE/SE wing corner chamfers)
+  if (x >= -16.3 && x <= 20.5 && z >= -16.8 && z <= 16.55) {
+    if (x > 16.3 && Math.abs(z) > 4.8 && Math.abs(z) > 16.4 - (x - 16.3) * 0.96) {
+      return false;
+    }
+    return true;
+  }
+  return false;
+}
+
 function boxContains(box: BoxXZ, x: number, z: number, pad = 0): boolean {
   return (
     x >= box.minX - pad &&
@@ -127,19 +152,73 @@ export class UnifiedNavGrid {
         }
       }
     }
-    // Clear pass-through interior for every carved doorway while keeping side jambs solid.
+    // Reinforce perimeter exterior walls, full-height interior glass partitions (X=-9.65),
+    // and interior masonry dividers before clearing exact AUTHORITATIVE_DOORS openings so
+    // GLB window voids or short partition edges never become accidental shortcuts.
+    const solidWalls: BoxXZ[] = [
+      // West outer walls (North & South wings) + Brain Core west outer arc cap
+      { minX: -16.25, maxX: -15.65, minZ: -17.5, maxZ: -5.2 },
+      { minX: -16.25, maxX: -15.65, minZ: 5.2, maxZ: 17.2 },
+      { minX: -17.85, maxX: -17.2, minZ: -5.6, maxZ: 5.6 },
+      // North & South outer walls
+      { minX: -16.25, maxX: 16.6, minZ: 16.1, maxZ: 17.2 },
+      { minX: -16.25, maxX: 16.6, minZ: -17.85, maxZ: -16.65 },
+      // East wing outer walls leaving ONLY door_rec_entrance (|Z| <= 2.1) open
+      { minX: 20.1, maxX: 20.9, minZ: -14.2, maxZ: -2.15 },
+      { minX: 20.1, maxX: 20.9, minZ: 2.15, maxZ: 14.2 },
+      // Reception flanking masonry piers & SE/NE meeting corner seams
+      { minX: 16.18, maxX: 16.72, minZ: 3.35, maxZ: 4.4 },
+      { minX: 16.18, maxX: 16.72, minZ: -4.4, maxZ: -3.35 },
+      // Full-height internal glass partitions separating West rooms (`X = -9.65`)
+      { minX: -9.85, maxX: -9.45, minZ: 6.25, maxZ: 17.0 },
+      { minX: -9.85, maxX: -9.45, minZ: -17.7, maxZ: -7.1 },
+      // Knowledge Hub south divider & AI Club north divider
+      { minX: 1.35, maxX: 20.4, minZ: 5.95, maxZ: 6.65 },
+      { minX: 1.35, maxX: 20.4, minZ: -7.65, maxZ: -6.85 },
+      // Central Spine west dividing walls (`X = -2.95`)
+      { minX: -3.2, maxX: -2.65, minZ: -16.8, maxZ: -7.1 },
+      { minX: -3.2, maxX: -2.65, minZ: 6.2, maxZ: 16.6 },
+    ];
+    for (const wall of solidWalls) {
+      const c0 = this.toCol(wall.minX);
+      const c1 = this.toCol(wall.maxX);
+      const r0 = this.toRow(wall.minZ);
+      const r1 = this.toRow(wall.maxZ);
+      for (let r = r0; r <= r1; r++) {
+        for (let c = c0; c <= c1; c++) {
+          this.wallMask[r * this.cols + c] = 1;
+        }
+      }
+    }
+
+    // Clear exact pass-through apertures for every active doorway/portal while keeping jambs solid.
     for (const door of AUTHORITATIVE_DOORS) {
+      if (door.pos3D.mode === 'removed') continue;
       if (door.pos3D.mode === 'carved_door' && door.pos3D.carveBoxes) {
         for (const box of door.pos3D.carveBoxes) {
           const isZSpanOpening = door.pos3D.axis === 'z'; // passage runs along X, jambs sit at minZ/maxZ
-          const c0 = this.toCol(isZSpanOpening ? box.minX - 0.25 : box.minX + 0.22);
-          const c1 = this.toCol(isZSpanOpening ? box.maxX + 0.25 : box.maxX - 0.22);
-          const r0 = this.toRow(isZSpanOpening ? box.minZ + 0.22 : box.minZ - 0.25);
-          const r1 = this.toRow(isZSpanOpening ? box.maxZ - 0.22 : box.maxZ + 0.25);
+          const c0 = this.toCol(isZSpanOpening ? box.minX - 0.28 : box.minX + 0.22);
+          const c1 = this.toCol(isZSpanOpening ? box.maxX + 0.28 : box.maxX - 0.22);
+          const r0 = this.toRow(isZSpanOpening ? box.minZ + 0.22 : box.minZ - 0.28);
+          const r1 = this.toRow(isZSpanOpening ? box.maxZ - 0.22 : box.maxZ + 0.28);
           for (let r = r0; r <= r1; r++) {
             for (let c = c0; c <= c1; c++) {
               this.wallMask[r * this.cols + c] = 0;
             }
+          }
+        }
+      } else {
+        // Clear glass_partition_door, glb_opening, and corridor_portal within physical width
+        const { x: dx, z: dz, axis, width } = door.pos3D;
+        const halfClearSpan = Math.max(0.45, width * 0.5 - 0.14);
+        const crossHalf = 0.72;
+        const c0 = this.toCol(axis === 'z' ? dx - crossHalf : dx - halfClearSpan);
+        const c1 = this.toCol(axis === 'z' ? dx + crossHalf : dx + halfClearSpan);
+        const r0 = this.toRow(axis === 'z' ? dz - halfClearSpan : dz - crossHalf);
+        const r1 = this.toRow(axis === 'z' ? dz + halfClearSpan : dz + crossHalf);
+        for (let r = r0; r <= r1; r++) {
+          for (let c = c0; c <= c1; c++) {
+            this.wallMask[r * this.cols + c] = 0;
           }
         }
       }
@@ -160,24 +239,6 @@ export class UnifiedNavGrid {
       for (let r = r0; r <= r1; r++) {
         for (let c = c0; c <= c1; c++) {
           this.wallMask[r * this.cols + c] = 0;
-        }
-      }
-    }
-
-    // Solidify the reconstructed East Reception flanking wing piers (`|Z| in [2.25..4.25]`) + sealed SE Reception-Meeting corner seam
-    const solidPiers = [
-      { minX: 20.2, maxX: 20.9, minZ: -4.25, maxZ: -2.15 },
-      { minX: 20.2, maxX: 20.9, minZ: 2.15, maxZ: 4.25 },
-      { minX: 16.18, maxX: 16.72, minZ: 3.35, maxZ: 4.40 },
-    ];
-    for (const pier of solidPiers) {
-      const c0 = this.toCol(pier.minX);
-      const c1 = this.toCol(pier.maxX);
-      const r0 = this.toRow(pier.minZ);
-      const r1 = this.toRow(pier.maxZ);
-      for (let r = r0; r <= r1; r++) {
-        for (let c = c0; c <= c1; c++) {
-          this.wallMask[r * this.cols + c] = 1;
         }
       }
     }
@@ -229,9 +290,18 @@ export class UnifiedNavGrid {
   isPointWalkable(
     x: number,
     z: number,
-    opts?: { ignoreClosedDoors?: boolean; ignoreObstacleIds?: Set<string>; pad?: number; checkWalls?: boolean },
+    opts?: {
+      ignoreClosedDoors?: boolean;
+      ignoreObstacleIds?: Set<string>;
+      pad?: number;
+      checkWalls?: boolean;
+      restrictToInterior?: boolean;
+    },
   ): boolean {
     if (x < this.minX + 0.3 || x > this.maxX - 0.3 || z < this.minZ + 0.3 || z > this.maxZ - 0.3) {
+      return false;
+    }
+    if (opts?.restrictToInterior && !isInsideBuildingInterior3D(x, z)) {
       return false;
     }
     const pad = opts?.pad ?? AGENT_CLEARANCE_RADIUS;
@@ -261,19 +331,37 @@ export class UnifiedNavGrid {
   findNearestWalkable(
     x: number,
     z: number,
-    opts?: { ignoreClosedDoors?: boolean; ignoreObstacleIds?: Set<string>; maxRadius?: number },
+    opts?: { ignoreClosedDoors?: boolean; ignoreObstacleIds?: Set<string>; maxRadius?: number; restrictToInterior?: boolean },
   ): Vec2XZ {
-    if (this.isPointWalkable(x, z, opts)) return { x, z };
+    const checkOpts = { ...opts, pad: Math.max(AGENT_CLEARANCE_RADIUS, 0.24) };
+    const snapC = this.toCol(x);
+    const snapR = this.toRow(z);
+    if (
+      this.isPointWalkable(x, z, checkOpts) &&
+      this.isPointWalkable(this.toWorldX(snapC), this.toWorldZ(snapR), checkOpts)
+    ) {
+      return { x, z };
+    }
     const maxStep = Math.ceil((opts?.maxRadius ?? 3.6) / this.cellSize);
     let best: Vec2XZ | null = null;
     let bestDist = Infinity;
-    for (let ring = 1; ring <= maxStep; ring++) {
-      for (let dz = -ring; dz <= ring; dz++) {
-        for (let dx = -ring; dx <= ring; dx++) {
-          if (Math.abs(dx) !== ring && Math.abs(dz) !== ring) continue;
-          const cx = x + dx * this.cellSize;
-          const cz = z + dz * this.cellSize;
-          if (this.isPointWalkable(cx, cz, opts)) {
+    for (let ring = 0; ring <= maxStep; ring++) {
+      for (let dr = -ring; dr <= ring; dr++) {
+        for (let dc = -ring; dc <= ring; dc++) {
+          if (ring > 0 && Math.abs(dc) !== ring && Math.abs(dr) !== ring) continue;
+          const nc = snapC + dc;
+          const nr = snapR + dr;
+          if (nc < 0 || nc >= this.cols || nr < 0 || nr >= this.rows) continue;
+          const cx = this.toWorldX(nc);
+          const cz = this.toWorldZ(nr);
+          if (this.isPointWalkable(cx, cz, checkOpts)) {
+            // Ensure cell is connected to at least one orthogonal walkable neighbor (avoid isolated pockets)
+            const hasNeighbor =
+              this.isPointWalkable(cx + this.cellSize, cz, checkOpts) ||
+              this.isPointWalkable(cx - this.cellSize, cz, checkOpts) ||
+              this.isPointWalkable(cx, cz + this.cellSize, checkOpts) ||
+              this.isPointWalkable(cx, cz - this.cellSize, checkOpts);
+            if (!hasNeighbor) continue;
             const d = Math.hypot(cx - x, cz - z);
             if (d < bestDist) {
               bestDist = d;
@@ -289,24 +377,30 @@ export class UnifiedNavGrid {
 
   /**
    * Find an A* grid path respecting walls, furniture, trees, pond, and door state.
-   * When `allowAutoOpenDoors` is true, agents plan cleanly through closed auto-openable
-   * doors and operate them automatically when arriving at the doorway threshold.
+   * When both endpoints are inside the building, enforces strict interior containment
+   * so agents NEVER detour outdoors around perimeter walls.
    */
   findPath(
     startRaw: Vec2XZ,
     goalRaw: Vec2XZ,
     opts?: { ignoreObstacleIds?: Set<string>; agentId?: string; allowAutoOpenDoors?: boolean },
   ): NavRouteResult {
+    const startInside = isInsideBuildingInterior3D(startRaw.x, startRaw.z);
+    const goalInside = isInsideBuildingInterior3D(goalRaw.x, goalRaw.z);
+    const restrictToInterior = startInside && goalInside;
+
     const start = this.findNearestWalkable(startRaw.x, startRaw.z, {
       ignoreClosedDoors: opts?.allowAutoOpenDoors,
       ignoreObstacleIds: opts?.ignoreObstacleIds,
+      restrictToInterior: startInside,
     });
     const goal = this.findNearestWalkable(goalRaw.x, goalRaw.z, {
       ignoreClosedDoors: opts?.allowAutoOpenDoors,
       ignoreObstacleIds: opts?.ignoreObstacleIds,
+      restrictToInterior: goalInside,
     });
 
-    const direct = this.runAStar(start, goal, false, opts?.ignoreObstacleIds, opts?.agentId);
+    const direct = this.runAStar(start, goal, false, opts?.ignoreObstacleIds, opts?.agentId, restrictToInterior);
     if (direct.reachable) {
       return {
         reachable: true,
@@ -317,7 +411,7 @@ export class UnifiedNavGrid {
     }
 
     // Check route assuming closed auto-openable doors can be operated
-    const ghost = this.runAStar(start, goal, true, opts?.ignoreObstacleIds, opts?.agentId);
+    const ghost = this.runAStar(start, goal, true, opts?.ignoreObstacleIds, opts?.agentId, restrictToInterior);
     if (ghost.reachable) {
       if (opts?.allowAutoOpenDoors) {
         const blockedByManualLock = ghost.doorIds.find((id) => !doorRegistry.get(id)?.autoOpenForAgents);
@@ -356,6 +450,7 @@ export class UnifiedNavGrid {
     ignoreClosedDoors: boolean,
     ignoreObstacleIds?: Set<string>,
     agentId?: string,
+    restrictToInterior = false,
   ): { reachable: boolean; waypoints: Vec2XZ[]; doorIds: string[] } {
     const sc = this.toCol(start.x);
     const sr = this.toRow(start.z);
@@ -456,14 +551,24 @@ export class UnifiedNavGrid {
         // Prevent corner-cutting through walls or diagonal corners
         if (dc !== 0 && dr !== 0) {
           if (
-            !this.isPointWalkable(this.toWorldX(cc + dc), this.toWorldZ(cr), { ignoreClosedDoors, ignoreObstacleIds, pad: 0.16 }) ||
-            !this.isPointWalkable(this.toWorldX(cc), this.toWorldZ(cr + dr), { ignoreClosedDoors, ignoreObstacleIds, pad: 0.16 })
+            !this.isPointWalkable(this.toWorldX(cc + dc), this.toWorldZ(cr), {
+              ignoreClosedDoors,
+              ignoreObstacleIds,
+              pad: 0.16,
+              restrictToInterior,
+            }) ||
+            !this.isPointWalkable(this.toWorldX(cc), this.toWorldZ(cr + dr), {
+              ignoreClosedDoors,
+              ignoreObstacleIds,
+              pad: 0.16,
+              restrictToInterior,
+            })
           ) {
             continue;
           }
         }
 
-        if (!this.isPointWalkable(wx, wz, { ignoreClosedDoors, ignoreObstacleIds, pad: 0.22 })) {
+        if (!this.isPointWalkable(wx, wz, { ignoreClosedDoors, ignoreObstacleIds, pad: 0.22, restrictToInterior })) {
           continue;
         }
 
@@ -507,7 +612,7 @@ export class UnifiedNavGrid {
       rawPts[rawPts.length - 1] = { x: goal.x, z: goal.z };
     }
 
-    const smoothed = this.smoothPath(start, rawPts, ignoreClosedDoors, ignoreObstacleIds);
+    const smoothed = this.smoothPath(start, rawPts, ignoreClosedDoors, ignoreObstacleIds, restrictToInterior);
 
     // Collect physical 3D doorways whose plane segment is genuinely traversed along rawPts
     const doorIds: string[] = [];
@@ -530,6 +635,7 @@ export class UnifiedNavGrid {
     b: Vec2XZ,
     ignoreClosedDoors: boolean,
     ignoreObstacleIds?: Set<string>,
+    restrictToInterior = false,
   ): boolean {
     const dist = Math.hypot(b.x - a.x, b.z - a.z);
     const steps = Math.max(2, Math.ceil(dist / 0.16));
@@ -537,7 +643,7 @@ export class UnifiedNavGrid {
       const t = i / steps;
       const x = a.x + (b.x - a.x) * t;
       const z = a.z + (b.z - a.z) * t;
-      if (!this.isPointWalkable(x, z, { ignoreClosedDoors, ignoreObstacleIds, pad: 0.22 })) {
+      if (!this.isPointWalkable(x, z, { ignoreClosedDoors, ignoreObstacleIds, pad: 0.22, restrictToInterior })) {
         return false;
       }
     }
@@ -549,6 +655,7 @@ export class UnifiedNavGrid {
     pts: Vec2XZ[],
     ignoreClosedDoors: boolean,
     ignoreObstacleIds?: Set<string>,
+    restrictToInterior = false,
   ): Vec2XZ[] {
     if (pts.length <= 2) return pts;
     const out: Vec2XZ[] = [];
@@ -557,7 +664,7 @@ export class UnifiedNavGrid {
     while (i < pts.length) {
       let furthest = i;
       for (let j = pts.length - 1; j > i; j--) {
-        if (this.hasLineOfSight(anchor, pts[j], ignoreClosedDoors, ignoreObstacleIds)) {
+        if (this.hasLineOfSight(anchor, pts[j], ignoreClosedDoors, ignoreObstacleIds, restrictToInterior)) {
           furthest = j;
           break;
         }

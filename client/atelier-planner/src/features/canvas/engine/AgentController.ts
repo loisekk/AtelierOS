@@ -13,7 +13,7 @@ import {
 } from '../simulation/IdleWalkManager';
 import { doorRegistry } from '../../simulation/doorGraph';
 import { dirToSpriteFacing2D } from '../../simulation/orientation';
-import { unifiedNav3D } from '../../simulation/unifiedNav';
+import { isInsideBuildingInterior3D, unifiedNav3D } from '../../simulation/unifiedNav';
 import type {
   AgentNavStatus,
   SitAnimationState,
@@ -104,7 +104,8 @@ export class AgentController {
     this.setupMeetingBubble();
     this.doorUnsub = doorRegistry.subscribe((doorId, isOpen) => {
       if (isOpen) {
-        this.replanInterruptedAgents();
+        // Only wake agents waiting on a closed door or block; do not interrupt mid-stride walkers.
+        this.replanInterruptedAgents(undefined, true);
         return;
       }
       for (const [agentId, doors] of this.agentRouteDoors.entries()) {
@@ -166,6 +167,11 @@ export class AgentController {
   }
 
   public registerAvatar(agentId: string, avatar: THREE.Group, startSeated = true) {
+    avatar.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        obj.frustumCulled = false;
+      }
+    });
     const mixer = new THREE.AnimationMixer(avatar);
     const clips = getCharacterClips();
     const actions = {} as Record<CharacterClipName, THREE.AnimationAction>;
@@ -508,7 +514,12 @@ export class AgentController {
     const currPos = new THREE.Vector3();
     avatar.getWorldPosition(currPos);
     const ignoreIds = this.getIgnoreObstaclesForAgent(agentId);
-    const goal = Navigation.findNearestWalkable(x, z, ignoreIds);
+    const goalXZ = unifiedNav3D.findNearestWalkable(x, z, {
+      ignoreObstacleIds: ignoreIds,
+      ignoreClosedDoors: autoOpenDoors,
+      restrictToInterior: isInsideBuildingInterior3D(currPos.x, currPos.z) && isInsideBuildingInterior3D(x, z),
+    });
+    const goal = new THREE.Vector3(goalXZ.x, this.sampleFloorY(goalXZ.x, goalXZ.z), goalXZ.z);
     const route = Navigation.findRouteDetailed(currPos, goal, {
       ignoreObstacleIds: ignoreIds,
       agentId,
@@ -544,11 +555,15 @@ export class AgentController {
     return { reachable: false, status: route.status, blockedByDoorId: route.blockedByDoorId };
   }
 
-  public replanInterruptedAgents(callbacks?: EngineCallbacksLike): void {
+  public replanInterruptedAgents(callbacks?: EngineCallbacksLike, pausedOnly = false): void {
     for (const [agentId, goal] of this.agentGoals.entries()) {
       const nav = this.navStatusMap.get(agentId);
       const hasPath = this.agentPaths.has(agentId);
-      if (!hasPath && nav?.status !== 'paused_door' && nav?.status !== 'blocked') continue;
+      if (pausedOnly) {
+        if (nav?.status !== 'paused_door' && nav?.status !== 'blocked') continue;
+      } else if (!hasPath && nav?.status !== 'paused_door' && nav?.status !== 'blocked') {
+        continue;
+      }
 
       const avatar = this.avatars.get(agentId);
       if (!avatar) continue;
@@ -929,22 +944,30 @@ export class AgentController {
             let waitingForDoor: string | null = null;
             for (const door of doorRegistry.getPhysical3D()) {
               const distToDoor = Math.hypot(pos.x - door.pos3D.x, pos.z - door.pos3D.z);
-              if (distToDoor > 1.55) {
+              if (distToDoor > 1.65) {
                 doorRegistry.releaseAgentPass(door.id, item.id);
                 continue;
               }
-              const onRoute = routeDoorIds.includes(door.id);
+              const spanOffset = door.pos3D.axis === 'z'
+                ? Math.abs(pos.z - door.pos3D.z)
+                : Math.abs(pos.x - door.pos3D.x);
+              const crossOffset = door.pos3D.axis === 'z'
+                ? Math.abs(pos.x - door.pos3D.x)
+                : Math.abs(pos.z - door.pos3D.z);
+              const inDoorwayApproachCorridor =
+                spanOffset <= door.pos3D.width * 0.58 && crossOffset <= 1.45;
+              const onRoute = routeDoorIds.includes(door.id) || inDoorwayApproachCorridor;
               if (!onRoute) continue;
-              if (allowAutoOpen && distToDoor <= 1.45) {
+              if (allowAutoOpen && distToDoor <= 1.55) {
                 doorRegistry.requestAgentPass(door.id, item.id);
               }
-              if (!doorRegistry.hasPassableClearance(door.id) && distToDoor <= 1.28) {
+              if (!doorRegistry.hasPassableClearance(door.id) && distToDoor <= 1.32) {
                 const toDoorX = door.pos3D.x - pos.x;
                 const toDoorZ = door.pos3D.z - pos.z;
                 const toTargetX = target.x - pos.x;
                 const toTargetZ = target.z - pos.z;
                 const dot = toDoorX * toTargetX + toDoorZ * toTargetZ;
-                if (dot >= -0.15 || distToDoor < 0.75) {
+                if (dot >= -0.15 || distToDoor < 0.78) {
                   waitingForDoor = door.id;
                   break;
                 }
@@ -1057,10 +1080,11 @@ export class AgentController {
           }
         }
 
-        // Anchor Bone_Root flush on real floor / stairs / dais height at current XZ
+        // Anchor Bone_Root flush on real floor / stairs / dais height at current XZ and enforce visibility
         if (avatar.parent === this.scene) {
           avatar.position.y = this.sampleFloorY(avatar.position.x, avatar.position.z);
         }
+        avatar.visible = true;
       } else {
         // Seated safety guard: seated employees must NEVER play walk animation
         if (st && st.current === 'walk') {

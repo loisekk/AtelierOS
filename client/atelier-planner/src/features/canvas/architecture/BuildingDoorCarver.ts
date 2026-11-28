@@ -318,9 +318,9 @@ export function carveDoorwaysAndBakeWalls(
     }
   });
 
-  // Bake chest-height wall segments into UnifiedNavGrid from post-carved GLB geometry
+  // Bake low-to-chest wall segments into UnifiedNavGrid from post-carved GLB geometry
   const segments: Array<{ ax: number; az: number; bx: number; bz: number }> = [];
-  const sliceYs = [floorY + 0.92, floorY + 1.38];
+  const sliceYs = [floorY + 0.42, floorY + 0.92, floorY + 1.38];
   const a = new THREE.Vector3();
   const b = new THREE.Vector3();
   const c = new THREE.Vector3();
@@ -370,13 +370,13 @@ export function carveDoorwaysAndBakeWalls(
     }
   });
 
-  // Include fixed glazed partition sidelights flanking Home Workspace (SW) & Showcase (NW) glass doors
-  // in nav wall segments so agents strictly traverse the operable glass doorway thresholds.
+  // Include full-span fixed glazed partition sidelights flanking Home Workspace (SW) & Showcase (NW) glass doors
+  // so both physical glazing and nav wall segments seal wall-to-wall with zero gaps.
   segments.push(
-    { ax: -9.65, az: 6.65, bx: -9.65, bz: 10.47, },
-    { ax: -9.65, az: 12.33, bx: -9.65, bz: 15.88 },
-    { ax: -9.65, az: -15.88, bx: -9.65, bz: -12.93 },
-    { ax: -9.65, az: -11.07, bx: -9.65, bz: -7.52 },
+    { ax: -9.65, az: 6.35, bx: -9.65, bz: 10.47 },
+    { ax: -9.65, az: 12.33, bx: -9.65, bz: 17.05 },
+    { ax: -9.65, az: -17.75, bx: -9.65, bz: -12.93 },
+    { ax: -9.65, az: -11.07, bx: -9.65, bz: -7.15 },
   );
 
   unifiedNav3D.bakeWallMaskFromSegments(segments);
@@ -873,13 +873,13 @@ export class DoorMeshManager {
     const spans: Array<[number, number]> =
       door.id === 'door_hw_agent'
         ? [
-            [6.65, door.pos3D.z - door.pos3D.width * 0.5],
-            [door.pos3D.z + door.pos3D.width * 0.5, 15.88],
-          ]
+          [6.42, door.pos3D.z - door.pos3D.width * 0.5],
+          [door.pos3D.z + door.pos3D.width * 0.5, 16.95],
+        ]
         : [
-            [-15.88, door.pos3D.z - door.pos3D.width * 0.5],
-            [door.pos3D.z + door.pos3D.width * 0.5, -7.52],
-          ];
+          [-17.45, door.pos3D.z - door.pos3D.width * 0.5],
+          [door.pos3D.z + door.pos3D.width * 0.5, -7.25],
+        ];
 
     const bronze = glassLibrary.bronzeFrameMat;
     const mullion = glassLibrary.bronzeMullionMat;
