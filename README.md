@@ -43,11 +43,11 @@
 
 ## 🏛️ Overview
 
-Atelier is **not a dashboard**. It is a spatial diorama of a premium AI company headquarters where you act as the CEO.
+**AtelierOS** is an open-source, spatial multi-agent workspace that turns AI task orchestration into an inspectable 3D and 2D headquarters where you operate as the CEO.
 
-Give a high-level task to the **CEO Brain Core** in 3D, by keyboard or voice. A Python backend decomposes it into a **Directed Acyclic Graph (DAG)** and routes each step to a human-like 3D AI employee. Employees sit at their desks, type on monitors that stream **real terminal logs**, walk between rooms using pathfinding, and execute code inside **isolated Docker micro-VMs**.
+Instead of tracking interleaved stdout across terminal tabs, you dispatch goals by text or browser voice (`Web Speech API`) to an in-office **CEO Brain Core**. A Python **FastAPI + LangGraph** backend breaks prompts into dependency-linked role sub-tasks, routes LLM calls across cost-tiered providers via **LiteLLM** (`FAST`, `SMART`, `HEAVY` with live spend telemetry), runs container commands inside ephemeral **Docker Alpine** sandboxes behind human-in-the-loop (HITL) approval gates, and streams live status back onto desk monitors, room boards, and a Command Hub DAG wall display.
 
-> Watching your agents work should feel like walking through an office, not reading a log file.
+> Built for inspecting how multi-agent workflows plan, route, spend, and pause for human approval inside an interactive office environment.
 
 <br/>
 
@@ -73,13 +73,13 @@ flowchart LR
 
 | | Feature | What it does |
 |---|---|---|
-| 🧠 | **Cognitive Engine** | LangGraph decomposes prompts into stateful, multi-actor DAGs with self-healing topologies. |
-| 🏢 | **Cinematic 3D HQ** | Custom GLB architecture with warm PBR materials, dynamic lighting and ACES Filmic tone mapping. |
-| 🧑‍💻 | **Living AI Employees** | Agents walk to the Meeting Room, sit at auto-detected GLB workstations and collaborate in holographic bubbles. |
-| 🛡️ | **Micro-VM Security (HITL)** | No direct host access. Commands run in isolated Alpine containers; destructive ones need CEO approval. |
-| 🖥️ | **Dynamic Canvas Textures** | Desk monitors and the Meeting Room wall stream terminal logs, status and live DAG visualizations. |
-| 🗺️ | **Spatial Calibration** | Load any custom 3D office model, click to map waypoints, and get generated coordinate configs. |
-| 🎙️ | **Voice Command Interface** | Dispatch tasks through the browser's Web Speech API. |
+| 🧠 | **Cognitive Engine** | LangGraph decomposes prompts into role-assigned steps (with zero-key fallback) while LiteLLM routes calls across `FAST`, `SMART`, and `HEAVY` tiers and meters token spend live. |
+| 🏢 | **Cinematic 3D HQ** | Switch between a Meshopt GLB 3D headquarters (PBR lighting, ACES Filmic tone mapping, editable furniture) and a Phaser 3 2D pixel-art office with 10 rooms, 18 doors, and roaming pets. |
+| 🧑‍💻 | **Living AI Employees** | Agents occupy registered workstations, walk between rooms via BFS waypoint navigation, reflect live execution states (`idle`, `working`, `waiting`, `error`), and open detail modals on click. |
+| 🛡️ | **Micro-VM Security (HITL)** | Commands run inside auto-removed Docker Alpine containers (`docker.from_env()`); restricted patterns (`rm -rf`, `DROP TABLE`, `sudo`, `chmod 777`, `DELETE FROM`) pause for CEO modal approval. |
+| 🖥️ | **Dynamic Canvas Textures** | Agent desk monitors, per-room activity boards, and the Command Hub DAG wall display stream task steps, status changes, and execution logs over WebSockets. |
+| 🗺️ | **Spatial Calibration** | Click-to-map waypoints, brain dais re-anchoring, `ROOM_ZONES` debug overlays, room focus presets, and interactive layout customization with JSON export. |
+| 🎙️ | **Voice Command Interface** | Dispatch goals via Chrome `SpeechRecognition` with live frequency-bar feedback, monitor cumulative spend (`GET /analytics/costs`), and export session reports with `jsPDF`. |
 
 <br/>
 
@@ -88,14 +88,14 @@ flowchart LR
 <div align="center">
 
 ### 🧭 2D Plan View
-<img src="assets/.png" alt="Atelier OS 2D view" width="92%" />
-<br/><sub>Top-down layout of the HQ: rooms, zones and workstations at a glance.</sub>
+<img src="assets/AtelierOS Pixel 2d.png" alt="Atelier OS 2D view" width="92%" />
+<br/><sub>Top-down Phaser 3 office view: 10 reconstructed rooms, doorway circulation, room plaques, and fullscreen focus controls.</sub>
 
 <br/><br/>
 
 ### 🏢 3D Cinematic View
 <img src="assets/3d-model-atelierOS.png" alt="Atelier OS 3D model view" width="92%" />
-<br/><sub>The live 3D diorama: PBR materials, lighting and AI employees at their desks.</sub>
+<br/><sub>Interactive 3D headquarters: GLB architecture, warm PBR materials, customizable furniture, and AI agents at workstations.</sub>
 
 </div>
 
@@ -136,24 +136,24 @@ flowchart TB
 
 | Layer | Choice | Notes |
 |---|---|---|
-| Core | React 19, TypeScript, Vite, Tailwind CSS | Feature-based architecture |
-| 3D | Vanilla Three.js via a custom `AtelierEngine.ts` | Direct WebGL and scene-graph control, no React Three Fiber overhead |
-| Theme | Light, warm architectural | Cream `#F1E7D8`, Terracotta `#B96D3D` |
+| Core | React 19, TypeScript, Vite 8, Tailwind CSS, `jsPDF` | Feature-based app (`client/atelier-planner/`), Web Speech voice input, `useGateway` (`:8000`), and optional Bun test server (`server/`, `:8787`) |
+| 3D | Vanilla Three.js via `AtelierEngine.ts` (+ Phaser 3 `office2d/`) | Direct WebGL scene-graph control paired with a toggleable 2D pixel-art canvas engine (`OfficeScene.ts` with `Canvas2D` fallback) |
+| Theme | Warm Architectural & Dark 2D Pixel | Cream `#F1E7D8` and Terracotta `#B96D3D` in 3D, with dark `.theme-pixel-2d` styling in 2D mode |
 
 ### Backend
 
 | Layer | Choice | Notes |
 |---|---|---|
-| API and I/O | FastAPI + WebSockets | `ws://127.0.0.1:8000/ws/cognitive` |
-| Orchestration | Python + LangGraph | Stateful DAG execution |
-| Memory | Redis, Qdrant, Neo4j | Episodic working memory, codebase embeddings, entity and dependency graph |
-| Sandbox | Docker SDK for Python | Alpine micro-VMs |
+| API and I/O | FastAPI + WebSockets + `GET /analytics/costs` | `ws://127.0.0.1:8000/ws/cognitive` with per-connection `asyncio.Queue` outbox and optional `.env` key loading |
+| Orchestration | Python + LangGraph + LiteLLM | Stateful `decompose -> execute` graph (`graph.py`) and heuristic tier router (`router.py`) with offline keyword fallback |
+| Memory | Redis, Qdrant, Neo4j (`docker-compose.yml`) | Episodic state (Redis), task-role dependency graph (Neo4j), and Qdrant collection lookup (currently MVP 4-D vector / `:memory:` fallback) |
+| Sandbox | Docker SDK for Python | Runs safe or CEO-approved commands inside ephemeral `alpine` containers (currently demo-command scoped ahead of Phase 13 CLIs) |
 
 <br/>
 
 ## 🛡️ Security Model
 
-Autonomous agents never touch the host shell. Every command is routed through the backend into a disposable container, and anything destructive pauses for a human decision.
+Agents never execute commands directly on the host shell. Proposed commands are checked against `is_dangerous()` (`rm -rf`, `DROP TABLE`, `sudo`, `chmod 777`, `DELETE FROM`), pause execution over `/ws/cognitive` until approved or denied in the CEO modal when flagged, and run inside auto-removed Docker `alpine` containers via `docker.from_env()`. In the current prototype (`python_engine/main.py`), QA subtasks intentionally propose a restricted cleanup command (`rm -rf /tmp/test_cache`) while other roles run container inspection theater until real workspace CLI adapters land in Phase 13.
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'primaryColor':'#F1E7D8','primaryTextColor':'#3B2A1E','primaryBorderColor':'#B96D3D','lineColor':'#B96D3D','actorBkg':'#F1E7D8','actorBorder':'#B96D3D','signalColor':'#B96D3D'}}}%%
@@ -184,16 +184,31 @@ sequenceDiagram
 
 <br/>
 
-## 🚀 Quick Start
+## 🖥️ Desktop App (v1.0 Windows Release)
+
+AtelierOS v1.0 ships as a standalone Windows desktop application built with **Tauri 2 + Rust + Microsoft Edge WebView2** — no Node, Bun, Git, Python, or `localhost` server setup required.
+
+- **Bundled Experience:** Official Starter Workspace v1 (`291` objects, `139` seats) with full 3D Three.js architectural view and Phaser 3 2D pixel-art headquarters running offline via local assets and internal Tauri protocol.
+- **Local Persistence:** Persists customized workspaces, backups, and settings in AppData SQLite (`sqlite:atelieros.db`) with schema migrations and automatic corrupt-data quarantine/recovery.
+- **Build Installers from Source:**
+  ```bash
+  cd client/atelier-planner
+  bun install
+  bun run tauri build
+  ```
+  Outputs Windows installers under `client/atelier-planner/src-tauri/target/release/bundle/` (`nsis/*-setup.exe` and `msi/*.msi`). See [`docs/release/RELEASE_ACCEPTANCE_REPORT.md`](docs/release/RELEASE_ACCEPTANCE_REPORT.md) for verification reports.
+
+<br/>
+
+## 🚀 Quick Start (Developer / Web Mode)
 
 ### Prerequisites
 
 | Requirement | Version / Note |
 |---|---|
-| Node.js or Bun | Node v18+ |
-| Python | 3.10+ |
-| Docker Desktop | Running and accessible via CLI |
-| Memory stack | Redis, Neo4j and Qdrant (Docker Compose or local) |
+| Node.js or Bun | Node v18+ or Bun 1.x (`bun.lock` and desktop scripts use Bun) |
+| Rust & MSVC (Desktop build only) | Rust 1.90+ (`stable-x86_64-pc-windows-msvc`), Visual Studio C++ Build Tools |
+| Python *(Optional Dev Gateway)* | 3.10+ (`python_engine/` optional Phase 13 cognitive gateway — not required for standalone desktop v1.0) |
 
 ### 1 · Frontend
 
@@ -215,20 +230,22 @@ pip install -r requirements.txt
 uvicorn main:app --reload --port 8000
 ```
 
-The WebSocket server listens on **ws://127.0.0.1:8000/ws/cognitive**.
+The WebSocket server listens on **ws://127.0.0.1:8000/ws/cognitive**, with spend telemetry exposed at **http://127.0.0.1:8000/analytics/costs**.
+
+> **Setup notes:** Start the companion services first from the repository root with `docker compose up -d` (task execution writes episodic state to Redis on port `6379`). Also run `pip install fastmcp` inside the Python virtualenv if it is missing—`python_engine/main.py` imports `FastMCP`, which is not yet pinned in `requirements.txt`.
 
 ### 3 · Dispatch your first task
 
-1. Confirm the frontend connects to the gateway (check the top bar).
-2. Click the CEO Brain Core, or use the mic, and describe a goal.
-3. Watch the DAG appear on the Meeting Room wall, then follow agents to their desks.
-4. Approve or deny any HITL prompts that appear.
+1. Confirm the top bar shows the frontend connected to the Python gateway (`:8000`).
+2. Click **Dispatch Task** (or **Speak** in Chrome), enter a goal, and optionally toggle between the **3D** and **2D** office views (`F` locks fullscreen frame in 2D).
+3. Watch sub-tasks populate the Command Hub DAG screen, desk monitors, and room boards while agents move between rooms.
+4. Approve or deny any restricted-command HITL modal that pauses QA execution.
 
 <br/>
 
 ## 📂 Project Structure
 
-The frontend follows a **feature-based architecture** so each domain scales independently.
+The frontend (`client/atelier-planner/src/`) uses a **feature-based architecture**, paired with the Python FastAPI/LangGraph orchestration engine in `python_engine/` and local database stack in `docker-compose.yml`.
 
 ```text
 client/atelier-planner/src/
@@ -236,8 +253,9 @@ client/atelier-planner/src/
 │   └── App.tsx                 # Orchestrator, state management, HITL modals
 ├── features/
 │   ├── canvas/                 # 🎬 The 3D engine
-│   │   ├── engine/             #    AtelierEngine, Navigation, ScreenManager, AgentController
-│   │   └── architecture/       #    BuildingLoader, MaterialTheme, SpatialConfig, RoomScanner
+│   │   ├── engine/             #    AtelierEngine, Navigation, ScreenManager, RoomBoards, AgentController
+│   │   └── architecture/       #    BuildingLoader, MaterialTheme, SpatialConfig, WorkstationRegistry, RoomFurnisher
+│   ├── office2d/               # 🕹️ Phaser 3 & Canvas2D pixel-art headquarters (rooms, assets, pets)
 │   ├── workspace/              # 🏢 AI company logic and UI
 │   │   ├── components/         #    TopBar, LeftPanel, RightPanel, Modals
 │   │   └── hooks/              #    useAtelier, useGateway, useVoice
@@ -254,14 +272,14 @@ client/atelier-planner/src/
 
 | Module | Responsibility |
 |---|---|
-| `AtelierEngine.ts` | Scene graph, render loop, lighting, tone mapping |
+| `AtelierEngine.ts` | Scene graph, render loop, lighting, camera bounds, tone mapping |
 | `Navigation.ts` | Waypoint graph and BFS pathfinding |
-| `ScreenManager.ts` | Canvas textures for monitors and wall screens |
-| `AgentController.ts` | Agent movement, seating and state animation |
-| `BuildingLoader.ts` | Procedural and GLB building loading (Meshopt) |
+| `ScreenManager.ts` | Canvas textures for desk monitors, system HUD, and Command Hub DAG screen |
+| `AgentController.ts` | Agent movement, workstation seating, and status-driven animation |
+| `BuildingLoader.ts` | Procedural and Meshopt-compressed GLB building loading |
 | `MaterialTheme.ts` | V2 PBR materials via name-based and bounding-box heuristics |
-| `SpatialConfig.ts` | Room zoning and coordinate configuration |
-| `RoomScanner.ts` | Workstation detection and spatial calibration |
+| `SpatialConfig.ts` | Room zoning (`ROOM_ZONES`), brain dais anchor, and camera presets |
+| `RoomScanner.ts` | Room-zone bounding visualization and spatial calibration overlays |
 
 </details>
 
@@ -284,24 +302,26 @@ timeline
 
 ### ✅ Shipped (Phases 0–12)
 
-- [x] Core AI OS, LangGraph DAG decomposition, Docker micro-VMs, HITL security
-- [x] Procedural and GLB building loaders with Meshopt compression
-- [x] V2 PBR material theme (name-based and bounding-box heuristics)
-- [x] Workstation registry that auto-assigns agents to GLB desks
-- [x] Room zoning, spatial calibration and floor-height syncing
-- [x] RoomFurnisher for automated room-based furniture placement
-- [x] Dynamic canvas textures and real-time DAG visualization
+- [x] Core AI OS, LangGraph `decompose -> execute` graph, Docker `alpine` sandboxes, and WebSocket HITL approval flow
+- [x] LiteLLM dynamic router (`router.py`) across `FAST` / `SMART` / `HEAVY` tiers with live `cost_update` events and zero-key offline fallback
+- [x] Procedural and Meshopt GLB building loaders with V2 PBR material theming
+- [x] Manual `WorkstationRegistry` (`USER_DEFAULT_LAYOUT`) and `RoomFurnisher` presets for assigning agents to office desks
+- [x] Room zoning (`ROOM_ZONES`), `BRAIN_ANCHOR` spatial calibration, and GLB floor-height syncing
+- [x] Dual Phaser 3 2D pixel-art headquarters (`office2d/`) with 10 reconstructed rooms, 18 doors, permanent plaques, animated characters/pets, and locked fullscreen camera mode
+- [x] Dynamic canvas textures (`ScreenManager.ts`, `RoomBoards.ts`) streaming status, room logs, and live DAG execution
 
 ### 🚧 Up Next
 
-- [ ] **Phase 13 · Real CLI adapters:** replace mock sandbox commands with actual `Bun.spawn(['opencode', 'run', prompt])` or `claude` CLI calls for real-world coding tasks
-- [ ] **Phase 14 · Navmesh pathfinding:** migrate from BFS waypoint graphs to `@recast-navigation/three` for true obstacle-avoiding crowd simulation
+- [ ] **Phase 13 · Real CLI & embedding adapters:** replace demo command synthesis in `python_engine/main.py` with real coding agent CLI runners (`opencode`, `claude`), add `fastmcp` to `requirements.txt`, and upgrade Qdrant lookup from the 4-D MVP placeholder vector to live embeddings
+- [ ] **Phase 14 · Navmesh & persisted layout editing:** replace BFS waypoint navigation (`Navigation.ts`) with `@recast-navigation/three` crowd pathfinding and persist interactive furniture layout edits across 2D/3D modes
+
+> **Contributing:** AtelierOS is actively evolving and welcomes open-source contributors. Explore `client/atelier-planner/` or `python_engine/`, verify frontend edits with `bun run typecheck` and `bun run lint` (and `python test_router.py` for backend router changes), and open an issue or pull request for bug fixes, adapter integrations, spatial tools, or docs.
 
 <br/>
 
 ## 📄 License
 
-This project is proprietary and built for the Atelier AI ecosystem.
+Source code in this repository is licensed under the **MIT License** (see `LICENSE`). Third-party libraries, offline fonts, and visual asset attributions (including LimeZu and The Higalina Vault non-AI-training terms) are documented in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and [`research/atelieros-2d/asset-license-report.md`](research/atelieros-2d/asset-license-report.md). Bug reports, suggestions, and pull requests are welcome.
 
 <div align="center">
 
