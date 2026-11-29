@@ -152,7 +152,7 @@ def validate_layout(layout_path, public_assets_dir):
     }
 
 if __name__ == "__main__":
-    base = r"C:\Users\yashb\Desktop\open-agents"
+    base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     lp = os.path.join(base, "client", "atelier-planner", "public", "data", "atelieros-2d-layout.json")
     ad = os.path.join(base, "client", "atelier-planner", "public", "assets")
     ok, res = validate_layout(lp, ad)
