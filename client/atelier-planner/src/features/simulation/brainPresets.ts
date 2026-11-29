@@ -1,3 +1,5 @@
+import { syncDesktopSetting } from '../../platform/desktopBridge';
+
 export type BrainColorPresetId = 'neural_violet' | 'amber_intelligence' | 'crimson_signal';
 
 export interface BrainColorPreset {
@@ -69,9 +71,5 @@ export function loadSavedBrainPresetId(): BrainColorPresetId {
 }
 
 export function saveBrainPresetId(id: BrainColorPresetId): void {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, id);
-  } catch {
-    // Ignore storage quota / privacy mode errors
-  }
+  syncDesktopSetting(STORAGE_KEY, id);
 }

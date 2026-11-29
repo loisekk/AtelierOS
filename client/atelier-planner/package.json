@@ -1,7 +1,7 @@
 {
   "name": "atelier-planner",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,19 +9,27 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "typecheck": "tsc -b",
-    "layout:census": "bun scripts/layout-census.ts"
+    "layout:census": "bun scripts/layout-census.ts",
+    "test:starter": "bun scripts/starter-persistence-smoke.ts",
+    "test:voice": "bun scripts/voice-router-smoke.ts",
+    "tauri": "tauri"
   },
   "dependencies": {
-    "express": "^5.2.1",
+    "@fontsource/archivo": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "@fontsource/manrope": "^5.3.0",
+    "@fortawesome/fontawesome-free": "^7.3.1",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-sql": "^2.6.0",
     "jspdf": "^4.2.1",
     "phaser": "3",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "three": "^0.185.1",
-    "ws": "^8.21.3"
+    "three": "^0.185.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
@@ -36,6 +44,6 @@
     "tailwindcss": "^3.4.19",
     "typescript": "~6.0.2",
     "typescript-eslint": "^8.65.0",
-    "vite": "^8.2.0"
+    "vite": "^8.4.0"
   }
 }

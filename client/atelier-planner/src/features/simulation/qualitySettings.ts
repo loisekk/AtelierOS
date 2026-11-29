@@ -1,3 +1,5 @@
+import { syncDesktopSetting } from '../../platform/desktopBridge';
+
 export type QualityTier = 'medium' | 'high';
 
 export interface QualityTierConfig {
@@ -55,9 +57,5 @@ export function loadSavedQualityTier(): QualityTier {
 }
 
 export function saveQualityTier(tier: QualityTier): void {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, tier);
-  } catch {
-    // Ignore quota errors
-  }
+  syncDesktopSetting(STORAGE_KEY, tier);
 }

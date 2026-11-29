@@ -20,9 +20,23 @@ export interface StorageLike {
   key(index: number): string | null;
 }
 
-const ACTIVE_WORKSPACE_KEY = 'atelier.activeWorkspaceId.v1';
-const WORKSPACE_KEY_PREFIX = 'atelier.workspace.v1.';
+export interface WorkspacePersistenceObserver {
+  onWorkspaceSaved?: (record: PersistedWorkspaceRecord, reason?: string) => void;
+  onWorkspaceReset?: (record: PersistedWorkspaceRecord) => void;
+  onActiveWorkspaceChanged?: (workspaceId: string) => void;
+}
+
+export const ACTIVE_WORKSPACE_KEY = 'atelier.activeWorkspaceId.v1';
+export const WORKSPACE_KEY_PREFIX = 'atelier.workspace.v1.';
 const DEFAULT_WORKSPACE_ID = 'default';
+
+let persistenceObserver: WorkspacePersistenceObserver | null = null;
+
+export function registerWorkspacePersistenceObserver(
+  observer: WorkspacePersistenceObserver | null,
+): void {
+  persistenceObserver = observer;
+}
 
 function getBrowserStorage(): StorageLike | null {
   try {
@@ -71,6 +85,7 @@ export function setActiveWorkspaceId(
   } catch {
     // Ignore quota errors
   }
+  persistenceObserver?.onActiveWorkspaceChanged?.(safe);
   return safe;
 }
 
@@ -95,7 +110,7 @@ function isValidPersistedItem(raw: unknown): raw is PersistedWorkspaceItem {
   );
 }
 
-function parseWorkspaceRecord(raw: string | null): PersistedWorkspaceRecord | null {
+export function parseWorkspaceRecord(raw: string | null): PersistedWorkspaceRecord | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as Partial<PersistedWorkspaceRecord>;
@@ -252,6 +267,7 @@ export function saveWorkspaceItems(
     items: deduped,
   };
   writeWorkspaceRecordAtomic(record, storage);
+  persistenceObserver?.onWorkspaceSaved?.(record);
   return record;
 }
 
@@ -283,5 +299,6 @@ export function resetPersistedWorkspaceToStarter(
     items: items ?? base.items,
   };
   writeWorkspaceRecordAtomic(record, storage);
+  persistenceObserver?.onWorkspaceReset?.(record);
   return record;
 }

@@ -1,3 +1,5 @@
+import { syncDesktopSetting } from '../../platform/desktopBridge';
+
 export type DayPhaseId = 'dawn' | 'morning' | 'midday' | 'golden_hour' | 'sunset' | 'night';
 
 export interface DayPhasePreset {
@@ -127,19 +129,15 @@ class SimulationTimeManager {
     const now = Date.now();
     if (!force && now - this.lastPersistedAt < 4000) return;
     this.lastPersistedAt = now;
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          minutesOfDay: Number(this.minutesOfDay.toFixed(2)),
-          dayCount: this.dayCount,
-          paused: this.paused,
-          dayLengthRealMinutes: this.dayLengthRealMinutes,
-        }),
-      );
-    } catch {
-      // Ignore quota errors
-    }
+    syncDesktopSetting(
+      STORAGE_KEY,
+      JSON.stringify({
+        minutesOfDay: Number(this.minutesOfDay.toFixed(2)),
+        dayCount: this.dayCount,
+        paused: this.paused,
+        dayLengthRealMinutes: this.dayLengthRealMinutes,
+      }),
+    );
   }
 
   public getState(): SimulationTimeState {

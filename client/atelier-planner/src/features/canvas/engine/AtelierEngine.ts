@@ -111,6 +111,9 @@ interface EngineCallbacks {
   onSelect: (id: string | null) => void;
   /** Live ghost yaw (0–360°) — drives the rotation HUD readout while placing. */
   onGhostRotate?: (degrees: number) => void;
+  onContextLost?: () => void;
+  onContextRestored?: () => void;
+  onEngineError?: (message: string) => void;
 }
 
 export interface WalkCommandEvent {
@@ -240,6 +243,7 @@ export class AtelierEngine {
   private animFrameId = 0;
   private frameYieldTimer: number | null = null;
   private disposed = false;
+  private contextLost = false;
   private activeCameraTween: number | null = null;
   private lastFrameTime = performance.now();
   private onPointerDown!: (e: PointerEvent) => void;
@@ -247,6 +251,8 @@ export class AtelierEngine {
   private onPointerUp!: (e: PointerEvent) => void;
   private onWheel!: (e: WheelEvent) => void;
   private onKeyDown!: (e: KeyboardEvent) => void;
+  private onWebGLContextLost!: (e: Event) => void;
+  private onWebGLContextRestored!: () => void;
 
   calibrationActive = false;
   private calibQueue: string[] = [];
@@ -282,6 +288,21 @@ export class AtelierEngine {
     this.renderer.toneMappingExposure = envPreset.exposure;
     this.renderer.transmissionResolutionScale = 0.45;
     container.appendChild(this.renderer.domElement);
+
+    this.onWebGLContextLost = (e: Event) => {
+      e.preventDefault();
+      this.contextLost = true;
+      this.callbacks.onContextLost?.();
+      console.warn('⚠️ WebGL context lost — pausing 3D frame render until restored');
+    };
+    this.onWebGLContextRestored = () => {
+      this.contextLost = false;
+      this.markShadowsDirty();
+      this.callbacks.onContextRestored?.();
+      console.log('♻️ WebGL context restored — resuming 3D rendering');
+    };
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onWebGLContextLost);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onWebGLContextRestored);
 
     const glCtx = this.renderer.getContext();
     const dbg = glCtx.getExtension('WEBGL_debug_renderer_info');
@@ -430,7 +451,11 @@ export class AtelierEngine {
       this.roomLabelsGroup = addRoomLabels(this.scene, WORLD.floorY);
       this.initBrain(this.detectBrainAnchor(building));
       this.markShadowsDirty();
-    }).catch(err => console.error("Failed to load building GLB", err));
+    }).catch((err: unknown) => {
+      console.error('Failed to load building GLB', err);
+      const detail = err instanceof Error ? err.message : 'Unable to load 3D office building model';
+      this.callbacks.onEngineError?.(detail);
+    });
 
     this.screenManager = new ScreenManager();
     this.screenManager.initHUD(this.scene);
@@ -2835,7 +2860,7 @@ export class AtelierEngine {
     // v4.2.4 — banners re-anchor every frame so they stay pinned to their
     // room's top edge under ANY camera (parallax-compensated ground targets).
     if (this.roomLabelsGroup) updateBannerPlacement(this.roomLabelsGroup, this.activeCamera, WORLD.floorY);
-    if (!this.renderingPaused) {
+    if (!this.renderingPaused && !this.contextLost) {
       this.updateSmartDisplays(false);
       if (now - this.lastShadowUpdate > 240 && this.placedItems.some(i => i.status === 'walking' || i.status === 'celebrate')) {
         this.renderer.shadowMap.needsUpdate = true;
@@ -2885,6 +2910,8 @@ export class AtelierEngine {
     this.renderer.domElement.removeEventListener('wheel', this.onWheel);
     this.renderer.domElement.removeEventListener('pointerdown', this.onCalibDown);
     this.renderer.domElement.removeEventListener('click', this.onCalibClick);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onWebGLContextLost);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onWebGLContextRestored);
     window.removeEventListener('pointerup', this.onPointerUp);
     window.removeEventListener('keydown', this.onKeyDown);
 

@@ -2,8 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { jsPDF } from 'jspdf';
 import { ITEM_CATALOG } from '../features/furniture/catalog';
 import { useAtelier } from '../features/workspace/hooks/useAtelier';
-import { useGateway } from '../features/workspace/hooks/useGateway';
+import { getGatewayConfig, setGatewayConfig, useGateway } from '../features/workspace/hooks/useGateway';
 import type { GatewayMessage } from '../features/workspace/hooks/useGateway';
+import {
+  clearDesktopRecoveryNotice,
+  createManualDatabaseBackup,
+  getDesktopRecoveryNotice,
+  getDesktopRuntimeInfo,
+  isTauriDesktop,
+  setNativeDesktopFullscreen,
+  type DesktopRuntimeInfo,
+} from '../platform/desktopBridge';
 import { useVoice } from '../features/workspace/hooks/useVoice';
 import { useAgentSpeech } from '../features/workspace/hooks/useAgentSpeech';
 import { routeVoiceCommand } from '../features/workspace/voice/voiceCommands';
@@ -68,9 +77,11 @@ interface DagStep {
 
 function App() {
   const containerRef = useRef<HTMLDivElement>(null);
-  const { engineRef, placedItems, selectedId, ghostDegrees } = useAtelier(containerRef);
+  const { engineRef, placedItems, selectedId, ghostDegrees, webglContextLost, engineError } = useAtelier(containerRef);
   const toastTimer = useRef<number | null>(null);
   const dagStepsRef = useRef<DagStep[]>([]);
+  const [desktopInfo, setDesktopInfo] = useState<DesktopRuntimeInfo | null>(null);
+  const [gatewayEnabled, setGatewayEnabled] = useState<boolean>(() => getGatewayConfig().enabled);
 
   const [view, setView] = useState<'office' | 'ceo' | 'command' | 'knowledge' | 'top'>('office');
   const [activeNavRoom, setActiveNavRoom] = useState<string>('overview');
@@ -87,7 +98,10 @@ function App() {
   const toggleFullscreen2d = useCallback(() => {
     setFullscreen2d(prev => {
       const next = !prev;
-      if (next) {
+      if (isTauriDesktop()) {
+        enteredNativeFsRef.current = next;
+        void setNativeDesktopFullscreen(next);
+      } else if (next) {
         if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
           document.documentElement.requestFullscreen()
             .then(() => { enteredNativeFsRef.current = true; })
@@ -163,6 +177,19 @@ function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), 2200);
   }, []);
 
+  useEffect(() => {
+    const notice = getDesktopRecoveryNotice();
+    if (notice) {
+      clearDesktopRecoveryNotice();
+      queueMicrotask(() => showToast(notice.detail));
+    }
+    if (isTauriDesktop()) {
+      void getDesktopRuntimeInfo().then((info) => {
+        if (info) setDesktopInfo(info);
+      });
+    }
+  }, [showToast]);
+
   const [ceoViewActive, setCeoViewActive] = useState(false);
 
   useEffect(() => {
@@ -182,6 +209,7 @@ function App() {
     if (viewMode === '2d') {
       setPixelTransition(null);
       setFullscreen2d(false);
+      if (isTauriDesktop()) void setNativeDesktopFullscreen(false);
       if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
       setViewMode('3d');
       engine.setRenderingPaused(false);
@@ -386,6 +414,7 @@ function App() {
       return;
     }
     setFullscreen2d(false);
+    if (isTauriDesktop()) void setNativeDesktopFullscreen(false);
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     setViewMode('3d');
     engineRef.current?.setRenderingPaused(false);
@@ -643,6 +672,7 @@ function App() {
       if (e.key === 'Escape') {
         if (fullscreen2d) {
           setFullscreen2d(false);
+          if (isTauriDesktop()) void setNativeDesktopFullscreen(false);
           if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
           return;
         }
@@ -687,6 +717,32 @@ function App() {
       {/* 3D stage: NEVER unmounted — display:none only (unmount = engine
           dispose = state reset). Engine + simulation keep running in 2D mode. */}
       <div ref={containerRef} className={`blueprint-grid stage-full ${viewMode === '2d' ? 'stage-hidden' : ''}`} />
+      {(webglContextLost || engineError) && viewMode === '3d' && (
+        <div
+          role="status"
+          className="absolute inset-0 z-[95] flex items-center justify-center p-6 pointer-events-auto"
+          style={{ background: 'rgba(18, 14, 13, 0.86)', backdropFilter: 'blur(8px)' }}
+        >
+          <div className="max-w-md w-full p-5 rounded-xl border" style={{ background: '#1C1715', borderColor: 'var(--glass-border)' }}>
+            <div className="text-[13px] font-bold mb-1" style={{ color: 'var(--charcoal)' }}>
+              {webglContextLost ? '3D Graphics Context Paused' : '3D Scene Initialization Issue'}
+            </div>
+            <p className="text-[11.5px] mb-4" style={{ color: 'var(--charcoal-3)' }}>
+              {webglContextLost
+                ? 'Windows GPU driver reset the WebGL context. You can continue working in 2D or reload the 3D stage.'
+                : engineError}
+            </p>
+            <div className="flex items-center gap-2">
+              <button type="button" className="btn btn-accent" onClick={() => handleView('2d')}>
+                Switch to 2D View
+              </button>
+              <button type="button" className="btn" onClick={() => window.location.reload()}>
+                Reload App
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {viewMode === '2d' && (
         <Office2DCanvas
           engineRef={engineRef}
@@ -1071,6 +1127,58 @@ function App() {
                 <button className="btn w-full justify-center mt-2" onClick={() => { engineRef.current?.resetOffice('default'); setSettingsOpen(false); showToast('Office reset to official Starter Workspace v1'); }}>
                   <i className="fa-solid fa-rotate text-[11px]"></i> Reset Office Layout
                 </button>
+              </div>
+            </div>
+
+            <div>
+              <h4 className="text-[12px] font-semibold mb-2" style={{ color: 'var(--charcoal)' }}>Desktop Storage &amp; Runtime</h4>
+              <div className="p-3 rounded-lg border space-y-2.5" style={{ borderColor: 'var(--line-soft)', background: 'var(--surface-2)' }}>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[12px] font-semibold" style={{ color: 'var(--charcoal)' }}>
+                      {desktopInfo ? `AtelierOS Desktop v${desktopInfo.appVersion}` : 'Local Web Storage Mode'}
+                    </div>
+                    <div className="text-[10px] font-mono break-all" style={{ color: 'var(--charcoal-3)' }}>
+                      {desktopInfo ? `SQLite AppData · ${desktopInfo.appConfigDir}` : 'Runs offline in browser storage'}
+                    </div>
+                  </div>
+                  {isTauriDesktop() && (
+                    <button
+                      type="button"
+                      data-testid="desktop-backup-btn"
+                      className="btn shrink-0"
+                      onClick={() => {
+                        void createManualDatabaseBackup('manual')
+                          .then((path) => showToast(path ? 'SQLite database backup saved' : 'Database not initialized yet'))
+                          .catch(() => showToast('Failed to create database backup'));
+                      }}
+                    >
+                      <i className="fa-solid fa-shield-halved text-[11px]" /> Backup DB
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t" style={{ borderColor: 'var(--line-soft)' }}>
+                  <div>
+                    <div className="text-[11.5px] font-semibold" style={{ color: 'var(--charcoal)' }}>Optional Developer Gateway</div>
+                    <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                      {gatewayEnabled ? 'Connecting to local Python engine (ws://127.0.0.1:8000)' : 'Disabled (Standalone local workspace mode)'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="gateway-toggle-btn"
+                    className="btn shrink-0"
+                    onClick={() => {
+                      const next = !gatewayEnabled;
+                      setGatewayEnabled(next);
+                      setGatewayConfig(next);
+                      showToast(next ? 'Developer Cognitive Gateway enabled' : 'Switched to standalone offline mode');
+                    }}
+                  >
+                    {gatewayEnabled ? 'Disable' : 'Enable'}
+                  </button>
+                </div>
               </div>
             </div>
 

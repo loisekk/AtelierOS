@@ -15,6 +15,8 @@ export function useAtelier(containerRef: RefObject<HTMLDivElement | null>) {
   const [placedItems, setPlacedItems] = useState<PlacedItemMeta[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [ghostDegrees, setGhostDegrees] = useState(0);
+  const [webglContextLost, setWebglContextLost] = useState(false);
+  const [engineError, setEngineError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -25,6 +27,9 @@ export function useAtelier(containerRef: RefObject<HTMLDivElement | null>) {
       onSelect: (id) => setSelectedId(id),
       // Live ghost yaw for the rotation HUD (Customize Mode placement).
       onGhostRotate: (degrees) => setGhostDegrees(degrees),
+      onContextLost: () => setWebglContextLost(true),
+      onContextRestored: () => setWebglContextLost(false),
+      onEngineError: (message) => setEngineError(message),
     });
     engineRef.current = engine;
 
@@ -42,5 +47,5 @@ export function useAtelier(containerRef: RefObject<HTMLDivElement | null>) {
     };
   }, [containerRef]);
 
-  return { engineRef, placedItems, selectedId, ghostDegrees };
+  return { engineRef, placedItems, selectedId, ghostDegrees, webglContextLost, engineError };
 }
