@@ -1,0 +1,192 @@
+{
+  "phase": "H",
+  "title": "AtelierOS Whole-Building Architectural Gap Detection, Structural Sealing & Visibility Leak Elimination",
+  "scanComplete": true,
+  "passed": true,
+  "floorY": 10.6882,
+  "roomsScanned": 10,
+  "roomIdsScanned": [
+    "home_workspace",
+    "brain_chamber",
+    "showcase",
+    "agent_space",
+    "command_hub",
+    "office_floor",
+    "knowledge_hub",
+    "meeting_room",
+    "ai_club",
+    "reception"
+  ],
+  "exteriorSidesScanned": [
+    "north",
+    "south",
+    "east_wings",
+    "east_reception",
+    "west",
+    "nw_corner",
+    "ne_corner",
+    "se_corner",
+    "sw_corner"
+  ],
+  "registeredOpenings": {
+    "total": 75,
+    "byType": {
+      "exterior-entrance": 2,
+      "door": 9,
+      "open-arch": 6,
+      "glass-wall": 8,
+      "window": 32,
+      "stair-opening": 2,
+      "intentional-cutaway": 16
+    }
+  },
+  "baselineRegisteredOpenings": {
+    "total": 52,
+    "byType": {
+      "exterior-entrance": 1,
+      "door": 9,
+      "open-arch": 6,
+      "glass-wall": 8,
+      "window": 14,
+      "stair-opening": 2,
+      "intentional-cutaway": 12
+    }
+  },
+  "meshCounts": {
+    "baseline": 547,
+    "finalStatic": 735,
+    "finalLiveBrowser": 736
+  },
+  "triangleCounts": {
+    "baseline": 1814014,
+    "finalStatic": 1817034,
+    "finalLiveBrowser": 1817045
+  },
+  "confirmedLeaksBefore": {
+    "rawLeaks": 5573,
+    "clusteredGroups": 1013,
+    "critical": 884,
+    "major": 129,
+    "minor": 0,
+    "byCategory": {
+      "A_WALL_MISSING_FACE": 86,
+      "B_FLOOR_WALL_GAP": 576,
+      "C_CORNER_JUNCTION_SEAM": 50,
+      "D_THRESHOLD_ARCHITECTURAL_LEAK": 158,
+      "E_BACKFACE_CULL_OR_NORMAL_LEAK": 14,
+      "F_MISSING_STRUCTURAL_CLOSURE": 129
+    },
+    "bySource": {
+      "exterior_perimeter": 129,
+      "floor_continuity": 599,
+      "room_boundary": 150,
+      "eye_level_rayfan": 120,
+      "closed_door_opacity": 15,
+      "buffer_geometry": 0
+    },
+    "byRoom": {
+      "brain_chamber": 150,
+      "knowledge_hub": 156,
+      "ai_club": 73,
+      "showcase": 49,
+      "home_workspace": 51,
+      "corridor_spine": 159,
+      "hall_north_east": 38,
+      "hall_south_east": 66,
+      "command_hub": 61,
+      "exterior": 24,
+      "reception": 76,
+      "office_floor": 44,
+      "agent_space": 37,
+      "meeting_room": 29
+    }
+  },
+  "confirmedLeaksAfter": 0,
+  "confirmedLeaksAfterStatic": {
+    "totalRawLeaks": 0,
+    "clusteredLeakGroups": 0,
+    "critical": 0,
+    "major": 0,
+    "minor": 0,
+    "byCategory": {
+      "A_WALL_MISSING_FACE": 0,
+      "B_FLOOR_WALL_GAP": 0,
+      "C_CORNER_JUNCTION_SEAM": 0,
+      "D_THRESHOLD_ARCHITECTURAL_LEAK": 0,
+      "E_BACKFACE_CULL_OR_NORMAL_LEAK": 0,
+      "F_MISSING_STRUCTURAL_CLOSURE": 0
+    },
+    "bySource": {
+      "exterior_perimeter": 0,
+      "floor_continuity": 0,
+      "room_boundary": 0,
+      "eye_level_rayfan": 0,
+      "closed_door_opacity": 0,
+      "buffer_geometry": 0
+    },
+    "byRoom": {}
+  },
+  "confirmedLeaksAfterLiveBrowser": {
+    "totalRawLeaks": 0,
+    "clusteredLeakGroups": 0,
+    "critical": 0,
+    "major": 0,
+    "minor": 0,
+    "byCategory": {
+      "A_WALL_MISSING_FACE": 0,
+      "B_FLOOR_WALL_GAP": 0,
+      "C_CORNER_JUNCTION_SEAM": 0,
+      "D_THRESHOLD_ARCHITECTURAL_LEAK": 0,
+      "E_BACKFACE_CULL_OR_NORMAL_LEAK": 0,
+      "F_MISSING_STRUCTURAL_CLOSURE": 0
+    },
+    "bySource": {
+      "exterior_perimeter": 0,
+      "floor_continuity": 0,
+      "room_boundary": 0,
+      "eye_level_rayfan": 0,
+      "closed_door_opacity": 0,
+      "buffer_geometry": 0
+    },
+    "byRoom": {}
+  },
+  "unresolvedCriticalLeaks": [],
+  "unresolvedMajorLeaks": [],
+  "legacyArchitecturalAuditLive": {
+    "checkedPoints": 2376,
+    "floorDropPoints": 0,
+    "receptionDropPoints": 0,
+    "brainPathReachable": true
+  },
+  "verificationRunsAfterFinalEdit": {
+    "typecheck": "passed",
+    "lint": "passed",
+    "build": "passed (341 modules)",
+    "staticLeakScan": "passed (0 leaks, 735 meshes, 1817034 tris)",
+    "liveWebglLeakAuditAnd32Shots": "passed (0 leaks, 736 meshes, 1817045 tris, 0 pageerrors)",
+    "validate2dLayout": "passed (8/8 checks, 0 errors)",
+    "verify02cEmployeeControl": "passed",
+    "verify02dHelperBots": "passed"
+  },
+  "preExistingHeadlessSwiftShaderTimeoutsEarlierRun": [
+    "scripts/verify_02e_lifecycle.py (timed out at 30s playwright Page.click stability check over initial 3D WebGL scene without D3D11 ANGLE flag)",
+    "scripts/verify_02f_04b_ui_transition.py (passed checks 1-4; timed out on reduced-motion second context wait_for_function without D3D11 ANGLE flag)",
+    "scripts/verify_3d.py (timed out at 30s Locator.click over 3D button without D3D11 ANGLE flag)"
+  ],
+  "timestamps": {
+    "baselineStatic": "2026-11-28T21:14:12.125Z",
+    "finalStatic": "2026-11-29T05:35:23.852Z",
+    "finalLiveBrowser": "2026-11-29T05:36:58.421Z"
+  },
+  "sourceArtifacts": [
+    "client/atelier-planner/src/features/canvas/architecture/ArchitecturalOpeningRegistry.ts",
+    "client/atelier-planner/src/features/canvas/architecture/ArchitecturalSeals.ts",
+    "client/atelier-planner/src/features/canvas/architecture/WallSurfaceIndex.ts",
+    "client/atelier-planner/src/features/canvas/architecture/ArchitecturalDiagnostics.ts",
+    "client/atelier-planner/src/features/canvas/architecture/BuildingDoorCarver.ts",
+    "client/atelier-planner/src/features/canvas/architecture/GlassArchitecture.ts",
+    "client/atelier-planner/src/features/canvas/engine/AtelierEngine.ts",
+    "research/atelier-h/live-browser-leak-report.json",
+    "research/atelier-h/PHASE-H-ARCHITECTURAL-LEAK-REPORT.md"
+  ]
+}

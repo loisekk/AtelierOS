@@ -1,0 +1,80 @@
+{
+  "label": "sw_corridor_fix",
+  "elapsedMs": 4960,
+  "oldAuditSummary": {
+    "checkedPoints": 3157,
+    "floorDrops": 0,
+    "receptionDrops": 0,
+    "brainPathReachable": true
+  },
+  "report": {
+    "timestampIso": "2026-11-29T07:58:52.317Z",
+    "scanComplete": true,
+    "floorY": 10.6882,
+    "meshCount": 735,
+    "triangleCount": 1817034,
+    "roomsScanned": 10,
+    "roomIdsScanned": [
+      "home_workspace",
+      "brain_chamber",
+      "showcase",
+      "agent_space",
+      "command_hub",
+      "office_floor",
+      "knowledge_hub",
+      "meeting_room",
+      "ai_club",
+      "reception"
+    ],
+    "exteriorSidesScanned": [
+      "north",
+      "south",
+      "east_wings",
+      "east_reception",
+      "west",
+      "nw_corner",
+      "ne_corner",
+      "se_corner",
+      "sw_corner"
+    ],
+    "registeredOpenings": {
+      "total": 75,
+      "byType": {
+        "exterior-entrance": 2,
+        "door": 9,
+        "open-arch": 6,
+        "glass-wall": 8,
+        "window": 32,
+        "stair-opening": 2,
+        "intentional-cutaway": 16
+      }
+    },
+    "geometryHealthIssues": [],
+    "defects": [],
+    "clusteredSummary": {
+      "totalRawLeaks": 0,
+      "clusteredLeakGroups": 0,
+      "critical": 0,
+      "major": 0,
+      "minor": 0,
+      "byCategory": {
+        "A_WALL_MISSING_FACE": 0,
+        "B_FLOOR_WALL_GAP": 0,
+        "C_CORNER_JUNCTION_SEAM": 0,
+        "D_THRESHOLD_ARCHITECTURAL_LEAK": 0,
+        "E_BACKFACE_CULL_OR_NORMAL_LEAK": 0,
+        "F_MISSING_STRUCTURAL_CLOSURE": 0
+      },
+      "bySource": {
+        "exterior_perimeter": 0,
+        "floor_continuity": 0,
+        "room_boundary": 0,
+        "eye_level_rayfan": 0,
+        "closed_door_opacity": 0,
+        "buffer_geometry": 0
+      },
+      "byRoom": {}
+    },
+    "passed": true
+  }
+}
