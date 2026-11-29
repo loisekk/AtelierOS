@@ -19,8 +19,14 @@ import type { IdleBehaviorAgentSnapshot } from '../simulation/IdleWalkManager';
 import {
   buildArchitecturalDiagnosticsGroup,
   runArchitecturalSurfaceAudit,
+  runWholeBuildingLeakAudit,
   type ArchitecturalAuditReport,
+  type WholeBuildingLeakReport,
 } from '../architecture/ArchitecturalDiagnostics';
+import {
+  buildArchitecturalOpeningRegistry,
+  type ArchitecturalOpeningRegistry,
+} from '../architecture/ArchitecturalOpeningRegistry';
 import { BOUNDS, BRAIN_ANCHOR, BRAIN_DAIS_Y, BRAIN_FALLBACK, CAMERA_LIMITS, CAMERA_RIGS, EGRESS_POINTS, ROOM_CAMERA_RIGS, ROOM_ZONES, V, WORLD } from '../architecture/SpatialConfig';
 import type { RoomId } from '../architecture/SpatialConfig';
 import { RoomBoards } from './RoomBoards';
@@ -54,6 +60,18 @@ import type { DagStep } from './ScreenManager';
 import { CEOPlayerEntity } from './CEOPlayerEntity';
 import { CEOFirstPersonController } from './CEOFirstPersonController';
 import type { CeoExplorerSnapshot } from '../../simulation/ceoSync';
+import {
+  STARTER_WORKSPACE_V1_MANIFEST,
+  computeStarterCatalogTotals,
+  validateStarterWorkspaceManifest,
+  loadOrInitializeWorkspace,
+  resetPersistedWorkspaceToStarter,
+  resolveActiveWorkspaceId,
+  saveWorkspaceItems,
+  setActiveWorkspaceId,
+  type PersistedWorkspaceItem,
+  type WorkspaceInitialization,
+} from '../../../data/starter-workspace';
 
 // ── Rotation (Customize Mode): Q/E = ±15° fine, R/Shift+R = ±45° snap, wheel = ±15° ──
 const ROT_FINE = Math.PI / 12; // 15°
@@ -153,6 +171,7 @@ export class AtelierEngine {
   private glassArchitecture: ArchitecturalGlazingBundle | null = null;
   private wallArtGallery: WallArtGallery | null = null;
   private wallSurfaceIndex: WallSurfaceIndex | null = null;
+  private openingRegistry: ArchitecturalOpeningRegistry | null = null;
   private officePets: OfficePets3D | null = null;
   private walkCommandSeq = 0;
   private walkListeners = new Set<(cmd: WalkCommandEvent) => void>();
@@ -177,7 +196,7 @@ export class AtelierEngine {
   } | null = null;
   private dragOffset = new THREE.Vector3();
 
-  private brandColor = '#B96D3D';
+  private brandColor: string = STARTER_WORKSPACE_V1_MANIFEST.environment.brandColor;
   /** 'place'/'delete' undo — plus 'rotate' entries so rotations are fully undoable. */
   private history: (
     | { type: 'place' | 'delete'; item: PlacedItemMeta }
@@ -215,6 +234,8 @@ export class AtelierEngine {
 
   /** Active canonical layout preset (v3.2 layout system). */
   public layoutPreset: LayoutPreset = 'default';
+  private workspaceId: string = resolveActiveWorkspaceId();
+  private workspaceInit: WorkspaceInitialization | null = null;
 
   private animFrameId = 0;
   private frameYieldTimer: number | null = null;
@@ -369,22 +390,24 @@ export class AtelierEngine {
       this.wallSurfaceIndex = wallSurfaceIndex;
       this.glassArchitecture = buildGlassAndBrandingArchitecture(building, WORLD.floorY, wallSurfaceIndex);
       this.scene.add(this.glassArchitecture.group);
+      this.openingRegistry = buildArchitecturalOpeningRegistry(
+        WORLD.floorY,
+        this.glassArchitecture.windowSpecs,
+      );
       glassLibrary.applyQualityTier(this.qualityTier);
       this.snapToOfficeOverview();
       console.log(`🏗️ Interior floor height synced: ${WORLD.floorY.toFixed(3)}`);
 
       this.workstationRegistry = new WorkstationRegistry(building, this.buildingRoot);
       this.agentController.setWorkstationRegistry(this.workstationRegistry);
-      this.autoFurnish();
+      this.loadWorkspaceOnBoot();
       const screenPositions = this.placedItems
         .filter((item) => item.type === 'wall_screen' || item.type === 'projector_screen')
         .map((item) => ({ x: item.position.x, z: item.position.z }));
       this.lightingZones?.attachWallLuminaires(wallSurfaceIndex, screenPositions);
       this.wallArtGallery = new WallArtGallery(building, WORLD.floorY, screenPositions, wallSurfaceIndex);
       this.scene.add(this.wallArtGallery.group);
-      this.rebuildDynamicNavObstacles();
       this.officePets = new OfficePets3D(this.scene, this.getWalkableFloorY);
-      this.spawnDefaultTeam(false);
       this.ceoEntity = new CEOPlayerEntity(this.scene, 20.1, WORLD.floorY, 2.35, -Math.PI * 0.68);
       this.ceoController = new CEOFirstPersonController(
         this.container.clientWidth / Math.max(1, this.container.clientHeight),
@@ -518,6 +541,137 @@ export class AtelierEngine {
     this.plinth.position.set(center.x, -0.4, center.z);
   }
 
+  private toPersistedWorkspaceItems(): PersistedWorkspaceItem[] {
+    return this.placedItems.map((item) => ({
+      id: item.id,
+      type: item.type,
+      x: item.position.x,
+      z: item.position.z,
+      rotation: item.rotation,
+      dy: (item.y ?? WORLD.floorY) - WORLD.floorY,
+      ws: Boolean(item.ws),
+      role: item.role,
+      status: item.status,
+      config: item.config ? { ...item.config } : undefined,
+    }));
+  }
+
+  private persistWorkspace(): void {
+    if (this._autoFurnishing) return;
+    const saved = saveWorkspaceItems(
+      this.workspaceId,
+      this.layoutPreset,
+      this.toPersistedWorkspaceItems(),
+    );
+    this.workspaceInit = saved.initialization;
+  }
+
+  private applyPersistedWorkspaceItems(items: PersistedWorkspaceItem[]): void {
+    if (!this.workstationRegistry) return;
+    this._autoFurnishing = true;
+
+    const furnitureItems = items.filter((entry) => !entry.role && !ITEM_CATALOG[entry.type]?.role);
+    const staffItems = items.filter((entry) => Boolean(entry.role || ITEM_CATALOG[entry.type]?.role));
+
+    for (const entry of furnitureItems) {
+      if (!ITEM_CATALOG[entry.type]) continue;
+      const placedId = this.placeItem(
+        entry.type,
+        new THREE.Vector3(entry.x, WORLD.floorY, entry.z),
+        entry.rotation ?? 0,
+        undefined,
+        entry.dy ?? 0,
+        entry.id,
+      );
+      const isWs =
+        Boolean(entry.ws) ||
+        entry.type === 'workstation_set' ||
+        entry.type === 'command_console' ||
+        entry.type === 'reception_desk';
+      if (isWs) {
+        const meta = this.placedItems[this.placedItems.length - 1];
+        if (meta && meta.id === placedId) {
+          meta.ws = true;
+          this.workstationRegistry.registerManualWorkstation(
+            new THREE.Vector3(entry.x, WORLD.floorY + (entry.dy ?? 0), entry.z),
+            entry.rotation ?? 0,
+            placedId,
+            { deskType: entry.type },
+          );
+        }
+      }
+    }
+
+    this.rebuildDynamicNavObstacles();
+
+    for (const member of staffItems) {
+      if (!ITEM_CATALOG[member.type]) continue;
+      const placedId = this.placeItem(
+        member.type,
+        new THREE.Vector3(member.x, WORLD.floorY, member.z),
+        member.rotation ?? 0,
+        member.config,
+        member.dy ?? 0,
+        member.id,
+      );
+      const meta = this.placedItems.find((i) => i.id === placedId);
+      const mesh = this.meshes.get(placedId);
+      const restoredStatus =
+        member.status ?? (member.type === 'ceo_desk' ? 'working' : 'idle');
+      if (meta) {
+        meta.status = restoredStatus;
+      }
+      if (mesh) {
+        this.screenManager.updateAgentScreenStatus(mesh, restoredStatus);
+      }
+    }
+
+    this._autoFurnishing = false;
+    this.history = [];
+    this.roomBoards?.redraw(this.placedItems, this.meshes);
+    this.refreshSystemHUD();
+    this.callbacks.onStatsUpdate(this.placedItems);
+  }
+
+  private loadWorkspaceOnBoot(): void {
+    const { record, wasFreshlySeeded } = loadOrInitializeWorkspace(this.workspaceId);
+    this.workspaceInit = record.initialization;
+    this.layoutPreset = record.preset;
+    this.applyPersistedWorkspaceItems(record.items);
+    const seats = this.placedItems.reduce((sum, item) => sum + item.seats, 0);
+    const totalUsd = this.placedItems.reduce((sum, item) => sum + item.price, 0);
+    console.log(
+      `🏢 Workspace '${this.workspaceId}' ${wasFreshlySeeded ? 'seeded with Starter Workspace v1' : 'restored from local persistence'}: ${this.placedItems.length} objects · ${seats} seats · $${totalUsd.toLocaleString()}`,
+    );
+  }
+
+  public getWorkspaceMetadata() {
+    const seats = this.placedItems.reduce((sum, item) => sum + item.seats, 0);
+    const estimatedTotalUsd = this.placedItems.reduce((sum, item) => sum + item.price, 0);
+    const staffCount = this.placedItems.filter((item) => Boolean(item.role)).length;
+    return {
+      workspaceId: this.workspaceId,
+      preset: this.layoutPreset,
+      initialization: this.workspaceInit ? { ...this.workspaceInit } : null,
+      itemCount: this.placedItems.length,
+      furnitureCount: this.placedItems.length - staffCount,
+      staffCount,
+      seats,
+      estimatedTotalUsd,
+      starterManifestTotals: computeStarterCatalogTotals(),
+      manifestValidation: validateStarterWorkspaceManifest(STARTER_WORKSPACE_V1_MANIFEST),
+    };
+  }
+
+  public switchWorkspace(nextWorkspaceId: string) {
+    this.workspaceId = setActiveWorkspaceId(nextWorkspaceId);
+    this.clearAll(false);
+    this.workstationRegistry = new WorkstationRegistry(this.buildingRoot, this.buildingRoot);
+    this.agentController.setWorkstationRegistry(this.workstationRegistry);
+    this.loadWorkspaceOnBoot();
+    return this.getWorkspaceMetadata();
+  }
+
   private autoFurnish(preset: LayoutPreset = this.layoutPreset) {
     if (!this.workstationRegistry) return;
     this._autoFurnishing = true;
@@ -607,10 +761,10 @@ export class AtelierEngine {
   }
 
   // ── RESET OFFICE: restore the canonical default layout ──
-  // No arg → resets to the CURRENT preset. Pass a preset to switch:
+  // No arg → resets to Starter Workspace v1 ('default'). Pass a preset to switch:
   //   window.atelierEngine.resetOffice('dense')
-  public resetOffice(preset: LayoutPreset = this.layoutPreset) {
-    this.clearAll();
+  public resetOffice(preset: LayoutPreset = 'default') {
+    this.clearAll(false);
     if (this.brainGroup) {
       this.neuralBrain?.dispose();
       this.neuralBrain = null;
@@ -621,12 +775,20 @@ export class AtelierEngine {
     }
     this.workstationRegistry = new WorkstationRegistry(this.buildingRoot, this.buildingRoot);
     this.agentController.setWorkstationRegistry(this.workstationRegistry);
-    this.autoFurnish(preset);
-    this.rebuildDynamicNavObstacles();
-    this.spawnDefaultTeam(false);
+    if (preset === 'default') {
+      const record = resetPersistedWorkspaceToStarter(this.workspaceId, 'default');
+      this.workspaceInit = record.initialization;
+      this.layoutPreset = 'default';
+      this.applyPersistedWorkspaceItems(record.items);
+    } else {
+      this.autoFurnish(preset);
+      this.rebuildDynamicNavObstacles();
+      this.spawnDefaultTeam(false);
+      this.persistWorkspace();
+    }
     this.initBrain(this.detectBrainAnchor(this.buildingRoot));
     this.validateLayout();
-    console.log(`🔄 Office reset to canonical default layout v${DEFAULT_OFFICE_LAYOUT_VERSION} (preset: ${preset})`);
+    console.log(`🔄 Office reset to canonical layout v${DEFAULT_OFFICE_LAYOUT_VERSION} (preset: ${preset}, workspace: ${this.workspaceId})`);
   }
 
   /** Switch layout preset live and rebuild: 'standard' | 'dense' | 'sparse' */
@@ -755,6 +917,22 @@ export class AtelierEngine {
       ...(this.doorManager ? [this.doorManager.group] : []),
     ];
     return runArchitecturalSurfaceAudit(WORLD.floorY, roots);
+  }
+
+  /**
+   * Whole-building 3D architectural gap, visibility leak & BufferGeometry validator (Phase H).
+   */
+  public runWholeBuildingLeakAudit(): WholeBuildingLeakReport {
+    const roots: THREE.Object3D[] = [
+      ...this.buildingRoot.children,
+      ...(this.doorManager ? [this.doorManager.group] : []),
+      ...(this.glassArchitecture ? [this.glassArchitecture.group] : []),
+      ...(this.plinth ? [this.plinth] : []),
+    ];
+    const registry =
+      this.openingRegistry ??
+      buildArchitecturalOpeningRegistry(WORLD.floorY, this.glassArchitecture?.windowSpecs ?? []);
+    return runWholeBuildingLeakAudit(WORLD.floorY, roots, registry);
   }
 
   // ── Room statistics dashboard (placed items) ──
@@ -1660,6 +1838,7 @@ export class AtelierEngine {
     this.rebuildDynamicNavObstacles();
     this.agentController.replanInterruptedAgents(this.callbacks);
     this.history.push({ type: 'rotate', id: item.id, before, after });
+    this.persistWorkspace();
     this.callbacks.onStatsUpdate(this.placedItems); // clone-quirk: triggers React re-render
     return true;
   }
@@ -1826,6 +2005,7 @@ export class AtelierEngine {
         const draggedItem = this.placedItems.find(i => i.id === this.draggingId);
         const draggedMesh = this.meshes.get(this.draggingId);
         if (draggedItem && draggedMesh) {
+          draggedItem.y = draggedMesh.position.y;
           this.workstationRegistry?.updateDeskTransform(
             draggedItem.id,
             draggedMesh.position.clone(),
@@ -1838,7 +2018,10 @@ export class AtelierEngine {
         }
         this.rebuildDynamicNavObstacles();
         this.agentController.replanInterruptedAgents(this.callbacks);
-        if (pointerMoved) this.callbacks.onStatsUpdate(this.placedItems);
+        if (pointerMoved) {
+          this.persistWorkspace();
+          this.callbacks.onStatsUpdate(this.placedItems);
+        }
         this.draggingId = null; pointerDownPos = null; return;
       }
       if (this.selectedItemType && !pointerMoved && pointerDownPos) {
@@ -1920,12 +2103,22 @@ export class AtelierEngine {
     }
   }
 
-  public placeItem(type: string, pos: THREE.Vector3, rotY = 0, config?: AgentConfig, yOffset = 0): string {
+  public placeItem(
+    type: string,
+    pos: THREE.Vector3,
+    rotY = 0,
+    config?: AgentConfig,
+    yOffset = 0,
+    preferredId?: string,
+  ): string {
     const item = ITEM_CATALOG[type];
     const mesh = item.factory(this.brandColor);
     const y = WORLD.floorY + yOffset;
 
-    const id = Math.random().toString(36).slice(2, 11);
+    const id =
+      preferredId && !this.meshes.has(preferredId)
+        ? preferredId
+        : Math.random().toString(36).slice(2, 11);
     mesh.userData.placedId = id;
 
     if (item.role) {
@@ -2049,6 +2242,7 @@ export class AtelierEngine {
         this.rebuildDynamicNavObstacles();
         this.agentController.replanInterruptedAgents(this.callbacks);
       }
+      this.persistWorkspace();
     }
     this.callbacks.onStatsUpdate(this.placedItems);
 
@@ -2082,7 +2276,12 @@ export class AtelierEngine {
 
   public updateAgentConfig(id: string, config: AgentConfig) {
     const item = this.placedItems.find(i => i.id === id);
-    if (item) { item.config = config; item.name = config.name; this.callbacks.onStatsUpdate(this.placedItems); }
+    if (item) {
+      item.config = config;
+      item.name = config.name;
+      this.persistWorkspace();
+      this.callbacks.onStatsUpdate(this.placedItems);
+    }
   }
 
   public getAvailableWorkstations(): Array<{ id: string; label: string; x: number; z: number; rotY: number }> {
@@ -2145,6 +2344,7 @@ export class AtelierEngine {
     const item = this.placedItems.find(i => i.id === id && isStaffEmployee(i));
     if (!item) return false;
     this.updateAgentStatus(id, 'on_leave');
+    this.persistWorkspace();
     return true;
   }
 
@@ -2153,6 +2353,7 @@ export class AtelierEngine {
     if (!item) return false;
     this.updateAgentStatus(id, 'idle');
     this.returnAgentToDesk(id);
+    this.persistWorkspace();
     return true;
   }
 
@@ -2175,6 +2376,7 @@ export class AtelierEngine {
       this.setSelected(null);
     }
     this.roomBoards?.redraw(this.placedItems, this.meshes);
+    this.persistWorkspace();
     this.callbacks.onStatsUpdate(this.placedItems);
     return true;
   }
@@ -2215,10 +2417,11 @@ export class AtelierEngine {
     this.rebuildDynamicNavObstacles();
     this.agentController.replanInterruptedAgents(this.callbacks);
     this.setSelected(null);
+    this.persistWorkspace();
     this.callbacks.onStatsUpdate(this.placedItems);
   }
 
-  public clearAll() {
+  public clearAll(persist = true) {
     // Geometry-only disposal: catalog materials are shared module-level — never dispose them.
     this.agentController.clearAll();
     this.screenManager.clearSmartScreens();
@@ -2228,6 +2431,7 @@ export class AtelierEngine {
     unifiedNav3D.clearObstaclesByKind('furniture');
     unifiedNav3D.clearObstaclesByKind('vegetation');
     this.roomBoards?.clear();
+    if (persist) this.persistWorkspace();
     this.setSelected(null); this.callbacks.onStatsUpdate(this.placedItems);
   }
 
@@ -2269,6 +2473,7 @@ export class AtelierEngine {
     }
     this.rebuildDynamicNavObstacles();
     this.agentController.replanInterruptedAgents(this.callbacks);
+    this.persistWorkspace();
     this.callbacks.onStatsUpdate(this.placedItems);
   }
 

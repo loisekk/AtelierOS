@@ -19,7 +19,7 @@ import * as catalogModule from '../../furniture/catalog';
  * preset. v3.4 adds: 10% inset clamp (kills corner overshoot), boot
  * console.table of id → center, KNOWLEDGE_AICLUB_SWAP escape hatch.
  */
-export const DEFAULT_OFFICE_LAYOUT_VERSION = '4.0.0';
+export const DEFAULT_OFFICE_LAYOUT_VERSION = '5.0.0-starter-v1';
 export type { LayoutEntry, LayoutPreset } from './layout/layoutTypes';
 
 export interface RoomStat { count: number; ws: number; types: Record<string, number>; skipped: number; }

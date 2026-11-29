@@ -1,0 +1,2342 @@
+{
+  "version": "1.1",
+  "exported": "2026-11-29T07:37:49.911Z",
+  "itemCount": 291,
+  "items": [
+    {
+      "type": "conference_table",
+      "position": {
+        "x": -11.892018530221044,
+        "z": 13.925669283204996
+      },
+      "rotation": 4.712388980384688
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": -12.631675640522069,
+        "z": 16.390665386481807
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": -10.680477659081308,
+        "z": 16.373618440947375
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "lounge_sofa",
+      "position": {
+        "x": -11.929,
+        "z": 7.633
+      },
+      "rotation": 0
+    },
+    {
+      "type": "coffee_table",
+      "position": {
+        "x": -11.818805088440348,
+        "z": 9.152062044636756
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": -15.04248926955972,
+        "z": 7.23772500411563
+      },
+      "rotation": 0
+    },
+    {
+      "type": "wall_screen",
+      "position": {
+        "x": 13.85,
+        "z": -16.05
+      },
+      "rotation": 0
+    },
+    {
+      "type": "chair",
+      "position": {
+        "x": -9.722,
+        "z": 3.026
+      },
+      "rotation": 0.3927
+    },
+    {
+      "type": "chair",
+      "position": {
+        "x": -7.774,
+        "z": 1.078
+      },
+      "rotation": 1.1781
+    },
+    {
+      "type": "chair",
+      "position": {
+        "x": -7.774,
+        "z": -1.678
+      },
+      "rotation": 1.9635
+    },
+    {
+      "type": "chair",
+      "position": {
+        "x": -9.722,
+        "z": -3.626
+      },
+      "rotation": 2.7489
+    },
+    {
+      "type": "chair",
+      "position": {
+        "x": -12.478,
+        "z": -3.626
+      },
+      "rotation": -2.7489
+    },
+    {
+      "type": "chair",
+      "position": {
+        "x": -14.426,
+        "z": -1.678
+      },
+      "rotation": -1.9635
+    },
+    {
+      "type": "chair",
+      "position": {
+        "x": -14.426,
+        "z": 1.078
+      },
+      "rotation": -1.1781
+    },
+    {
+      "type": "chair",
+      "position": {
+        "x": -12.478,
+        "z": 3.026
+      },
+      "rotation": -0.3927
+    },
+    {
+      "type": "chair",
+      "position": {
+        "x": 7.660364696904134,
+        "z": -2.9462123996918366
+      },
+      "rotation": 3.272482246175338
+    },
+    {
+      "type": "chair",
+      "position": {
+        "x": 7.461580193362809,
+        "z": 2.3996871922389897
+      },
+      "rotation": 0.13088775598298952
+    },
+    {
+      "type": "conference_table",
+      "position": {
+        "x": -11.96927135864301,
+        "z": -14.270418692963453
+      },
+      "rotation": 1.5707963267948966
+    },
+    {
+      "type": "conference_table",
+      "position": {
+        "x": 14.158548764927955,
+        "z": -11.342604179371783
+      },
+      "rotation": 1.5708
+    },
+    {
+      "type": "pendant",
+      "position": {
+        "x": -11.997416625537639,
+        "z": -14.332907730937958
+      },
+      "rotation": 0
+    },
+    {
+      "type": "wall_screen",
+      "position": {
+        "x": 1.64,
+        "z": -2.1
+      },
+      "rotation": 1.5708
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": -14.6,
+        "z": -7.85
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": -12.5,
+        "z": -7.85
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": 16.894604580107632,
+        "z": -15.170683843110222
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": -10.29501659703529,
+        "z": -8.246903215097282
+      },
+      "rotation": 0
+    },
+    {
+      "type": "round_table",
+      "position": {
+        "x": -6.81,
+        "z": 14.162
+      },
+      "rotation": 0
+    },
+    {
+      "type": "chair",
+      "position": {
+        "x": -6.81,
+        "z": 13.112
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "chair",
+      "position": {
+        "x": -6.81,
+        "z": 15.213
+      },
+      "rotation": 0
+    },
+    {
+      "type": "chair",
+      "position": {
+        "x": -7.86,
+        "z": 14.162
+      },
+      "rotation": -1.5708
+    },
+    {
+      "type": "chair",
+      "position": {
+        "x": -5.76,
+        "z": 14.162
+      },
+      "rotation": 1.5708
+    },
+    {
+      "type": "workstation_set",
+      "position": {
+        "x": -0.17374605733512394,
+        "z": 13.802028650049307
+      },
+      "rotation": 1.5707853071795865
+    },
+    {
+      "type": "workstation_set",
+      "position": {
+        "x": -0.14595355366636298,
+        "z": 11.171055878314846
+      },
+      "rotation": -4.7124
+    },
+    {
+      "type": "workstation_set",
+      "position": {
+        "x": 0.028319843816047463,
+        "z": 8.589615507510748
+      },
+      "rotation": -4.7124
+    },
+    {
+      "type": "workstation_set",
+      "position": {
+        "x": -4.225,
+        "z": 15.14
+      },
+      "rotation": -1.5708
+    },
+    {
+      "type": "workstation_set",
+      "position": {
+        "x": -4.225,
+        "z": 9.36
+      },
+      "rotation": -1.5708
+    },
+    {
+      "type": "conference_table",
+      "position": {
+        "x": 13,
+        "z": 0
+      },
+      "rotation": 1.5708
+    },
+    {
+      "type": "wall_screen",
+      "position": {
+        "x": 11.39,
+        "z": 12.75
+      },
+      "rotation": 1.5708
+    },
+    {
+      "type": "wall_screen",
+      "position": {
+        "x": 10.22,
+        "z": 0
+      },
+      "rotation": 1.5708
+    },
+    {
+      "type": "workstation_set",
+      "position": {
+        "x": -6.436445850244071,
+        "z": -9.100886264096285
+      },
+      "rotation": -1.5708
+    },
+    {
+      "type": "workstation_set",
+      "position": {
+        "x": -5.074024432851256,
+        "z": -9.122553043732092
+      },
+      "rotation": -4.7124
+    },
+    {
+      "type": "workstation_set",
+      "position": {
+        "x": -7.365527482802305,
+        "z": -13.955587717044562
+      },
+      "rotation": -1.5708
+    },
+    {
+      "type": "workstation_set",
+      "position": {
+        "x": -6.208085855470106,
+        "z": -13.86756075136574
+      },
+      "rotation": -4.7124
+    },
+    {
+      "type": "workstation_set",
+      "position": {
+        "x": -7.40749115899214,
+        "z": -15.971609130552663
+      },
+      "rotation": -1.5708
+    },
+    {
+      "type": "workstation_set",
+      "position": {
+        "x": -6.129042951629328,
+        "z": -16.02197749290498
+      },
+      "rotation": -4.7124
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": -6.4625213390482195,
+        "z": -7.814052401397163
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": -4.270261639349475,
+        "z": -7.825382553644304
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": -1.9776752670739166,
+        "z": -16.5
+      },
+      "rotation": 0
+    },
+    {
+      "type": "wall_screen",
+      "position": {
+        "x": 1.64,
+        "z": -12.35
+      },
+      "rotation": 1.5708
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": 3.775,
+        "z": 15.18
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": 4.925,
+        "z": 15.18
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": 6.075,
+        "z": 15.18
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": 7.225,
+        "z": 15.18
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "reading_table",
+      "position": {
+        "x": 6.057415380054672,
+        "z": 13.510101607829473
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "reading_table",
+      "position": {
+        "x": 7.250322095936019,
+        "z": 8.37392078949413
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "round_table",
+      "position": {
+        "x": 8.500508489120874,
+        "z": 13.305652675910865
+      },
+      "rotation": 0
+    },
+    {
+      "type": "chair",
+      "position": {
+        "x": 8.25,
+        "z": 12.1
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "chair",
+      "position": {
+        "x": 8.25,
+        "z": 14.2
+      },
+      "rotation": 0
+    },
+    {
+      "type": "chair",
+      "position": {
+        "x": 7.2,
+        "z": 13.15
+      },
+      "rotation": -1.5708
+    },
+    {
+      "type": "chair",
+      "position": {
+        "x": 9.3,
+        "z": 13.15
+      },
+      "rotation": 1.5708
+    },
+    {
+      "type": "lounge_sofa",
+      "position": {
+        "x": 4.463,
+        "z": 8.728
+      },
+      "rotation": 0
+    },
+    {
+      "type": "coffee_table",
+      "position": {
+        "x": 4.347,
+        "z": 10.25
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": 2.1621845541882356,
+        "z": 14.87663646189486
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": 3.6418723060609843,
+        "z": 7.087901232702457
+      },
+      "rotation": 0
+    },
+    {
+      "type": "wall_screen",
+      "position": {
+        "x": 1.64,
+        "z": 11.825
+      },
+      "rotation": 1.5708
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": 1.889,
+        "z": 7.963
+      },
+      "rotation": 1.5708
+    },
+    {
+      "type": "conference_table",
+      "position": {
+        "x": 7.456,
+        "z": -0.31
+      },
+      "rotation": 1.5708
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": 12.757,
+        "z": 15.153
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "coffee_table",
+      "position": {
+        "x": 6.5,
+        "z": -12.25
+      },
+      "rotation": 0
+    },
+    {
+      "type": "lounge_sofa",
+      "position": {
+        "x": 4.29,
+        "z": -12.25
+      },
+      "rotation": 1.5708
+    },
+    {
+      "type": "lounge_sofa",
+      "position": {
+        "x": 8.71,
+        "z": -12.25
+      },
+      "rotation": -1.5708
+    },
+    {
+      "type": "lounge_sofa",
+      "position": {
+        "x": 6.503,
+        "z": -14.291
+      },
+      "rotation": 0
+    },
+    {
+      "type": "lounge_sofa",
+      "position": {
+        "x": 6.5,
+        "z": -10.04
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": 6.729,
+        "z": -7.523
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": 4.209,
+        "z": -7.615
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "pendant",
+      "position": {
+        "x": 6.5,
+        "z": -12.25
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": 10,
+        "z": -15.565
+      },
+      "rotation": 0
+    },
+    {
+      "type": "reception_desk",
+      "position": {
+        "x": 17.85,
+        "z": 0
+      },
+      "rotation": 0
+    },
+    {
+      "type": "pendant",
+      "position": {
+        "x": 18.8,
+        "z": 0
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": 18.769682847314872,
+        "z": 5.339493484712966
+      },
+      "rotation": 0
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": 15.129,
+        "z": 15.116
+      },
+      "rotation": 0
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": 9.75,
+        "z": 15.18
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": 14.018753017062632,
+        "z": 6.5746174685771255
+      },
+      "rotation": 0
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": 16.147,
+        "z": 7.067
+      },
+      "rotation": 0
+    },
+    {
+      "type": "archive_server",
+      "position": {
+        "x": 15.85,
+        "z": 14.35
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "lounge_sofa",
+      "position": {
+        "x": 14.181,
+        "z": 13.596
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "lounge_sofa",
+      "position": {
+        "x": 14.333,
+        "z": 9.506
+      },
+      "rotation": 0
+    },
+    {
+      "type": "lounge_sofa",
+      "position": {
+        "x": 16.546,
+        "z": 11.42
+      },
+      "rotation": 4.7124
+    },
+    {
+      "type": "filing_cabinet",
+      "position": {
+        "x": 16.176,
+        "z": 13.638
+      },
+      "rotation": 0
+    },
+    {
+      "type": "round_table",
+      "position": {
+        "x": 14.093,
+        "z": 11.61
+      },
+      "rotation": 0
+    },
+    {
+      "type": "laptop",
+      "position": {
+        "x": 13.442,
+        "z": 11.732
+      },
+      "rotation": 0
+    },
+    {
+      "type": "whiteboard",
+      "position": {
+        "x": 14.95,
+        "z": 7.75
+      },
+      "rotation": 0
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": 18.378,
+        "z": 7.234
+      },
+      "rotation": 0
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": 19.35,
+        "z": 8.2
+      },
+      "rotation": 2.0944
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": 19.927,
+        "z": 10.586
+      },
+      "rotation": 1.309
+    },
+    {
+      "type": "pendant",
+      "position": {
+        "x": 15.984,
+        "z": 9.762
+      },
+      "rotation": 0
+    },
+    {
+      "type": "pendant",
+      "position": {
+        "x": 13,
+        "z": -1.2
+      },
+      "rotation": 0
+    },
+    {
+      "type": "pendant",
+      "position": {
+        "x": 13,
+        "z": 1.2
+      },
+      "rotation": 0
+    },
+    {
+      "type": "pendant",
+      "position": {
+        "x": 14.077,
+        "z": -10.06
+      },
+      "rotation": 0
+    },
+    {
+      "type": "pendant",
+      "position": {
+        "x": 14.075,
+        "z": -12.72
+      },
+      "rotation": 0
+    },
+    {
+      "type": "pendant",
+      "position": {
+        "x": 10.794,
+        "z": -3.944
+      },
+      "rotation": 0
+    },
+    {
+      "type": "pendant",
+      "position": {
+        "x": 16.608,
+        "z": 14.619
+      },
+      "rotation": 0
+    },
+    {
+      "type": "pendant",
+      "position": {
+        "x": 12.822,
+        "z": 14.386
+      },
+      "rotation": 0
+    },
+    {
+      "type": "pendant",
+      "position": {
+        "x": 8.312,
+        "z": 13.771
+      },
+      "rotation": 0
+    },
+    {
+      "type": "pendant",
+      "position": {
+        "x": 4.169,
+        "z": 10.326
+      },
+      "rotation": 0
+    },
+    {
+      "type": "pendant",
+      "position": {
+        "x": 5.932033368459084,
+        "z": 5.7581942162980155
+      },
+      "rotation": 0
+    },
+    {
+      "type": "pendant",
+      "position": {
+        "x": 11.958,
+        "z": 5.804
+      },
+      "rotation": 0
+    },
+    {
+      "type": "pendant",
+      "position": {
+        "x": 12.084,
+        "z": -6.357
+      },
+      "rotation": 0
+    },
+    {
+      "type": "lounge_sofa",
+      "position": {
+        "x": -6.408,
+        "z": 7.629
+      },
+      "rotation": 0
+    },
+    {
+      "type": "workstation_set",
+      "position": {
+        "x": -0.08147133092562525,
+        "z": -10.023567319721186
+      },
+      "rotation": 1.5708
+    },
+    {
+      "type": "workstation_set",
+      "position": {
+        "x": -0.1730503720422633,
+        "z": -12.3743463687944
+      },
+      "rotation": 1.5708
+    },
+    {
+      "type": "workstation_set",
+      "position": {
+        "x": -0.14163825740120822,
+        "z": -14.833901521276163
+      },
+      "rotation": 1.5708
+    },
+    {
+      "type": "round_table",
+      "position": {
+        "x": 10.938154409925634,
+        "z": -2.421549269786574
+      },
+      "rotation": 0
+    },
+    {
+      "type": "round_table",
+      "position": {
+        "x": 2.586,
+        "z": -8.66
+      },
+      "rotation": 0
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": 18.591,
+        "z": -7.772
+      },
+      "rotation": 0
+    },
+    {
+      "type": "bookshelf_large",
+      "position": {
+        "x": 14.341,
+        "z": -7.758
+      },
+      "rotation": 0
+    },
+    {
+      "type": "lounge_sofa",
+      "position": {
+        "x": 18.152389891047214,
+        "z": -9.77391397905344
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "lounge_sofa",
+      "position": {
+        "x": 18.049,
+        "z": -12.872
+      },
+      "rotation": 0
+    },
+    {
+      "type": "waiting_bench",
+      "position": {
+        "x": 16.502,
+        "z": -7.69
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "waiting_bench",
+      "position": {
+        "x": 14.73,
+        "z": -6.542
+      },
+      "rotation": 0
+    },
+    {
+      "type": "waiting_bench",
+      "position": {
+        "x": 5.966,
+        "z": -6.359
+      },
+      "rotation": 0
+    },
+    {
+      "type": "waiting_bench",
+      "position": {
+        "x": 13.544088102862837,
+        "z": 5.740994316740713
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "waiting_bench",
+      "position": {
+        "x": 7.34,
+        "z": 5.79
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "command_console",
+      "position": {
+        "x": 3.7157969497128747,
+        "z": -0.6095707011989764
+      },
+      "rotation": 1.5708
+    },
+    {
+      "type": "archive_server",
+      "position": {
+        "x": 12.724,
+        "z": -7.709
+      },
+      "rotation": 3.1415926535897896
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": 18.92731695476222,
+        "z": -6.134543345596776
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": -5.215626531575795,
+        "z": 5.579289465785369
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": -5.45,
+        "z": 2.75
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": -2.981,
+        "z": -4.472
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": -13.861,
+        "z": -6.395
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": -3.7511584440779746,
+        "z": -16.5
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 20.07,
+        "z": -8.031
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 19.92778071989496,
+        "z": -12.215474125557236
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 11.936378313357155,
+        "z": -15.368766149527858
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -2.178,
+        "z": -8.456
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 0.8042002105691957,
+        "z": -16.316433354412034
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 2.25,
+        "z": 3.097
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 9.151,
+        "z": 3.132
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 15.85,
+        "z": -3.25
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 16.011,
+        "z": -3.219
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 9.079846532888782,
+        "z": -3.8984819733858367
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 2.321,
+        "z": -3.833
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 10.146,
+        "z": 14.608
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 17.415,
+        "z": 13.324
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 18.471,
+        "z": 12.408
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -2.35,
+        "z": 15.95
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 0.6985684200918607,
+        "z": 15.74008234250483
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -2.389,
+        "z": 8.156
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -15.095577603145257,
+        "z": 15.453543536405924
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -8.742,
+        "z": 15.929
+      },
+      "rotation": 0
+    },
+    {
+      "type": "coffee_table",
+      "position": {
+        "x": 17.9911150664424,
+        "z": -11.380960263039201
+      },
+      "rotation": 0
+    },
+    {
+      "type": "pendant",
+      "position": {
+        "x": 18.02296878326331,
+        "z": -11.437035077418773
+      },
+      "rotation": 0
+    },
+    {
+      "type": "lounge_chair",
+      "position": {
+        "x": 5.307539699049474,
+        "z": -2.6757035454538514
+      },
+      "rotation": 4.7124
+    },
+    {
+      "type": "lounge_chair",
+      "position": {
+        "x": 5.217731990906477,
+        "z": 1.8302174155272297
+      },
+      "rotation": 4.7124
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 10.190896865554386,
+        "z": -5.145930070973002
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 1.8172165380572425,
+        "z": -6.601472306768256
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": -5.192690107928022,
+        "z": -6.19472936312336
+      },
+      "rotation": 0
+    },
+    {
+      "type": "projector_screen",
+      "position": {
+        "x": -14.85,
+        "z": -12.2
+      },
+      "rotation": 1.5708
+    },
+    {
+      "type": "projector_screen",
+      "position": {
+        "x": -14.85,
+        "z": 11.45
+      },
+      "rotation": 1.5708
+    },
+    {
+      "type": "entrance_mat",
+      "position": {
+        "x": 20.85,
+        "z": 0
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 21.15,
+        "z": 2.35
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 21.15,
+        "z": -2.35
+      },
+      "rotation": 0
+    },
+    {
+      "type": "workstation_set",
+      "position": {
+        "x": -13.316518302016137,
+        "z": 9.946639910742393
+      },
+      "rotation": -1.5708
+    },
+    {
+      "type": "workstation_set",
+      "position": {
+        "x": -7.9,
+        "z": -0.3
+      },
+      "rotation": 1.5708
+    },
+    {
+      "type": "workstation_set",
+      "position": {
+        "x": -13.169961662028882,
+        "z": -10.510913253407967
+      },
+      "rotation": -1.5708
+    },
+    {
+      "type": "workstation_set",
+      "position": {
+        "x": 3.3593052897173177,
+        "z": 13.214370349529686
+      },
+      "rotation": 0
+    },
+    {
+      "type": "workstation_set",
+      "position": {
+        "x": 12.97673091359881,
+        "z": -3.136750476144494
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "workstation_set",
+      "position": {
+        "x": 14.269113338752776,
+        "z": -14.574199539010348
+      },
+      "rotation": 3.1416
+    },
+    {
+      "type": "ceo_desk",
+      "position": {
+        "x": -13.876518302012359,
+        "z": 9.946637853747536
+      },
+      "rotation": -1.570799999999998,
+      "role": "CEO"
+    },
+    {
+      "type": "frontend_desk",
+      "position": {
+        "x": -4.784999999996222,
+        "z": 15.139997943005143
+      },
+      "rotation": -1.5707963267948966,
+      "role": "Frontend"
+    },
+    {
+      "type": "backend_desk",
+      "position": {
+        "x": -4.784999999996222,
+        "z": 9.359997943005142
+      },
+      "rotation": -1.5707963267948966,
+      "role": "Backend"
+    },
+    {
+      "type": "qa_desk",
+      "position": {
+        "x": -6.996445850240293,
+        "z": -9.100888321091142
+      },
+      "rotation": -1.570799999999998,
+      "role": "QA"
+    },
+    {
+      "type": "operations_desk",
+      "position": {
+        "x": 4.295796949708961,
+        "z": -0.6095728316579363
+      },
+      "rotation": 1.5708000000000002,
+      "role": "Operations"
+    },
+    {
+      "type": "research_desk",
+      "position": {
+        "x": 3.3593052897173177,
+        "z": 13.774370349529686
+      },
+      "rotation": 0,
+      "role": "Research"
+    },
+    {
+      "type": "receptionist_desk",
+      "position": {
+        "x": 18.470000000000002,
+        "z": 0
+      },
+      "rotation": 1.5707963267948966,
+      "role": "Receptionist"
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -15.305824021185966,
+        "z": -16.028284333349756
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -15.238075081146633,
+        "z": -8.605018702851225
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -14.430783625392028,
+        "z": -16.5
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -9.054237152697011,
+        "z": 7.361058849003748
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -3.7500436940803183,
+        "z": 16.312340437519815
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -3.6990543735658754,
+        "z": 7.364173192814268
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -1.3556279605464736,
+        "z": 5.641791405549964
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -1.3934439371716758,
+        "z": -2.1661766066798274
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -1.371633933856418,
+        "z": 1.5805390632171121
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -1.3265024050793794,
+        "z": -6.6732322196479705
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 10.24457955468977,
+        "z": 7.030464192374038
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 11.724505833618194,
+        "z": 7.198819450094409
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 10.53292447259352,
+        "z": 3.435383329730305
+      },
+      "rotation": 0
+    },
+    {
+      "type": "entrance_mat",
+      "position": {
+        "x": -8.636676863907692,
+        "z": 11.5096232945761
+      },
+      "rotation": 4.712388980384688
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 2.351756631130625,
+        "z": -8.382963017416492
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 1.6691828702703688,
+        "z": -4.878165867187523
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 9.731917877544166,
+        "z": -5.087582830649437
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 1.5903251849655646,
+        "z": 5.981522111553851
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 1.611973278851428,
+        "z": 14.794333679355919
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 11.591167938204759,
+        "z": 15.0708040541621
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 16.736063084352672,
+        "z": 3.14415773001123
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 16.772328753349946,
+        "z": -2.7374861218760103
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -2.613015601601134,
+        "z": -7.551286450571439
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -2.514996968079462,
+        "z": -15.554295055364058
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -15.220348865050433,
+        "z": -8.219273946388203
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -15.444537685196714,
+        "z": -15.518421441996693
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -4.288496687479146,
+        "z": -4.619233703856381
+      },
+      "rotation": 0
+    },
+    {
+      "type": "entrance_mat",
+      "position": {
+        "x": -8.533964413040373,
+        "z": -12.05477926274229
+      },
+      "rotation": 4.712388980384688
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -9.134815734216112,
+        "z": -8.092174236480943
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -9.157184611274296,
+        "z": -16.5
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -14.608322155629029,
+        "z": 15.876945970255116
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": -16.50358222446016,
+        "z": 5.6208885266713295
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": -14.962129068707942,
+        "z": 5.825163528437212
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": -16.66025925313318,
+        "z": 4.145716920940205
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": -16.355361333365593,
+        "z": -4.775142281612531
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": -16.427673681876865,
+        "z": -6.295515569564146
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": -3.1606788164425517,
+        "z": 3.3759661046843643
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": -3.0054509827420635,
+        "z": 5.6279162799439755
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": -3.289755874597411,
+        "z": -6.118837073116793
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant_large",
+      "position": {
+        "x": -5.601352061154326,
+        "z": -2.9349835543272826
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -8.447228862722168,
+        "z": 2.4317926205195786
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -11.32630120470979,
+        "z": 3.5061104381720316
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -13.83633682238887,
+        "z": 2.220572207110494
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -14.777868691907653,
+        "z": -0.39051183146210505
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -13.601078452397623,
+        "z": -3.0423140806643687
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -11.292241522889473,
+        "z": -3.974859826428138
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": -8.421507892968728,
+        "z": -2.9937422222202548
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 2.1631007022990723,
+        "z": -15.67556124539655
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 10.557427715434638,
+        "z": -7.687370948461917
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 11.661026797447553,
+        "z": -8.17991954858514
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 23.5,
+        "z": -1.8586413444823613
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 21.394841376374337,
+        "z": 3.1658979924801756
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 21.770309605917532,
+        "z": -3.5927675019179937
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 21.846378697183603,
+        "z": 3.715306090857446
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 21.256241682285065,
+        "z": -3.0396980442253287
+      },
+      "rotation": 0
+    },
+    {
+      "type": "plant",
+      "position": {
+        "x": 22.188984907931804,
+        "z": -1.911763251734115
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -2.312862484491202,
+        "z": 7.256155147988203
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 2.256257688086535,
+        "z": 6.787866900305975
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 8.256597502754708,
+        "z": 6.807868332540004
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 1.687051378290473,
+        "z": 9.062509979138454
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -8.466029427954467,
+        "z": 7.0573550832056355
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 3.247878125662748,
+        "z": 4.207618033280408
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 10.605303862577173,
+        "z": 4.287705969803719
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 11.694064510207784,
+        "z": 14.850411505850156
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 1.7630175059210416,
+        "z": 14.28787544581326
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -4.318503440117539,
+        "z": 16.435772251026062
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -3.9208871456413608,
+        "z": 6.930553016967196
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -5.854095416356392,
+        "z": -1.388814221621109
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -5.8280682307532174,
+        "z": 0.9280514590006046
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -2.8728347987933525,
+        "z": 1.2355051635526344
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -2.844403079652235,
+        "z": -2.169529999403508
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -4.327536298900867,
+        "z": -16.5
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -3.24017977516419,
+        "z": -13.622059508434004
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -3.2009239661213194,
+        "z": -10.878185162442962
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 0.5105174877978129,
+        "z": -16.5
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 1.1403257116072503,
+        "z": -7.488927837044139
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 1.042966919390377,
+        "z": -4.771206688481067
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 1.1211840979955277,
+        "z": 3.7926901170988527
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 1.033102898658175,
+        "z": -1.1090311622024096
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 8.768606981965217,
+        "z": -4.241178901366128
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 15.795100510584302,
+        "z": -4.228488559520359
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 9.630868114479327,
+        "z": -15.76478688031874
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 10.713533649378096,
+        "z": -10.576373966136925
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 1.7567171112309978,
+        "z": -15.39535676992551
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 11.634517112570492,
+        "z": 7.7613490108962155
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 17.368830202264206,
+        "z": 7.931228600209229
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 20.303666534233642,
+        "z": -2.007809676908447
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 20.40082836812263,
+        "z": 2.02137048347471
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 2.3298597770991947,
+        "z": 3.443573856423957
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 2.368509644988727,
+        "z": -4.292057637972281
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -1.5192218492178995,
+        "z": 5.237151403218936
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -1.6189936522725077,
+        "z": -6.2147332982838295
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 11.456056103080016,
+        "z": -10.26358993714576
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 11.447284541742945,
+        "z": -13.777644420974417
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 17.46621203408082,
+        "z": -14.855072695345324
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 20.011182893365262,
+        "z": -10.949421755023964
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 11.580040151331495,
+        "z": -14.803386903455625
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 15.495551233865294,
+        "z": -8.074747945219016
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 10.394309253318005,
+        "z": -14.694032892342367
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 10.636144866532403,
+        "z": -8.161878173114548
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -15.201710051014704,
+        "z": -9.040581218915179
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -4.682758463769549,
+        "z": 4.665007306979091
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -15.83939844175961,
+        "z": 4.871412362015399
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -16.06213611658905,
+        "z": -5.9916870934316515
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -9.119589744331133,
+        "z": 16.5
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -15.42877872969893,
+        "z": 15.221322737460671
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -15.68725623185708,
+        "z": 8.196026157222317
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -2.0508315304150884,
+        "z": 16.22628992611559
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 0.06865123395619221,
+        "z": -16.5
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 0.0005380384032491747,
+        "z": 16.333295517179206
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -1.5335823902839145,
+        "z": 2.0912462316932667
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": -1.7130343849030716,
+        "z": -2.7341818160961706
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 17.402687289071622,
+        "z": 5.874878706465476
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 15.889439443778958,
+        "z": -6.663940661343611
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 20.252932013412842,
+        "z": -6.417663157435333
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 19.868483611407733,
+        "z": 5.991658569307237
+      },
+      "rotation": 0
+    },
+    {
+      "type": "path_light",
+      "position": {
+        "x": 6.369061082524723,
+        "z": -6.707227689933042
+      },
+      "rotation": 0
+    }
+  ]
+}

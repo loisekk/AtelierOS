@@ -1068,7 +1068,7 @@ function App() {
                 <button className="btn btn-primary w-full justify-center" onClick={() => { setIsCustomizing(true); engineRef.current?.setCustomizing(true); setSettingsOpen(false); showToast("Entered Customization Mode"); }}>
                   <i className="fa-solid fa-couch text-[11px]"></i> Enter Customization Mode
                 </button>
-                <button className="btn w-full justify-center mt-2" onClick={() => { engineRef.current?.resetOffice(); setSettingsOpen(false); showToast('Office reset to canonical default layout'); }}>
+                <button className="btn w-full justify-center mt-2" onClick={() => { engineRef.current?.resetOffice('default'); setSettingsOpen(false); showToast('Office reset to official Starter Workspace v1'); }}>
                   <i className="fa-solid fa-rotate text-[11px]"></i> Reset Office Layout
                 </button>
               </div>
