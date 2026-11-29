@@ -1,85 +1,65 @@
 <div align="center">
 
-<img src="https://capsule-render.vercel.app/api?type=waving&height=240&color=0:F1E7D8,100:B96D3D&text=ATELIER&fontSize=76&fontColor=3B2A1E&fontAlignY=38&desc=A%203D%20Visual%20Operating%20System%20for%20Autonomous%20AI%20Teams&descSize=18&descAlignY=60&animation=fadeIn" alt="Atelier banner" width="100%" />
-
-<a href="https://git.io/typing-svg">
-  <img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=500&size=20&duration=3200&pause=900&color=B96D3D&center=true&vCenter=true&width=760&lines=You+are+the+CEO.;Dispatch+a+task+by+text+or+voice.;A+DAG+of+AI+employees+gets+to+work.;They+walk.+They+type.+They+ship+code.;Every+risky+command+waits+for+your+approval." alt="Typing animation" />
-</a>
+<img src="https://capsule-render.vercel.app/api?type=waving&height=240&color=0:F1E7D8,100:B96D3D&text=ATELIER%20OS&fontSize=72&fontColor=3B2A1E&fontAlignY=38&desc=Spatial%203D%20%2B%202D%20Workspace%20for%20Autonomous%20AI%20Teams&descSize=18&descAlignY=60&animation=fadeIn" alt="AtelierOS banner" width="100%" />
 
 <br/>
 
+![Version](https://img.shields.io/badge/Version-v1.0.0-D4622B?style=for-the-badge)
+![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D4?style=for-the-badge&logo=windows&logoColor=white)
+![Tauri](https://img.shields.io/badge/Tauri_2-Rust-FFC131?style=for-the-badge&logo=tauri&logoColor=141110)
 ![Three.js](https://img.shields.io/badge/Three.js-000000?style=for-the-badge&logo=three.js&logoColor=white)
-![React](https://img.shields.io/badge/React_19-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
-![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
-![Vite](https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white)
-![Tailwind](https://img.shields.io/badge/Tailwind-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)
-<br/>
-![Python](https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)
-![LangGraph](https://img.shields.io/badge/LangGraph-Stateful_DAGs-2E7D32?style=for-the-badge)
-![Docker](https://img.shields.io/badge/Docker-Micro--VMs-2496ED?style=for-the-badge&logo=docker&logoColor=white)
-<br/>
-![Redis](https://img.shields.io/badge/Redis-DC382D?style=for-the-badge&logo=redis&logoColor=white)
-![Qdrant](https://img.shields.io/badge/Qdrant-DC244C?style=for-the-badge)
-![Neo4j](https://img.shields.io/badge/Neo4j-008CC1?style=for-the-badge&logo=neo4j&logoColor=white)
-![License](https://img.shields.io/badge/License-Proprietary-B96D3D?style=for-the-badge)
+![Phaser](https://img.shields.io/badge/Phaser_3-2D_Pixel_HQ-7C3AED?style=for-the-badge)
+![SQLite](https://img.shields.io/badge/SQLite-Local_Persistence-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT-2E7D32?style=for-the-badge)
 
 <br/>
 
-**[Overview](#-overview) · [Features](#-core-features) · [Architecture](#-architecture) · [Security](#-security-model) · [Quick Start](#-quick-start) · [Structure](#-project-structure) · [Roadmap](#-roadmap)**
+**[Download](#-windows-installation) · [Features](#-desktop-features) · [Screenshots](#-see-it-in-action) · [Architecture](#-windows-desktop-architecture) · [Persistence & Security](#-local-data--security) · [Developer Setup](#-developer-setup--source-build) · [Roadmap](#-roadmap)**
 
 </div>
 
 <br/>
 
-<!--
-  DEMO SLOT: record a 10-15s screen capture (CEO dispatches a task -> agents walk -> monitors stream logs)
-  and drop it at docs/media/demo.gif, then uncomment below.
+## 🏛️ What Is AtelierOS?
 
-<p align="center">
-  <img src="docs/media/demo.gif" alt="Atelier demo" width="90%" />
-</p>
--->
+**AtelierOS** (`v1.0.0`, `com.atelieros.desktop`) is a local-first **Windows desktop workspace** that turns multi-agent company operations into an inspectable **3D Three.js architectural headquarters** and **2D Phaser 3 pixel-art office**.
 
-## 🏛️ Overview
-
-**AtelierOS** is an open-source, spatial multi-agent workspace that turns AI task orchestration into an inspectable 3D and 2D headquarters where you operate as the CEO.
-
-Instead of tracking interleaved stdout across terminal tabs, you dispatch goals by text or browser voice (`Web Speech API`) to an in-office **CEO Brain Core**. A Python **FastAPI + LangGraph** backend breaks prompts into dependency-linked role sub-tasks, routes LLM calls across cost-tiered providers via **LiteLLM** (`FAST`, `SMART`, `HEAVY` with live spend telemetry), runs container commands inside ephemeral **Docker Alpine** sandboxes behind human-in-the-loop (HITL) approval gates, and streams live status back onto desk monitors, room boards, and a Command Hub DAG wall display.
-
-> Built for inspecting how multi-agent workflows plan, route, spend, and pause for human approval inside an interactive office environment.
+End users launch AtelierOS like any standard Windows application—complete with the bundled **Starter Workspace v1** (`291` placed objects across `10` rooms, `139` seats, `$116,610` layout catalog value), offline bundled typography/icons, persistent AppData SQLite storage, and zero requirement to install Node.js, Bun, Python, Rust, Docker, or run a `localhost` server.
 
 <br/>
 
-## ⚡ The Loop
+## 📦 Windows Installation
 
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'primaryColor':'#F1E7D8','primaryTextColor':'#3B2A1E','primaryBorderColor':'#B96D3D','lineColor':'#B96D3D','secondaryColor':'#FBF6EE','tertiaryColor':'#FBF6EE'}}}%%
-flowchart LR
-    A([🎙️ CEO<br/>text or voice]) --> B{{🧠 CEO Brain Core}}
-    B -->|LangGraph| C[/DAG Decomposition/]
-    C --> D1[🧑‍💻 Agent A]
-    C --> D2[🧑‍💻 Agent B]
-    C --> D3[🧑‍💻 Agent C]
-    D1 & D2 & D3 --> E[🐳 Alpine Micro-VM]
-    E -->|dangerous command| F{{🛡️ HITL Approval}}
-    F -->|approved| E
-    E -->|logs stream| G[🖥️ Desk Monitors<br/>+ Wall Screen]
+### Option 1 — Download Official Windows Installer *(Recommended)*
+
+1. Visit **[GitHub Releases (`v1.0.0`)](https://github.com/loisekk/AtelierOS/releases/tag/v1.0.0)**.
+2. Download **`AtelierOS_1.0.0_x64-setup.exe`** (`20.04 MiB`, per-user NSIS setup — no Admin privileges required) or **`AtelierOS_1.0.0_x64_en-US.msi`** (`20.62 MiB`, Windows Installer package).
+3. *(Recommended)* Verify the SHA-256 digest before running:
+   ```powershell
+   (Get-FileHash .\AtelierOS_1.0.0_x64-setup.exe -Algorithm SHA256).Hash
+   # Expected: 96074A8B5E699660C60C0BAF799AD77F959DBD6B75D34FC8761121AD7504912F
+   ```
+4. Double-click the installer, then open **AtelierOS** from your Desktop or Start Menu shortcut.
+
+### Option 2 — Secure PowerShell Install Command
+
+Downloads the official GitHub Release NSIS installer over HTTPS (TLS 1.2+), verifies its SHA-256 checksum against `SHA256SUMS.txt` before execution, handles clean upgrades, and installs per-user:
+
+```powershell
+irm https://raw.githubusercontent.com/loisekk/AtelierOS/main/scripts/install-windows.ps1 | iex
 ```
 
-<br/>
+> Inspect [`scripts/install-windows.ps1`](scripts/install-windows.ps1) directly before piping. You can also pass `-VerifyOnly` to download and verify the SHA-256 hash without installing, or check [WinGet packaging status](packaging/winget/README.md) (`loisekk.AtelierOS` manifests are validated locally and prepared for submission to `microsoft/winget-pkgs`).
 
-## ✨ Core Features
+### System Requirements
 
-| | Feature | What it does |
-|---|---|---|
-| 🧠 | **Cognitive Engine** | LangGraph decomposes prompts into role-assigned steps (with zero-key fallback) while LiteLLM routes calls across `FAST`, `SMART`, and `HEAVY` tiers and meters token spend live. |
-| 🏢 | **Cinematic 3D HQ** | Switch between a Meshopt GLB 3D headquarters (PBR lighting, ACES Filmic tone mapping, editable furniture) and a Phaser 3 2D pixel-art office with 10 rooms, 18 doors, and roaming pets. |
-| 🧑‍💻 | **Living AI Employees** | Agents occupy registered workstations, walk between rooms via BFS waypoint navigation, reflect live execution states (`idle`, `working`, `waiting`, `error`), and open detail modals on click. |
-| 🛡️ | **Micro-VM Security (HITL)** | Commands run inside auto-removed Docker Alpine containers (`docker.from_env()`); restricted patterns (`rm -rf`, `DROP TABLE`, `sudo`, `chmod 777`, `DELETE FROM`) pause for CEO modal approval. |
-| 🖥️ | **Dynamic Canvas Textures** | Agent desk monitors, per-room activity boards, and the Command Hub DAG wall display stream task steps, status changes, and execution logs over WebSockets. |
-| 🗺️ | **Spatial Calibration** | Click-to-map waypoints, brain dais re-anchoring, `ROOM_ZONES` debug overlays, room focus presets, and interactive layout customization with JSON export. |
-| 🎙️ | **Voice Command Interface** | Dispatch goals via Chrome `SpeechRecognition` with live frequency-bar feedback, monitor cumulative spend (`GET /analytics/costs`), and export session reports with `jsPDF`. |
+| Requirement | Minimum Specification |
+|---|---|
+| **Operating System** | Windows 10 (Build 19041+) or Windows 11, **64-bit (x64)** |
+| **Runtime** | Microsoft Edge **WebView2 Runtime** (automatically bootstrapped by installer if missing) |
+| **Graphics** | Direct3D 11 / WebGL-capable GPU (integrated or discrete) |
+| **Memory & Disk** | `4 GB` RAM (`8 GB+` recommended) · `~150 MB` free disk space |
+| **Network** | **Offline-ready** after install (optional local Python developer gateway disabled by default) |
 
 <br/>
 
@@ -87,199 +67,131 @@ flowchart LR
 
 <div align="center">
 
-### 🧭 2D Plan View
-<img src="assets/AtelierOS Pixel 2d.png" alt="Atelier OS 2D view" width="92%" />
-<br/><sub>Top-down Phaser 3 office view: 10 reconstructed rooms, doorway circulation, room plaques, and fullscreen focus controls.</sub>
+### 🧭 2D Pixel Headquarters
+<img src="assets/AtelierOS Pixel 2d.png" alt="AtelierOS 2D Pixel Office View" width="92%" />
+<br/><sub>Top-down Phaser 3 office across 10 rooms, 18 doors, interactive desks, animated agents, roaming pets, and fullscreen lock (`F`).</sub>
 
 <br/><br/>
 
-### 🏢 3D Cinematic View
-<img src="assets/3d-model-atelierOS.png" alt="Atelier OS 3D model view" width="92%" />
-<br/><sub>Interactive 3D headquarters: GLB architecture, warm PBR materials, customizable furniture, and AI agents at workstations.</sub>
+### 🏢 3D Cinematic Headquarters
+<img src="assets/3d-model-atelierOS.png" alt="AtelierOS 3D Architectural View" width="92%" />
+<br/><sub>Interactive Meshopt GLB 3D headquarters with PBR lighting, dynamic day/night time simulation, CEO First-Person Mode, and customizable layout placement.</sub>
 
 </div>
 
 <br/>
 
-## 🏗️ Architecture
+## ✨ Desktop Features
+
+- **Dual Synchronized 3D + 2D Views:** Seamlessly toggle between the **Three.js 3D architectural HQ** (including **CEO First-Person View** walk-through & interactive doors) and the **Phaser 3 2D pixel-art headquarters** without resetting workspace state.
+- **Bundled Starter Workspace v1:** Clean installations open directly into a curated 10-room office (`284` furniture & environmental props + `7` staff/CEO role anchors, `139` seats) ready for inspection, hiring, customization, and PDF export.
+- **Persistent Customization & Floorplan Tools:** Customize layout placement (`Customize Mode`), rotate/drag furniture (`Q`/`E`, `R`), re-anchor the **CEO Brain Core** palette, scrub simulation time of day, monitor department metrics, and export PDF inventory reports (`jsPDF`).
+- **Crash & Context Recovery:** Includes a React error boundary, WebGL context-loss pause/restore overlay with 2D fallback, single-instance window focus protection, and automatic corrupt SQLite recovery.
+
+<br/>
+
+## 🧱 Windows Desktop Architecture & Stack
+
+AtelierOS v1.0 ships compiled production assets directly inside a native **Tauri 2 + Rust** binary over Tauri's internal protocol—no external HTTP localhost server is spawned at runtime for end users.
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'primaryColor':'#F1E7D8','primaryTextColor':'#3B2A1E','primaryBorderColor':'#B96D3D','lineColor':'#B96D3D'}}}%%
-flowchart TB
-    subgraph FE["Frontend · The 3D Visual OS"]
-        direction TB
-        UI["React 19 + Tailwind<br/>panels, modals, HITL"]
-        ENG["AtelierEngine.ts<br/>vanilla Three.js"]
-        UI <--> ENG
-    end
-
-    subgraph BE["Backend · The Cognitive Engine"]
-        direction TB
-        API["FastAPI + WebSocket"]
-        LG["LangGraph<br/>orchestration"]
-        SB["Docker SDK<br/>Alpine sandbox"]
-        API --> LG --> SB
-    end
-
-    subgraph MEM["Memory Matrix"]
-        direction LR
-        R[("Redis<br/>episodic")]
-        Q[("Qdrant<br/>semantic")]
-        N[("Neo4j<br/>knowledge graph")]
-    end
-
-    FE <-->|"ws://127.0.0.1:8000/ws/cognitive"| API
-    LG <--> MEM
+flowchart LR
+    UI["React 19 + TypeScript UI"] <--> ENG3D["Three.js 3D Engine (Meshopt GLB)"]
+    UI <--> ENG2D["Phaser 3 2D Engine (Pixel HQ)"]
+    UI <-->|"Tauri IPC (Least-Privilege Capabilities)"| RUST["Rust Core (Single Instance · Nav Guard)"]
+    RUST <--> DB[("AppData SQLite\natelieros.db + backups")]
+    UI -.->|"Optional Dev Opt-In Only"| PY["python_engine\n(Future Phase 13 Gateway)"]
 ```
 
-### Frontend
-
-| Layer | Choice | Notes |
+| Layer | Technology | Purpose |
 |---|---|---|
-| Core | React 19, TypeScript, Vite 8, Tailwind CSS, `jsPDF` | Feature-based app (`client/atelier-planner/`), Web Speech voice input, `useGateway` (`:8000`), and optional Bun test server (`server/`, `:8787`) |
-| 3D | Vanilla Three.js via `AtelierEngine.ts` (+ Phaser 3 `office2d/`) | Direct WebGL scene-graph control paired with a toggleable 2D pixel-art canvas engine (`OfficeScene.ts` with `Canvas2D` fallback) |
-| Theme | Warm Architectural & Dark 2D Pixel | Cream `#F1E7D8` and Terracotta `#B96D3D` in 3D, with dark `.theme-pixel-2d` styling in 2D mode |
-
-### Backend
-
-| Layer | Choice | Notes |
-|---|---|---|
-| API and I/O | FastAPI + WebSockets + `GET /analytics/costs` | `ws://127.0.0.1:8000/ws/cognitive` with per-connection `asyncio.Queue` outbox and optional `.env` key loading |
-| Orchestration | Python + LangGraph + LiteLLM | Stateful `decompose -> execute` graph (`graph.py`) and heuristic tier router (`router.py`) with offline keyword fallback |
-| Memory | Redis, Qdrant, Neo4j (`docker-compose.yml`) | Episodic state (Redis), task-role dependency graph (Neo4j), and Qdrant collection lookup (currently MVP 4-D vector / `:memory:` fallback) |
-| Sandbox | Docker SDK for Python | Runs safe or CEO-approved commands inside ephemeral `alpine` containers (currently demo-command scoped ahead of Phase 13 CLIs) |
+| **Desktop Shell** | Tauri `2.13.0` + Rust + WebView2 | Native Windows window lifecycle, single-instance guard, offline CSP, installer bundling (`NSIS` & `MSI`) |
+| **UI & Styling** | React `19.3`, TypeScript `6.0`, Tailwind CSS `3.4`, bundled `Archivo`/`Manrope`/`JetBrains Mono` & `Font Awesome 7` | Full-bleed dark glass HUD with zero runtime CDN requests |
+| **3D Engine** | Three.js `0.185.1` + Meshopt WASM + PBR + PostFX | Interior GLB model, doorway carving, dynamic day/night shaders, Canvas wall monitors & CEO FPP |
+| **2D Engine** | Phaser `3.90.0` | Pixel-art architectural rendering, sprite animations, lighting & camera presets |
+| **Persistence** | `tauri-plugin-sql` (SQLite) + synchronous boot cache | AppData SQLite database with migrations & pre-reset snapshots |
 
 <br/>
 
-## 🛡️ Security Model
+## 💾 Local Data & Persistence
 
-Agents never execute commands directly on the host shell. Proposed commands are checked against `is_dangerous()` (`rm -rf`, `DROP TABLE`, `sudo`, `chmod 777`, `DELETE FROM`), pause execution over `/ws/cognitive` until approved or denied in the CEO modal when flagged, and run inside auto-removed Docker `alpine` containers via `docker.from_env()`. In the current prototype (`python_engine/main.py`), QA subtasks intentionally propose a restricted cleanup command (`rm -rf /tmp/test_cache`) while other roles run container inspection theater until real workspace CLI adapters land in Phase 13.
-
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'primaryColor':'#F1E7D8','primaryTextColor':'#3B2A1E','primaryBorderColor':'#B96D3D','lineColor':'#B96D3D','actorBkg':'#F1E7D8','actorBorder':'#B96D3D','signalColor':'#B96D3D'}}}%%
-sequenceDiagram
-    autonumber
-    participant Agent as 🧑‍💻 Agent
-    participant Engine as ⚙️ Python Engine
-    participant CEO as 👤 CEO (UI Modal)
-    participant VM as 🐳 Alpine Micro-VM
-
-    Agent->>Engine: request command
-    Engine->>Engine: classify risk
-    alt safe command
-        Engine->>VM: execute
-        VM-->>Agent: stream logs
-    else dangerous (rm -rf, DROP TABLE)
-        Engine->>CEO: HITL approval request
-        alt approved
-            CEO-->>Engine: allow
-            Engine->>VM: execute
-            VM-->>Agent: stream logs
-        else denied
-            CEO-->>Engine: deny
-            Engine-->>Agent: blocked
-        end
-    end
-```
+- **Storage Location:** `%APPDATA%\com.atelieros.desktop\atelieros.db` (plus rolling `.db` safety snapshots under `%APPDATA%\com.atelieros.desktop\backups\`).
+- **Installed Binaries:** Per-user NSIS installs into `%LOCALAPPDATA%\AtelierOS\` (`atelier-os.exe`) with Desktop & Start Menu shortcuts.
+- **Upgrade & Uninstall Safety:** Upgrading preserves your customized workspace database; Starter Workspace v1 never overwrites an already-initialized workspace. Uninstalling removes binaries and shortcuts while keeping `%APPDATA%\com.atelieros.desktop\atelieros.db` intact.
 
 <br/>
 
-## 🖥️ Desktop App (v1.0 Windows Release)
+## 🛡️ Security & Privacy
 
-AtelierOS v1.0 ships as a standalone Windows desktop application built with **Tauri 2 + Rust + Microsoft Edge WebView2** — no Node, Bun, Git, Python, or `localhost` server setup required.
-
-- **Bundled Experience:** Official Starter Workspace v1 (`291` objects, `139` seats) with full 3D Three.js architectural view and Phaser 3 2D pixel-art headquarters running offline via local assets and internal Tauri protocol.
-- **Local Persistence:** Persists customized workspaces, backups, and settings in AppData SQLite (`sqlite:atelieros.db`) with schema migrations and automatic corrupt-data quarantine/recovery.
-- **Build Installers from Source:**
-  ```bash
-  cd client/atelier-planner
-  bun install
-  bun run tauri build
-  ```
-  Outputs Windows installers under `client/atelier-planner/src-tauri/target/release/bundle/` (`nsis/*-setup.exe` and `msi/*.msi`). See [`docs/release/RELEASE_ACCEPTANCE_REPORT.md`](docs/release/RELEASE_ACCEPTANCE_REPORT.md) for verification reports.
+- **100% Offline Standalone Runtime:** All fonts, icons, 2D sprites, and 3D Meshopt GLB assets ship inside the binary (`0` external requests on launch).
+- **Locked-Down WebView2 Boundary:** Enforces strict CSP (`default-src 'self'`), blocks navigation outside internal `tauri://` / `tauri.localhost` schemes via native Rust `on_navigation`, disables release DevTools and prototype globals, and restricts IPC to scoped SQLite + window commands.
+- **Zero Telemetry & Zero Bundled Credentials:** AtelierOS collects no analytics/telemetry and requires no API keys. An optional loopback `ws://127.0.0.1:8000/ws/cognitive` toggle in Settings stays **disabled by default** in desktop releases and accepts only `wss://` or loopback `ws://` URLs.
 
 <br/>
 
-## 🚀 Quick Start (Developer / Web Mode)
+## 📜 Third-Party Attribution
+
+Source code in this repository is licensed under the **MIT License** ([`LICENSE`](LICENSE)). Third-party runtime libraries, offline fonts, and visual art packs—including mandatory **LimeZu** attribution ([https://limezu.itch.io/moderninteriors](https://limezu.itch.io/moderninteriors)) and **The Higalina Vault** non-AI-training terms—are preserved in:
+
+- [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
+- [`docs/release/ASSET_LICENSE_AUDIT.md`](docs/release/ASSET_LICENSE_AUDIT.md)
+- [`research/atelieros-2d/asset-license-report.md`](research/atelieros-2d/asset-license-report.md)
+
+<br/>
+
+## 🛠️ Developer Setup & Source Build
+
+*(Required only for contributors developing AtelierOS or building Windows installers from source—end users should follow [Windows Installation](#-windows-installation).)*
 
 ### Prerequisites
 
-| Requirement | Version / Note |
-|---|---|
-| Node.js or Bun | Node v18+ or Bun 1.x (`bun.lock` and desktop scripts use Bun) |
-| Rust & MSVC (Desktop build only) | Rust 1.90+ (`stable-x86_64-pc-windows-msvc`), Visual Studio C++ Build Tools |
-| Python *(Optional Dev Gateway)* | 3.10+ (`python_engine/` optional Phase 13 cognitive gateway — not required for standalone desktop v1.0) |
+- **Bun** `1.x` (or Node `20+` for web frontend dev)
+- **Rust** (`stable-x86_64-pc-windows-msvc`) & Visual Studio 2022 C++ Build Tools (for Tauri desktop compilation)
+- **Python** `3.10+` *(for `scripts/validate-2d-layout.py` and optional `python_engine/`)*
 
-### 1 · Frontend
+### Commands
 
 ```bash
 cd client/atelier-planner
-npm install
-npm run dev
+bun install
+
+# Web frontend dev server (browser mode)
+bun run dev
+
+# Verification checks
+bun run typecheck
+bun run lint
+bun run test:starter
+bun run test:voice
+bun run build
+
+# Build native Windows Desktop app + NSIS (.exe) & MSI (.msi) installers
+bun run tauri build
 ```
 
-Open **http://localhost:5173**
+From the repository root:
 
-### 2 · Backend
-
-```bash
-cd python_engine
-python -m venv venv
-source venv/bin/activate        # Windows: venv\Scripts\activate
-pip install -r requirements.txt
-uvicorn main:app --reload --port 8000
-```
-
-The WebSocket server listens on **ws://127.0.0.1:8000/ws/cognitive**, with spend telemetry exposed at **http://127.0.0.1:8000/analytics/costs**.
-
-> **Setup notes:** Start the companion services first from the repository root with `docker compose up -d` (task execution writes episodic state to Redis on port `6379`). Also run `pip install fastmcp` inside the Python virtualenv if it is missing—`python_engine/main.py` imports `FastMCP`, which is not yet pinned in `requirements.txt`.
-
-### 3 · Dispatch your first task
-
-1. Confirm the top bar shows the frontend connected to the Python gateway (`:8000`).
-2. Click **Dispatch Task** (or **Speak** in Chrome), enter a goal, and optionally toggle between the **3D** and **2D** office views (`F` locks fullscreen frame in 2D).
-3. Watch sub-tasks populate the Command Hub DAG screen, desk monitors, and room boards while agents move between rooms.
-4. Approve or deny any restricted-command HITL modal that pauses QA execution.
-
-<br/>
-
-## 📂 Project Structure
-
-The frontend (`client/atelier-planner/src/`) uses a **feature-based architecture**, paired with the Python FastAPI/LangGraph orchestration engine in `python_engine/` and local database stack in `docker-compose.yml`.
-
-```text
-client/atelier-planner/src/
-├── app/
-│   └── App.tsx                 # Orchestrator, state management, HITL modals
-├── features/
-│   ├── canvas/                 # 🎬 The 3D engine
-│   │   ├── engine/             #    AtelierEngine, Navigation, ScreenManager, RoomBoards, AgentController
-│   │   └── architecture/       #    BuildingLoader, MaterialTheme, SpatialConfig, WorkstationRegistry, RoomFurnisher
-│   ├── office2d/               # 🕹️ Phaser 3 & Canvas2D pixel-art headquarters (rooms, assets, pets)
-│   ├── workspace/              # 🏢 AI company logic and UI
-│   │   ├── components/         #    TopBar, LeftPanel, RightPanel, Modals
-│   │   └── hooks/              #    useAtelier, useGateway, useVoice
-│   ├── furniture/              # 🪑 3D catalog (catalog, templates, factories/avatars)
-│   └── ai-agents/              # 🤖 Types: AgentStatus, Task, DAG steps
-└── styles/
-    └── index.css               # Tailwind and global CSS variables
+```powershell
+python scripts/validate-2d-layout.py
+cd client/atelier-planner/src-tauri
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
 
 <details>
-<summary><b>🔎 Engine module responsibilities</b></summary>
+<summary><b>Optional Developer Cognitive Backend (`python_engine/`) — Not Required for Desktop v1.0</b></summary>
 
-<br/>
+`python_engine/` provides an experimental **FastAPI + LangGraph + LiteLLM + Docker Alpine** orchestration server (`ws://127.0.0.1:8000/ws/cognitive`) backed by `docker-compose.yml` (`Redis`, `Qdrant`, `Neo4j`). It is **excluded from the v1.0 Windows installer** and remains disabled unless explicitly toggled inside Settings -> Desktop Storage & Runtime -> Optional Developer Gateway.
 
-| Module | Responsibility |
-|---|---|
-| `AtelierEngine.ts` | Scene graph, render loop, lighting, camera bounds, tone mapping |
-| `Navigation.ts` | Waypoint graph and BFS pathfinding |
-| `ScreenManager.ts` | Canvas textures for desk monitors, system HUD, and Command Hub DAG screen |
-| `AgentController.ts` | Agent movement, workstation seating, and status-driven animation |
-| `BuildingLoader.ts` | Procedural and Meshopt-compressed GLB building loading |
-| `MaterialTheme.ts` | V2 PBR materials via name-based and bounding-box heuristics |
-| `SpatialConfig.ts` | Room zoning (`ROOM_ZONES`), brain dais anchor, and camera presets |
-| `RoomScanner.ts` | Room-zone bounding visualization and spatial calibration overlays |
+```bash
+docker compose up -d
+cd python_engine
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+uvicorn main:app --reload --port 8000
+```
 
 </details>
 
@@ -287,48 +199,7 @@ client/atelier-planner/src/
 
 ## 🗺️ Roadmap
 
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'primaryColor':'#F1E7D8','primaryTextColor':'#3B2A1E','primaryBorderColor':'#B96D3D','lineColor':'#B96D3D'}}}%%
-timeline
-    title Atelier Roadmap
-    Phases 0 to 12 (Shipped) : Core AI OS and LangGraph DAGs
-                             : Docker micro-VMs and HITL
-                             : GLB loaders, PBR theme, workstation registry
-                             : Room zoning, calibration, RoomFurnisher
-                             : Dynamic canvas textures
-    Phase 13 (Next)          : Real CLI adapters
-    Phase 14 (Next)          : Navmesh pathfinding
-```
-
-### ✅ Shipped (Phases 0–12)
-
-- [x] Core AI OS, LangGraph `decompose -> execute` graph, Docker `alpine` sandboxes, and WebSocket HITL approval flow
-- [x] LiteLLM dynamic router (`router.py`) across `FAST` / `SMART` / `HEAVY` tiers with live `cost_update` events and zero-key offline fallback
-- [x] Procedural and Meshopt GLB building loaders with V2 PBR material theming
-- [x] Manual `WorkstationRegistry` (`USER_DEFAULT_LAYOUT`) and `RoomFurnisher` presets for assigning agents to office desks
-- [x] Room zoning (`ROOM_ZONES`), `BRAIN_ANCHOR` spatial calibration, and GLB floor-height syncing
-- [x] Dual Phaser 3 2D pixel-art headquarters (`office2d/`) with 10 reconstructed rooms, 18 doors, permanent plaques, animated characters/pets, and locked fullscreen camera mode
-- [x] Dynamic canvas textures (`ScreenManager.ts`, `RoomBoards.ts`) streaming status, room logs, and live DAG execution
-
-### 🚧 Up Next
-
-- [ ] **Phase 13 · Real CLI & embedding adapters:** replace demo command synthesis in `python_engine/main.py` with real coding agent CLI runners (`opencode`, `claude`), add `fastmcp` to `requirements.txt`, and upgrade Qdrant lookup from the 4-D MVP placeholder vector to live embeddings
-- [ ] **Phase 14 · Navmesh & persisted layout editing:** replace BFS waypoint navigation (`Navigation.ts`) with `@recast-navigation/three` crowd pathfinding and persist interactive furniture layout edits across 2D/3D modes
-
-> **Contributing:** AtelierOS is actively evolving and welcomes open-source contributors. Explore `client/atelier-planner/` or `python_engine/`, verify frontend edits with `bun run typecheck` and `bun run lint` (and `python test_router.py` for backend router changes), and open an issue or pull request for bug fixes, adapter integrations, spatial tools, or docs.
-
-<br/>
-
-## 📄 License
-
-Source code in this repository is licensed under the **MIT License** (see `LICENSE`). Third-party libraries, offline fonts, and visual asset attributions (including LimeZu and The Higalina Vault non-AI-training terms) are documented in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and [`research/atelieros-2d/asset-license-report.md`](research/atelieros-2d/asset-license-report.md). Bug reports, suggestions, and pull requests are welcome.
-
-<div align="center">
-
-<br/>
-
-<img src="https://capsule-render.vercel.app/api?type=waving&height=120&color=0:B96D3D,100:F1E7D8&section=footer" alt="footer" width="100%" />
-
-<sub>Built with Three.js, LangGraph and a lot of terracotta.</sub>
-
-</div>
+- [x] **v1.0.0 Windows Desktop Release:** Tauri 2 + Rust shell, AppData SQLite persistence & corrupt recovery, bundled Starter Workspace v1 (`291` objects), NSIS & MSI installers, CI/release workflows, offline CSP/security hardening, verified SHA-256 PowerShell install & WinGet manifests
+- [ ] **WinGet & Code Signing:** Merge validated `loisekk.AtelierOS` manifest into `microsoft/winget-pkgs` (`winget install AtelierOS`) and add EV/OV Authenticode signing for SmartScreen reputation
+- [ ] **Phase 13 · Real Agent CLI & Gateway Integration:** Wire live coding CLI runners (`opencode`, `claude`), workspace MCP tools, and multi-provider routing into desktop Settings
+- [ ] **Phase 14 · Navmesh & Cross-Platform Releases:** Crowd pathfinding upgrades plus signed `macOS` (`.dmg`) & `Linux` (`.AppImage`/`.deb`) desktop builds

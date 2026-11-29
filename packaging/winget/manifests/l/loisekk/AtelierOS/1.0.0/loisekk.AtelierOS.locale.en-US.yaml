@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
+
+PackageIdentifier: loisekk.AtelierOS
+PackageVersion: 1.0.0
+PackageLocale: en-US
+Publisher: OpenML Flow Contributors
+PublisherUrl: https://github.com/loisekk/AtelierOS
+PublisherSupportUrl: https://github.com/loisekk/AtelierOS/issues
+PackageName: AtelierOS
+PackageUrl: https://github.com/loisekk/AtelierOS
+License: MIT
+LicenseUrl: https://github.com/loisekk/AtelierOS/blob/main/LICENSE
+ShortDescription: Spatial AI Company OS desktop workspace combining an interactive 3D Three.js headquarters and a 2D Phaser pixel-art office.
+Description: >-
+  AtelierOS Desktop is a standalone Windows application built on Tauri 2, Rust,
+  WebView2, Three.js, and Phaser 3. First launch opens directly into Starter
+  Workspace v1 (291 objects, 139 seats) backed by persistent AppData SQLite storage
+  without requiring Node.js, Bun, Python, or a local dev server.
+Moniker: atelieros
+Tags:
+  - 3d
+  - workspace
+  - spatial
+  - threejs
+  - phaser
+  - tauri
+  - ai
+ReleaseNotesUrl: https://github.com/loisekk/AtelierOS/releases/tag/v1.0.0
+Documentations:
+  - DocumentLabel: Third-Party Notices
+    DocumentUrl: https://github.com/loisekk/AtelierOS/blob/main/THIRD_PARTY_NOTICES.md
+ManifestType: defaultLocale
+ManifestVersion: 1.9.0

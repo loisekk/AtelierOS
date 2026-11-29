@@ -1,0 +1,67 @@
+name: CI Validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate-desktop-and-frontend:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Rust artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: 'client/atelier-planner/src-tauri -> target'
+
+      - name: Install frontend dependencies
+        working-directory: client/atelier-planner
+        run: bun install --frozen-lockfile
+
+      - name: Validate 2D layout geometry
+        run: python scripts/validate-2d-layout.py
+
+      - name: Run Starter Workspace & security smoke tests
+        working-directory: client/atelier-planner
+        run: |
+          bun run test:starter
+          bun run test:voice
+
+      - name: TypeScript & ESLint checks
+        working-directory: client/atelier-planner
+        run: |
+          bun run typecheck
+          bun run lint
+
+      - name: Build production frontend bundle
+        working-directory: client/atelier-planner
+        run: bun run build
+
+      - name: Run Rust Clippy & unit tests
+        working-directory: client/atelier-planner/src-tauri
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          cargo test
