@@ -26,7 +26,14 @@ dist-ssr
 # Project memory not needed for the product 
 memory-bank/
 
+# Build & desktop artifacts
+target/
+src-tauri/target/
+src-tauri/gen/
+
 # Floorplan debug / probe outputs - never commit
 .floorplan-*
 .glbmeta.json
+.glbinfo.log
 .floorplan-probe.log
+user-layout.json
