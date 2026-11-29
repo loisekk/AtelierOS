@@ -167,8 +167,8 @@ export class UnifiedNavGrid {
       { minX: 20.1, maxX: 20.9, minZ: -14.2, maxZ: -2.15 },
       { minX: 20.1, maxX: 20.9, minZ: 2.15, maxZ: 14.2 },
       // Reception flanking masonry piers & SE/NE meeting corner seams + terrace perimeter guardrails
-      { minX: 16.18, maxX: 16.72, minZ: 3.35, maxZ: 4.4 },
-      { minX: 16.18, maxX: 16.72, minZ: -4.4, maxZ: -3.35 },
+      { minX: 16.18, maxX: 16.72, minZ: 3.35, maxZ: 4.23 },
+      { minX: 16.18, maxX: 16.72, minZ: -4.95, maxZ: -3.35 },
       { minX: 20.5, maxX: 22.35, minZ: -5.5, maxZ: -1.95 },
       { minX: 20.5, maxX: 22.35, minZ: 2.05, maxZ: 5.5 },
       // Exterior switchback Reception entrance guardrails (>= 2 cells thick so outdoor agents descend cleanly via flights)

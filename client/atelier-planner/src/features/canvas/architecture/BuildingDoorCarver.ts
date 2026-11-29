@@ -4,6 +4,18 @@ import type { CarveVolume3D, DoorSpec } from '../../simulation/types';
 import { unifiedNav3D } from '../../simulation/unifiedNav';
 import { glassLibrary } from '../materials/GlassPresets';
 import { getPBRTextures } from './PBRTextures';
+import { BRAIN_ANCHOR } from './SpatialConfig';
+import {
+  addAnnularFloorSeal,
+  addBaseboardRunSeal,
+  addFloorSlabSeal,
+  addFoundationSkirtSeal,
+  addPolygonFloorSlabSeal,
+  addGlassFrameJunctionSeal,
+  addPillarBasePlinthSeal,
+  addWallSectionWithWainscotSeal,
+  getArchitecturalSealMaterials,
+} from './ArchitecturalSeals';
 
 interface PolyVertex {
   pos: [number, number, number];
@@ -579,11 +591,11 @@ export class DoorMeshManager {
       target.add(cMesh);
     };
 
-    // Flat planar stone floor slab seamlessly tiling across X=[16.45..22.15], Z=[-5.40..+5.40] at floorY
-    const recSlabW = 5.7;
-    const recSlabH = 0.28;
-    const recSlabD = 10.8;
-    const recSlabX = 16.45 + recSlabW / 2;
+    // Flat planar stone floor slab seamlessly tiling across X=[16.15..22.35], Z=[-5.48..+5.48] at floorY
+    const recSlabW = 6.2;
+    const recSlabH = 0.42;
+    const recSlabD = 10.96;
+    const recSlabX = 16.15 + recSlabW / 2;
     const recSlabY = this.floorY - recSlabH / 2;
     const recSlabGeo = new THREE.BoxGeometry(recSlabW, recSlabH, recSlabD);
     applyWorldPlanarBoxUVs(recSlabGeo, recSlabX, recSlabY, 0, 0.30);
@@ -592,6 +604,8 @@ export class DoorMeshManager {
     recFloorMesh.position.set(recSlabX, recSlabY, 0);
     recFloorMesh.receiveShadow = true;
     archGroup.add(recFloorMesh);
+
+    const sealMats = getArchitecturalSealMaterials();
 
     // Clean flanking sandstone/walnut East entrance piers framing wide 4.3m open front portico (|Z| in [2.18..4.25])
     // plus sealed outer corner returns (|Z| in [4.25..5.15]) & front apron curbs so zero gaps remain at Reception flanks
@@ -625,11 +639,23 @@ export class DoorMeshManager {
       capMesh.receiveShadow = true;
       archGroup.add(capMesh);
 
+      // Portico pier base plinth collar seating pier solidly into stone slab
+      addPillarBasePlinthSeal(archGroup, sealMats, {
+        id: `rec_portico_pier_${sideZ < 0 ? 'nw' : 'sw'}`,
+        floorY: this.floorY,
+        cx: px,
+        cz: pz,
+        width: pw + 0.10,
+        depth: pd + 0.10,
+        bottomYRel: -0.30,
+        topYRel: 0.16,
+      });
+
       // Corner return bridge connecting each Portico Pier (px=20.55, |Z|=4.25) cleanly into the GLB chamfer flank wall
-      const rx = 19.98;
-      const rz = sideZ * 4.68;
-      const rw = 1.72;
-      const rd = 1.02;
+      const rx = 20.42;
+      const rz = sideZ * 4.78;
+      const rw = 2.68;
+      const rd = 1.18;
       const rBaseGeo = new THREE.BoxGeometry(rw, 0.72, rd);
       applyWorldPlanarBoxUVs(rBaseGeo, rx, this.floorY + 0.36, rz, 0.17);
       const rBase = new THREE.Mesh(rBaseGeo, walnutWainscotMat);
@@ -655,40 +681,83 @@ export class DoorMeshManager {
       archGroup.add(rCap);
     }
 
-    // Flush outer Reception terrace perimeter curbs along East apron corners (|Z|=4.22..5.45)
+    // Flush outer Reception terrace perimeter curbs & foundation skirts along East apron & N/S flanks
     for (const sideZ of [-1, 1] as const) {
-      const curbGeo = new THREE.BoxGeometry(1.75, 0.32, 1.38);
-      applyWorldPlanarBoxUVs(curbGeo, 21.32, this.floorY - 0.15, sideZ * 4.78, 0.28);
+      const curbGeo = new THREE.BoxGeometry(2.15, 0.42, 1.48);
+      applyWorldPlanarBoxUVs(curbGeo, 21.32, this.floorY - 0.21, sideZ * 4.78, 0.28);
       const curbMesh = new THREE.Mesh(curbGeo, recFloorMat);
-      curbMesh.position.set(21.32, this.floorY - 0.15, sideZ * 4.78);
+      curbMesh.position.set(21.32, this.floorY - 0.21, sideZ * 4.78);
       curbMesh.receiveShadow = true;
       archGroup.add(curbMesh);
+
+      // Corner & base seals between Reception West (X=16.39) and Meeting Room N/S walls.
+      // NW aligns inside the thicker north GLB pier (Z=-4.98..-2.61), whereas SW stops flush
+      // with the Meeting Room south wall & GLB SW pier (Z<=4.23) so South-East Hallway stays unobstructed.
+      const isSwCorner = sideZ > 0;
+      const seamBaseD = isSwCorner ? 0.84 : 1.58;
+      const seamBaseZ = isSwCorner ? 3.81 : sideZ * 4.18;
+      const seamBaseGeo = new THREE.BoxGeometry(1.06, 0.88, seamBaseD);
+      applyWorldPlanarBoxUVs(seamBaseGeo, 16.40, this.floorY + 0.30, seamBaseZ, 0.17);
+      const seamBase = new THREE.Mesh(seamBaseGeo, walnutWainscotMat);
+      seamBase.position.set(16.40, this.floorY + 0.30, seamBaseZ);
+      seamBase.castShadow = true;
+      seamBase.receiveShadow = true;
+      archGroup.add(seamBase);
+
+      const seamWallD = isSwCorner ? 0.65 : 1.24;
+      const seamWallZ = isSwCorner ? 3.885 : sideZ * 4.18;
+      const seamWallGeo = new THREE.BoxGeometry(0.64, 2.02, seamWallD);
+      applyWorldPlanarBoxUVs(seamWallGeo, 16.41, this.floorY + 1.73, seamWallZ, 0.17);
+      const seamWall = new THREE.Mesh(seamWallGeo, sandstoneMat);
+      seamWall.position.set(16.41, this.floorY + 1.73, seamWallZ);
+      seamWall.castShadow = true;
+      seamWall.receiveShadow = true;
+      archGroup.add(seamWall);
+
+      const seamCapD = isSwCorner ? 0.70 : 1.32;
+      const seamCapZ = isSwCorner ? 3.87 : sideZ * 4.18;
+      const seamCapGeo = new THREE.BoxGeometry(0.72, 0.16, seamCapD);
+      applyWorldPlanarBoxUVs(seamCapGeo, 16.41, this.floorY + 2.82, seamCapZ, 0.22);
+      const seamCap = new THREE.Mesh(seamCapGeo, copingCapMat);
+      seamCap.position.set(16.41, this.floorY + 2.82, seamCapZ);
+      seamCap.castShadow = true;
+      seamCap.receiveShadow = true;
+      archGroup.add(seamCap);
+
+      addFloorSlabSeal(archGroup, sealMats, {
+        id: `rec_hall_corner_subfloor_${sideZ < 0 ? 'nw' : 'sw'}`,
+        floorY: this.floorY,
+        minX: 15.45,
+        maxX: 16.65,
+        minZ: sideZ < 0 ? -5.65 : 3.70,
+        maxZ: sideZ < 0 ? -3.70 : 5.65,
+        yTopRel: -0.014,
+        thickness: 0.44,
+        material: 'stone_tile',
+      });
     }
 
-    // Seal vertical corner seam/slit + base bevel tabs between Reception West wall (X=16.39) and Meeting Room South wall (Z=3.95)
-    const seamSealBaseGeo = new THREE.BoxGeometry(0.68, 0.72, 1.34);
-    applyWorldPlanarBoxUVs(seamSealBaseGeo, 16.37, this.floorY + 0.36, 3.80, 0.17);
-    const seamSealBase = new THREE.Mesh(seamSealBaseGeo, walnutWainscotMat);
-    seamSealBase.position.set(16.37, this.floorY + 0.36, 3.80);
-    seamSealBase.castShadow = true;
-    seamSealBase.receiveShadow = true;
-    archGroup.add(seamSealBase);
-
-    const seamSealWallGeo = new THREE.BoxGeometry(0.54, 2.02, 1.08);
-    applyWorldPlanarBoxUVs(seamSealWallGeo, 16.41, this.floorY + 1.73, 3.88, 0.17);
-    const seamSealWall = new THREE.Mesh(seamSealWallGeo, sandstoneMat);
-    seamSealWall.position.set(16.41, this.floorY + 1.73, 3.88);
-    seamSealWall.castShadow = true;
-    seamSealWall.receiveShadow = true;
-    archGroup.add(seamSealWall);
-
-    const seamSealCapGeo = new THREE.BoxGeometry(0.62, 0.16, 1.16);
-    applyWorldPlanarBoxUVs(seamSealCapGeo, 16.41, this.floorY + 2.82, 3.88, 0.22);
-    const seamSealCap = new THREE.Mesh(seamSealCapGeo, copingCapMat);
-    seamSealCap.position.set(16.41, this.floorY + 2.82, 3.88);
-    seamSealCap.castShadow = true;
-    seamSealCap.receiveShadow = true;
-    archGroup.add(seamSealCap);
+    // Reception terrace foundation skirt down to underlying masonry mass so outer edge never reveals open air underneath
+    addFoundationSkirtSeal(archGroup, sealMats, {
+      id: 'rec_east_terrace_skirt_north',
+      bottomY: this.floorY - 6.6,
+      topY: this.floorY - 0.02,
+      minX: 21.85,
+      maxX: 22.40,
+      minZ: -5.50,
+      maxZ: -1.85,
+      material: 'sandstone',
+    });
+    addFoundationSkirtSeal(archGroup, sealMats, {
+      id: 'rec_east_terrace_skirt_south',
+      bottomY: this.floorY - 6.6,
+      topY: this.floorY - 0.02,
+      minX: 21.85,
+      maxX: 22.40,
+      minZ: 1.85,
+      maxZ: 5.50,
+      material: 'sandstone',
+    });
 
     // ── Proportionate Architectural Switchback Entrance Terrace (X=22.15..26.75, Z=-1.90..+9.70) ──
     // Replaces the oversized 18m monolith with an airy open-stringer switchback stair + glass guardrails.
@@ -1042,30 +1111,69 @@ export class DoorMeshManager {
 
     // 2. North & South Spine End planar oak floor slabs & crisp 90-degree rectangular end facades
     for (const endSpec of [
-      { zWall: 16.65, zFloorMid: 16.48, dFloor: 1.02 },
-      { zWall: -17.05, zFloorMid: -16.72, dFloor: 1.06 },
+      { id: 'south', zWall: 16.65, zFloorMin: 15.72, zFloorMax: 17.24, subMin: 15.42, subMax: 15.92 },
+      { id: 'north', zWall: -17.05, zFloorMin: -17.45, zFloorMax: -15.72, subMin: -15.92, subMax: -15.42 },
     ]) {
-      const fGeo = new THREE.BoxGeometry(4.32, 0.14, endSpec.dFloor);
-      applyWorldPlanarBoxUVs(fGeo, -0.78, this.floorY - 0.072, endSpec.zFloorMid, 0.35);
+      const fDepth = endSpec.zFloorMax - endSpec.zFloorMin;
+      const fCenterZ = (endSpec.zFloorMin + endSpec.zFloorMax) * 0.5;
+      const fGeo = new THREE.BoxGeometry(4.92, 0.26, fDepth);
+      applyWorldPlanarBoxUVs(fGeo, -0.78, this.floorY - 0.13, fCenterZ, 0.35);
       const fMesh = new THREE.Mesh(fGeo, oakFloorMat);
-      fMesh.position.set(-0.78, this.floorY - 0.072, endSpec.zFloorMid);
+      fMesh.position.set(-0.78, this.floorY - 0.13, fCenterZ);
       fMesh.receiveShadow = true;
       corrGroup.add(fMesh);
 
-      // Left pier (X = -3.08..-1.68), Right jamb pier (X = 0.28..0.54), East return pier (X = 0.54..1.54)
-      addMasonrySegment(corrGroup, -2.38, endSpec.zWall, 1.40, 0.36, 3.64);
-      addMasonrySegment(corrGroup, 0.41, endSpec.zWall, 0.26, 0.36, 3.64);
-      addMasonrySegment(corrGroup, 1.04, endSpec.zWall, 1.00, 0.36, 3.05);
+      // Zero-Z-fighting overlapping subfloor collar bridging GLB Spine floor to carved end slab
+      addFloorSlabSeal(corrGroup, sealMats, {
+        id: `spine_${endSpec.id}_subfloor_seam`,
+        floorY: this.floorY,
+        minX: -3.28,
+        maxX: 1.72,
+        minZ: endSpec.subMin,
+        maxZ: endSpec.subMax,
+        yTopRel: -0.015,
+        thickness: 0.30,
+        material: 'oak',
+      });
+
+      // Left pier (X = -3.12..-1.66), Right jamb pier (X = 0.26..0.56), East return pier (X = 0.52..1.64)
+      addMasonrySegment(corrGroup, -2.39, endSpec.zWall, 1.46, 0.42, 3.64);
+      addMasonrySegment(corrGroup, 0.41, endSpec.zWall, 0.30, 0.42, 3.64);
+      addMasonrySegment(corrGroup, 1.08, endSpec.zWall, 1.12, 0.42, 3.05);
+
+      // Continuous corner return closure & baseboard skirt down below slab (fixes Spine N/S exposed corner slitting)
+      addWallSectionWithWainscotSeal(corrGroup, sealMats, {
+        id: `spine_${endSpec.id}_west_corner`,
+        floorY: this.floorY,
+        minX: -3.22,
+        maxX: -2.68,
+        minZ: endSpec.zWall - 0.45,
+        maxZ: endSpec.zWall + 0.45,
+        bottomYRel: -0.35,
+        topYRel: 3.62,
+        includeCoping: true,
+      });
+      addWallSectionWithWainscotSeal(corrGroup, sealMats, {
+        id: `spine_${endSpec.id}_east_corner`,
+        floorY: this.floorY,
+        minX: 1.14,
+        maxX: 1.66,
+        minZ: endSpec.id === 'north' ? -17.30 : 15.60,
+        maxZ: endSpec.id === 'north' ? -15.60 : 17.02,
+        bottomYRel: -0.35,
+        topYRel: 3.05,
+        includeCoping: true,
+      });
 
       // Window header lintel spanning X = -1.68..+0.28 above Y = 2.74m up to 3.64m
       const headH = 0.76;
-      const hGeo = new THREE.BoxGeometry(1.98, headH, 0.34);
+      const hGeo = new THREE.BoxGeometry(1.98, headH, 0.36);
       applyWorldPlanarBoxUVs(hGeo, -0.70, this.floorY + 2.74 + headH * 0.5, endSpec.zWall, 0.17);
       const hMesh = new THREE.Mesh(hGeo, sandstoneMat);
       hMesh.position.set(-0.70, this.floorY + 2.74 + headH * 0.5, endSpec.zWall);
       hMesh.castShadow = true;
       corrGroup.add(hMesh);
-      const hCap = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.14, 0.44), copingCapMat);
+      const hCap = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.14, 0.46), copingCapMat);
       hCap.position.set(-0.70, this.floorY + 3.57, endSpec.zWall);
       hCap.castShadow = true;
       corrGroup.add(hCap);
@@ -1075,25 +1183,28 @@ export class DoorMeshManager {
     for (const wingZ of [6.35, -7.05] as const) {
       const nSign = wingZ > 0 ? 1 : -1;
       // Seal vertical wall slit between X=10.35 and X=11.82 plus return leg into X=11.0 divider
-      addMasonrySegment(corrGroup, 11.08, wingZ, 1.46, 0.42, 3.05);
-      addMasonrySegment(corrGroup, 11.00, wingZ + nSign * 0.58, 0.40, 1.18, 3.05);
+      addMasonrySegment(corrGroup, 11.08, wingZ, 1.46, 0.46, 3.05);
+      addMasonrySegment(corrGroup, 11.00, wingZ + nSign * 0.58, 0.44, 1.18, 3.05);
       // Seal small SW/NW hallway-to-wing corner slit at X=1.78
-      addMasonrySegment(corrGroup, 1.78, wingZ, 0.44, 0.42, 2.95);
+      addMasonrySegment(corrGroup, 1.78, wingZ, 0.52, 0.46, 2.95);
       // Portal piers + coping lintel cleanly framing door_agent_know / door_office_aiclub (centered X=9.45) above low 1.84m cutaway wall
-      addMasonrySegment(corrGroup, 8.48, wingZ, 0.28, 0.44, 2.34);
-      addMasonrySegment(corrGroup, 10.42, wingZ, 0.28, 0.44, 2.34);
-      const pLintel = new THREE.Mesh(new THREE.BoxGeometry(2.20, 0.14, 0.42), sandstoneMat);
-      applyWorldPlanarBoxUVs(pLintel.geometry as THREE.BoxGeometry, 9.45, this.floorY + 2.17, wingZ, 0.17);
-      pLintel.position.set(9.45, this.floorY + 2.17, wingZ);
+      addMasonrySegment(corrGroup, 8.48, wingZ, 0.28, 0.46, 2.34);
+      addMasonrySegment(corrGroup, 10.42, wingZ, 0.28, 0.46, 2.34);
+      const pLintel = new THREE.Mesh(new THREE.BoxGeometry(2.20, 0.16, 0.46), sandstoneMat);
+      applyWorldPlanarBoxUVs(pLintel.geometry as THREE.BoxGeometry, 9.45, this.floorY + 2.18, wingZ, 0.17);
+      pLintel.position.set(9.45, this.floorY + 2.18, wingZ);
       pLintel.castShadow = true;
       corrGroup.add(pLintel);
-      const pCap = new THREE.Mesh(new THREE.BoxGeometry(2.30, 0.10, 0.50), copingCapMat);
-      pCap.position.set(9.45, this.floorY + 2.29, wingZ);
+      const pCap = new THREE.Mesh(new THREE.BoxGeometry(2.30, 0.10, 0.52), copingCapMat);
+      pCap.position.set(9.45, this.floorY + 2.30, wingZ);
       pCap.castShadow = true;
       corrGroup.add(pCap);
     }
 
     archGroup.add(corrGroup);
+
+    // 4. Whole-building Phase H structural seals (Thresholds, Archways, Brain Rotunda Deck, Glass Channels, Wall Subfloor)
+    this.buildPhaseHArchitecturalSeals(archGroup);
 
     this.group.add(archGroup);
 
@@ -1209,10 +1320,11 @@ export class DoorMeshManager {
       this.buildGlassPartitionWing(dg, door, h);
     }
 
-    // Flush oak threshold fill under carved glb_opening curbs so floor continues seamlessly
+    // Flush oak threshold fill under carved glb_opening curbs (full curb carve depth so floor continues seamlessly)
     if (isGlbOpening) {
-      const flushFloor = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.045, 0.46), mats.oakFloorMat);
-      flushFloor.position.set(0, -0.02, 0);
+      const flushFloor = new THREE.Mesh(new THREE.BoxGeometry(w + 0.18, 0.14, 0.98), mats.oakFloorMat);
+      applyWorldPlanarBoxUVs(flushFloor.geometry, 0, -0.07, 0, 0.35);
+      flushFloor.position.set(0, -0.07, 0);
       flushFloor.receiveShadow = true;
       dg.add(flushFloor);
     }
@@ -1328,6 +1440,7 @@ export class DoorMeshManager {
       const halfW = clearW / 2 - 0.01;
       for (const side of [-1, 1] as const) {
         const pivot = new THREE.Group();
+        pivot.userData.isDoorLeaf = true;
         pivot.position.set(side * (clearW / 2), 0.03, 0);
         if (isGlassDoor) {
           addFramedGlassLeaf(pivot, halfW, (-side) as 1 | -1);
@@ -1354,6 +1467,7 @@ export class DoorMeshManager {
       }
     } else {
       const pivot = new THREE.Group();
+      pivot.userData.isDoorLeaf = true;
       pivot.position.set(-clearW / 2, 0.03, 0);
       if (isGlassDoor) {
         addFramedGlassLeaf(pivot, clearW - 0.02, 1);
@@ -1399,6 +1513,279 @@ export class DoorMeshManager {
 
     this.group.add(dg);
     this.handles.set(door.id, { doorId: door.id, group: dg, pivots, hitBox });
+  }
+
+  private buildPhaseHArchitecturalSeals(parent: THREE.Group): void {
+    const mats = getArchitecturalSealMaterials();
+    const sealGroup = new THREE.Group();
+    sealGroup.name = 'PhaseH_ArchitecturalSeals';
+    sealGroup.userData.isArchitecturalAddition = true;
+
+    // 1. Flush doorway & internal archway threshold subfloor slabs across full carve footprints
+    const doorwayFloorSeals: Array<{
+      id: string;
+      minX: number;
+      maxX: number;
+      minZ: number;
+      maxZ: number;
+      yTopRel?: number;
+      material?: 'oak' | 'walnut_floor' | 'granite' | 'stone_tile';
+    }> = [
+      // NE & SE internal X=11.0 wing archways: subfloor seal at -0.015 (no GLB floor Z-fighting) + proud granite saddle across partition gap
+      { id: 'arch_ne_x11', minX: 10.05, maxX: 11.95, minZ: -13.30, maxZ: -10.70, yTopRel: -0.015, material: 'walnut_floor' },
+      { id: 'arch_ne_x11_saddle', minX: 10.66, maxX: 11.34, minZ: -13.10, maxZ: -10.90, yTopRel: 0.005, material: 'granite' },
+      { id: 'arch_se_x11', minX: 10.05, maxX: 11.95, minZ: 8.10, maxZ: 10.70, yTopRel: -0.015, material: 'oak' },
+      { id: 'arch_se_x11_saddle', minX: 10.66, maxX: 11.34, minZ: 8.30, maxZ: 10.50, yTopRel: 0.005, material: 'granite' },
+      // Carved & GLB doorway thresholds (Screenshots 3, 4, 6; -0.012 under GLB overlap for zero coplanar shimmer)
+      { id: 'door_corr_w_agent', minX: -3.42, maxX: -2.35, minZ: 10.15, maxZ: 12.65, yTopRel: -0.012, material: 'oak' },
+      { id: 'door_corr_e_office', minX: -3.42, maxX: -2.35, minZ: -13.38, maxZ: -10.88, yTopRel: -0.012, material: 'oak' },
+      { id: 'door_ch_brain_vestibule', minX: -5.75, maxX: -1.05, minZ: -1.55, maxZ: 0.95, yTopRel: -0.018, material: 'oak' },
+      { id: 'door_ch_brain_east', minX: -2.20, maxX: -1.05, minZ: -1.50, maxZ: 0.90, yTopRel: -0.012, material: 'oak' },
+      { id: 'door_corr_w_command', minX: 0.70, maxX: 2.20, minZ: 0.75, maxZ: 2.95, yTopRel: -0.012, material: 'oak' },
+      { id: 'door_corr_w_meeting', minX: 13.35, maxX: 15.35, minZ: 3.15, maxZ: 4.65, yTopRel: -0.012, material: 'oak' },
+      { id: 'door_agent_know', minX: 8.35, maxX: 10.55, minZ: 5.65, maxZ: 7.15, yTopRel: -0.012, material: 'oak' },
+      { id: 'door_office_aiclub', minX: 8.35, maxX: 10.55, minZ: -7.75, maxZ: -6.25, yTopRel: -0.012, material: 'walnut_floor' },
+      // Spine East bevel cutout near Command Hub SE corner
+      { id: 'spine_east_bevel', minX: 0.98, maxX: 1.68, minZ: 3.98, maxZ: 4.52, yTopRel: -0.004, material: 'oak' },
+    ];
+    for (const s of doorwayFloorSeals) {
+      addFloorSlabSeal(sealGroup, mats, {
+        id: s.id,
+        floorY: this.floorY,
+        minX: s.minX,
+        maxX: s.maxX,
+        minZ: s.minZ,
+        maxZ: s.maxZ,
+        yTopRel: s.yTopRel ?? -0.004,
+        thickness: 0.34,
+        material: s.material ?? 'oak',
+      });
+    }
+
+    // 2. Knowledge Hub X=11.0 South end missing wall corner + baseboard closure (Z=15.22..16.36)
+    addWallSectionWithWainscotSeal(sealGroup, mats, {
+      id: 'kh_x11_south_corner',
+      floorY: this.floorY,
+      minX: 10.76,
+      maxX: 11.24,
+      minZ: 15.22,
+      maxZ: 16.36,
+      bottomYRel: -0.35,
+      topYRel: 3.55,
+      includeCoping: true,
+    });
+
+    // 2b. Spine-to-Wing corner T-junction vertical seals (X=-2.9, Z=-7.4 & Z=+6.65) + West facade narrow window sills
+    addWallSectionWithWainscotSeal(sealGroup, mats, {
+      id: 'spine_office_nw_corner_seam',
+      floorY: this.floorY,
+      minX: -3.18,
+      maxX: -2.62,
+      minZ: -7.72,
+      maxZ: -6.72,
+      bottomYRel: -0.35,
+      topYRel: 3.66,
+      includeCoping: true,
+    });
+    addWallSectionWithWainscotSeal(sealGroup, mats, {
+      id: 'spine_agent_sw_corner_seam',
+      floorY: this.floorY,
+      minX: -3.18,
+      maxX: -2.62,
+      minZ: 6.22,
+      maxZ: 7.08,
+      bottomYRel: -0.35,
+      topYRel: 3.66,
+      includeCoping: true,
+    });
+    for (const westSill of [
+      { id: 'west_showcase_window_sill', minZ: -9.35, maxZ: -8.35 },
+      { id: 'west_hw_window_sill', minZ: 7.75, maxZ: 8.75 },
+    ]) {
+      addBaseboardRunSeal(sealGroup, mats, {
+        id: westSill.id,
+        floorY: this.floorY,
+        minX: -16.25,
+        maxX: -15.72,
+        minZ: westSill.minZ,
+        maxZ: westSill.maxZ,
+        bottomYRel: -0.15,
+        topYRel: 0.56,
+        material: 'wainscot',
+      });
+    }
+
+    // 3. Reception East portico outer return lower-base seals (closing 0.1m underside slits at X=20.75..21.95)
+    for (const sideZ of [-1, 1] as const) {
+      addBaseboardRunSeal(sealGroup, mats, {
+        id: `rec_portico_outer_base_${sideZ < 0 ? 'north' : 'south'}`,
+        floorY: this.floorY,
+        minX: 20.75,
+        maxX: 21.95,
+        minZ: sideZ < 0 ? -5.42 : 4.22,
+        maxZ: sideZ < 0 ? -4.22 : 5.42,
+        bottomYRel: -0.36,
+        topYRel: 0.45,
+        material: 'wainscot',
+      });
+    }
+
+    // 4. Brain Chamber perimeter ring & corner spandrel deck (seals circular moat & spandrel pockets cleanly under +0.73 dais)
+    addAnnularFloorSeal(sealGroup, mats, {
+      id: 'brain_rotunda_moat_ring',
+      floorY: this.floorY,
+      centerX: BRAIN_ANCHOR.x,
+      centerZ: BRAIN_ANCHOR.z,
+      innerRadius: 4.40,
+      outerRadius: 6.50,
+      yTopRel: -0.014,
+      thickness: 0.36,
+      material: 'granite',
+    });
+    addFloorSlabSeal(sealGroup, mats, {
+      id: 'brain_chamber_spandrel_subfloor',
+      floorY: this.floorY,
+      minX: -17.45,
+      maxX: -2.85,
+      minZ: -6.85,
+      maxZ: 6.55,
+      yTopRel: -0.024,
+      thickness: 0.36,
+      material: 'oak',
+    });
+
+    // 5. Glass partition base tracks & flush doorway subfloors along X=-9.65 (Home/Agent & Showcase/Office)
+    const glassTrackRuns: Array<{ id: string; minZ: number; maxZ: number }> = [
+      { id: 'hw_agent_south', minZ: 6.30, maxZ: 10.48 },
+      { id: 'hw_agent_north', minZ: 12.32, maxZ: 16.85 },
+      { id: 'sc_office_north', minZ: -17.15, maxZ: -12.92 },
+      { id: 'sc_office_south', minZ: -11.08, maxZ: -6.95 },
+    ];
+    for (const tr of glassTrackRuns) {
+      addGlassFrameJunctionSeal(sealGroup, mats, {
+        id: tr.id,
+        floorY: this.floorY,
+        minX: -9.76,
+        maxX: -9.54,
+        minZ: tr.minZ,
+        maxZ: tr.maxZ,
+        bottomYRel: -0.24,
+        topYRel: 0.055,
+      });
+    }
+    addFloorSlabSeal(sealGroup, mats, {
+      id: 'hw_agent_partition_subfloor',
+      floorY: this.floorY,
+      minX: -9.95,
+      maxX: -9.35,
+      minZ: 6.30,
+      maxZ: 16.85,
+      yTopRel: -0.012,
+      thickness: 0.34,
+      material: 'oak',
+    });
+    addFloorSlabSeal(sealGroup, mats, {
+      id: 'sc_office_partition_subfloor',
+      floorY: this.floorY,
+      minX: -9.95,
+      maxX: -9.35,
+      minZ: -17.15,
+      maxZ: -6.95,
+      yTopRel: -0.012,
+      thickness: 0.34,
+      material: 'oak',
+    });
+
+    // 6. Continuous Structural Subfloor Strips beneath all GLB walls & chamfered perimeter aprons
+    // Sits cleanly at yRel=-0.022 (zero Z-fighting with finished planks at 0.0, eliminates all -9m wall-base crevices)
+    const structuralSubfloors: Array<{
+      id: string;
+      minX: number;
+      maxX: number;
+      minZ: number;
+      maxZ: number;
+      material?: 'oak' | 'walnut_floor' | 'granite' | 'stone_tile';
+    }> = [
+      // North-South Structural Wall Bands
+      { id: 'wall_band_west_perim', minX: -16.45, maxX: -15.35, minZ: -16.85, maxZ: 16.45, material: 'oak' },
+      { id: 'wall_band_spine_west', minX: -3.40, maxX: -1.55, minZ: -17.25, maxZ: 16.85, material: 'oak' },
+      { id: 'wall_band_spine_east', minX: 0.90, maxX: 2.15, minZ: -17.25, maxZ: 16.85, material: 'oak' },
+      { id: 'wall_band_front_divider', minX: 9.55, maxX: 11.55, minZ: -16.65, maxZ: 16.45, material: 'oak' },
+      { id: 'wall_band_reception_west', minX: 15.35, maxX: 16.75, minZ: -7.45, maxZ: 7.05, material: 'stone_tile' },
+      // East-West Structural Wall Bands
+      { id: 'wall_band_north_perim', minX: -15.85, maxX: 16.35, minZ: -16.35, maxZ: -15.40, material: 'oak' },
+      { id: 'wall_band_south_perim', minX: -15.85, maxX: 16.35, minZ: 15.25, maxZ: 16.20, material: 'oak' },
+      { id: 'wall_band_sc_office_brain', minX: -16.25, maxX: -2.80, minZ: -7.65, maxZ: -6.70, material: 'oak' },
+      { id: 'wall_band_hw_agent_brain', minX: -16.25, maxX: -2.80, minZ: 6.00, maxZ: 6.85, material: 'oak' },
+      { id: 'wall_band_aiclub_hall', minX: 1.25, maxX: 18.85, minZ: -7.85, maxZ: -6.45, material: 'walnut_floor' },
+      { id: 'wall_band_kh_hall', minX: 1.25, maxX: 18.85, minZ: 5.85, maxZ: 7.12, material: 'oak' },
+      { id: 'wall_band_command_north', minX: 1.25, maxX: 21.65, minZ: -5.25, maxZ: -4.45, material: 'oak' },
+      { id: 'wall_band_command_south', minX: 1.25, maxX: 21.65, minZ: 3.60, maxZ: 4.40, material: 'oak' },
+      // East Wing straight perimeter overlaps Reception portico terrace safely inside east wall (maxX 21.05)
+    ];
+    for (const sb of structuralSubfloors) {
+      addFloorSlabSeal(sealGroup, mats, {
+        id: sb.id,
+        floorY: this.floorY,
+        minX: sb.minX,
+        maxX: sb.maxX,
+        minZ: sb.minZ,
+        maxZ: sb.maxZ,
+        yTopRel: -0.022,
+        thickness: 0.38,
+        material: sb.material ?? 'granite',
+      });
+    }
+
+    // 6b. Exact 45-degree chamfered East Wing polygonal subfloors (zero exterior corner protrusion & zero interior gap)
+    addPolygonFloorSlabSeal(sealGroup, mats, {
+      id: 'east_wing_ne_subfloor',
+      floorY: this.floorY,
+      pointsXZ: [
+        [15.50, -5.20],
+        [21.05, -5.20],
+        [21.05, -12.50],
+        [17.10, -16.45],
+        [15.50, -16.45],
+      ],
+      yTopRel: -0.022,
+      thickness: 0.38,
+      material: 'walnut_floor',
+    });
+    addPolygonFloorSlabSeal(sealGroup, mats, {
+      id: 'east_wing_se_subfloor',
+      floorY: this.floorY,
+      pointsXZ: [
+        [15.50, 5.20],
+        [21.05, 5.20],
+        [21.05, 11.90],
+        [16.75, 16.20],
+        [15.50, 16.20],
+      ],
+      yTopRel: -0.022,
+      thickness: 0.38,
+      material: 'oak',
+    });
+
+    // 7. Continuous Walnut Baseboard Shoes along West exterior wall seams inside Showcase & Home Workspace
+    for (const seg of [
+      { id: 'west_baseboard_showcase', minX: -16.12, maxX: -15.68, minZ: -15.40, maxZ: -7.10 },
+      { id: 'west_baseboard_hw', minX: -16.12, maxX: -15.68, minZ: 6.50, maxZ: 15.40 },
+    ]) {
+      addBaseboardRunSeal(sealGroup, mats, {
+        id: seg.id,
+        floorY: this.floorY,
+        minX: seg.minX,
+        maxX: seg.maxX,
+        minZ: seg.minZ,
+        maxZ: seg.maxZ,
+        bottomYRel: -0.24,
+        topYRel: 0.14,
+        material: 'wainscot',
+      });
+    }
+
+    parent.add(sealGroup);
   }
 
   private onDoorStateChanged(_doorId: string, _isOpen: boolean): void {

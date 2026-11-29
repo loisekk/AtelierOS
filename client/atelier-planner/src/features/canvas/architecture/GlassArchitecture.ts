@@ -260,10 +260,23 @@ export interface WindowColliderBox {
   maxZ: number;
 }
 
+export interface ArchitecturalWindowSpec {
+  id: string;
+  meshName: string;
+  center: THREE.Vector3;
+  normal: THREE.Vector3;
+  tangent: THREE.Vector3;
+  width: number;
+  height: number;
+  rotY: number;
+  frameT: number;
+  frameD: number;
+}
+
 function buildPerimeterWindowGlazing(
   wallIndex: WallSurfaceIndex,
   floorY: number,
-): { group: THREE.Group; windowCount: number; colliders: WindowColliderBox[] } {
+): { group: THREE.Group; windowCount: number; colliders: WindowColliderBox[]; windowSpecs: ArchitecturalWindowSpec[] } {
   const group = new THREE.Group();
   group.name = 'BuildingPerimeterWindowGlazing';
   group.userData.isArchitecturalAddition = true;
@@ -300,39 +313,39 @@ function buildPerimeterWindowGlazing(
     {
       axis: 'z',
       scanCoordRange: [-15.2, 15.2],
-      step: 0.32,
+      step: 0.22,
       rayOutsideOffset: -25.5,
       dir: [1, 0],
-      expectedWallDepthMax: 9.2,
+      expectedWallDepthMax: 9.8,
       normal: [-1, 0],
       rotY: -Math.PI / 2,
-      yBands: [{ sillRel: 0.55, headRel: 2.55, probeY: 1.65 }],
+      yBands: [{ sillRel: 0.48, headRel: 2.55, probeY: 1.55 }],
     },
     // 2. East facade (-X ray from X=+24.8), strictly outside open Reception portico
     {
       axis: 'z',
       scanCoordRange: [-15.0, 15.0],
-      step: 0.32,
+      step: 0.22,
       rayOutsideOffset: 24.8,
       dir: [-1, 0],
-      expectedWallDepthMax: 7.2,
+      expectedWallDepthMax: 7.4,
       normal: [1, 0],
       rotY: Math.PI / 2,
-      yBands: [{ sillRel: 0.55, headRel: 2.55, probeY: 1.65 }],
+      yBands: [{ sillRel: 0.48, headRel: 2.55, probeY: 1.55 }],
       skipSample: (z) => Math.abs(z) <= 5.4,
     },
     // 3. North facade (+Z ray from Z=-20.5) main & upper clerestory
     {
       axis: 'x',
       scanCoordRange: [-15.8, 16.5],
-      step: 0.32,
+      step: 0.22,
       rayOutsideOffset: -20.5,
       dir: [0, 1],
-      expectedWallDepthMax: 5.5,
+      expectedWallDepthMax: 5.8,
       normal: [0, -1],
       rotY: Math.PI,
       yBands: [
-        { sillRel: 0.55, headRel: 2.45, probeY: 1.65 },
+        { sillRel: 0.48, headRel: 2.48, probeY: 1.55 },
         { sillRel: 2.55, headRel: 3.92, probeY: 3.30 },
       ],
     },
@@ -340,13 +353,13 @@ function buildPerimeterWindowGlazing(
     {
       axis: 'x',
       scanCoordRange: [-16.2, 16.5],
-      step: 0.32,
+      step: 0.22,
       rayOutsideOffset: 20.5,
       dir: [0, -1],
-      expectedWallDepthMax: 5.6,
+      expectedWallDepthMax: 5.8,
       normal: [0, 1],
       rotY: 0,
-      yBands: [{ sillRel: 0.55, headRel: 2.55, probeY: 1.65 }],
+      yBands: [{ sillRel: 0.48, headRel: 2.55, probeY: 1.55 }],
     },
   ];
 
@@ -358,11 +371,11 @@ function buildPerimeterWindowGlazing(
       let runDepths: number[] = [];
 
       const flushRun = () => {
-        if (runCoords.length >= 2) {
+        if (runCoords.length >= 1) {
           const cStart = runCoords[0];
           const cEnd = runCoords[runCoords.length - 1];
-          const width = cEnd - cStart + spec.step * 0.72;
-          if (width >= 0.58 && width <= 4.4) {
+          const width = Math.max(0.42, cEnd - cStart + spec.step * 0.85);
+          if (width >= 0.36 && width <= 4.4) {
             const avgDist = runDepths.reduce((s, v) => s + v, 0) / runDepths.length;
             const cMid = (cStart + cEnd) * 0.5;
             const wallCoord =
@@ -418,18 +431,45 @@ function buildPerimeterWindowGlazing(
     }
   }
 
-  // Known architectural bay glazing behind stone GLB lattice grilles & chamfer facades
+  // Known architectural bay glazing behind stone GLB lattice grilles, narrow bays, & chamfer facades
   const fallbackArchitecturalWindows: Array<{ x: number; yRel: number; z: number; w: number; h: number; rotY: number }> = [
-    // East Knowledge Hub + AI Club chamfer/wing windows visible from approach plaza
-    { x: 20.68, yRel: 1.75, z: -9.8, w: 1.95, h: 1.78, rotY: Math.PI / 2 },
-    { x: 20.68, yRel: 1.75, z: 9.2, w: 1.95, h: 1.78, rotY: Math.PI / 2 },
+    // East Knowledge Hub + AI Club chamfer/wing windows & flanking sub-bays
+    { x: 20.68, yRel: 1.75, z: -9.8, w: 2.05, h: 1.95, rotY: Math.PI / 2 },
+    { x: 20.68, yRel: 1.75, z: 9.2, w: 2.05, h: 1.95, rotY: Math.PI / 2 },
+    { x: 20.68, yRel: 1.65, z: -8.45, w: 0.96, h: 2.15, rotY: Math.PI / 2 },
+    { x: 20.68, yRel: 1.65, z: 7.76, w: 1.08, h: 2.20, rotY: Math.PI / 2 },
     { x: 18.8, yRel: 1.80, z: 14.3, w: 2.20, h: 1.85, rotY: Math.PI * 0.25 },
     { x: 18.8, yRel: 1.80, z: -14.1, w: 2.20, h: 1.85, rotY: Math.PI * 0.75 },
+    // West Brain Core curved bay sub-openings & Home Workspace / Showcase narrow West louver windows
+    { x: -17.28, yRel: 1.55, z: -2.42, w: 1.08, h: 2.02, rotY: -Math.PI / 2 },
+    { x: -17.26, yRel: 1.55, z: 0.60, w: 0.96, h: 2.02, rotY: -Math.PI / 2 },
+    { x: -15.98, yRel: 1.55, z: -8.88, w: 0.88, h: 2.15, rotY: -Math.PI / 2 },
+    { x: -15.98, yRel: 1.55, z: 8.18, w: 0.95, h: 2.15, rotY: -Math.PI / 2 },
+    // North & South NW/SW narrow louver-backed glazed bays (X = -13.5 .. -8.1)
+    { x: -13.28, yRel: 1.50, z: -17.55, w: 0.84, h: 1.95, rotY: Math.PI },
+    { x: -11.90, yRel: 1.55, z: -17.55, w: 1.02, h: 2.05, rotY: Math.PI },
+    { x: -10.05, yRel: 1.50, z: -17.56, w: 0.88, h: 1.95, rotY: Math.PI },
+    { x: -8.52, yRel: 1.50, z: -17.56, w: 0.84, h: 1.95, rotY: Math.PI },
+    { x: -13.00, yRel: 1.55, z: 16.80, w: 1.20, h: 2.05, rotY: 0 },
+    { x: -11.88, yRel: 1.55, z: 16.80, w: 1.10, h: 2.05, rotY: 0 },
+    { x: -10.45, yRel: 1.55, z: 16.80, w: 0.96, h: 2.05, rotY: 0 },
+    { x: -8.52, yRel: 1.55, z: 16.80, w: 0.86, h: 2.05, rotY: 0 },
   ];
 
   for (const fw of fallbackArchitecturalWindows) {
+    // If an auto-scanned narrow fragment sits inside the same bay, upgrade it cleanly to the curated bay width
+    for (let oi = openings.length - 1; oi >= 0; oi--) {
+      const op = openings[oi];
+      if (
+        Math.hypot(op.center.x - fw.x, op.center.z - fw.z) < 0.75 &&
+        Math.abs(op.center.y - (floorY + fw.yRel)) < 0.9 &&
+        op.width < fw.w - 0.15
+      ) {
+        openings.splice(oi, 1);
+      }
+    }
     const duplicate = openings.some(
-      (op) => Math.hypot(op.center.x - fw.x, op.center.z - fw.z) < 1.35 && Math.abs(op.center.y - (floorY + fw.yRel)) < 0.9,
+      (op) => Math.hypot(op.center.x - fw.x, op.center.z - fw.z) < 0.45 && Math.abs(op.center.y - (floorY + fw.yRel)) < 0.9,
     );
     if (!duplicate) {
       openings.push({
@@ -456,29 +496,29 @@ function buildPerimeterWindowGlazing(
     fallbackZ: number;
     exactRect?: { x: number; z: number; w: number; h: number };
   }> = [
-    {
-      name: 'south_center',
-      xRange: [-1.68, 0.28],
-      oz: 18.4,
-      dirZ: -1,
-      rotY: 0,
-      fallbackX: -0.70,
-      fallbackW: 1.98,
-      fallbackZ: 16.65,
-      exactRect: { x: -0.70, z: 16.65, w: 1.98, h: 2.74 },
-    },
-    {
-      name: 'north_center',
-      xRange: [-1.68, 0.28],
-      oz: -18.4,
-      dirZ: 1,
-      rotY: Math.PI,
-      fallbackX: -0.70,
-      fallbackW: 1.98,
-      fallbackZ: -17.05,
-      exactRect: { x: -0.70, z: -17.05, w: 1.98, h: 2.74 },
-    },
-  ];
+      {
+        name: 'south_center',
+        xRange: [-1.68, 0.28],
+        oz: 18.4,
+        dirZ: -1,
+        rotY: 0,
+        fallbackX: -0.70,
+        fallbackW: 1.98,
+        fallbackZ: 16.65,
+        exactRect: { x: -0.70, z: 16.65, w: 1.98, h: 2.74 },
+      },
+      {
+        name: 'north_center',
+        xRange: [-1.68, 0.28],
+        oz: -18.4,
+        dirZ: 1,
+        rotY: Math.PI,
+        fallbackX: -0.70,
+        fallbackW: 1.98,
+        fallbackZ: -17.05,
+        exactRect: { x: -0.70, z: -17.05, w: 1.98, h: 2.74 },
+      },
+    ];
 
   for (const bay of fullHeightBays) {
     if (bay.exactRect) {
@@ -537,6 +577,7 @@ function buildPerimeterWindowGlazing(
   const bronze = glassLibrary.bronzeFrameMat;
   const mullion = glassLibrary.bronzeMullionMat;
   const colliders: WindowColliderBox[] = [];
+  const windowSpecs: ArchitecturalWindowSpec[] = [];
 
   for (let i = 0; i < openings.length; i++) {
     const op = openings[i];
@@ -549,6 +590,19 @@ function buildPerimeterWindowGlazing(
     const frameD = op.height >= 2.25 ? 0.18 : 0.14;
     const w = op.width;
     const h = op.height;
+
+    windowSpecs.push({
+      id: `window_${i}`,
+      meshName: wg.name,
+      center: op.center.clone(),
+      normal: op.normal.clone(),
+      tangent: op.tangent.clone(),
+      width: w,
+      height: h,
+      rotY: op.rotY,
+      frameT,
+      frameD,
+    });
 
     // Top header & bottom stone/bronze sill
     const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.065, frameD + 0.05), bronze);
@@ -610,12 +664,13 @@ function buildPerimeterWindowGlazing(
     }
   }
 
-  return { group, windowCount: openings.length, colliders };
+  return { group, windowCount: openings.length, colliders, windowSpecs };
 }
 
 export interface ArchitecturalGlazingBundle {
   group: THREE.Group;
   windowColliders: WindowColliderBox[];
+  windowSpecs: ArchitecturalWindowSpec[];
   receptionSign: ReceptionSignHandle;
   update: (nightFactor: number) => void;
 }
@@ -647,6 +702,7 @@ export function buildGlassAndBrandingArchitecture(
   return {
     group,
     windowColliders: glazing.colliders,
+    windowSpecs: glazing.windowSpecs,
     receptionSign,
     update: (nightFactor: number) => {
       receptionSign.updateLighting(nightFactor);

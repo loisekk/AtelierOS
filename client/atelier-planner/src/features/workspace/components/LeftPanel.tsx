@@ -23,7 +23,7 @@ const NAV_ITEMS = [
   { icon: 'fa-house', label: 'Home Workspace', zone: 'ceo', room2d: 'home_workspace' },
   { icon: 'fa-building', label: 'Office', zone: 'office', room2d: 'overview' },
   { icon: 'fa-users', label: 'Agent Space', zone: 'office', room2d: 'agent_space' },
-  { icon: 'fa-chart-network', label: 'Command Hub', zone: 'command', room2d: 'command_hub' },
+  { icon: 'fa-bullseye', label: 'Command Hub', zone: 'command', room2d: 'command_hub' },
   { icon: 'fa-brain', label: 'CEO Brain', zone: 'ceo', room2d: 'brain_chamber' },
   { icon: 'fa-folder-tree', label: 'Workspace Showcase', zone: 'office', room2d: 'showcase' },
   { icon: 'fa-book', label: 'Knowledge Hub', zone: 'knowledge', room2d: 'knowledge_hub' },
