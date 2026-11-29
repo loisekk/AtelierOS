@@ -1,0 +1,135 @@
+{
+  "runtime_checks": {
+    "ok": true,
+    "connected": true,
+    "doorCount": 18,
+    "tileLayerExists": true,
+    "tileNotInContainer": true,
+    "pondWalkable": false,
+    "bridgeWalkable": true,
+    "kioskBlocked": true,
+    "doorBefore": false,
+    "blockedWhileDefault": true,
+    "toggled": true,
+    "blockedAfterToggle": false,
+    "pixelArt": true,
+    "furnitureSprites": 174,
+    "campusEntities": 168
+  },
+  "page_errors": [],
+  "failed_assets": [],
+  "full_world": {
+    "mae": 52.54,
+    "similarity_pct": 79.4
+  },
+  "interior": {
+    "mae": 57.21,
+    "similarity_pct": 77.56
+  },
+  "exterior": {
+    "mae": 48.06,
+    "similarity_pct": 81.15
+  },
+  "rooms": {
+    "home_workspace": {
+      "mae": 57.25,
+      "similarity_pct": 77.55,
+      "rect_px": [
+        278,
+        71,
+        558,
+        325
+      ]
+    },
+    "brain_chamber": {
+      "mae": 54.27,
+      "similarity_pct": 78.72,
+      "rect_px": [
+        558,
+        71,
+        888,
+        350
+      ]
+    },
+    "showcase": {
+      "mae": 61.65,
+      "similarity_pct": 75.82,
+      "rect_px": [
+        888,
+        71,
+        1216,
+        332
+      ]
+    },
+    "agent_space": {
+      "mae": 56.54,
+      "similarity_pct": 77.83,
+      "rect_px": [
+        278,
+        325,
+        570,
+        566
+      ]
+    },
+    "command_hub": {
+      "mae": 59.42,
+      "similarity_pct": 76.7,
+      "rect_px": [
+        618,
+        350,
+        832,
+        529
+      ]
+    },
+    "office_floor": {
+      "mae": 59.58,
+      "similarity_pct": 76.63,
+      "rect_px": [
+        882,
+        332,
+        1216,
+        552
+      ]
+    },
+    "knowledge_hub": {
+      "mae": 62.58,
+      "similarity_pct": 75.46,
+      "rect_px": [
+        278,
+        566,
+        558,
+        824
+      ]
+    },
+    "meeting_room": {
+      "mae": 56.72,
+      "similarity_pct": 77.76,
+      "rect_px": [
+        618,
+        529,
+        832,
+        713
+      ]
+    },
+    "ai_club": {
+      "mae": 50.94,
+      "similarity_pct": 80.03,
+      "rect_px": [
+        888,
+        552,
+        1216,
+        824
+      ]
+    },
+    "reception": {
+      "mae": 63.62,
+      "similarity_pct": 75.05,
+      "rect_px": [
+        594,
+        712,
+        854,
+        891
+      ]
+    }
+  }
+}

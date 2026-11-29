@@ -53,7 +53,13 @@ postgres_data/
 # Build artifacts
 client/atelier-planner/dist/
 client/atelier-planner/node_modules/
+client/atelier-planner/src-tauri/target/
+client/atelier-planner/src-tauri/gen/
 *.glb.bak
+
+# Local asset source archives (never commit commercial packs / zip bundles)
+atelierOS 2d assets/
+*.zip
 
 # Testing / coverage
 .coverage
@@ -71,3 +77,6 @@ client/atelier-planner/.floorplan-*
 client/atelier-planner/.glbmeta.json
 **/.glbmeta.json
 client/atelier-planner/.floorplan-probe.log
+
+# External Research Repositories
+research/munder-difflin/

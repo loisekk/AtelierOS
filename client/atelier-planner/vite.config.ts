@@ -17,6 +17,8 @@ export default defineConfig({
         // Rollup-only and fails typecheck).
         manualChunks: (id: string) => {
           if (/node_modules[\\/]phaser[\\/]/.test(id)) return 'phaser';
+          if (/node_modules[\\/]three[\\/]/.test(id)) return 'three';
+          if (/node_modules[\\/](jspdf|html2canvas|dompurify)[\\/]/.test(id)) return 'vendor-pdf';
         },
       },
     },

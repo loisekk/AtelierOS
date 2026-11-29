@@ -2,12 +2,39 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ITEM_CATALOG } from '../../furniture/catalog';
-import type { PlacedItemMeta, AgentStatus, AgentConfig } from '../../ai-agents/types';
+import { isStaffEmployee, type PlacedItemMeta, type AgentStatus, type AgentConfig } from '../../ai-agents/types';
 import { addRoomLabels, updateBannerPlacement } from '../architecture/roomLabels';
 import { loadBuildingGLB } from '../architecture/BuildingLoader';
-import { BOUNDS, BRAIN_ANCHOR, BRAIN_DAIS_Y, BRAIN_FALLBACK, CAMERA_LIMITS, CAMERA_RIGS, EGRESS_POINTS, ROOM_ZONES, V, WORLD } from '../architecture/SpatialConfig';
+import { DoorMeshManager } from '../architecture/BuildingDoorCarver';
+import {
+  buildGlassAndBrandingArchitecture,
+  type ArchitecturalGlazingBundle,
+} from '../architecture/GlassArchitecture';
+import { WallArtGallery, type WallArtMetrics } from '../architecture/WallArtGallery';
+import { WallSurfaceIndex } from '../architecture/WallSurfaceIndex';
+import type { DisplayVisibilityMetrics } from './ScreenManager';
+import { glassLibrary, type GlassMetrics } from '../materials/GlassPresets';
+import { OfficePets3D, type PetSnapshot3D } from '../simulation/OfficePets3D';
+import type { IdleBehaviorAgentSnapshot } from '../simulation/IdleWalkManager';
+import {
+  buildArchitecturalDiagnosticsGroup,
+  runArchitecturalSurfaceAudit,
+  runWholeBuildingLeakAudit,
+  type ArchitecturalAuditReport,
+  type WholeBuildingLeakReport,
+} from '../architecture/ArchitecturalDiagnostics';
+import {
+  buildArchitecturalOpeningRegistry,
+  type ArchitecturalOpeningRegistry,
+} from '../architecture/ArchitecturalOpeningRegistry';
+import { BOUNDS, BRAIN_ANCHOR, BRAIN_DAIS_Y, BRAIN_FALLBACK, CAMERA_LIMITS, CAMERA_RIGS, EGRESS_POINTS, ROOM_CAMERA_RIGS, ROOM_ZONES, V, WORLD } from '../architecture/SpatialConfig';
+import type { RoomId } from '../architecture/SpatialConfig';
 import { RoomBoards } from './RoomBoards';
+import type { RoomLiveContext } from './RoomBoards';
 import { WorkstationRegistry } from '../architecture/WorkstationRegistry';
+import { doorRegistry } from '../../simulation/doorGraph';
+import { computeRotatedBoxXZ } from '../../simulation/orientation';
+import { unifiedNav3D } from '../../simulation/unifiedNav';
 import { debugDrawZones } from '../architecture/RoomScanner';
 import { getAutoLayout, getLayoutStats, DEFAULT_OFFICE_LAYOUT_VERSION } from '../architecture/RoomFurnisher';
 import type { LayoutPreset } from '../architecture/RoomFurnisher';
@@ -15,8 +42,36 @@ import { buildObjectRegistry, validatePlacedItems, generateRoomStats, exportLayo
 import { ScreenManager } from './ScreenManager';
 import { AgentController } from './AgentController';
 import { PostFX } from './PostFX';
-import { setupSky, setupCampus, type CampusEnvironment } from '../architecture/CampusEnvironment';
+import { setupCampus, type CampusEnvironment, type CampusEnvironmentMetrics } from '../architecture/CampusEnvironment';
+import { DAYTIME_ENVIRONMENT_PRESET, evaluateEnvironmentAtTime } from '../architecture/EnvironmentConfig';
+import { AtmosphericSky } from '../environment/AtmosphericSky';
+import { LightingZoneManager, type LightingZoneMetrics } from '../lighting/LightingZoneManager';
+import { simulationTime, type DayPhaseId, type SimulationTimeState } from '../../simulation/SimulationTimeService';
+import { loadSavedQualityTier, QUALITY_TIER_CONFIGS, saveQualityTier, type QualityTier } from '../../simulation/qualitySettings';
+import { AtelierWarmMaterials } from '../architecture/MaterialTheme';
+import { NeuralBrainCore } from '../brain/NeuralBrainCore';
+import {
+  BRAIN_COLOR_PRESETS,
+  loadSavedBrainPresetId,
+  saveBrainPresetId,
+  type BrainColorPresetId,
+} from '../../simulation/brainPresets';
 import type { DagStep } from './ScreenManager';
+import { CEOPlayerEntity } from './CEOPlayerEntity';
+import { CEOFirstPersonController } from './CEOFirstPersonController';
+import type { CeoExplorerSnapshot } from '../../simulation/ceoSync';
+import {
+  STARTER_WORKSPACE_V1_MANIFEST,
+  computeStarterCatalogTotals,
+  validateStarterWorkspaceManifest,
+  loadOrInitializeWorkspace,
+  resetPersistedWorkspaceToStarter,
+  resolveActiveWorkspaceId,
+  saveWorkspaceItems,
+  setActiveWorkspaceId,
+  type PersistedWorkspaceItem,
+  type WorkspaceInitialization,
+} from '../../../data/starter-workspace';
 
 // ── Rotation (Customize Mode): Q/E = ±15° fine, R/Shift+R = ±45° snap, wheel = ±15° ──
 const ROT_FINE = Math.PI / 12; // 15°
@@ -30,11 +85,11 @@ const toDeg = (v: number): number => Math.round((normRot(v) * 180) / Math.PI);
  *  those are positional sanity, not rotation locks). Special rigs (ortho Top
  *  view, CEO close-up) relax the distance/polar limits in setView(). */
 const ORBIT_LIMITS = {
-  minDistance: 14,                    // more zoom-in room (was 18)
-  maxDistance: 95,                    // stays on the campus, not the horizon
-  minPolarAngle: 0.12,                // a bit more top-down freedom (was 0.18)
-  maxPolarAngle: Math.PI / 2 - 0.12,  // never below the ground
-  minAzimuthAngle: -Infinity,         // full 360° — no rail, no invisible walls
+  minDistance: CAMERA_LIMITS.minDistance,
+  maxDistance: CAMERA_LIMITS.maxDistance,
+  minPolarAngle: 0.12,
+  maxPolarAngle: CAMERA_LIMITS.maxPolarAngle,
+  minAzimuthAngle: -Infinity,
   maxAzimuthAngle: Infinity,
 };
 
@@ -56,12 +111,28 @@ interface EngineCallbacks {
   onSelect: (id: string | null) => void;
   /** Live ghost yaw (0–360°) — drives the rotation HUD readout while placing. */
   onGhostRotate?: (degrees: number) => void;
+  onContextLost?: () => void;
+  onContextRestored?: () => void;
+  onEngineError?: (message: string) => void;
+}
+
+export interface WalkCommandEvent {
+  agentId: string;
+  destination: string;
+  seq: number;
 }
 
 export class AtelierEngine {
   private container: HTMLElement;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
+  private sunLight!: THREE.DirectionalLight;
+  private hemiLight!: THREE.HemisphereLight;
+  private ambientLight!: THREE.AmbientLight;
+  private atmosphericSky?: AtmosphericSky;
+  private lightingZones?: LightingZoneManager;
+  private qualityTier: QualityTier = loadSavedQualityTier();
+  private lastSunShadowMinutes = simulationTime.getState().minutesOfDay;
   private orthoCamera: THREE.OrthographicCamera;
   private activeCamera: THREE.Camera;
   /** Idle-turntable switch (default = ALLOW_IDLE_SPIN). Off: the world is
@@ -92,15 +163,43 @@ export class AtelierEngine {
   private zoneDebug: THREE.Group | null = null;
   private anchorDebug: THREE.Group | null = null;
   private validationDebug: THREE.Group | null = null;
+  private archDiagGroup: THREE.Group | null = null;
 
   public placedItems: PlacedItemMeta[] = [];
   private meshes = new Map<string, THREE.Group>();
   private avatars = new Map<string, THREE.Group>();
   private selectedId: string | null = null;
   private draggingId: string | null = null;
+  private doorManager: DoorMeshManager | null = null;
+  private glassArchitecture: ArchitecturalGlazingBundle | null = null;
+  private wallArtGallery: WallArtGallery | null = null;
+  private wallSurfaceIndex: WallSurfaceIndex | null = null;
+  private openingRegistry: ArchitecturalOpeningRegistry | null = null;
+  private officePets: OfficePets3D | null = null;
+  private walkCommandSeq = 0;
+  private walkListeners = new Set<(cmd: WalkCommandEvent) => void>();
+  private ceoEntity: CEOPlayerEntity | null = null;
+  private ceoController: CEOFirstPersonController | null = null;
+  private isCeoFirstPerson = false;
+  private lastCeoEmitTime = 0;
+  private lastCeoSig = '';
+  private ceoPoseListeners = new Set<(snap: CeoExplorerSnapshot) => void>();
+  private ceoViewListeners = new Set<(active: boolean) => void>();
+  private ceoNoticeListeners = new Set<(msg: string) => void>();
+  private savedOverviewState: {
+    view: 'office' | 'ceo' | 'command' | 'knowledge' | 'top';
+    activeIsOrtho: boolean;
+    perspPos: THREE.Vector3;
+    perspTarget: THREE.Vector3;
+    perspFov: number;
+    perspZoom: number;
+    orthoPos: THREE.Vector3;
+    orthoTarget: THREE.Vector3;
+    orthoZoom: number;
+  } | null = null;
   private dragOffset = new THREE.Vector3();
 
-  private brandColor = '#B96D3D';
+  private brandColor: string = STARTER_WORKSPACE_V1_MANIFEST.environment.brandColor;
   /** 'place'/'delete' undo — plus 'rotate' entries so rotations are fully undoable. */
   private history: (
     | { type: 'place' | 'delete'; item: PlacedItemMeta }
@@ -114,8 +213,10 @@ export class AtelierEngine {
   private callbacks: EngineCallbacks;
 
   private brainGroup: THREE.Group | null = null;
-  private brainCore: THREE.Mesh | null = null;
-  private brainParticles: THREE.Points | null = null;
+  private neuralBrain: NeuralBrainCore | null = null;
+  private brainPresetId: BrainColorPresetId = loadSavedBrainPresetId();
+  private voiceAudioProvider: (() => Uint8Array | null) | null = null;
+  private simAudioOverride: Uint8Array | null = null;
   private brainLight: THREE.PointLight | null = null;
   private brainAnchor: THREE.Vector3 = BRAIN_FALLBACK.clone();
   private brainAccentLight!: THREE.PointLight;
@@ -124,18 +225,34 @@ export class AtelierEngine {
   private screenManager: ScreenManager;
   private agentController: AgentController;
   private roomBoards: RoomBoards | null = null;
+  private liveDisplayContext: RoomLiveContext = {
+    isConnected: false,
+    tasks: [],
+    auditLog: [],
+    brainResponses: [],
+    dagNodes: [],
+  };
   private roomLabelsGroup: THREE.Group | null = null;
   private workstationRegistry: WorkstationRegistry | null = null;
 
   /** Active canonical layout preset (v3.2 layout system). */
   public layoutPreset: LayoutPreset = 'default';
+  private workspaceId: string = resolveActiveWorkspaceId();
+  private workspaceInit: WorkspaceInitialization | null = null;
 
   private animFrameId = 0;
+  private frameYieldTimer: number | null = null;
+  private disposed = false;
+  private contextLost = false;
+  private activeCameraTween: number | null = null;
+  private lastFrameTime = performance.now();
   private onPointerDown!: (e: PointerEvent) => void;
   private onPointerMove!: (e: PointerEvent) => void;
   private onPointerUp!: (e: PointerEvent) => void;
   private onWheel!: (e: WheelEvent) => void;
   private onKeyDown!: (e: KeyboardEvent) => void;
+  private onWebGLContextLost!: (e: Event) => void;
+  private onWebGLContextRestored!: () => void;
 
   calibrationActive = false;
   private calibQueue: string[] = [];
@@ -147,9 +264,11 @@ export class AtelierEngine {
     this.callbacks = callbacks;
 
     this.scene = new THREE.Scene();
-    setupSky(this.scene); // Phase 13 H2 — warm dusk-gradient sky + matched fog (CampusEnvironment)
+    const envPreset = DAYTIME_ENVIRONMENT_PRESET;
+    this.scene.fog = new THREE.Fog(envPreset.fogColor, envPreset.fogNear, envPreset.fogFar);
+    this.atmosphericSky = new AtmosphericSky(this.scene);
 
-    this.camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
+    this.camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 2500);
     this.camera.position.set(30, 24, 30);
 
     const aspect = container.clientWidth / container.clientHeight;
@@ -158,35 +277,57 @@ export class AtelierEngine {
     this.orthoCamera.position.set(0, 60, 0.01);
     this.activeCamera = this.camera;
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setSize(container.clientWidth, container.clientHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY_TIER_CONFIGS[this.qualityTier].maxPixelRatio));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.25; // energy fix: compensate the dimmer sun in post (was 1.1)
+    this.renderer.toneMappingExposure = envPreset.exposure;
+    this.renderer.transmissionResolutionScale = 0.45;
     container.appendChild(this.renderer.domElement);
+
+    this.onWebGLContextLost = (e: Event) => {
+      e.preventDefault();
+      this.contextLost = true;
+      this.callbacks.onContextLost?.();
+      console.warn('⚠️ WebGL context lost — pausing 3D frame render until restored');
+    };
+    this.onWebGLContextRestored = () => {
+      this.contextLost = false;
+      this.markShadowsDirty();
+      this.callbacks.onContextRestored?.();
+      console.log('♻️ WebGL context restored — resuming 3D rendering');
+    };
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onWebGLContextLost);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onWebGLContextRestored);
+
+    const glCtx = this.renderer.getContext();
+    const dbg = glCtx.getExtension('WEBGL_debug_renderer_info');
+    const rendererStr = dbg ? String(glCtx.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '') : '';
+    glassLibrary.setSoftwareRenderer(/swiftshader|llvmpipe|software|microsoft basic/i.test(rendererStr));
 
     // Phase 13 H1 — cinematic post-processing (bloom + tone-mapped output).
     this.postfx = new PostFX(this.renderer, this.scene, this.camera);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.08;
+    this.controls.screenSpacePanning = false;
+    this.controls.rotateSpeed = 0.85;
+    this.controls.zoomSpeed = 0.95;
+    this.controls.panSpeed = 0.85;
     this.controls.target.set(0, 0, 0);
-    // Premium-orbit arc (see ORBIT_LIMITS). Camera boundary v1's per-frame
-    // floor clamp (minCameraYOverFloor) stays active in animate().
     this.applyOrbitLimits();
     this.controls.update();
 
-    // ── Turntable idle tracking ──
-    // OrbitControls fires 'start' on EVERY interaction entry point (pointer
-    // drag, wheel zoom, keyboard) — one hook covers all input. 'end' restarts
-    // the idle countdown when the gesture finishes, so a long drag doesn't
-    // hand back to the drift mid-experience. The drift itself lives in
-    // updateTurntable(), driven from animate().
+    // ── Turntable & tween cancellation: user gesture always wins immediately ──
     this.controls.addEventListener('start', () => {
       this.lastInteraction = performance.now();
-      this.controls.autoRotate = false; // any touch stops the turntable
+      this.controls.autoRotate = false;
+      this.cancelCameraTween();
     });
     this.controls.addEventListener('end', () => {
       this.lastInteraction = performance.now();
@@ -195,33 +336,45 @@ export class AtelierEngine {
     const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
     pmremGenerator.dispose();
-    this.scene.environmentIntensity = 0.5; // left-facade shine fix: the glass was mirror-reflecting the bright equirect horizon band (was 0.7)
+    this.scene.environmentIntensity = envPreset.envIntensity;
 
-    const sunLight = new THREE.DirectionalLight(0xFFE4C0, 1.7); // energy fix — was 2.8: the sun linearly OUT-SHINED the 0.95 emissives, so no bloom threshold could separate them
-    sunLight.position.set(30, 50, 20);
+    // Single shadow-casting sunlight source spanning building + full outdoor campus
+    const sunLight = new THREE.DirectionalLight(envPreset.sunColor, envPreset.sunIntensity);
+    sunLight.position.set(...envPreset.sunDirection);
+    sunLight.target.position.set(0, 6, 0);
     sunLight.castShadow = true;
-    sunLight.shadow.mapSize.set(2048, 2048);
-    sunLight.shadow.camera.near = 0.5;
-    sunLight.shadow.camera.far = 150;
-    sunLight.shadow.camera.left = -32; sunLight.shadow.camera.right = 32;
-    sunLight.shadow.camera.top = 32; sunLight.shadow.camera.bottom = -32;
-    sunLight.shadow.bias = -0.0005;
+    sunLight.shadow.mapSize.set(1536, 1536);
+    sunLight.shadow.camera.near = 10;
+    sunLight.shadow.camera.far = 175;
+    sunLight.shadow.camera.left = -64;
+    sunLight.shadow.camera.right = 64;
+    sunLight.shadow.camera.top = 64;
+    sunLight.shadow.camera.bottom = -64;
+    sunLight.shadow.bias = -0.0004;
+    sunLight.shadow.normalBias = 0.035;
+    this.sunLight = sunLight;
     this.scene.add(sunLight);
+    this.scene.add(sunLight.target);
 
-    this.scene.add(new THREE.HemisphereLight(0xC9A97E, 0x6B5A44, 0.45)); // energy fix: was 0.6
-    this.scene.add(new THREE.AmbientLight(0xF2D0AD, 0.15));
+    this.hemiLight = new THREE.HemisphereLight(envPreset.hemiSkyColor, envPreset.hemiGroundColor, envPreset.hemiIntensity);
+    this.ambientLight = new THREE.AmbientLight(envPreset.ambientColor, envPreset.ambientIntensity);
+    this.scene.add(this.hemiLight);
+    this.scene.add(this.ambientLight);
 
-    this.brainAccentLight = new THREE.PointLight(0xA95CFF, 5, 20);
+    const initPreset = BRAIN_COLOR_PRESETS[this.brainPresetId];
+    this.brainAccentLight = new THREE.PointLight(initPreset.lightHex, 0.72, 6.8, 2);
     this.brainAccentLight.position.copy(BRAIN_FALLBACK);
     this.scene.add(this.brainAccentLight);
 
-    this.commandAccentLight = new THREE.PointLight(0x49D8EC, 3, 15);
+    this.commandAccentLight = new THREE.PointLight(0x49D8EC, 0.95, 9.5, 2);
     this.commandAccentLight.position.set(0, 4, 1.5);
     this.scene.add(this.commandAccentLight);
 
-    const plinthMat = new THREE.MeshStandardMaterial({ color: 0x4B372B, roughness: 0.7, metalness: 0.1 });
-    this.plinth = new THREE.Mesh(new THREE.BoxGeometry(90, 1, 60), plinthMat);
-    this.plinth.position.set(0, -0.5, 0);
+    this.lightingZones = new LightingZoneManager(this.scene, WORLD.floorY);
+
+    // Compact foundation plinth tucked strictly under building footprint (no protruding brown slab)
+    this.plinth = new THREE.Mesh(new THREE.BoxGeometry(45.5, 0.8, 33.5), AtelierWarmMaterials.wallDark);
+    this.plinth.position.set(0, -0.4, 0);
     this.plinth.receiveShadow = true;
     this.scene.add(this.plinth);
 
@@ -244,25 +397,76 @@ export class AtelierEngine {
       // v4.3 — restored unconditionally: with the idle spin gone the world is
       // fully static, and the campus (grass, trees, walkway, path lights,
       // contact shadow) supplies the real depth the backdrop used to fake.
-      this.campus = setupCampus(this.scene, building);
+      this.campus = setupCampus(this.scene, building, this.qualityTier);
 
       WORLD.floorY = (building.userData.floorY as number) ?? 0;
       this.floor.position.y = WORLD.floorY;
       this.selectionRing.position.y = WORLD.floorY + 0.12;
       this.agentController.floorY = WORLD.floorY;
+      this.lightingZones?.syncFloorY(WORLD.floorY);
+      doorRegistry.resetDefaults();
+      this.doorManager = new DoorMeshManager(WORLD.floorY);
+      this.scene.add(this.doorManager.group);
+      const wallSurfaceIndex = new WallSurfaceIndex(building, WORLD.floorY);
+      this.wallSurfaceIndex = wallSurfaceIndex;
+      this.glassArchitecture = buildGlassAndBrandingArchitecture(building, WORLD.floorY, wallSurfaceIndex);
+      this.scene.add(this.glassArchitecture.group);
+      this.openingRegistry = buildArchitecturalOpeningRegistry(
+        WORLD.floorY,
+        this.glassArchitecture.windowSpecs,
+      );
+      glassLibrary.applyQualityTier(this.qualityTier);
+      this.snapToOfficeOverview();
       console.log(`🏗️ Interior floor height synced: ${WORLD.floorY.toFixed(3)}`);
 
-      this.workstationRegistry = new WorkstationRegistry(building);
-      this.autoFurnish();
+      this.workstationRegistry = new WorkstationRegistry(building, this.buildingRoot);
+      this.agentController.setWorkstationRegistry(this.workstationRegistry);
+      this.loadWorkspaceOnBoot();
+      const screenPositions = this.placedItems
+        .filter((item) => item.type === 'wall_screen' || item.type === 'projector_screen')
+        .map((item) => ({ x: item.position.x, z: item.position.z }));
+      this.lightingZones?.attachWallLuminaires(wallSurfaceIndex, screenPositions);
+      this.wallArtGallery = new WallArtGallery(building, WORLD.floorY, screenPositions, wallSurfaceIndex);
+      this.scene.add(this.wallArtGallery.group);
+      this.officePets = new OfficePets3D(this.scene, this.getWalkableFloorY);
+      this.ceoEntity = new CEOPlayerEntity(this.scene, 20.1, WORLD.floorY, 2.35, -Math.PI * 0.68);
+      this.ceoController = new CEOFirstPersonController(
+        this.container.clientWidth / Math.max(1, this.container.clientHeight),
+        {
+          domElement: this.renderer.domElement,
+          entity: this.ceoEntity,
+          getFloorYAt: this.getWalkableFloorY,
+          getDoorManager: () => this.doorManager,
+          getAvatars: () => this.avatars,
+          getPlacedMeshes: () => this.meshes,
+          getPlacedItems: () => this.placedItems,
+          getOfficePets: () => this.officePets,
+          onToggleDoor: (doorId) => this.toggleDoor(doorId),
+          onSelectEntity: (id) => this.setSelected(id),
+          onInteractionNotice: (msg) => this.ceoNoticeListeners.forEach((cb) => cb(msg)),
+          onRequestExit: () => this.exitCeoView(),
+        },
+      );
+      this.emitCeoPoseSnapshot();
       this.roomLabelsGroup = addRoomLabels(this.scene, WORLD.floorY);
       this.initBrain(this.detectBrainAnchor(building));
-      // v4.2 — the DAG wall fixture is GONE: the big screen is now a real
-      // Display catalog item (projector_screen), shipped by autoFurnish below.
-    }).catch(err => console.error("Failed to load building GLB", err));
+      this.markShadowsDirty();
+    }).catch((err: unknown) => {
+      console.error('Failed to load building GLB', err);
+      const detail = err instanceof Error ? err.message : 'Unable to load 3D office building model';
+      this.callbacks.onEngineError?.(detail);
+    });
 
     this.screenManager = new ScreenManager();
     this.screenManager.initHUD(this.scene);
-    this.agentController = new AgentController(this.scene, this.screenManager, this.placedItems, this.meshes, this.avatars);
+    this.agentController = new AgentController(
+      this.scene,
+      this.screenManager,
+      this.placedItems,
+      this.meshes,
+      this.avatars,
+      this.getWalkableFloorY,
+    );
     this.roomBoards = new RoomBoards(this.screenManager);
 
     this.setupSelectionRing();
@@ -290,6 +494,59 @@ export class AtelierEngine {
   private clampX = (x: number) => Math.max(BOUNDS.minX, Math.min(BOUNDS.maxX, x));
   private clampZ = (z: number) => Math.max(BOUNDS.minZ, Math.min(BOUNDS.maxZ, z));
 
+  /**
+   * Resolves exact walkable surface Y at world (x, z): exterior terrain / sculpted hills,
+   * Grand East Reception Staircase ramp (connecting floorY down to plaza), raised Brain
+   * rotunda dais (floorY + BRAIN_DAIS_Y), or main building slab (floorY).
+   * Uses O(1) calibrated zone geometry so per-frame agent grounding never raycasts
+   * against the 1M-vertex merged GLB mesh.
+   */
+  public getWalkableFloorY = (x: number, z: number): number => {
+    // Compact Switchback East Entrance Terrace:
+    //  - Portico Balcony Deck: X in [22.15, 24.45], |Z| <= 2.25 => floorY
+    //  - Upper Flight (+Z): X in [22.25, 24.45], Z in (2.10, 7.60] => floorY..6.08
+    //  - Mid-Terrace Overlook Landing: X in [22.25, 26.75], Z in (7.60, 9.75] => 6.08
+    //  - Lower Flight (-Z): X in [24.58, 26.75], Z in [-1.90, 7.60] => 6.08..0.03
+    if (x >= 22.15 && x <= 24.48 && Math.abs(z) <= 2.25) {
+      return WORLD.floorY;
+    }
+    if (x >= 22.22 && x <= 24.45 && z > 2.10 && z <= 7.60) {
+      const frac = Math.min(1, Math.max(0, (z - 2.10) / 5.50));
+      return WORLD.floorY * (1 - frac) + 6.08 * frac;
+    }
+    if (x >= 22.22 && x <= 26.78 && z > 7.60 && z <= 9.75) {
+      return 6.08;
+    }
+    if (x >= 24.55 && x <= 26.78 && z >= -1.90 && z <= 7.60) {
+      const frac = Math.min(1, Math.max(0, (7.60 - z) / 9.50));
+      return 6.08 * (1 - frac) + 0.03 * frac;
+    }
+
+    const insideBuilding = x >= -23.3 && x <= 23.3 && z >= -17.45 && z <= 17.45;
+    if (!insideBuilding) {
+      const padX = Math.max(0, Math.abs(x - 1.5) - 39);
+      const padZ = Math.max(0, Math.abs(z) - 27);
+      const padDist = Math.hypot(padX, padZ);
+      if (padDist <= 0.01) return 0.03;
+      const hillMask = THREE.MathUtils.smoothstep(padDist, 2, 46);
+      const wave1 = Math.sin(x * 0.042 + 0.5) * Math.cos(z * 0.038 - 0.3) * 3.4;
+      const wave2 = Math.sin((x + z) * 0.085) * 1.15;
+      const ridge = Math.max(0, Math.sin(x * 0.024 - z * 0.022 + 1.2)) * 2.8;
+      return 0.03 + hillMask * Math.max(0, wave1 + wave2 + ridge + 1.4);
+    }
+    // Smooth 4-step staircase between Central Spine landing (-3.05) and Brain Core Dais (-5.25)
+    if (z >= -1.42 && z <= 0.82 && x <= -3.05 && x >= -5.25) {
+      const frac = Math.min(1, Math.max(0, (-3.05 - x) / (5.25 - 3.05)));
+      return WORLD.floorY + frac * BRAIN_DAIS_Y;
+    }
+    const dx = x - BRAIN_ANCHOR.x;
+    const dz = z - BRAIN_ANCHOR.z;
+    if (dx * dx + dz * dz <= 4.65 * 4.65) {
+      return WORLD.floorY + BRAIN_DAIS_Y;
+    }
+    return WORLD.floorY;
+  };
+
   private frameBuilding(building: THREE.Object3D) {
     const box = new THREE.Box3().setFromObject(building);
     const center = box.getCenter(new THREE.Vector3());
@@ -305,8 +562,139 @@ export class AtelierEngine {
     this.camera.updateProjectionMatrix();
     this.controls.update();
 
-    this.plinth.scale.set((size.x + 10) / 90, 1, (size.z + 10) / 60);
-    this.plinth.position.set(center.x, -0.5, center.z);
+    this.plinth.scale.set(size.x / 45.5, 1, size.z / 33.5);
+    this.plinth.position.set(center.x, -0.4, center.z);
+  }
+
+  private toPersistedWorkspaceItems(): PersistedWorkspaceItem[] {
+    return this.placedItems.map((item) => ({
+      id: item.id,
+      type: item.type,
+      x: item.position.x,
+      z: item.position.z,
+      rotation: item.rotation,
+      dy: (item.y ?? WORLD.floorY) - WORLD.floorY,
+      ws: Boolean(item.ws),
+      role: item.role,
+      status: item.status,
+      config: item.config ? { ...item.config } : undefined,
+    }));
+  }
+
+  private persistWorkspace(): void {
+    if (this._autoFurnishing) return;
+    const saved = saveWorkspaceItems(
+      this.workspaceId,
+      this.layoutPreset,
+      this.toPersistedWorkspaceItems(),
+    );
+    this.workspaceInit = saved.initialization;
+  }
+
+  private applyPersistedWorkspaceItems(items: PersistedWorkspaceItem[]): void {
+    if (!this.workstationRegistry) return;
+    this._autoFurnishing = true;
+
+    const furnitureItems = items.filter((entry) => !entry.role && !ITEM_CATALOG[entry.type]?.role);
+    const staffItems = items.filter((entry) => Boolean(entry.role || ITEM_CATALOG[entry.type]?.role));
+
+    for (const entry of furnitureItems) {
+      if (!ITEM_CATALOG[entry.type]) continue;
+      const placedId = this.placeItem(
+        entry.type,
+        new THREE.Vector3(entry.x, WORLD.floorY, entry.z),
+        entry.rotation ?? 0,
+        undefined,
+        entry.dy ?? 0,
+        entry.id,
+      );
+      const isWs =
+        Boolean(entry.ws) ||
+        entry.type === 'workstation_set' ||
+        entry.type === 'command_console' ||
+        entry.type === 'reception_desk';
+      if (isWs) {
+        const meta = this.placedItems[this.placedItems.length - 1];
+        if (meta && meta.id === placedId) {
+          meta.ws = true;
+          this.workstationRegistry.registerManualWorkstation(
+            new THREE.Vector3(entry.x, WORLD.floorY + (entry.dy ?? 0), entry.z),
+            entry.rotation ?? 0,
+            placedId,
+            { deskType: entry.type },
+          );
+        }
+      }
+    }
+
+    this.rebuildDynamicNavObstacles();
+
+    for (const member of staffItems) {
+      if (!ITEM_CATALOG[member.type]) continue;
+      const placedId = this.placeItem(
+        member.type,
+        new THREE.Vector3(member.x, WORLD.floorY, member.z),
+        member.rotation ?? 0,
+        member.config,
+        member.dy ?? 0,
+        member.id,
+      );
+      const meta = this.placedItems.find((i) => i.id === placedId);
+      const mesh = this.meshes.get(placedId);
+      const restoredStatus =
+        member.status ?? (member.type === 'ceo_desk' ? 'working' : 'idle');
+      if (meta) {
+        meta.status = restoredStatus;
+      }
+      if (mesh) {
+        this.screenManager.updateAgentScreenStatus(mesh, restoredStatus);
+      }
+    }
+
+    this._autoFurnishing = false;
+    this.history = [];
+    this.roomBoards?.redraw(this.placedItems, this.meshes);
+    this.refreshSystemHUD();
+    this.callbacks.onStatsUpdate(this.placedItems);
+  }
+
+  private loadWorkspaceOnBoot(): void {
+    const { record, wasFreshlySeeded } = loadOrInitializeWorkspace(this.workspaceId);
+    this.workspaceInit = record.initialization;
+    this.layoutPreset = record.preset;
+    this.applyPersistedWorkspaceItems(record.items);
+    const seats = this.placedItems.reduce((sum, item) => sum + item.seats, 0);
+    const totalUsd = this.placedItems.reduce((sum, item) => sum + item.price, 0);
+    console.log(
+      `🏢 Workspace '${this.workspaceId}' ${wasFreshlySeeded ? 'seeded with Starter Workspace v1' : 'restored from local persistence'}: ${this.placedItems.length} objects · ${seats} seats · $${totalUsd.toLocaleString()}`,
+    );
+  }
+
+  public getWorkspaceMetadata() {
+    const seats = this.placedItems.reduce((sum, item) => sum + item.seats, 0);
+    const estimatedTotalUsd = this.placedItems.reduce((sum, item) => sum + item.price, 0);
+    const staffCount = this.placedItems.filter((item) => Boolean(item.role)).length;
+    return {
+      workspaceId: this.workspaceId,
+      preset: this.layoutPreset,
+      initialization: this.workspaceInit ? { ...this.workspaceInit } : null,
+      itemCount: this.placedItems.length,
+      furnitureCount: this.placedItems.length - staffCount,
+      staffCount,
+      seats,
+      estimatedTotalUsd,
+      starterManifestTotals: computeStarterCatalogTotals(),
+      manifestValidation: validateStarterWorkspaceManifest(STARTER_WORKSPACE_V1_MANIFEST),
+    };
+  }
+
+  public switchWorkspace(nextWorkspaceId: string) {
+    this.workspaceId = setActiveWorkspaceId(nextWorkspaceId);
+    this.clearAll(false);
+    this.workstationRegistry = new WorkstationRegistry(this.buildingRoot, this.buildingRoot);
+    this.agentController.setWorkstationRegistry(this.workstationRegistry);
+    this.loadWorkspaceOnBoot();
+    return this.getWorkspaceMetadata();
   }
 
   private autoFurnish(preset: LayoutPreset = this.layoutPreset) {
@@ -317,40 +705,115 @@ export class AtelierEngine {
     layout.forEach(entry => {
       const placedId = this.placeItem(entry.type, new THREE.Vector3(entry.x, WORLD.floorY, entry.z), entry.r ?? 0, undefined, entry.dy ?? 0);
       if (entry.ws) {
-        // Meta carries ws too (dump/re-bake parity + delete-undo guard).
         const meta = this.placedItems[this.placedItems.length - 1];
         meta.ws = true;
-        this.workstationRegistry!.registerManualWorkstation(new THREE.Vector3(entry.x, WORLD.floorY, entry.z), entry.r ?? 0, placedId);
+        this.workstationRegistry!.registerManualWorkstation(
+          new THREE.Vector3(entry.x, WORLD.floorY + (entry.dy ?? 0), entry.z),
+          entry.r ?? 0,
+          placedId,
+          { deskType: entry.type },
+        );
       }
     });
     this._autoFurnishing = false;
     this.history = [];
-    // v4.2.2 — projectors are LAYOUT ITEMS now: the baked default carries the
-    // CEO's hand-placed projector_screens (Showcase + Home Workspace); the old
-    // hardcoded Command Hub ship is gone (it would duplicate a third one).
     const wsCount = layout.filter(e => e.ws).length;
     console.log(`🪑 Auto-furnished ${layout.length} items · ${wsCount} screen-linked desks (canonical v${DEFAULT_OFFICE_LAYOUT_VERSION}, preset '${preset}').`);
-    this.roomBoards?.redraw(this.placedItems, this.meshes); // initial "boards online" state
+    this.roomBoards?.redraw(this.placedItems, this.meshes);
+  }
+
+  /**
+   * Synchronize dynamic furniture, shelving, desk, and tree obstacles into
+   * UnifiedNavGrid whenever the layout is furnished, moved, rotated, or edited.
+   */
+  public rebuildDynamicNavObstacles(): void {
+    unifiedNav3D.clearObstaclesByKind('furniture');
+    unifiedNav3D.clearObstaclesByKind('vegetation');
+    unifiedNav3D.clearObstaclesByKind('wall');
+
+    // Lock all fixed architectural glass windows (including full-height perimeter bays) as non-walkable wall barriers
+    if (this.glassArchitecture) {
+      for (const wc of this.glassArchitecture.windowColliders) {
+        unifiedNav3D.setObstacle({
+          id: wc.id,
+          kind: 'wall',
+          minX: wc.minX,
+          maxX: wc.maxX,
+          minZ: wc.minZ,
+          maxZ: wc.maxZ,
+        });
+      }
+    }
+
+    const footprintSizes: Record<string, [number, number]> = {
+      conference_table: [1.62, 0.56],
+      projector_screen: [1.75, 0.42],
+      reading_table: [0.85, 0.45],
+      round_table: [0.54, 0.54],
+      coffee_table: [0.45, 0.32],
+      bookshelf_large: [0.60, 0.24],
+      archive_server: [0.42, 0.34],
+      filing_cabinet: [0.36, 0.32],
+      lounge_sofa: [0.90, 0.40],
+      waiting_bench: [0.92, 0.28],
+      lounge_chair: [0.32, 0.32],
+      chair: [0.22, 0.22],
+      plant_large: [0.32, 0.32],
+    };
+
+    if (this.workstationRegistry) {
+      for (const fp of this.workstationRegistry.getCollisionFootprints()) {
+        unifiedNav3D.setObstacle({
+          id: fp.id,
+          kind: 'furniture',
+          roomId: fp.roomId,
+          ...fp.box,
+        });
+      }
+    }
+
+    for (const item of this.placedItems) {
+      if (item.role || item.ws) continue;
+      const dims = footprintSizes[item.type];
+      if (!dims) continue;
+      const box = computeRotatedBoxXZ(item.position.x, item.position.z, { x: 0, z: 0 }, dims[0], dims[1], item.rotation);
+      unifiedNav3D.setObstacle({
+        id: item.id,
+        kind: item.type === 'plant_large' ? 'vegetation' : 'furniture',
+        ...box,
+      });
+    }
   }
 
   // ── RESET OFFICE: restore the canonical default layout ──
-  // No arg → resets to the CURRENT preset. Pass a preset to switch:
+  // No arg → resets to Starter Workspace v1 ('default'). Pass a preset to switch:
   //   window.atelierEngine.resetOffice('dense')
-  public resetOffice(preset: LayoutPreset = this.layoutPreset) {
-    this.clearAll();
+  public resetOffice(preset: LayoutPreset = 'default') {
+    this.clearAll(false);
     if (this.brainGroup) {
+      this.neuralBrain?.dispose();
+      this.neuralBrain = null;
       this.disposeObject(this.brainGroup, true); // brain materials are per-instance — safe
       this.scene.remove(this.brainGroup);
       this.brainGroup = null;
-      this.brainCore = null;
-      this.brainParticles = null;
       this.brainLight = null;
     }
-    this.workstationRegistry = new WorkstationRegistry(this.buildingRoot);
-    this.autoFurnish(preset);
+    this.workstationRegistry = new WorkstationRegistry(this.buildingRoot, this.buildingRoot);
+    this.agentController.setWorkstationRegistry(this.workstationRegistry);
+    if (preset === 'default') {
+      const record = resetPersistedWorkspaceToStarter(this.workspaceId, 'default');
+      this.workspaceInit = record.initialization;
+      this.layoutPreset = 'default';
+      this.applyPersistedWorkspaceItems(record.items);
+    } else {
+      this.autoFurnish(preset);
+      this.rebuildDynamicNavObstacles();
+      this.spawnDefaultTeam(false);
+      this.persistWorkspace();
+    }
     this.initBrain(this.detectBrainAnchor(this.buildingRoot));
     this.validateLayout();
-    console.log(`🔄 Office reset to canonical default layout v${DEFAULT_OFFICE_LAYOUT_VERSION} (preset: ${preset})`);
+    console.log(`🔄 Office reset to canonical layout v${DEFAULT_OFFICE_LAYOUT_VERSION} (preset: ${preset}, workspace: ${this.workspaceId})`);
   }
 
   /** Switch layout preset live and rebuild: 'standard' | 'dense' | 'sparse' */
@@ -391,7 +854,7 @@ export class AtelierEngine {
     console.table(summary);
 
     const json = JSON.stringify(reg, null, 2);
-    navigator.clipboard.writeText(json).catch(() => {});
+    navigator.clipboard.writeText(json).catch(() => { });
     console.log('%c📋 Full JSON copied to clipboard', 'color:#2E7D32;font-weight:bold');
 
     return reg;
@@ -449,6 +912,52 @@ export class AtelierEngine {
       this.validationDebug = null;
       console.log('🔵 Validation markers removed');
     }
+  }
+
+  /**
+   * Development-only architectural diagnostics overlay (room boundaries, doorways,
+   * blocked nav collision cells, and building bounds). Kept OFF in production.
+   */
+  public setArchitecturalDiagnostics(enabled: boolean): boolean {
+    if (this.archDiagGroup) {
+      this.disposeObject(this.archDiagGroup, true);
+      this.scene.remove(this.archDiagGroup);
+      this.archDiagGroup = null;
+    }
+    const isDev = (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV ?? true;
+    if (enabled && isDev) {
+      this.archDiagGroup = buildArchitecturalDiagnosticsGroup(WORLD.floorY, this.buildingRoot);
+      this.scene.add(this.archDiagGroup);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Raycast surface continuity and doorway connectivity check across walkable zones.
+   */
+  public runArchitecturalAudit(): ArchitecturalAuditReport {
+    const roots = [
+      ...this.buildingRoot.children,
+      ...(this.doorManager ? [this.doorManager.group] : []),
+    ];
+    return runArchitecturalSurfaceAudit(WORLD.floorY, roots);
+  }
+
+  /**
+   * Whole-building 3D architectural gap, visibility leak & BufferGeometry validator (Phase H).
+   */
+  public runWholeBuildingLeakAudit(): WholeBuildingLeakReport {
+    const roots: THREE.Object3D[] = [
+      ...this.buildingRoot.children,
+      ...(this.doorManager ? [this.doorManager.group] : []),
+      ...(this.glassArchitecture ? [this.glassArchitecture.group] : []),
+      ...(this.plinth ? [this.plinth] : []),
+    ];
+    const registry =
+      this.openingRegistry ??
+      buildArchitecturalOpeningRegistry(WORLD.floorY, this.glassArchitecture?.windowSpecs ?? []);
+    return runWholeBuildingLeakAudit(WORLD.floorY, roots, registry);
   }
 
   // ── Room statistics dashboard (placed items) ──
@@ -621,7 +1130,7 @@ export class AtelierEngine {
     };
     const json = JSON.stringify(result);
     (navigator as Navigator & { clipboard?: { writeText(t: string): Promise<void> } })
-      .clipboard?.writeText(json).catch(() => {});
+      .clipboard?.writeText(json).catch(() => { });
     console.log('📋 Floor-plan probe (copied to clipboard):', result);
     return result;
   }
@@ -671,68 +1180,323 @@ export class AtelierEngine {
   }
 
   private initBrain(anchor: THREE.Vector3 | null) {
-    // v4.2 — BRAIN ON THE MEASURED DAIS. Raycast ground truth: the brain_chamber
-    // ZONE rect center (−16.25, 0) is inside the rotunda wall (first hit 14.14),
-    // while the raised dais (floorY + BRAIN_DAIS_Y) circles (−11.1, −0.3) with
-    // R ≈ 4.7. The brain, the 8-seat chair ring, and the CEO banner all derive
-    // from BRAIN_ANCHOR so they can never disagree again.
+    // v5.0 — Unified connected two-hemisphere neural Brain Core on the measured Brain Dais.
     const src = new THREE.Vector3(BRAIN_ANCHOR.x, 0, BRAIN_ANCHOR.z);
     void anchor;
+    const preset = BRAIN_COLOR_PRESETS[this.brainPresetId];
     const g = this.brainGroup = new THREE.Group();
     g.position.set(src.x, WORLD.floorY + BRAIN_DAIS_Y, src.z);
 
-    this.brainAccentLight.position.set(src.x, WORLD.floorY + BRAIN_DAIS_Y + 3.9, src.z);
+    this.brainAccentLight.position.set(src.x, WORLD.floorY + BRAIN_DAIS_Y + 3.4, src.z);
+    this.brainAccentLight.color.set(preset.lightHex);
 
-    const platform = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 0.3, 32), new THREE.MeshStandardMaterial({ color: 0x554039, roughness: 0.6 }));
-    platform.position.set(0, 0.15, 0);
+    const platform = new THREE.Mesh(
+      new THREE.CylinderGeometry(3.25, 3.65, 0.28, 36),
+      AtelierWarmMaterials.brainStone,
+    );
+    platform.position.set(0, 0.14, 0);
     platform.receiveShadow = true;
     g.add(platform);
 
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.06, 12, 48), new THREE.MeshStandardMaterial({ color: 0xA56BFF, emissive: 0xA56BFF, emissiveIntensity: 1.2 }));
+    const outerRim = new THREE.Mesh(
+      new THREE.TorusGeometry(3.35, 0.048, 10, 48),
+      new THREE.MeshStandardMaterial({ color: preset.ringHex, emissive: preset.coreHex, emissiveIntensity: 0.72, roughness: 0.3 }),
+    );
+    outerRim.rotation.x = Math.PI / 2;
+    outerRim.position.set(0, 0.29, 0);
+    g.add(outerRim);
+
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(2.3, 0.042, 12, 48),
+      new THREE.MeshStandardMaterial({ color: preset.highlightHex, emissive: preset.ringHex, emissiveIntensity: 0.95, roughness: 0.22 }),
+    );
     ring.rotation.x = Math.PI / 2;
-    ring.position.set(0, 1.4, 0);
+    ring.position.set(0, 1.42, 0);
     g.add(ring);
 
-    if (!anchor) {
-      const geometry = new THREE.IcosahedronGeometry(2.0, 5);
-      const positions = geometry.attributes.position;
-      const vector = new THREE.Vector3();
-      for (let i = 0; i < positions.count; i++) {
-        vector.fromBufferAttribute(positions, i);
-        vector.multiplyScalar(1 + Math.sin(vector.x * 4) * 0.1 + Math.cos(vector.y * 3) * 0.1);
-        positions.setXYZ(i, vector.x, vector.y, vector.z);
-      }
-      geometry.computeVertexNormals();
-      this.brainCore = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0x4c1d95, emissive: 0x7C3AED, emissiveIntensity: 1.2, roughness: 0.2, metalness: 0.3 }));
-      this.brainCore.position.set(0, 2.4, 0);
-      this.brainCore.castShadow = true;
-      g.add(this.brainCore);
-      const wireframe = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0x0EA5E9, wireframe: true, transparent: true, opacity: 0.5 }));
-      this.brainCore.add(wireframe);
-    }
+    this.neuralBrain = new NeuralBrainCore(this.brainPresetId);
+    this.neuralBrain.group.position.set(0, 2.38, 0);
+    this.neuralBrain.registerExternalRings([outerRim, ring]);
+    g.add(this.neuralBrain.group);
 
-    const particleGeo = new THREE.BufferGeometry();
-    const posArray = new Float32Array(600 * 3);
-    for (let i = 0; i < posArray.length; i++) posArray[i] = (Math.random() - 0.5) * 6;
-    particleGeo.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
-    this.brainParticles = new THREE.Points(particleGeo, new THREE.PointsMaterial({ color: 0xC494FF, size: 0.08, transparent: true, opacity: 0.7 }));
-    this.brainParticles.position.set(0, 2.4, 0);
-    g.add(this.brainParticles);
-
-    // Quirk #1 fix preserved: brainLight is a real PointLight (null-guarded in animate).
-    this.brainLight = new THREE.PointLight(0x7C3AED, 3, 15);
-    this.brainLight.position.set(0, 2.4, 0);
+    // Tight localized brain core light (distance 7.2m stays inside Rotunda chamber — no purple wall spill)
+    this.brainLight = new THREE.PointLight(preset.lightHex, 1.25, 7.2, 2);
+    this.brainLight.position.set(0, 2.38, 0);
     g.add(this.brainLight);
 
     this.scene.add(g);
-    this.brainAnchor = new THREE.Vector3(src.x, WORLD.floorY + BRAIN_DAIS_Y + 2.4, src.z);
-    this.screenManager.positionHUD(new THREE.Vector3(src.x, WORLD.floorY + BRAIN_DAIS_Y + 2.4, src.z));
+    this.brainAnchor = new THREE.Vector3(src.x, WORLD.floorY + BRAIN_DAIS_Y + 2.38, src.z);
+    this.screenManager.setBrainAccentColor(preset.ringHex, preset.secondaryHex, preset.lightHex);
+    this.screenManager.positionHUD(new THREE.Vector3(src.x, WORLD.floorY + BRAIN_DAIS_Y + 2.38, src.z));
+    this.refreshSystemHUD();
   }
 
-  public updateDAG(steps: DagStep[]) { this.screenManager.updateDAG(this.scene, steps); }
+  public setVoiceAudioProvider(fn: (() => Uint8Array | null) | null): void {
+    this.voiceAudioProvider = fn;
+  }
+
+  public setSimulatedAudioSpectrum(bytes: Uint8Array | null): void {
+    this.simAudioOverride = bytes;
+  }
+
+  public getBrainPreset(): BrainColorPresetId {
+    return this.brainPresetId;
+  }
+
+  public setBrainPreset(id: BrainColorPresetId): void {
+    if (!(id in BRAIN_COLOR_PRESETS)) return;
+    this.brainPresetId = id;
+    saveBrainPresetId(id);
+    const preset = BRAIN_COLOR_PRESETS[id];
+    this.neuralBrain?.applyPreset(id);
+    this.brainLight?.color.set(preset.lightHex);
+    this.brainAccentLight?.color.set(preset.lightHex);
+    this.screenManager.setBrainAccentColor(preset.ringHex, preset.secondaryHex, preset.lightHex);
+    this.refreshSystemHUD();
+  }
+
+  public getBrainMetrics(): {
+    unifiedSingleObject: boolean;
+    nodeCount: number;
+    connectionSegments: number;
+    lightDistance: number;
+    presetId: BrainColorPresetId;
+  } {
+    let nodeCount = 0;
+    let connectionSegments = 0;
+    this.neuralBrain?.group.traverse((obj) => {
+      if (obj instanceof THREE.Points && obj.name === 'NeuralBrainNodes') {
+        nodeCount = obj.geometry.attributes.position?.count ?? 0;
+      }
+      if (obj instanceof THREE.LineSegments && obj.name === 'NeuralBrainConnections') {
+        const c = obj.geometry.attributes.position?.count ?? 0;
+        connectionSegments = Math.floor(c / 2);
+      }
+    });
+    return {
+      unifiedSingleObject: Boolean(this.neuralBrain && this.neuralBrain.group.children.length >= 4),
+      nodeCount,
+      connectionSegments,
+      lightDistance: this.brainLight?.distance ?? 0,
+      presetId: this.brainPresetId,
+    };
+  }
+
+  private refreshSystemHUD() {
+    const workingNodes = this.liveDisplayContext.dagNodes.filter(n => n.status === 'working').length;
+    const completedTasks = this.liveDisplayContext.tasks.filter(t => t.status === 'completed').length;
+    const totalAgents = this.placedItems.filter(i => i.role).length;
+    this.screenManager.drawSystemHUD(
+      workingNodes,
+      completedTasks,
+      totalAgents,
+      this.liveDisplayContext.isConnected,
+    );
+  }
+
+  public setLiveDisplayContext(ctx: RoomLiveContext) {
+    this.liveDisplayContext = ctx;
+    this.roomBoards?.setLiveContext(ctx);
+    this.roomBoards?.redraw(this.placedItems, this.meshes);
+    this.refreshSystemHUD();
+  }
+
+  public updateDAG(steps: DagStep[]) {
+    this.liveDisplayContext = { ...this.liveDisplayContext, dagNodes: steps };
+    this.screenManager.updateDAG(this.scene, steps);
+    this.roomBoards?.setLiveContext(this.liveDisplayContext);
+    this.roomBoards?.redraw(this.placedItems, this.meshes);
+    this.refreshSystemHUD();
+  }
+
+  private lastShadowUpdate = 0;
+
+  /** Request a one-shot directional shadow map refresh on the next rendered frame. */
+  public markShadowsDirty() {
+    this.renderer.shadowMap.needsUpdate = true;
+  }
 
   /** Phase 14 — pause/resume the composer render (2D mode hides the canvas). */
   public setRenderingPaused(paused: boolean) { this.renderingPaused = paused; }
+
+  /** Renders a single frame synchronously (useful for headless visual verification snapshots). */
+  public renderOnce(): void {
+    const simState = simulationTime.getState();
+    this.applyEnvironmentState(
+      evaluateEnvironmentAtTime(simState.minutesOfDay),
+      simState.minutesOfDay,
+      performance.now() * 0.001,
+      true,
+    );
+    this.updateSmartDisplays(true);
+    this.renderer.shadowMap.needsUpdate = true;
+    this.postfx.render();
+  }
+
+  private updateSmartDisplays(force = false): DisplayVisibilityMetrics {
+    const simState = simulationTime.getState();
+    return this.screenManager.updateSmartDisplays({
+      camera: this.activeCamera,
+      placedItems: this.placedItems,
+      workstations: this.workstationRegistry?.getAllWorkstations() ?? [],
+      sitStates: this.agentController.getAgentSitStates(),
+      wallSurfaceIndex: this.wallSurfaceIndex,
+      floorY: WORLD.floorY,
+      simTimeHHMM: simState.formattedTime,
+      isConnected: this.liveDisplayContext.isConnected,
+      force,
+    });
+  }
+
+  public getDisplayVisibilityMetrics(): DisplayVisibilityMetrics {
+    return this.screenManager.getDisplayVisibilityMetrics();
+  }
+
+  public getSimulationTimeState(): SimulationTimeState {
+    return simulationTime.getState();
+  }
+
+  public setSimulationTimeMinutes(minutes: number): SimulationTimeState {
+    const s = simulationTime.setTimeMinutes(minutes);
+    this.applyEnvironmentState(evaluateEnvironmentAtTime(s.minutesOfDay), s.minutesOfDay, performance.now() * 0.001, true);
+    return s;
+  }
+
+  public setDayPhase(phase: DayPhaseId): SimulationTimeState {
+    const s = simulationTime.setPhasePreset(phase);
+    this.applyEnvironmentState(evaluateEnvironmentAtTime(s.minutesOfDay), s.minutesOfDay, performance.now() * 0.001, true);
+    return s;
+  }
+
+  public toggleTimePaused(): SimulationTimeState {
+    return simulationTime.togglePaused();
+  }
+
+  public setDayLengthRealMinutes(minutesPerDay: number): SimulationTimeState {
+    return simulationTime.setDayLengthRealMinutes(minutesPerDay);
+  }
+
+  public getLightingMetrics(): LightingZoneMetrics {
+    return this.lightingZones?.getMetrics() ?? {
+      isNightMode: false,
+      nightFactor: 0,
+      activeRoomIds: [],
+      dimmedRoomIds: [],
+      pooledPointLightsUsed: 0,
+      activeNightShiftAgents: 0,
+      ledFixturesCount: 0,
+      trofferFixturesCount: 0,
+      corridorSafetyStripsCount: 0,
+      activeWorkstationTaskLights: 0,
+    };
+  }
+
+  public getQualityTier(): QualityTier {
+    return this.qualityTier;
+  }
+
+  public setQualityTier(tier: QualityTier): void {
+    this.qualityTier = tier;
+    saveQualityTier(tier);
+    const cfg = QUALITY_TIER_CONFIGS[tier];
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, cfg.maxPixelRatio));
+    if (this.sunLight && this.sunLight.shadow.mapSize.x !== cfg.shadowMapSize) {
+      this.sunLight.shadow.mapSize.set(cfg.shadowMapSize, cfg.shadowMapSize);
+      this.sunLight.shadow.map?.dispose();
+      this.sunLight.shadow.map = null;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    this.atmosphericSky?.setCloudsEnabled(cfg.cloudsEnabled);
+    this.campus?.setQualityTier(tier);
+    glassLibrary.applyQualityTier(tier);
+  }
+
+  public getGlassMetrics(): GlassMetrics {
+    return glassLibrary.getMetrics();
+  }
+
+  public getWallArtMetrics(): WallArtMetrics | null {
+    return this.wallArtGallery?.getMetrics() ?? null;
+  }
+
+  public getPetsSnapshot(): PetSnapshot3D[] {
+    return this.officePets?.getSnapshots() ?? [];
+  }
+
+  public interactPet(petId: string): boolean {
+    return this.officePets?.interact(petId) ?? false;
+  }
+
+  public getIdleBehaviorSnapshot(): IdleBehaviorAgentSnapshot[] {
+    return this.agentController.getIdleBehaviorSnapshot();
+  }
+
+  public triggerAgentIdleWander(agentId: string, destinationKey?: string): boolean {
+    return this.agentController.triggerIdleWanderNow(agentId, destinationKey, this.callbacks);
+  }
+
+  public advanceIdleTimersForSimulation(seconds: number): void {
+    this.agentController.advanceIdleTimers(seconds);
+  }
+
+  public getEnvironmentMetrics(): CampusEnvironmentMetrics | null {
+    return this.campus?.getMetrics() ?? null;
+  }
+
+  private resolveRoomZoneAt(x: number, z: number): RoomId | null {
+    for (const r of ROOM_ZONES) {
+      if (x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) return r.id;
+    }
+    return null;
+  }
+
+  private applyEnvironmentState(
+    env: ReturnType<typeof evaluateEnvironmentAtTime>,
+    minutesOfDay: number,
+    elapsedSeconds: number,
+    forceShadowRefresh = false,
+  ): void {
+    if (this.sunLight) {
+      this.sunLight.position.set(env.sunDirection[0], env.sunDirection[1], env.sunDirection[2]);
+      this.sunLight.color.setHex(env.sunColor);
+      this.sunLight.intensity = env.sunIntensity;
+    }
+    if (this.hemiLight) {
+      this.hemiLight.color.setHex(env.hemiSkyColor);
+      this.hemiLight.groundColor.setHex(env.hemiGroundColor);
+      this.hemiLight.intensity = env.hemiIntensity;
+    }
+    if (this.ambientLight) {
+      this.ambientLight.color.setHex(env.ambientColor);
+      this.ambientLight.intensity = env.ambientIntensity;
+    }
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.color.setHex(env.fogColor);
+      this.scene.fog.near = env.fogNear;
+      this.scene.fog.far = env.fogFar;
+    }
+    this.renderer.toneMappingExposure = env.exposure;
+    this.scene.environmentIntensity = env.envIntensity;
+    this.postfx.setBloomParams(env.bloomStrength);
+    this.atmosphericSky?.update(env, elapsedSeconds);
+    this.campus?.updateAtmosphere(env);
+    this.glassArchitecture?.update(env.nightFactor);
+    if (forceShadowRefresh) {
+      this.lightingZones?.update(
+        1.2,
+        env.nightFactor,
+        minutesOfDay,
+        this.placedItems,
+        (x, z) => this.resolveRoomZoneAt(x, z),
+        this.workstationRegistry?.getAllWorkstations() ?? [],
+      );
+    }
+
+    if (forceShadowRefresh || Math.abs(minutesOfDay - this.lastSunShadowMinutes) >= 2.0) {
+      this.renderer.shadowMap.needsUpdate = true;
+      this.lastSunShadowMinutes = minutesOfDay;
+    }
+  }
 
   /** Phase 14 — read-only live agent positions for the 2D renderer.
    *  getWorldPosition() refreshes the parent chain itself, so positions are
@@ -744,9 +1508,278 @@ export class AtelierEngine {
     if (item) this.roomBoards?.routeLog(item.position, log);
     this.roomBoards?.redraw(this.placedItems, this.meshes);
   }
-  public startMeeting(agentIds: string[]) { this.agentController.startMeeting(agentIds); }
-  public walkAgentTo(agentId: string, dest: string) { this.agentController.walkAgentTo(agentId, dest); }
-  public returnAgentToDesk(agentId: string) { this.agentController.returnAgentToDesk(agentId); }
+  public subscribeWalkCommands(listener: (cmd: WalkCommandEvent) => void): () => void {
+    this.walkListeners.add(listener);
+    return () => { this.walkListeners.delete(listener); };
+  }
+
+  private emitWalkCommand(agentId: string, destination: string): void {
+    const ev: WalkCommandEvent = { agentId, destination, seq: ++this.walkCommandSeq };
+    this.walkListeners.forEach(fn => fn(ev));
+  }
+
+  public startMeeting(agentIds: string[]) {
+    this.agentController.startMeeting(agentIds);
+    agentIds.forEach(id => this.emitWalkCommand(id, 'meeting_table'));
+  }
+  public walkAgentTo(agentId: string, dest: string) {
+    this.agentController.walkAgentTo(agentId, dest, this.callbacks);
+    this.emitWalkCommand(agentId, dest);
+  }
+  public walkAgentToPoint(agentId: string, x: number, z: number, opts?: { autoOpenDoors?: boolean }) {
+    const res = this.agentController.walkAgentToPoint(agentId, x, z, this.callbacks, opts);
+    this.emitWalkCommand(agentId, 'point');
+    return res;
+  }
+  public toggleDoor(doorId: string): boolean {
+    const next = doorRegistry.toggle(doorId);
+    this.agentController.replanInterruptedAgents(this.callbacks);
+    return next;
+  }
+  public setDoorOpen(doorId: string, open: boolean, opts?: { instant?: boolean }): boolean {
+    const changed = doorRegistry.setOpen(doorId, open, { instant: opts?.instant ?? true, userAction: true });
+    if (changed) this.agentController.replanInterruptedAgents(this.callbacks);
+    return changed;
+  }
+  public getDoorStates() {
+    return doorRegistry.getAll();
+  }
+  public getDoorRuntimeStates() {
+    return doorRegistry.getAllRuntimeStates();
+  }
+  public getWorkstationSpecs() {
+    return this.workstationRegistry?.getAllWorkstations() ?? [];
+  }
+  public isNavPointWalkable(x: number, z: number, opts?: { ignoreClosedDoors?: boolean; pad?: number }): boolean {
+    return unifiedNav3D.isPointWalkable(x, z, opts);
+  }
+  public probeNavRoute(fromX: number, fromZ: number, toX: number, toZ: number, allowAutoOpenDoors = true) {
+    return unifiedNav3D.findPath({ x: fromX, z: fromZ }, { x: toX, z: toZ }, { allowAutoOpenDoors });
+  }
+
+  private emitCeoPoseSnapshot(force = true): void {
+    if (!this.ceoController) return;
+    const snap = this.ceoController.getSnapshot();
+    const sig = `${snap.x.toFixed(2)},${snap.y.toFixed(2)},${snap.z.toFixed(2)},${snap.yaw.toFixed(2)},${snap.isFirstPerson},${snap.isSprinting},${snap.pointerLocked},${snap.promptText ?? ''},${snap.roomLabel}`;
+    if (!force && sig === this.lastCeoSig) return;
+    this.lastCeoSig = sig;
+    this.ceoPoseListeners.forEach((cb) => cb(snap));
+  }
+
+  public subscribeCeoPose(cb: (snap: CeoExplorerSnapshot) => void): () => void {
+    this.ceoPoseListeners.add(cb);
+    if (this.ceoController) cb(this.ceoController.getSnapshot());
+    return () => {
+      this.ceoPoseListeners.delete(cb);
+    };
+  }
+
+  public subscribeCeoViewChange(cb: (active: boolean) => void): () => void {
+    this.ceoViewListeners.add(cb);
+    cb(this.isCeoFirstPerson);
+    return () => {
+      this.ceoViewListeners.delete(cb);
+    };
+  }
+
+  public subscribeCeoNotice(cb: (msg: string) => void): () => void {
+    this.ceoNoticeListeners.add(cb);
+    return () => {
+      this.ceoNoticeListeners.delete(cb);
+    };
+  }
+
+  public isCeoViewActive(): boolean {
+    return this.isCeoFirstPerson;
+  }
+
+  public getCeoSnapshot(): CeoExplorerSnapshot | null {
+    return this.ceoController ? this.ceoController.getSnapshot() : null;
+  }
+
+  public lockCeoPointer(): void {
+    if (this.isCeoFirstPerson) {
+      this.ceoController?.tryRequestPointerLock();
+    }
+  }
+
+  public interactCeo() {
+    if (!this.isCeoFirstPerson || !this.ceoController) return null;
+    const res = this.ceoController.interact();
+    this.emitCeoPoseSnapshot();
+    return res;
+  }
+
+  public setCeoPose(x: number, z: number, yaw?: number, pitch?: number): boolean {
+    if (!this.ceoController) return false;
+    const ok = this.ceoController.teleportTo(x, z, yaw, pitch);
+    this.emitCeoPoseSnapshot();
+    return ok;
+  }
+
+  public enterCeoView(): boolean {
+    if (!this.ceoController || !this.ceoEntity) return false;
+    if (this.isCeoFirstPerson) return true;
+
+    this.cancelCameraTween();
+    if (this.customizing) this.setCustomizing(false);
+    this.setSelectedItemType(null);
+    this.setSelected(null);
+
+    this.savedOverviewState = {
+      view: this.view,
+      activeIsOrtho: this.activeCamera === this.orthoCamera,
+      perspPos: this.camera.position.clone(),
+      perspTarget: this.controls.target.clone(),
+      perspFov: this.camera.fov,
+      perspZoom: this.camera.zoom,
+      orthoPos: this.orthoCamera.position.clone(),
+      orthoTarget: this.controls.target.clone(),
+      orthoZoom: this.orthoCamera.zoom,
+    };
+
+    this.controls.autoRotate = false;
+    this.controls.enabled = false;
+    this.isCeoFirstPerson = true;
+
+    const w = this.container.clientWidth;
+    const h = Math.max(1, this.container.clientHeight);
+    this.ceoController.resize(w / h);
+    this.ceoController.setEnabled(true);
+
+    this.activeCamera = this.ceoController.camera;
+    this.postfx.setCamera(this.ceoController.camera);
+    this.ceoViewListeners.forEach((cb) => cb(true));
+    this.emitCeoPoseSnapshot();
+    return true;
+  }
+
+  public exitCeoView(): boolean {
+    if (!this.isCeoFirstPerson) return false;
+    this.isCeoFirstPerson = false;
+    this.ceoController?.setEnabled(false);
+
+    const saved = this.savedOverviewState;
+    this.savedOverviewState = null;
+
+    if (saved) {
+      this.view = saved.view;
+      this.camera.position.copy(saved.perspPos);
+      this.camera.fov = saved.perspFov;
+      this.camera.zoom = saved.perspZoom;
+      this.camera.updateProjectionMatrix();
+
+      this.orthoCamera.position.copy(saved.orthoPos);
+      this.orthoCamera.zoom = saved.orthoZoom;
+      this.orthoCamera.updateProjectionMatrix();
+
+      if (saved.activeIsOrtho) {
+        this.activeCamera = this.orthoCamera;
+        this.controls.object = this.orthoCamera;
+        this.controls.target.copy(saved.orthoTarget);
+        this.relaxOrbitLimits();
+      } else {
+        this.activeCamera = this.camera;
+        this.controls.object = this.camera;
+        this.controls.target.copy(saved.perspTarget);
+        if (saved.view === 'ceo') this.relaxOrbitLimits();
+        else this.applyOrbitLimits();
+      }
+    } else {
+      this.activeCamera = this.camera;
+      this.controls.object = this.camera;
+      this.applyOrbitLimits();
+    }
+
+    this.controls.enabled = true;
+    this.controls.update();
+    this.postfx.setCamera(this.activeCamera);
+    this.ceoViewListeners.forEach((cb) => cb(false));
+    this.emitCeoPoseSnapshot();
+    return true;
+  }
+
+  public toggleCeoView(): boolean {
+    if (this.isCeoFirstPerson) {
+      this.exitCeoView();
+      return false;
+    }
+    return this.enterCeoView();
+  }
+  public returnAgentToDesk(agentId: string) {
+    this.agentController.returnAgentToDesk(agentId, this.callbacks);
+    this.emitWalkCommand(agentId, 'desk');
+  }
+  public arriveAgentFromReception(agentId: string, targetPos?: THREE.Vector3) {
+    this.agentController.arriveAgentFromReception(agentId, targetPos, this.callbacks);
+  }
+  public spawnDefaultTeam(walkIn = false) {
+    const prevAuto = this._autoFurnishing;
+    this._autoFurnishing = true;
+
+    const team = [
+      {
+        type: 'ceo_desk',
+        pos: new THREE.Vector3(-13.8, WORLD.floorY, 12.6),
+        rotY: -Math.PI / 2,
+        config: { name: 'Marcus Vance', model: 'claude-3-5-sonnet', harness: 'opencode', provider: 'Anthropic', shift: 'day' as const },
+      },
+      {
+        type: 'frontend_desk',
+        pos: new THREE.Vector3(-4.225, WORLD.floorY, 15.14),
+        rotY: -Math.PI / 2,
+        config: { name: 'Alice Chen', model: 'glm-4', harness: 'opencode', provider: 'Zhipu', shift: 'day' as const },
+      },
+      {
+        type: 'backend_desk',
+        pos: new THREE.Vector3(-4.225, WORLD.floorY, 9.36),
+        rotY: -Math.PI / 2,
+        config: { name: 'Bob Smith', model: 'glm-4', harness: 'opencode', provider: 'Zhipu', shift: 'night' as const },
+      },
+      {
+        type: 'qa_desk',
+        pos: new THREE.Vector3(-6.975, WORLD.floorY, -9.7),
+        rotY: -Math.PI / 2,
+        config: { name: 'Charlie Day', model: 'gpt-4o', harness: 'opencode', provider: 'OpenAI', shift: 'night' as const },
+      },
+      {
+        type: 'operations_desk',
+        pos: new THREE.Vector3(4.048, WORLD.floorY, -0.615),
+        rotY: Math.PI / 2,
+        config: { name: 'Diana Prince', model: 'claude-3-5-haiku', harness: 'opencode', provider: 'Anthropic', shift: 'day' as const },
+      },
+      {
+        type: 'research_desk',
+        pos: new THREE.Vector3(3.6, WORLD.floorY, 14.1),
+        rotY: 0,
+        config: { name: 'Dr. Elena Rostova', model: 'o1-preview', harness: 'opencode', provider: 'OpenAI', shift: 'evening' as const },
+      },
+      {
+        type: 'receptionist_desk',
+        pos: new THREE.Vector3(17.85, WORLD.floorY, 0.0),
+        rotY: Math.PI / 2,
+        config: { name: 'Robin Banks', model: 'gpt-4o-mini', harness: 'opencode', provider: 'OpenAI', shift: 'night' as const },
+      },
+    ];
+
+    const spawned: { id: string; targetPos: THREE.Vector3 }[] = [];
+    team.forEach(member => {
+      const id = this.placeItem(member.type, member.pos, member.rotY, member.config);
+      spawned.push({ id, targetPos: member.pos });
+    });
+
+    this._autoFurnishing = prevAuto;
+    this.roomBoards?.redraw(this.placedItems, this.meshes);
+    this.refreshSystemHUD();
+
+    if (walkIn) {
+      spawned.forEach((agent, idx) => {
+        setTimeout(() => {
+          this.arriveAgentFromReception(agent.id, agent.targetPos);
+        }, idx * 450);
+      });
+    }
+  }
   public updateAgentStatus(id: string, status: AgentStatus) {
     this.agentController.updateAgentStatus(id, status, this.callbacks);
     if (this.selectedId === id) this.setSelected(id);
@@ -823,7 +1856,14 @@ export class AtelierEngine {
     mesh.rotation.y = after;
     item.rotation = after;
     this.workstationRegistry?.setRotByDesk(this.selectedId, after);
+    const updatedWs = this.workstationRegistry?.getByDeskItemId(this.selectedId);
+    if (updatedWs?.spec.occupiedByAgentId) {
+      this.agentController.seatAgentImmediatelyAtWorkstation(updatedWs.spec.occupiedByAgentId, updatedWs.spec);
+    }
+    this.rebuildDynamicNavObstacles();
+    this.agentController.replanInterruptedAgents(this.callbacks);
     this.history.push({ type: 'rotate', id: item.id, before, after });
+    this.persistWorkspace();
     this.callbacks.onStatsUpdate(this.placedItems); // clone-quirk: triggers React re-render
     return true;
   }
@@ -840,15 +1880,72 @@ export class AtelierEngine {
     let pointerDownPos: { x: number; y: number } | null = null;
     let pointerMoved = false;
 
-    this.onPointerDown = (e) => {
-      pointerDownPos = { x: e.clientX, y: e.clientY };
-      pointerMoved = false;
-      if (this.selectedItemType) return;
-
+    const pickDirectDoorId = (e: MouseEvent): string | null => {
       const rect = this.renderer.domElement.getBoundingClientRect();
       this.mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       this.mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       this.raycaster.setFromCamera(this.mouse, this.activeCamera);
+      if (!this.doorManager) return null;
+
+      const doorHits = this.raycaster.intersectObjects(this.doorManager.getInteractiveMeshes(), false);
+      if (doorHits.length === 0) return null;
+      const hitDoor = doorHits[0];
+      const doorId = hitDoor.object.userData.doorId as string | undefined;
+      if (!doorId) return null;
+
+      const furnHits = this.raycaster.intersectObjects(Array.from(this.meshes.values()), true);
+      const wallHits = this.raycaster
+        .intersectObjects(this.buildingRoot.children, true)
+        .filter((h) => Math.abs(h.point.y - WORLD.floorY) > 0.15);
+      const minFurnDist = furnHits.length > 0 ? furnHits[0].distance : Infinity;
+      const minWallDist = wallHits.length > 0 ? wallHits[0].distance : Infinity;
+      if (hitDoor.distance <= minFurnDist + 0.05 && hitDoor.distance <= minWallDist + 0.25) {
+        return doorId;
+      }
+      return null;
+    };
+
+    const pickDirectPetId = (e: MouseEvent): string | null => {
+      if (!this.officePets) return null;
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      this.mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      this.mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      this.raycaster.setFromCamera(this.mouse, this.activeCamera);
+
+      const petHits = this.raycaster.intersectObjects(this.officePets.getInteractiveMeshes(), true);
+      if (petHits.length === 0) return null;
+
+      let node: THREE.Object3D | null = petHits[0].object;
+      let petId: string | null = null;
+      while (node) {
+        if (typeof node.userData.petId === 'string') {
+          petId = node.userData.petId;
+          break;
+        }
+        node = node.parent;
+      }
+      if (!petId) return null;
+
+      const wallHits = this.raycaster
+        .intersectObjects(this.buildingRoot.children, true)
+        .filter((h) => Math.abs(h.point.y - WORLD.floorY) > 0.15);
+      const minWallDist = wallHits.length > 0 ? wallHits[0].distance : Infinity;
+      if (petHits[0].distance <= minWallDist + 0.15) {
+        return petId;
+      }
+      return null;
+    };
+
+    this.onPointerDown = (e) => {
+      if (this.isCeoFirstPerson) return;
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+      pointerMoved = false;
+      if (this.selectedItemType) return;
+
+      if (pickDirectDoorId(e) || pickDirectPetId(e)) {
+        // Defer toggle/pet click to pointerUp so dragging across orbits cleanly.
+        return;
+      }
 
       const hits = this.raycaster.intersectObjects(Array.from(this.meshes.values()), true);
       if (hits.length > 0) {
@@ -857,12 +1954,12 @@ export class AtelierEngine {
           if (n.userData.placedId) {
             const pid: string = n.userData.placedId;
             const item = this.placedItems.find(i => i.id === pid);
-            if (item?.role) {
+            if (item && isStaffEmployee(item)) {
               // v4.2 — AGENTS ARE ALWAYS CLICKABLE (select/configure), even
               // with furniture frozen outside Customize Mode. Never draggable.
               if (this.selectedId === item.id) this.setSelected(null);
               else this.setSelected(item.id);
-            } else if (this.customizing) {
+            } else if (this.customizing && item && !item.role) {
               // v4.0: furniture is FROZEN outside Customize Mode — clicking it can
               // never select or start a drag; camera orbit/pan/zoom stay fully alive.
               if (this.selectedId === n.userData.placedId) this.setSelected(null);
@@ -886,6 +1983,7 @@ export class AtelierEngine {
     };
 
     this.onPointerMove = (e) => {
+      if (this.isCeoFirstPerson) return;
       if (pointerDownPos) {
         const dx = e.clientX - pointerDownPos.x;
         const dy = e.clientY - pointerDownPos.y;
@@ -926,9 +2024,29 @@ export class AtelierEngine {
     };
 
     this.onPointerUp = (e) => {
+      if (this.isCeoFirstPerson) { pointerDownPos = null; return; }
       if (this.draggingId) {
         this.controls.enabled = true;
-        if (pointerMoved) this.callbacks.onStatsUpdate(this.placedItems);
+        const draggedItem = this.placedItems.find(i => i.id === this.draggingId);
+        const draggedMesh = this.meshes.get(this.draggingId);
+        if (draggedItem && draggedMesh) {
+          draggedItem.y = draggedMesh.position.y;
+          this.workstationRegistry?.updateDeskTransform(
+            draggedItem.id,
+            draggedMesh.position.clone(),
+            draggedMesh.rotation.y,
+          );
+          const updatedWs = this.workstationRegistry?.getByDeskItemId(draggedItem.id);
+          if (updatedWs?.spec.occupiedByAgentId) {
+            this.agentController.seatAgentImmediatelyAtWorkstation(updatedWs.spec.occupiedByAgentId, updatedWs.spec);
+          }
+        }
+        this.rebuildDynamicNavObstacles();
+        this.agentController.replanInterruptedAgents(this.callbacks);
+        if (pointerMoved) {
+          this.persistWorkspace();
+          this.callbacks.onStatsUpdate(this.placedItems);
+        }
         this.draggingId = null; pointerDownPos = null; return;
       }
       if (this.selectedItemType && !pointerMoved && pointerDownPos) {
@@ -938,11 +2056,22 @@ export class AtelierEngine {
           this.ghostRotY = 0;
           this.callbacks.onGhostRotate?.(0);
         }
+      } else if (!this.selectedItemType && !pointerMoved && pointerDownPos) {
+        const doorId = pickDirectDoorId(e);
+        if (doorId) {
+          this.toggleDoor(doorId);
+        } else {
+          const petId = pickDirectPetId(e);
+          if (petId) {
+            this.officePets?.interact(petId);
+          }
+        }
       }
       pointerDownPos = null;
     };
 
     this.onWheel = (e) => {
+      if (this.isCeoFirstPerson) return;
       if (this.selectedItemType && this.ghostItem) {
         e.preventDefault();
         this.rotateGhost((e.deltaY > 0 ? -1 : 1) * ROT_FINE);
@@ -955,13 +2084,14 @@ export class AtelierEngine {
     };
 
     this.onKeyDown = (e) => {
+      if (this.isCeoFirstPerson) return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (e.ctrlKey || e.metaKey || e.altKey) return; // leave Ctrl+Z etc. to App
       const delta =
         e.key === 'r' || e.key === 'R' ? (e.shiftKey ? -ROT_SNAP : ROT_SNAP) :
-        e.key === 'q' || e.key === 'Q' ? -ROT_FINE :
-        e.key === 'e' || e.key === 'E' ? ROT_FINE : 0;
+          e.key === 'q' || e.key === 'Q' ? -ROT_FINE :
+            e.key === 'e' || e.key === 'E' ? ROT_FINE : 0;
       if (!delta) return;
       // While placing: rotate the ghost. Otherwise: rotate the selected item
       // in place (Customize Mode only — fixed furniture included, matching
@@ -977,28 +2107,74 @@ export class AtelierEngine {
     window.addEventListener('keydown', this.onKeyDown);
   }
 
-  public placeItem(type: string, pos: THREE.Vector3, rotY = 0, config?: AgentConfig, yOffset = 0): string {
+  private setDeskChairVisibility(container: THREE.Group, visible: boolean) {
+    container.traverse(cc => {
+      if (cc.userData.isDeskChair) cc.visible = visible;
+    });
+  }
+
+  private restoreHiddenChair(agentMesh: THREE.Group) {
+    const deskId = agentMesh.userData.hiddenDeskChairId as string | undefined;
+    if (deskId) {
+      const targetMesh = this.meshes.get(deskId);
+      if (targetMesh) this.setDeskChairVisibility(targetMesh, true);
+      delete agentMesh.userData.hiddenDeskChairId;
+    }
+    const standaloneChairId = agentMesh.userData.hiddenLayoutChairId as string | undefined;
+    if (standaloneChairId) {
+      const chairMesh = this.meshes.get(standaloneChairId);
+      if (chairMesh) chairMesh.visible = true;
+      delete agentMesh.userData.hiddenLayoutChairId;
+    }
+  }
+
+  public placeItem(
+    type: string,
+    pos: THREE.Vector3,
+    rotY = 0,
+    config?: AgentConfig,
+    yOffset = 0,
+    preferredId?: string,
+  ): string {
     const item = ITEM_CATALOG[type];
     const mesh = item.factory(this.brandColor);
     const y = WORLD.floorY + yOffset;
 
+    const id =
+      preferredId && !this.meshes.has(preferredId)
+        ? preferredId
+        : Math.random().toString(36).slice(2, 11);
+    mesh.userData.placedId = id;
+
     if (item.role) {
-      // v4.2 — AGENT = BODY ONLY, placed WHERE THE CEO POINTS. The old flow
-      // teleport-hired agents onto the first free workstation (random-looking
-      // placement) and bundled a full desk. Now: seat the agent at the cursor
-      // — unless dropped right on a manual workstation desk, then mirror the
-      // desk's transform (same platform height, facing its monitors) and link
-      // its screens so terminal/status streaming keeps working.
-      const deskHit = this.placedItems.find(i =>
-        i.ws && this.meshes.has(i.id) &&
-        Math.hypot(i.position.x - pos.x, i.position.z - pos.z) < 1.6);
+      const wsAnchor = this.workstationRegistry?.findBestWorkstationNear(pos, 2.4, true) ?? null;
+      const deskHit = wsAnchor?.deskItemId
+        ? this.placedItems.find(i => i.id === wsAnchor.deskItemId)
+        : this.placedItems.find(i =>
+          i.ws && this.meshes.has(i.id) &&
+          Math.hypot(i.position.x - pos.x, i.position.z - pos.z) < 1.6);
       const deskMesh = deskHit ? this.meshes.get(deskHit.id) : null;
-      if (deskMesh && deskHit) {
-        // Seat on the desk's chair side (+z local = away from its monitors),
-        // facing the desk: the agent group's −z (avatar rotated π) → monitors.
+      if (wsAnchor) {
+        this.workstationRegistry?.claimWorkstation(wsAnchor.id, id);
+        const seatY = wsAnchor.spec.deskPosition.y || y;
+        mesh.position.set(wsAnchor.spec.seatAnchor.x, seatY, wsAnchor.spec.seatAnchor.z);
+        mesh.rotation.y = wsAnchor.spec.chairTargetYaw3D;
+        mesh.userData.workstationId = wsAnchor.id;
+        if (deskMesh && deskHit) {
+          this.setDeskChairVisibility(deskMesh, false);
+          mesh.userData.hiddenDeskChairId = deskHit.id;
+          const screens: THREE.Mesh[] = [];
+          deskMesh.traverse(cc => {
+            if (cc instanceof THREE.Mesh && cc.userData.isScreen) screens.push(cc);
+          });
+          mesh.userData.linkedScreens = screens;
+        }
+      } else if (deskMesh && deskHit) {
         const s = Math.sin(deskMesh.rotation.y), c = Math.cos(deskMesh.rotation.y);
-        mesh.position.set(deskMesh.position.x + s * 0.95, deskMesh.position.y, deskMesh.position.z + c * 0.95);
+        mesh.position.set(deskMesh.position.x + s * 0.56, deskMesh.position.y, deskMesh.position.z + c * 0.56);
         mesh.rotation.y = deskMesh.rotation.y;
+        this.setDeskChairVisibility(deskMesh, false);
+        mesh.userData.hiddenDeskChairId = deskHit.id;
         const screens: THREE.Mesh[] = [];
         deskMesh.traverse(cc => {
           if (cc instanceof THREE.Mesh && cc.userData.isScreen) screens.push(cc);
@@ -1007,44 +2183,68 @@ export class AtelierEngine {
       } else {
         mesh.position.set(this.clampX(pos.x), y, this.clampZ(pos.z));
         mesh.rotation.y = rotY;
+        const overlappingChair = this.placedItems.find(i =>
+          i.type === 'chair' && this.meshes.has(i.id) &&
+          Math.hypot(i.position.x - mesh.position.x, i.position.z - mesh.position.z) < 0.45);
+        if (overlappingChair) {
+          const chMesh = this.meshes.get(overlappingChair.id);
+          if (chMesh) {
+            chMesh.visible = false;
+            mesh.userData.hiddenLayoutChairId = overlappingChair.id;
+          }
+        }
       }
     } else {
       mesh.position.set(this.clampX(pos.x), y, this.clampZ(pos.z));
       mesh.rotation.y = rotY;
       if (this._autoFurnishing) mesh.userData.fixed = true;
     }
-
-    const id = Math.random().toString(36).slice(2, 11);
-    mesh.userData.placedId = id;
     this.scene.add(mesh);
     this.meshes.set(id, mesh);
 
+    let terminalSlot = 0;
     mesh.traverse(c => {
-      if (c.userData.isAvatar) this.avatars.set(id, c as THREE.Group);
+      if (c.userData.isAvatar) {
+        const avatarGroup = c as THREE.Group;
+        this.avatars.set(id, avatarGroup);
+        this.agentController.registerAvatar(id, avatarGroup, true);
+      }
+      if (c instanceof THREE.Mesh && c.userData.isScreen && c.userData.screenType === 'room_board') {
+        this.screenManager.registerRoomBoardScreen(c);
+      }
       if (c instanceof THREE.Mesh && c.userData.isScreen &&
-          (c.userData.screenType === 'terminal' || c.userData.screenType === 'status' || c.userData.screenType === 'room_board' || c.userData.screenType === 'dag')) {
+        (c.userData.screenType === 'terminal' || c.userData.screenType === 'status' || c.userData.screenType === 'dag')) {
         if (!c.userData.screenData) {
           if (c.userData.screenType === 'dag') {
-            // v4.2 — projector ADOPTS the shared DAG canvas (one live graph on
-            // every projector; no per-instance texture).
-            const shared = this.screenManager.adoptDAGCanvas();
-            (c.material as THREE.MeshBasicMaterial).map = shared.texture;
-            (c.material as THREE.MeshBasicMaterial).needsUpdate = true;
-            c.userData.screenData = shared;
+            // Room-aware 1024x512 projector display (Showcase, Home Workspace, Command Hub)
+            const bundle = this.screenManager.createProjectorTexture();
+            const mat = c.material as THREE.MeshBasicMaterial;
+            mat.map = bundle.texture;
+            mat.color.setHex(0xffffff);
+            mat.transparent = false;
+            mat.needsUpdate = true;
+            c.userData.screenData = bundle;
             this.screenManager.registerDAGScreen(c);
           } else {
             const screenData = this.screenManager.createScreenTexture();
-            (c.material as THREE.MeshStandardMaterial).map = screenData.texture;
-            (c.material as THREE.MeshStandardMaterial).emissiveMap = screenData.texture;
-            (c.material as THREE.MeshStandardMaterial).needsUpdate = true;
+            const mat = c.material as THREE.MeshStandardMaterial;
+            mat.map = screenData.texture;
+            mat.emissiveMap = screenData.texture;
+            mat.color.setHex(0xffffff);
+            mat.emissive.setHex(0xffffff);
+            mat.emissiveIntensity = 0.72;
+            mat.needsUpdate = true;
             c.userData.screenData = screenData;
+            if (c.userData.screenType === 'terminal') {
+              this.screenManager.registerTerminalScreen(id, mesh, c, terminalSlot++, screenData);
+            }
           }
         }
       }
     });
 
     this.screenManager.updateAgentScreenStatus(mesh, 'idle');
-    if (!this._autoFurnishing) this.screenManager.drawSystemHUD(this.screenManager.dagNodes.filter(n => n.status === 'working').length, 14200, this.placedItems.filter(i => i.role).length);
+    if (!this._autoFurnishing) this.refreshSystemHUD();
 
     const meta: PlacedItemMeta = {
       id, type,
@@ -1053,12 +2253,27 @@ export class AtelierEngine {
       position: { x: mesh.position.x, z: mesh.position.z },
       y: mesh.position.y, // preserve stacking height (laptops on tables, pendants)
       rotation: rotY, role: item.role,
-      status: item.role ? 'idle' : undefined,
+      status: type === 'ceo_desk' ? 'working' : item.role ? 'idle' : undefined,
       config
     };
     this.placedItems.push(meta);
-    if (!this._autoFurnishing) this.history.push({ type: 'place', item: meta });
+    if (!this._autoFurnishing) {
+      this.history.push({ type: 'place', item: meta });
+      if (!item.role && (type === 'workstation_set' || type === 'command_console' || type === 'reception_desk')) {
+        meta.ws = true;
+        this.workstationRegistry?.registerManualWorkstation(mesh.position.clone(), rotY, id, { deskType: type });
+      }
+      if (!item.role) {
+        this.rebuildDynamicNavObstacles();
+        this.agentController.replanInterruptedAgents(this.callbacks);
+      }
+      this.persistWorkspace();
+    }
     this.callbacks.onStatsUpdate(this.placedItems);
+
+    if (item.role && !this._autoFurnishing) {
+      this.arriveAgentFromReception(id, mesh.position.clone());
+    }
 
     return id;
   }
@@ -1086,7 +2301,109 @@ export class AtelierEngine {
 
   public updateAgentConfig(id: string, config: AgentConfig) {
     const item = this.placedItems.find(i => i.id === id);
-    if (item) { item.config = config; item.name = config.name; this.callbacks.onStatsUpdate(this.placedItems); }
+    if (item) {
+      item.config = config;
+      item.name = config.name;
+      this.persistWorkspace();
+      this.callbacks.onStatsUpdate(this.placedItems);
+    }
+  }
+
+  public getAvailableWorkstations(): Array<{ id: string; label: string; x: number; z: number; rotY: number }> {
+    const anchors = this.workstationRegistry?.getAllAnchors() ?? [];
+    return anchors
+      .filter(a => !a.occupied)
+      .map((a, idx) => ({
+        id: a.id,
+        label: `${a.manual ? 'Desk' : 'Station'} #${idx + 1} (${a.position.x.toFixed(1)}, ${a.position.z.toFixed(1)})`,
+        x: a.position.x,
+        z: a.position.z,
+        rotY: a.rotY ?? 0,
+      }));
+  }
+
+  public hireEmployee(
+    type: string,
+    config: AgentConfig,
+    opts?: { seatId?: string | null; walkIn?: boolean },
+  ): string {
+    const catalogType = type !== 'ceo_desk' && ITEM_CATALOG[type] ? type : 'frontend_desk';
+    const anchors = this.workstationRegistry?.getAllAnchors() ?? [];
+    let seat = opts?.seatId ? anchors.find(a => a.id === opts.seatId && !a.occupied) ?? null : null;
+    if (!seat) {
+      seat = this.workstationRegistry?.getAvailableWorkstation(true) ?? null;
+    }
+
+    const rotY = seat ? seat.spec.chairTargetYaw3D : -Math.PI / 2;
+    const pos = seat
+      ? new THREE.Vector3(
+        seat.spec.seatAnchor.x,
+        seat.spec.deskPosition.y || WORLD.floorY,
+        seat.spec.seatAnchor.z,
+      )
+      : new THREE.Vector3(
+        this.clampX(-3.2 + (this.placedItems.filter(isStaffEmployee).length % 4) * 1.4),
+        WORLD.floorY,
+        this.clampZ(11.5),
+      );
+
+    const id = this.placeItem(catalogType, pos, rotY, config);
+    const mesh = this.meshes.get(id);
+    if (mesh && seat) {
+      this.workstationRegistry?.claimWorkstation(seat.id, id);
+      mesh.userData.workstationId = seat.id;
+    }
+    if (opts?.walkIn) {
+      setTimeout(() => {
+        if (this.placedItems.some(i => i.id === id && i.status !== 'on_leave')) {
+          this.arriveAgentFromReception(id, pos);
+        }
+      }, 250);
+    }
+    this.setSelected(id);
+    this.roomBoards?.redraw(this.placedItems, this.meshes);
+    return id;
+  }
+
+  public deactivateEmployee(id: string): boolean {
+    const item = this.placedItems.find(i => i.id === id && isStaffEmployee(i));
+    if (!item) return false;
+    this.updateAgentStatus(id, 'on_leave');
+    this.persistWorkspace();
+    return true;
+  }
+
+  public reactivateEmployee(id: string): boolean {
+    const item = this.placedItems.find(i => i.id === id && isStaffEmployee(i));
+    if (!item) return false;
+    this.updateAgentStatus(id, 'idle');
+    this.returnAgentToDesk(id);
+    this.persistWorkspace();
+    return true;
+  }
+
+  public offboardEmployee(id: string): boolean {
+    const idx = this.placedItems.findIndex(i => i.id === id && isStaffEmployee(i));
+    if (idx < 0) return false;
+    const mesh = this.meshes.get(id);
+    this.releaseWorkstation(id);
+    if (mesh) {
+      this.screenManager.unregisterScreensInObject(mesh);
+      this.restoreHiddenChair(mesh);
+      this.disposeObject(mesh);
+      this.scene.remove(mesh);
+      this.meshes.delete(id);
+    }
+    this.agentController.cleanupRemovedAgent(id);
+    this.avatars.delete(id);
+    this.placedItems.splice(idx, 1);
+    if (this.selectedId === id) {
+      this.setSelected(null);
+    }
+    this.roomBoards?.redraw(this.placedItems, this.meshes);
+    this.persistWorkspace();
+    this.callbacks.onStatsUpdate(this.placedItems);
+    return true;
   }
 
   public releaseWorkstation(id: string) {
@@ -1096,6 +2413,7 @@ export class AtelierEngine {
       if (mesh && mesh.userData.workstationId) {
         this.workstationRegistry?.releaseWorkstation(mesh.userData.workstationId);
       }
+      this.workstationRegistry?.releaseWorkstationByAgent(id);
     }
   }
 
@@ -1108,22 +2426,37 @@ export class AtelierEngine {
     }
 
     const id = this.selectedId;
-    if (mesh) { this.disposeObject(mesh); this.scene.remove(mesh); this.meshes.delete(id); }
+    if (mesh) {
+      this.screenManager.unregisterScreensInObject(mesh);
+      this.restoreHiddenChair(mesh);
+      this.disposeObject(mesh);
+      this.scene.remove(mesh);
+      this.meshes.delete(id);
+    }
+    this.agentController.cleanupRemovedAgent(id);
     this.avatars.delete(id);
     const idx = this.placedItems.findIndex(i => i.id === id);
     if (idx > -1) { this.history.push({ type: 'delete', item: this.placedItems[idx] }); this.placedItems.splice(idx, 1); }
     this.releaseWorkstation(id);
-    this.workstationRegistry?.removeByDesk(id); // desk gone → its free manual seat goes with it
+    this.workstationRegistry?.removeByDesk(id);
+    this.rebuildDynamicNavObstacles();
+    this.agentController.replanInterruptedAgents(this.callbacks);
     this.setSelected(null);
+    this.persistWorkspace();
     this.callbacks.onStatsUpdate(this.placedItems);
   }
 
-  public clearAll() {
+  public clearAll(persist = true) {
     // Geometry-only disposal: catalog materials are shared module-level — never dispose them.
-    this.meshes.forEach(m => { this.disposeObject(m); this.scene.remove(m); });
+    this.agentController.clearAll();
+    this.screenManager.clearSmartScreens();
+    this.meshes.forEach(m => { this.restoreHiddenChair(m); this.disposeObject(m); this.scene.remove(m); });
     this.meshes.clear(); this.avatars.clear();
     this.placedItems = []; this.history = [];
+    unifiedNav3D.clearObstaclesByKind('furniture');
+    unifiedNav3D.clearObstaclesByKind('vegetation');
     this.roomBoards?.clear();
+    if (persist) this.persistWorkspace();
     this.setSelected(null); this.callbacks.onStatsUpdate(this.placedItems);
   }
 
@@ -1132,30 +2465,40 @@ export class AtelierEngine {
     if (!last) return;
     if (last.type === 'place') {
       const mesh = this.meshes.get(last.item.id);
-      if (mesh) { this.disposeObject(mesh); this.scene.remove(mesh); }
+      if (mesh) {
+        this.restoreHiddenChair(mesh);
+        this.disposeObject(mesh);
+        this.scene.remove(mesh);
+      }
+      this.agentController.cleanupRemovedAgent(last.item.id);
       this.meshes.delete(last.item.id); this.avatars.delete(last.item.id);
       this.placedItems = this.placedItems.filter(i => i.id !== last.item.id);
+      this.workstationRegistry?.removeByDesk(last.item.id);
+      this.workstationRegistry?.releaseWorkstationByAgent(last.item.id);
     } else if (last.type === 'delete') {
       const mesh = ITEM_CATALOG[last.item.type].factory(this.brandColor);
       mesh.userData.placedId = last.item.id;
-      // Restore the EXACT placement — stacking height AND rotated yaw come back
-      // as they were (delete-undo used to flatten both).
       mesh.position.set(last.item.position.x, last.item.y ?? WORLD.floorY, last.item.position.z);
       mesh.rotation.y = last.item.rotation;
       this.scene.add(mesh); this.meshes.set(last.item.id, mesh);
       this.screenManager.updateAgentScreenStatus(mesh, last.item.status || 'idle');
       this.placedItems.push(last.item);
     } else if (last.type === 'rotate') {
-      // Rotation undo: restore the previous yaw on the item, its mesh, and any
-      // linked workstation seat — exactly like place/delete undo above.
       const item = this.placedItems.find(i => i.id === last.id);
       const mesh = this.meshes.get(last.id);
       if (item && mesh) {
         item.rotation = last.before;
         mesh.rotation.y = last.before;
         this.workstationRegistry?.setRotByDesk(last.id, last.before);
+        const updatedWs = this.workstationRegistry?.getByDeskItemId(last.id);
+        if (updatedWs?.spec.occupiedByAgentId) {
+          this.agentController.seatAgentImmediatelyAtWorkstation(updatedWs.spec.occupiedByAgentId, updatedWs.spec);
+        }
       }
     }
+    this.rebuildDynamicNavObstacles();
+    this.agentController.replanInterruptedAgents(this.callbacks);
+    this.persistWorkspace();
     this.callbacks.onStatsUpdate(this.placedItems);
   }
 
@@ -1192,50 +2535,157 @@ export class AtelierEngine {
     if (!on) this.controls.autoRotate = false;
   }
 
-  public setView(view: 'office' | 'ceo' | 'command' | 'knowledge' | 'top') {
-    this.view = view;
-    // Turntable: a view switch is an interaction — stop the drift and restart
-    // the idle countdown so autoRotate can never fight the 1200 ms rig tween.
-    this.lastInteraction = performance.now();
-    this.controls.autoRotate = false;
-    if (view === 'top') {
-      this.activeCamera = this.orthoCamera; this.controls.object = this.orthoCamera;
-      this.relaxOrbitLimits(); // top-down dollhouse + free azimuth — the strict arc would clamp it
-      this.orthoCamera.position.set(...CAMERA_RIGS.top.pos); this.controls.target.set(...CAMERA_RIGS.top.lookAt);
-      this.orthoCamera.zoom = 1; this.orthoCamera.updateProjectionMatrix(); this.controls.update();
-      this.postfx.setCamera(this.orthoCamera); // Phase 13 H1 — ortho top view through the composer
-      return;
+  private cancelCameraTween(): void {
+    if (this.activeCameraTween !== null) {
+      cancelAnimationFrame(this.activeCameraTween);
+      this.activeCameraTween = null;
     }
+    this.controls.enabled = true;
+  }
 
-    this.activeCamera = this.camera; this.controls.object = this.camera;
-    this.applyOrbitLimits(); // restore the premium arc (Top view relaxed it)
-    this.postfx.setCamera(this.camera); // Phase 13 H1 — back to perspective
-    let pos: THREE.Vector3, lookAt: THREE.Vector3, fov: number;
-    if (view === 'ceo') {
-      lookAt = this.brainAnchor.clone();
-      pos = this.brainAnchor.clone().add(new THREE.Vector3(0, 3, 13));
-      fov = 35;
-      // The close-up rig sits at ~13.3 from its target — below the 18 orbit
-      // floor — so the CEO view temporarily keeps the inspection zoom floor.
-      this.controls.minDistance = CAMERA_LIMITS.minDistance;
-    } else {
-      const rig = CAMERA_RIGS[view];
-      pos = V(rig.pos); lookAt = V(rig.lookAt); fov = rig.fov;
-    }
+  private getFloorOffsetRig(rig: { pos: readonly [number, number, number]; lookAt: readonly [number, number, number]; fov: number }) {
+    const fy = WORLD.floorY;
+    return {
+      pos: new THREE.Vector3(rig.pos[0], fy + rig.pos[1], rig.pos[2]),
+      lookAt: new THREE.Vector3(rig.lookAt[0], fy + rig.lookAt[1], rig.lookAt[2]),
+      fov: rig.fov,
+    };
+  }
 
-    const start = { pos: this.camera.position.clone(), target: this.controls.target.clone(), fov: this.camera.fov };
+  private snapToOfficeOverview(): void {
+    const { pos, lookAt, fov } = this.getFloorOffsetRig(CAMERA_RIGS.office);
+    this.camera.position.copy(pos);
+    this.controls.target.copy(lookAt);
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
+    this.controls.update();
+  }
+
+  private tweenPerspectiveCamera(
+    pos: THREE.Vector3,
+    lookAt: THREE.Vector3,
+    fov: number,
+    minDist = ORBIT_LIMITS.minDistance,
+  ): void {
+    this.cancelCameraTween();
+    this.activeCamera = this.camera;
+    this.controls.object = this.camera;
+    this.applyOrbitLimits();
+    this.controls.minDistance = minDist;
+    this.postfx.setCamera(this.camera);
+
+    const start = {
+      pos: this.camera.position.clone(),
+      target: this.controls.target.clone(),
+      fov: this.camera.fov,
+    };
     const startTime = performance.now();
-    this.controls.enabled = false;
-    const animate = () => {
-      const t = Math.min(1, (performance.now() - startTime) / 1200);
-      const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    const duration = 760;
+
+    const step = () => {
+      const t = Math.min(1, (performance.now() - startTime) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
       this.camera.position.lerpVectors(start.pos, pos, eased);
       this.controls.target.lerpVectors(start.target, lookAt, eased);
       this.camera.fov = start.fov + (fov - start.fov) * eased;
-      this.camera.updateProjectionMatrix(); this.controls.update();
-      if (t < 1) requestAnimationFrame(animate); else this.controls.enabled = true;
+      this.camera.updateProjectionMatrix();
+      this.controls.update();
+      if (t < 1) {
+        this.activeCameraTween = requestAnimationFrame(step);
+      } else {
+        this.activeCameraTween = null;
+      }
     };
-    animate();
+    this.activeCameraTween = requestAnimationFrame(step);
+  }
+
+  public setView(view: 'office' | 'ceo' | 'command' | 'knowledge' | 'top') {
+    if (this.isCeoFirstPerson) this.exitCeoView();
+    this.view = view;
+    this.lastInteraction = performance.now();
+    this.controls.autoRotate = false;
+    this.cancelCameraTween();
+
+    if (view === 'top') {
+      const fy = WORLD.floorY;
+      this.activeCamera = this.orthoCamera;
+      this.controls.object = this.orthoCamera;
+      this.relaxOrbitLimits();
+      this.orthoCamera.position.set(CAMERA_RIGS.top.pos[0], fy + CAMERA_RIGS.top.pos[1], CAMERA_RIGS.top.pos[2]);
+      this.controls.target.set(CAMERA_RIGS.top.lookAt[0], fy + CAMERA_RIGS.top.lookAt[1], CAMERA_RIGS.top.lookAt[2]);
+      this.orthoCamera.zoom = 1;
+      this.orthoCamera.updateProjectionMatrix();
+      this.controls.update();
+      this.postfx.setCamera(this.orthoCamera);
+      return;
+    }
+
+    if (view === 'ceo') {
+      const lookAt = this.brainAnchor.clone();
+      const pos = this.brainAnchor.clone().add(new THREE.Vector3(0, 5.2, 11.5));
+      this.tweenPerspectiveCamera(pos, lookAt, 36, CAMERA_LIMITS.minDistance);
+      return;
+    }
+
+    const { pos, lookAt, fov } = this.getFloorOffsetRig(CAMERA_RIGS[view]);
+    this.tweenPerspectiveCamera(pos, lookAt, fov, ORBIT_LIMITS.minDistance);
+  }
+
+  public focusRoom(roomId: RoomId): void {
+    if (this.isCeoFirstPerson) this.exitCeoView();
+    const rig = ROOM_CAMERA_RIGS[roomId];
+    if (!rig) {
+      this.setView('office');
+      return;
+    }
+    this.view = roomId === 'brain_chamber' ? 'ceo' : roomId === 'command_hub' ? 'command' : roomId === 'knowledge_hub' ? 'knowledge' : 'office';
+    this.lastInteraction = performance.now();
+    this.controls.autoRotate = false;
+    const { pos, lookAt, fov } = this.getFloorOffsetRig(rig);
+    this.tweenPerspectiveCamera(pos, lookAt, fov, CAMERA_LIMITS.minDistance);
+  }
+
+  public focusEntity(id: string): void {
+    if (this.isCeoFirstPerson) this.exitCeoView();
+    const mesh = this.meshes.get(id);
+    const avatar = this.avatars.get(id);
+    if (!mesh && !avatar) return;
+
+    const p = new THREE.Vector3();
+    if (avatar) avatar.getWorldPosition(p);
+    else mesh!.getWorldPosition(p);
+
+    const lookAt = new THREE.Vector3(p.x, p.y + 1.0, p.z);
+    // Offset camera toward interior room aperture and steepen elevation to clear 3.8m partition walls
+    const dx = p.x > 8 ? -2.2 : 2.2;
+    const dz = p.z > 9 ? -2.6 : 2.6;
+    const pos = new THREE.Vector3(p.x + dx, p.y + 7.6, p.z + dz);
+    this.lastInteraction = performance.now();
+    this.controls.autoRotate = false;
+    this.tweenPerspectiveCamera(pos, lookAt, 36, CAMERA_LIMITS.minDistance);
+  }
+
+  public zoomBy(factor: number): void {
+    if (this.isCeoFirstPerson) return;
+    this.lastInteraction = performance.now();
+    this.controls.autoRotate = false;
+    this.cancelCameraTween();
+
+    if (this.activeCamera === this.orthoCamera) {
+      this.orthoCamera.zoom = THREE.MathUtils.clamp(this.orthoCamera.zoom / factor, 0.55, 3.0);
+      this.orthoCamera.updateProjectionMatrix();
+      this.controls.update();
+      return;
+    }
+
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    const len = offset.length();
+    const clampedLen = THREE.MathUtils.clamp(len * factor, CAMERA_LIMITS.minDistance, ORBIT_LIMITS.maxDistance);
+    if (len > 1e-4) {
+      offset.multiplyScalar(clampedLen / len);
+      this.camera.position.copy(this.controls.target).add(offset);
+      this.controls.update();
+    }
   }
   fromView(view: 'office' | 'ceo' | 'command' | 'knowledge' | 'top'): boolean {
     return this.view === view;
@@ -1271,7 +2721,7 @@ export class AtelierEngine {
     console.log('%c[CALIB] Click the floor of: ' + this.calibQueue[0], 'color:#B96D3D;font-weight:bold;font-size:14px');
   }
 
-  
+
   private onCalibDown = (e: PointerEvent) => { this.calibDown = { x: e.clientX, y: e.clientY }; };
 
   private onCalibClick = (e: MouseEvent) => {
@@ -1298,7 +2748,7 @@ export class AtelierEngine {
 
     const body = Object.entries(this.calibPts).map(([k, p]) => `  ${k}: [${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}],`).join('\n');
     const out = `// Paste into SpatialConfig.ts → WAYPOINTS\n${body}`;
-    navigator.clipboard.writeText(out).catch(() => {});
+    navigator.clipboard.writeText(out).catch(() => { });
     console.log(out);
     this.lastInteraction = performance.now();
     console.log('%c📋 Copied — paste into SpatialConfig.ts AND into the chat', 'color:#2E7D32;font-weight:bold');
@@ -1320,10 +2770,28 @@ export class AtelierEngine {
   }
 
   private animate = () => {
-    this.animFrameId = requestAnimationFrame(this.animate);
-    const now = performance.now();
-    const dt = 0.016;
+    if (this.disposed) return;
+    const frameStart = performance.now();
+    const now = frameStart;
+    const dt = Math.min(Math.max((now - this.lastFrameTime) * 0.001, 0.001), 0.10);
+    this.lastFrameTime = now;
     const t = now * 0.001;
+
+    const simState = simulationTime.step(dt);
+    const envState = evaluateEnvironmentAtTime(simState.minutesOfDay);
+    this.applyEnvironmentState(envState, simState.minutesOfDay, t);
+    this.lightingZones?.update(
+      dt,
+      envState.nightFactor,
+      simState.minutesOfDay,
+      this.placedItems,
+      (x, z) => this.resolveRoomZoneAt(x, z),
+      this.workstationRegistry?.getAllWorkstations() ?? [],
+    );
+
+    this.campus?.update?.(t, dt);
+    doorRegistry.step(dt);
+    this.doorManager?.update(dt);
 
     if (this.egressArrows.length > 0) {
       this.egressArrows.forEach(arrow => {
@@ -1349,30 +2817,70 @@ export class AtelierEngine {
     }
 
     this.agentController.update(dt, t, this.callbacks);
-
-    if (this.brainCore) {
-      this.brainCore.rotation.y += 0.003;
-      const pulse = 1 + Math.sin(t * 1.5) * 0.05;
-      this.brainCore.scale.set(pulse, pulse, pulse);
+    if (!this.renderingPaused) {
+      this.officePets?.update(dt, t);
     }
-    if (this.brainParticles) {
-      this.brainParticles.rotation.y -= 0.001;
-      this.brainParticles.rotation.x += 0.0005;
+    this.ceoController?.update(dt);
+    if (this.isCeoFirstPerson && now - this.lastCeoEmitTime >= 120) {
+      this.lastCeoEmitTime = now;
+      this.emitCeoPoseSnapshot(false);
     }
-    if (this.brainLight) this.brainLight.intensity = 3 + Math.sin(t * 2) * 1.5;
 
-    this.updateTurntable(); // turntable B+ — idle drift along the office rail (must precede update)
-    this.controls.update();
-    // Per-frame camera safety net (Camera boundary v1): even pan-drags that dodge
-    // OrbitControls' spherical limits can never take the camera under the slab.
-    // Only the RENDERED camera is clamped — the parked rig needs no rescue.
-    if (this.camera === this.activeCamera && this.camera.position.y < WORLD.floorY + CAMERA_LIMITS.minCameraYOverFloor) {
-      this.camera.position.y = WORLD.floorY + CAMERA_LIMITS.minCameraYOverFloor;
+    const audioBytes = this.simAudioOverride ?? this.voiceAudioProvider?.() ?? null;
+    const activeTasks = this.liveDisplayContext.tasks.filter(tsk => tsk.status === 'running').length;
+    const workingAgents = this.placedItems.filter(i => i.status === 'working' || i.status === 'celebrate').length;
+    const activityLevel = Math.min(1, activeTasks * 0.55 + workingAgents * 0.2);
+
+    if (this.neuralBrain) {
+      const env = this.neuralBrain.update(t, dt, audioBytes, activityLevel);
+      if (this.brainLight) {
+        this.brainLight.intensity = 1.15 + Math.sin(t * 2) * 0.22 + activityLevel * 0.35 + env.amplitude * 1.1;
+      }
+    } else if (this.brainLight) {
+      this.brainLight.intensity = 1.15 + Math.sin(t * 2) * 0.25;
+    }
+
+    if (!this.isCeoFirstPerson) {
+      this.updateTurntable(); // turntable B+ — idle drift along the office rail (must precede update)
+      this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, -46, 46);
+      this.controls.target.z = THREE.MathUtils.clamp(this.controls.target.z, -42, 42);
+      this.controls.target.y = THREE.MathUtils.clamp(this.controls.target.y, 0.2, WORLD.floorY + 6.0);
+      this.controls.update();
+    }
+    // Per-frame camera safety net: keep perspective camera safely above interior slab / exterior terrain
+    if (this.camera === this.activeCamera) {
+      const overBuilding =
+        this.camera.position.x >= -24 && this.camera.position.x <= 24 &&
+        this.camera.position.z >= -18 && this.camera.position.z <= 18;
+      const minY = overBuilding ? WORLD.floorY + CAMERA_LIMITS.minCameraYOverFloor : CAMERA_LIMITS.minCameraYOverFloor;
+      if (this.camera.position.y < minY) {
+        this.camera.position.y = minY;
+      }
     }
     // v4.2.4 — banners re-anchor every frame so they stay pinned to their
     // room's top edge under ANY camera (parallax-compensated ground targets).
     if (this.roomLabelsGroup) updateBannerPlacement(this.roomLabelsGroup, this.activeCamera, WORLD.floorY);
-    if (!this.renderingPaused) this.postfx.render(); // 13 H1 + 14: skip GPU work while hidden in 2D mode
+    if (!this.renderingPaused && !this.contextLost) {
+      this.updateSmartDisplays(false);
+      if (now - this.lastShadowUpdate > 240 && this.placedItems.some(i => i.status === 'walking' || i.status === 'celebrate')) {
+        this.renderer.shadowMap.needsUpdate = true;
+        this.lastShadowUpdate = now;
+      }
+      this.postfx.render(); // 13 H1 + 14: skip GPU work while hidden in 2D mode
+    }
+    if (!this.disposed) {
+      const elapsedMs = performance.now() - frameStart;
+      // On slow software WebGL (e.g. headless SwiftShader > 45ms/frame), yield a macrotask
+      // breather so DOM input events & Playwright click hit-testing never starve behind rAF.
+      if (elapsedMs > 50) {
+        this.frameYieldTimer = window.setTimeout(() => {
+          this.frameYieldTimer = null;
+          if (!this.disposed) this.animFrameId = requestAnimationFrame(this.animate);
+        }, 32);
+      } else {
+        this.animFrameId = requestAnimationFrame(this.animate);
+      }
+    }
   };
 
   public resize() {
@@ -1380,6 +2888,7 @@ export class AtelierEngine {
     const h = this.container.clientHeight;
     if (w === 0 || h === 0) return;
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    this.ceoController?.resize(w / h);
     const aspect = w / h; const frustumSize = 52;
     this.orthoCamera.left = -frustumSize * aspect / 2; this.orthoCamera.right = frustumSize * aspect / 2;
     this.orthoCamera.top = frustumSize / 2; this.orthoCamera.bottom = -frustumSize / 2;
@@ -1389,12 +2898,20 @@ export class AtelierEngine {
   }
 
   public dispose() {
+    this.disposed = true;
+    this.cancelCameraTween();
     cancelAnimationFrame(this.animFrameId);
+    if (this.frameYieldTimer !== null) {
+      window.clearTimeout(this.frameYieldTimer);
+      this.frameYieldTimer = null;
+    }
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
     this.renderer.domElement.removeEventListener('pointermove', this.onPointerMove);
     this.renderer.domElement.removeEventListener('wheel', this.onWheel);
     this.renderer.domElement.removeEventListener('pointerdown', this.onCalibDown);
     this.renderer.domElement.removeEventListener('click', this.onCalibClick);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onWebGLContextLost);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onWebGLContextRestored);
     window.removeEventListener('pointerup', this.onPointerUp);
     window.removeEventListener('keydown', this.onKeyDown);
 
@@ -1402,19 +2919,42 @@ export class AtelierEngine {
     if (this.zoneDebug) { this.disposeObject(this.zoneDebug, true); this.scene.remove(this.zoneDebug); this.zoneDebug = null; }
     if (this.anchorDebug) { this.disposeObject(this.anchorDebug, true); this.scene.remove(this.anchorDebug); this.anchorDebug = null; }
     if (this.validationDebug) { this.disposeObject(this.validationDebug, true); this.scene.remove(this.validationDebug); this.validationDebug = null; }
+    if (this.archDiagGroup) { this.disposeObject(this.archDiagGroup, true); this.scene.remove(this.archDiagGroup); this.archDiagGroup = null; }
+    this.neuralBrain?.dispose();
+    this.neuralBrain = null;
     if (this.egressGroup) { this.disposeObject(this.egressGroup, true); this.scene.remove(this.egressGroup); this.egressGroup = null; this.egressArrows = []; }
 
+    this.ceoController?.dispose();
+    this.ceoController = null;
+    this.ceoEntity?.dispose(this.scene);
+    this.ceoEntity = null;
+    this.ceoPoseListeners.clear();
+    this.ceoViewListeners.clear();
+    this.ceoNoticeListeners.clear();
+    this.agentController.dispose();
+    this.officePets?.dispose();
+    this.officePets = null;
+    if (this.doorManager) { this.doorManager.dispose(); this.doorManager = null; }
     this.controls.dispose();
     this.postfx.dispose(); // Phase 13 H1 — release composer render targets
+    if (this.lightingZones) { this.lightingZones.dispose(); this.lightingZones = undefined; }
+    if (this.atmosphericSky) { this.atmosphericSky.dispose(); this.atmosphericSky = undefined; }
     if (this.campus) { this.campus.dispose(); this.campus = null; } // campus owns its subtree — out before the generic traverse
+    const sharedMats = new Set<THREE.Material>(Object.values(AtelierWarmMaterials));
     this.scene.traverse(obj => {
       if (obj instanceof THREE.Mesh || obj instanceof THREE.Points || obj instanceof THREE.Sprite) {
         obj.geometry?.dispose();
         const mat = obj.material as THREE.Material | THREE.Material[];
         const mats = Array.isArray(mat) ? mat : [mat];
         mats.forEach(m => {
-          if (!m) return;
-          Object.values(m).forEach(v => { if (v && (v as THREE.Texture).isTexture) (v as THREE.Texture).dispose(); });
+          if (!m || sharedMats.has(m)) return;
+          Object.values(m).forEach(v => {
+            if (v && (v as THREE.Texture).isTexture) {
+              const tex = v as THREE.Texture;
+              // Preserve shared PBR texture cache across StrictMode remounts
+              if (!tex.userData?.sharedPBR) tex.dispose();
+            }
+          });
           m.dispose();
         });
       }

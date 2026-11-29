@@ -1,54 +1,146 @@
 import * as THREE from 'three';
 import type { Catalog } from '../ai-agents/types';
+import { AtelierWarmMaterials } from '../canvas/architecture/MaterialTheme';
 import { createAgentAvatar } from './factories/avatars';
 
-// Premium Architectural Materials (shared)
-const oakMat = new THREE.MeshStandardMaterial({ color: 0xE0CDA9, roughness: 0.8 });
-const whiteMat = new THREE.MeshStandardMaterial({ color: 0xFFFFFF, roughness: 0.9 });
-const darkMat = new THREE.MeshStandardMaterial({ color: 0x2A2A2A, roughness: 0.4, metalness: 0.6 });
-const metalMat = new THREE.MeshStandardMaterial({ color: 0x8A8A8A, roughness: 0.3, metalness: 0.9 });
-const fabricMat = new THREE.MeshStandardMaterial({ color: 0x4A4A4A, roughness: 1.0 });
-const woodDarkMat = new THREE.MeshStandardMaterial({ color: 0x5A4030, roughness: 0.55, metalness: 0.15 });
-const tableMat = new THREE.MeshStandardMaterial({ color: 0x9A6B48, roughness: 0.6 });
-const screenGlowMat = new THREE.MeshStandardMaterial({ color: 0x07131A, emissive: 0x5FE7F2, emissiveIntensity: 0.8, roughness: 0.25, metalness: 0.4 });
-const bookMats = [0x7A4636, 0x5A3B2B, 0x6E4A3A, 0x4F5B43, 0x8A6245].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }));
-const greenMats = [0x2F5B3A, 0x3F744A, 0x5C8B57].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
+// Shared PBR Architectural Furniture Materials (from MaterialTheme registry)
+const oakMat = AtelierWarmMaterials.deskTop;
+const boardSurfaceMat = AtelierWarmMaterials.boardSurface;
+const darkMat = new THREE.MeshStandardMaterial({ color: 0x26211F, roughness: 0.42, metalness: 0.65, envMapIntensity: 0.45 });
+const metalMat = AtelierWarmMaterials.metal;
+const brassMat = AtelierWarmMaterials.brass;
+const fabricMat = AtelierWarmMaterials.fabric;
+const chairMat = AtelierWarmMaterials.chair;
+const woodDarkMat = AtelierWarmMaterials.woodDark;
+const tableMat = AtelierWarmMaterials.table;
+const potMat = AtelierWarmMaterials.pot;
+const screenGlowMat = AtelierWarmMaterials.screen;
+const bookMats = [0x824334, 0x5D3E2D, 0x4E6851, 0x3D5573, 0xA67546, 0x6F4660].map(
+  c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.84 }),
+);
+const greenMats = [0x35643A, 0x467B48, 0x588C52].map(c => {
+  const m = AtelierWarmMaterials.plant.clone();
+  m.color.setHex(c);
+  return m;
+});
 
-function mkChair(): THREE.Group {
+function mkChair(tallExecutive = false): THREE.Group {
   const g = new THREE.Group();
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.5), fabricMat); seat.position.y = 0.45; seat.castShadow = true; g.add(seat);
-  const back = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.6, 0.06), fabricMat); back.position.set(0, 0.75, 0.28); back.rotation.x = -0.1; back.castShadow = true; g.add(back);
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.4, 8), metalMat); pole.position.y = 0.25; g.add(pole);
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.04, 16), metalMat); base.position.y = 0.06; g.add(base);
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.5), chairMat);
+  seat.position.y = 0.44;
+  seat.castShadow = true;
+  seat.receiveShadow = true;
+  g.add(seat);
+  const backH = tallExecutive ? 0.74 : 0.58;
+  const backY = tallExecutive ? 0.80 : 0.72;
+  const back = new THREE.Mesh(new THREE.BoxGeometry(0.5, backH, 0.06), chairMat);
+  back.position.set(0, backY, 0.25);
+  back.rotation.x = -0.1;
+  back.castShadow = true;
+  g.add(back);
+  if (tallExecutive) {
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.07), chairMat);
+    head.position.set(0, 1.22, 0.22);
+    head.castShadow = true;
+    g.add(head);
+    for (const ax of [-0.26, 0.26]) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.34), brassMat);
+      arm.position.set(ax, 0.62, 0.04);
+      g.add(arm);
+    }
+  }
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.40, 8), metalMat);
+  pole.position.y = 0.22;
+  g.add(pole);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.04, 16), metalMat);
+  base.position.y = 0.02;
+  g.add(base);
+  return g;
+}
+
+function mkAgentSeatGroup(brandColor: string, role: string): THREE.Group {
+  const g = new THREE.Group();
+  const ch = mkChair(role === 'Receptionist');
+  ch.userData.isAgentChair = true;
+  g.add(ch);
+  const avatar = createAgentAvatar(brandColor, role);
+  avatar.position.set(0, 0, 0); // Bone_Root sole touches floor y = 0 directly
+  avatar.rotation.y = Math.PI;   // +Z forward faces -Z (monitors)
+  avatar.userData.isAgent = true;
+  avatar.userData.agentRole = role;
+  g.add(avatar);
   return g;
 }
 
 function mkMonitor(x: number): THREE.Group {
   const g = new THREE.Group();
-  const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.2, 8), metalMat); stand.position.set(x, 0.72, -0.2); g.add(stand);
+  // Weighted steel tabletop base plate + machined riser column + rear VESA bracket (no floating stems)
+  const basePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.125, 0.018, 16), metalMat);
+  basePlate.position.set(x, 0.648, -0.2);
+  basePlate.castShadow = true;
+  basePlate.receiveShadow = true;
+  g.add(basePlate);
+  const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.34, 10), metalMat);
+  stand.position.set(x, 0.82, -0.205);
+  stand.castShadow = true;
+  g.add(stand);
+  const vesaArm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.03), metalMat);
+  vesaArm.position.set(x, 0.99, -0.22);
+  g.add(vesaArm);
   const screen = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.35, 0.02), screenGlowMat.clone()); screen.position.set(x, 0.99, -0.2);
   screen.userData.isScreen = true;
   screen.userData.screenType = 'terminal'; g.add(screen);
-  const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.37, 0.01), darkMat); bezel.position.set(x, 0.99, -0.21); g.add(bezel);
+  const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.63, 0.38, 0.014), darkMat); bezel.position.set(x, 0.99, -0.212); g.add(bezel);
   return g;
 }
 
 function mkDeskBody(): THREE.Group {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.6, 0.8), oakMat); body.position.y = 0.3; body.castShadow = true; g.add(body);
-  const top = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.04, 0.82), whiteMat); top.position.y = 0.62; top.castShadow = true; g.add(top);
-  const kb = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.02, 0.15), darkMat); kb.position.set(0, 0.65, 0.1); g.add(kb);
+  // Left & right drawer pedestals with an open knee-well so seated legs never clip the desk.
+  [-0.66, 0.66].forEach(x => {
+    const ped = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.58, 0.74), woodDarkMat);
+    ped.position.set(x, 0.29, 0);
+    ped.castShadow = true;
+    ped.receiveShadow = true;
+    g.add(ped);
+  });
+  const modesty = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.44, 0.04), woodDarkMat);
+  modesty.position.set(0, 0.36, -0.34);
+  modesty.castShadow = true;
+  modesty.receiveShadow = true;
+  g.add(modesty);
+  const top = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.05, 0.82), oakMat);
+  top.position.y = 0.615;
+  top.castShadow = true;
+  top.receiveShadow = true;
+  g.add(top);
+  const kb = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.02, 0.15), darkMat);
+  kb.position.set(0, 0.65, 0.1);
+  g.add(kb);
   return g;
 }
 
 function mkPlant(scale = 1): THREE.Group {
   const g = new THREE.Group();
-  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.28 * scale, 0.22 * scale, 0.4 * scale, 16), whiteMat); pot.position.y = 0.2 * scale; pot.castShadow = true; g.add(pot);
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.04 * scale, 0.05 * scale, 0.5 * scale, 6), woodDarkMat); trunk.position.y = 0.6 * scale; g.add(trunk);
-  [0, 1, 2].forEach(i => {
-    const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.3 * scale, 0.7 * scale, 8), greenMats[i]);
-    leaf.position.set((i - 1) * 0.12 * scale, (1.0 + i * 0.25) * scale, (i - 1) * 0.08 * scale);
-    leaf.castShadow = true; g.add(leaf);
+  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.27 * scale, 0.20 * scale, 0.4 * scale, 14), potMat);
+  pot.position.y = 0.2 * scale; pot.castShadow = true; pot.receiveShadow = true; g.add(pot);
+  const soil = new THREE.Mesh(new THREE.CylinderGeometry(0.24 * scale, 0.24 * scale, 0.04 * scale, 12), woodDarkMat);
+  soil.position.y = 0.39 * scale; g.add(soil);
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.038 * scale, 0.052 * scale, 0.56 * scale, 7), woodDarkMat);
+  trunk.position.y = 0.64 * scale; trunk.castShadow = true; g.add(trunk);
+  const canopyOffsets: Array<[number, number, number, number]> = [
+    [0, 1.06, 0, 0.34],
+    [-0.14, 0.94, 0.10, 0.24],
+    [0.14, 0.96, -0.09, 0.25],
+    [0.04, 1.24, 0.03, 0.22],
+  ];
+  canopyOffsets.forEach(([ox, oy, oz, rad], idx) => {
+    const leaf = new THREE.Mesh(new THREE.DodecahedronGeometry(rad * scale, 1), greenMats[idx % greenMats.length]);
+    leaf.position.set(ox * scale, oy * scale, oz * scale);
+    leaf.scale.set(1.05, 0.88, 1.05);
+    leaf.castShadow = true;
+    leaf.receiveShadow = true;
+    g.add(leaf);
   });
   return g;
 }
@@ -63,21 +155,36 @@ export const ITEM_CATALOG: Catalog = {
   // desk-side (−z of its parent group = where monitors sit at −0.2).
   frontend_desk: {
     name: 'Frontend Engineer', icon: 'fa-code', price: 0, seats: 0, dim: [0.5, 0.5], role: 'Frontend',
-    factory: (bc) => {
-      const g = new THREE.Group();
-      // The agent's own chair (body only — desk/monitors come from the layout)
-      const ch = mkChair(); g.add(ch);
-      const avatar = createAgentAvatar(bc);
-      avatar.position.set(0, 0.06, 0);  // hips settle ON the seat (seat top ≈ 0.49)
-      avatar.rotation.y = Math.PI;      // face is at +z → π turns the eyes to the monitors (−z)
-      avatar.userData.isAgent = true;
-      avatar.userData.agentRole = 'Frontend';
-      g.add(avatar);
-      return g;
-    }
+    factory: (bc) => mkAgentSeatGroup(bc, 'Frontend'),
   },
-  backend_desk: { name: 'Backend Engineer', icon: 'fa-server', price: 0, seats: 0, dim: [2.0, 1.2], role: 'Backend', factory: (bc) => ITEM_CATALOG.frontend_desk.factory(bc) },
-  qa_desk: { name: 'QA Engineer', icon: 'fa-bug', price: 0, seats: 0, dim: [2.0, 1.2], role: 'QA', factory: (bc) => ITEM_CATALOG.frontend_desk.factory(bc) },
+  backend_desk: {
+    name: 'Backend Engineer', icon: 'fa-server', price: 0, seats: 0, dim: [0.5, 0.5], role: 'Backend',
+    factory: (bc) => mkAgentSeatGroup(bc, 'Backend'),
+  },
+  qa_desk: {
+    name: 'QA Engineer', icon: 'fa-bug', price: 0, seats: 0, dim: [0.5, 0.5], role: 'QA',
+    factory: (bc) => mkAgentSeatGroup(bc, 'QA'),
+  },
+  ceo_desk: {
+    name: 'Chief Executive Officer', icon: 'fa-crown', price: 0, seats: 0, dim: [0.5, 0.5], role: 'CEO',
+    factory: (bc) => mkAgentSeatGroup(bc, 'CEO'),
+  },
+  research_desk: {
+    name: 'Research Scientist', icon: 'fa-flask', price: 0, seats: 0, dim: [0.5, 0.5], role: 'Research',
+    factory: (bc) => mkAgentSeatGroup(bc, 'Research'),
+  },
+  operations_desk: {
+    name: 'Operations Lead', icon: 'fa-sliders', price: 0, seats: 0, dim: [0.5, 0.5], role: 'Operations',
+    factory: (bc) => mkAgentSeatGroup(bc, 'Operations'),
+  },
+  design_desk: {
+    name: 'Product Designer', icon: 'fa-palette', price: 0, seats: 0, dim: [0.5, 0.5], role: 'Design',
+    factory: (bc) => mkAgentSeatGroup(bc, 'Design'),
+  },
+  receptionist_desk: {
+    name: 'Receptionist', icon: 'fa-bell-concierge', price: 0, seats: 0, dim: [0.5, 0.5], role: 'Receptionist',
+    factory: (bc) => mkAgentSeatGroup(bc, 'Receptionist'),
+  },
 
   // --- OFFICE FURNITURE ---
   workstation_set: {
@@ -85,7 +192,10 @@ export const ITEM_CATALOG: Catalog = {
     factory: () => {
       const g = new THREE.Group();
       g.add(mkDeskBody()); g.add(mkMonitor(-0.35)); g.add(mkMonitor(0.35));
-      const ch = mkChair(); ch.position.z = 0.45; g.add(ch);
+      const ch = mkChair();
+      ch.position.z = 0.56;
+      ch.userData.isDeskChair = true;
+      g.add(ch);
       return g;
     }
   },
@@ -106,9 +216,9 @@ export const ITEM_CATALOG: Catalog = {
     name: 'Office Table', icon: 'fa-table-cells', price: 620, seats: 0, dim: [1.7, 0.9],
     factory: () => {
       const g = new THREE.Group();
-      const top = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.04, 0.85), whiteMat); top.position.y = 0.74; top.castShadow = true; g.add(top);
+      const top = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.05, 0.85), oakMat); top.position.y = 0.74; top.castShadow = true; top.receiveShadow = true; g.add(top);
       [[-0.72, -0.35], [0.72, -0.35], [-0.72, 0.35], [0.72, 0.35]].forEach(([x, z]) => {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.74, 0.05), oakMat); leg.position.set(x, 0.37, z); leg.castShadow = true; g.add(leg);
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.74, 0.05), woodDarkMat); leg.position.set(x, 0.37, z); leg.castShadow = true; g.add(leg);
       });
       return g;
     }
@@ -137,10 +247,28 @@ export const ITEM_CATALOG: Catalog = {
     name: 'TV Wall Screen', icon: 'fa-tv', price: 1200, seats: 0, dim: [4.2, 0.2],
     factory: () => {
       const g = new THREE.Group();
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.4, 0.08), darkMat); frame.position.y = 1.7; frame.castShadow = true; g.add(frame);
-      const scr = new THREE.Mesh(new THREE.PlaneGeometry(4.0, 2.2), screenGlowMat.clone()); scr.position.set(0, 1.7, 0.05);
+      // Architectural VESA wall anchor plate + cantilevered arms scaled to the 4.2x2.4 presentation display
+      const wallPlate = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.48, 0.032), metalMat);
+      wallPlate.position.set(0, 1.7, -0.095);
+      wallPlate.castShadow = true;
+      g.add(wallPlate);
+      const mountRail = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.28, 0.065), metalMat);
+      mountRail.position.set(0, 1.7, -0.052);
+      g.add(mountRail);
+      [-0.88, 0.88].forEach((bx) => {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.84, 0.075), darkMat);
+        arm.position.set(bx, 1.7, -0.055);
+        g.add(arm);
+      });
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.4, 0.08), darkMat);
+      frame.position.set(0, 1.7, 0);
+      frame.castShadow = true;
+      g.add(frame);
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(4.0, 2.2), screenGlowMat.clone());
+      scr.position.set(0, 1.7, 0.05);
       scr.userData.isScreen = true;
-      scr.userData.screenType = 'room_board'; g.add(scr);
+      scr.userData.screenType = 'room_board';
+      g.add(scr);
       return g;
     }
   },
@@ -154,13 +282,34 @@ export const ITEM_CATALOG: Catalog = {
     name: 'Projector Screen', icon: 'fa-projection-screen', price: 2400, seats: 0, dim: [6.4, 1.4],
     factory: () => {
       const g = new THREE.Group();
-      const base = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.18, 1.4), woodDarkMat); base.position.y = 0.09; base.castShadow = true; g.add(base);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.18, 1.4), woodDarkMat);
+      base.position.y = 0.09;
+      base.castShadow = true;
+      base.receiveShadow = true;
+      g.add(base);
       [-2.55, 2.55].forEach(x => {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.5, 0.22), metalMat); leg.position.set(x, 1.25, 0); leg.castShadow = true; g.add(leg);
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.5, 0.22), metalMat);
+        leg.position.set(x, 1.25, 0);
+        leg.castShadow = true;
+        g.add(leg);
+        const footGusset = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.92), metalMat);
+        footGusset.position.set(x, 0.17, 0);
+        footGusset.castShadow = true;
+        g.add(footGusset);
       });
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.16, 0.24), metalMat); beam.position.set(0, 2.42, 0); beam.castShadow = true; g.add(beam);
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.4, 0.12), new THREE.MeshStandardMaterial({ color: 0x292827, roughness: 0.4, metalness: 0.6 })); frame.position.set(0, 3.7, 0); frame.castShadow = true; g.add(frame);
-      const scr = new THREE.Mesh(new THREE.PlaneGeometry(6, 3), new THREE.MeshBasicMaterial({ color: 0x0A0A12, transparent: true, side: THREE.DoubleSide }));
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.16, 0.24), metalMat);
+      beam.position.set(0, 2.42, 0);
+      beam.castShadow = true;
+      g.add(beam);
+      const backShroud = new THREE.Mesh(new THREE.BoxGeometry(6.28, 3.28, 0.04), darkMat);
+      backShroud.position.set(0, 3.7, -0.055);
+      backShroud.castShadow = true;
+      g.add(backShroud);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.4, 0.12), new THREE.MeshStandardMaterial({ color: 0x292827, roughness: 0.4, metalness: 0.6 }));
+      frame.position.set(0, 3.7, 0);
+      frame.castShadow = true;
+      g.add(frame);
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(6.0, 3.0), new THREE.MeshBasicMaterial({ color: 0x0A0A12, transparent: true, side: THREE.DoubleSide }));
       scr.position.set(0, 3.7, 0.075);
       scr.userData.isScreen = true;
       scr.userData.screenType = 'dag';   // engine adopts the shared DAG canvas
@@ -172,7 +321,7 @@ export const ITEM_CATALOG: Catalog = {
     name: 'Whiteboard', icon: 'fa-chalkboard', price: 240, seats: 0, dim: [1.9, 0.5],
     factory: () => {
       const g = new THREE.Group();
-      const board = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.1, 0.04), whiteMat); board.position.y = 1.35; board.castShadow = true; g.add(board);
+      const board = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.1, 0.04), boardSurfaceMat); board.position.y = 1.35; board.castShadow = true; board.receiveShadow = true; g.add(board);
       const rim = new THREE.Mesh(new THREE.BoxGeometry(1.88, 1.18, 0.02), metalMat); rim.position.set(0, 1.35, -0.03); g.add(rim);
       [-0.8, 0.8].forEach(x => { const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.35, 8), metalMat); leg.position.set(x, 0.67, -0.05); g.add(leg); });
       return g;
@@ -248,10 +397,28 @@ export const ITEM_CATALOG: Catalog = {
     name: 'Reception Desk', icon: 'fa-bell-concierge', price: 1900, seats: 1, dim: [3.6, 1.9],
     factory: () => {
       const g = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 1.8, 1.05, 24, 1, true, Math.PI * 0.15, Math.PI * 0.7), new THREE.MeshStandardMaterial({ color: 0x5A4030, roughness: 0.55, side: THREE.DoubleSide }));
-      body.position.y = 0.52; body.castShadow = true; g.add(body);
-      const top = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.9, 0.05, 24, 1, true, Math.PI * 0.13, Math.PI * 0.74), whiteMat);
-      top.position.y = 1.07; g.add(top);
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 1.8, 1.05, 24, 1, true, Math.PI * 0.15, Math.PI * 0.7), new THREE.MeshStandardMaterial({ map: AtelierWarmMaterials.woodDark.map, normalMap: AtelierWarmMaterials.woodDark.normalMap, roughnessMap: AtelierWarmMaterials.woodDark.roughnessMap, color: 0xDFC4AE, roughness: 0.62, side: THREE.DoubleSide }));
+      body.position.y = 0.52; body.castShadow = true; body.receiveShadow = true; g.add(body);
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.9, 0.06, 24, 1, true, Math.PI * 0.13, Math.PI * 0.74), new THREE.MeshStandardMaterial({ map: AtelierWarmMaterials.coping.map, normalMap: AtelierWarmMaterials.coping.normalMap, roughnessMap: AtelierWarmMaterials.coping.roughnessMap, color: 0xFFF7EA, roughness: 0.80, side: THREE.DoubleSide }));
+      top.position.y = 1.07; top.castShadow = true; g.add(top);
+      const trim = new THREE.Mesh(new THREE.CylinderGeometry(1.83, 1.83, 0.05, 24, 1, true, Math.PI * 0.14, Math.PI * 0.72), new THREE.MeshStandardMaterial({ color: brassMat.color, roughness: 0.32, metalness: 0.85, side: THREE.DoubleSide }));
+      trim.position.y = 0.12; g.add(trim);
+      // Inner worktop shelf (y = 0.74) for receptionist keyboard + monitor on +X curve
+      const shelfGeo = new THREE.RingGeometry(1.05, 1.76, 20, 1, -Math.PI * 0.34, Math.PI * 0.68);
+      const shelf = new THREE.Mesh(shelfGeo, tableMat);
+      shelf.rotation.x = -Math.PI / 2;
+      shelf.position.y = 0.74;
+      shelf.receiveShadow = true;
+      g.add(shelf);
+      // Integrated reception workstation monitor & keyboard facing -X (toward receptionist at local x=+0.45..+0.75)
+      const kb = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.02, 0.42), metalMat);
+      kb.position.set(1.22, 0.76, 0);
+      g.add(kb);
+      const monGroup = mkMonitor(0);
+      monGroup.rotation.y = -Math.PI / 2; // local +Z monitor screen faces -X toward seated receptionist
+      // Inner worktop shelf top sits at y=0.74; mkMonitor basePlate starts at y=0.64 -> offset y=0.098 seats flush
+      monGroup.position.set(1.42, 0.098, 0);
+      g.add(monGroup);
       return g;
     }
   },
@@ -269,9 +436,76 @@ export const ITEM_CATALOG: Catalog = {
     name: 'Command Console', icon: 'fa-gauge-high', price: 3200, seats: 3, dim: [4.4, 1.6],
     factory: () => {
       const g = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 0.75, 24, 1, true, Math.PI * 0.2, Math.PI * 0.6), new THREE.MeshStandardMaterial({ color: 0x413730, roughness: 0.4, metalness: 0.6, side: THREE.DoubleSide }));
-      body.position.y = 0.37; body.castShadow = true; g.add(body);
-      [-0.5, 0, 0.5].forEach(a => { const m = mkMonitor(Math.sin(a) * 1.6); m.position.z = -Math.cos(a) * 1.6 + 1.2; m.rotation.y = -a; g.add(m); });
+      // Curved cockpit centered around (0, 0, +1.34) wrapping cleanly along -Z (theta = PI)
+      const arcCenterZ = 1.34;
+      const bodyMat = new THREE.MeshStandardMaterial({ color: 0x3b302a, roughness: 0.46, metalness: 0.35, side: THREE.DoubleSide });
+      const trimMat = new THREE.MeshStandardMaterial({ color: 0x22262e, roughness: 0.32, metalness: 0.72, side: THREE.DoubleSide });
+
+      const outerShell = new THREE.Mesh(
+        new THREE.CylinderGeometry(2.04, 2.08, 0.72, 30, 1, true, Math.PI * 0.67, Math.PI * 0.66),
+        bodyMat,
+      );
+      outerShell.position.set(0, 0.36, arcCenterZ);
+      outerShell.castShadow = true;
+      outerShell.receiveShadow = true;
+      g.add(outerShell);
+
+      const innerApron = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.34, 1.36, 0.64, 24, 1, true, Math.PI * 0.69, Math.PI * 0.62),
+        trimMat,
+      );
+      innerApron.position.set(0, 0.40, arcCenterZ);
+      innerApron.castShadow = true;
+      g.add(innerApron);
+
+      const plinthTrim = new THREE.Mesh(
+        new THREE.CylinderGeometry(2.09, 2.11, 0.07, 30, 1, true, Math.PI * 0.67, Math.PI * 0.66),
+        trimMat,
+      );
+      plinthTrim.position.set(0, 0.035, arcCenterZ);
+      g.add(plinthTrim);
+
+      // Continuous solid oak crescent tabletop slab (y = 0.72..0.78) + 3 floor-anchored stanchion legs
+      const segs = 22;
+      const halfSpan = Math.PI * 0.33;
+      const rMid = 1.69;
+      for (let i = 0; i <= segs; i++) {
+        const a = -halfSpan + (i / segs) * (halfSpan * 2);
+        const topSeg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 0.78), oakMat);
+        topSeg.position.set(Math.sin(a) * rMid, 0.75, arcCenterZ - Math.cos(a) * rMid);
+        topSeg.rotation.y = -a;
+        topSeg.castShadow = true;
+        topSeg.receiveShadow = true;
+        g.add(topSeg);
+      }
+
+      [-Math.PI * 0.25, 0, Math.PI * 0.25].forEach((a) => {
+        const lx = Math.sin(a) * rMid;
+        const lz = arcCenterZ - Math.cos(a) * rMid;
+        const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.03, 14), trimMat);
+        foot.position.set(lx, 0.015, lz);
+        foot.receiveShadow = true;
+        g.add(foot);
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.72, 12), trimMat);
+        leg.position.set(lx, 0.36, lz);
+        leg.castShadow = true;
+        g.add(leg);
+      });
+
+      // Three radially mounted workstations resting directly onto tabletop (y=0.78) facing the operator at +Z
+      [-0.36, 0, 0.36].forEach((a) => {
+        const bay = new THREE.Group();
+        bay.position.set(0, 0, arcCenterZ);
+        bay.rotation.y = -a;
+        const mon = mkMonitor(0);
+        // mkMonitor basePlate is at y=0.648, z=-0.20 -> +0.138 rests basePlate cleanly on tabletop y=0.78
+        mon.position.set(0, 0.138, -1.54);
+        bay.add(mon);
+        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.02, 0.16), darkMat);
+        pad.position.set(0, 0.79, -1.46);
+        bay.add(pad);
+        g.add(bay);
+      });
       return g;
     }
   },
@@ -290,12 +524,14 @@ export const ITEM_CATALOG: Catalog = {
     name: 'Pendant Light', icon: 'fa-lightbulb', price: 165, seats: 0, dim: [0.4, 0.4],
     factory: (bc) => {
       const g = new THREE.Group();
-      const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 1.7, 6), darkMat); cord.position.y = 1.15; g.add(cord);
-      const shade = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.28, 18, 1, true), new THREE.MeshStandardMaterial({ color: bc, metalness: 0.8, roughness: 0.2, side: THREE.DoubleSide }));
+      const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.7, 6), darkMat); cord.position.y = 1.15; g.add(cord);
+      const shade = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.28, 18, 1, true), new THREE.MeshStandardMaterial({ color: bc, metalness: 0.78, roughness: 0.24, side: THREE.DoubleSide }));
       shade.position.y = 2.0; shade.userData.brand = true; g.add(shade);
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 12), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff4e6, emissiveIntensity: 1.5 }));
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.015, 8, 20), brassMat);
+      ring.rotation.x = Math.PI / 2; ring.position.y = 1.86; g.add(ring);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 12), new THREE.MeshStandardMaterial({ color: 0xFFF7EA, emissive: 0xFFD9A0, emissiveIntensity: 1.5 }));
       bulb.position.y = 1.9; g.add(bulb);
-      const light = new THREE.PointLight(0xfff4e6, 0.5, 3); light.position.y = 1.8; g.add(light);
+      const light = new THREE.PointLight(0xFFD9A0, 0.45, 4); light.position.y = 1.8; g.add(light);
       return g;
     }
   },
@@ -308,24 +544,29 @@ export const ITEM_CATALOG: Catalog = {
       const g = new THREE.Group();
       const c = document.createElement('canvas'); c.width = 512; c.height = 256;
       const ctx = c.getContext('2d')!;
-      ctx.fillStyle = '#4A2E1F';
-      // rounded rect (roundRect fallback for older browsers)
+      // Clean warm woven charcoal-taupe architectural mat with subtle brass inlay (no floor lettering)
+      ctx.fillStyle = '#362c26';
       if (typeof ctx.roundRect === 'function') {
-        ctx.beginPath(); ctx.roundRect(8, 8, 496, 240, 26); ctx.fill();
-        ctx.strokeStyle = '#B96D3D'; ctx.lineWidth = 8; ctx.stroke();
+        ctx.beginPath(); ctx.roundRect(8, 8, 496, 240, 22); ctx.fill();
+        ctx.strokeStyle = '#c89b5b'; ctx.lineWidth = 5; ctx.stroke();
+        ctx.strokeStyle = 'rgba(241, 231, 216, 0.16)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.roundRect(24, 24, 464, 208, 14); ctx.stroke();
       } else {
         ctx.fillRect(8, 8, 496, 240);
-        ctx.strokeStyle = '#B96D3D'; ctx.lineWidth = 8; ctx.strokeRect(16, 16, 480, 224);
+        ctx.strokeStyle = '#c89b5b'; ctx.lineWidth = 5; ctx.strokeRect(14, 14, 484, 228);
       }
-      ctx.font = 'bold 64px Archivo, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#F1E7D8'; ctx.fillText('ATELIER', 256, 128);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+      ctx.lineWidth = 1;
+      for (let y = 32; y < 224; y += 8) {
+        ctx.beginPath(); ctx.moveTo(32, y); ctx.lineTo(480, y); ctx.stroke();
+      }
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
       const mat = new THREE.Mesh(
-        new THREE.BoxGeometry(3.2, 0.04, 1.8),
-        new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 }),
+        new THREE.BoxGeometry(3.2, 0.032, 1.8),
+        new THREE.MeshStandardMaterial({ map: tex, roughness: 0.94 }),
       );
-      mat.position.y = 0.02; mat.receiveShadow = true; g.add(mat);
+      mat.position.y = 0.016; mat.receiveShadow = true; g.add(mat);
       return g;
     }
   },

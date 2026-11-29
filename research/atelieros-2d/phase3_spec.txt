@@ -1,0 +1,99 @@
+<USER_REQUEST>
+# AtelierOS — Phase 3: Reference-Driven Pixel-Level Object Reconstruction
+## Exact Palette, Room Inventory, Munder Difflin Asset Mining & Furniture Placement
+
+The previous phase (`ec087f1`) improved the building, floor palette, CEO Brain, landscaping and furniture.
+
+However, the current implementation is STILL not an accurate reproduction of the original reference.
+
+We are not finished.
+
+The next task is to systematically reconstruct the actual visual contents of the original reference, including the exact room-by-room furniture composition, object quantities, individual object positions, wall and floor tiles, decorations, colors, lighting and exterior details.
+
+This is a major frontend visual reconstruction task.
+
+**The original reference image is the source of truth. The current implementation must adapt to the reference, not the reference to the implementation.**
+
+---
+
+# 0. Reference image identification — mandatory first step
+
+Locate and inspect:
+
+`reference_central_viewport.png`
+
+This is the most important image for the next phase.
+
+Also inspect the original full reference:
+
+`AtelierOS Pixel 2d.png`
+
+And the latest implementation screenshots:
+
+- `live_2d_rendered.png`
+- `live_central_viewport.png`
+- `side_by_side_verification.png`
+
+First verify which files are reference images and which are generated implementation screenshots.
+
+Do not confuse:
+- Original reference central viewport.
+- Current live central viewport.
+
+If `reference_central_viewport.png` does not exist, generate it by cropping the central office region directly from the original `AtelierOS Pixel 2d.png`.
+
+Record:
+- Source image filename.
+- Original image dimensions.
+- Crop coordinates.
+- Resulting image dimensions.
+- Image hash.
+
+Do not crop it from the current application screenshot.
+
+Preserve the original reference without editing, resizing or recoloring it.
+
+The reference image must remain visible during implementation.
+
+---
+
+# 1. First priority: Extract the exact color palette
+
+Do not begin adding furniture before the pal
+<truncated 17119 bytes>
+ERIA
+
+The work is complete only when:
+
+- The original reference palette is correctly reproduced.
+- Each room's visible object inventory has been measured.
+- Furniture counts and placements are documented.
+- A much richer asset selection has been explored.
+- Every reference object has an asset mapping or a clearly documented custom-art decision.
+- All ten rooms have been reconstructed independently.
+- The CEO Brain chamber matches the original appearance.
+- Floor and wall tile patterns match the reference.
+- Exterior and tree placement match the reference.
+- The 2D renderer actually consumes the JSON placements.
+- Room-by-room comparison evidence is available.
+- There are no obvious missing or arbitrarily invented objects.
+
+**MOST IMPORTANT: Do not stop at 75 furniture objects or 22 asset types simply because those numbers were used in the previous report. The reference determines the required inventory.**
+
+We need to reconstruct the actual image, not fill the building with a convenient selection of available furniture.
+
+Examine `reference_central_viewport.png` repeatedly, inspect every room, inspect every object, identify the corresponding asset in Munder Difflin, place it at the measured position and compare again.
+
+Do not declare this phase complete until the actual visual output matches the intended AtelierOS reference to a high standard.
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-11-23T10:37:04+05:30.
+
+The user's current state is as follows:
+Other open documents:
+- c:\Users\yashb\Desktop\open-agents\research\atelieros-2d\layout-validation-report.md (LANGUAGE_UNSPECIFIED)
+- c:\Users\yashb\Desktop\open-agents\memory-bank\activeContext.md (LANGUAGE_UNSPECIFIED)
+- c:\Users\yashb\Desktop\open-agents\memory-bank\progress.md (LANGUAGE_UNSPECIFIED)
+- c:\Users\yashb\Desktop\open-agents\client\atelier-planner\src\features\office2d\phaser\OfficeScene.ts (LANGUAGE_UNSPECIFIED)
+- c:\Users\yashb\Desktop\open-agents\client\atelier-planner\.glbmeta.json (LANGUAGE_UNSPECIFIED)
+</ADDITIONAL_METADATA>

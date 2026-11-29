@@ -1,0 +1,86 @@
+{
+  "version": "2.0.0",
+  "sourceImage": "AtelierOS Pixel 2d-v1.png",
+  "immutableCopy": "research/atelieros-2d/reference_v1_master.png",
+  "imageDimensions": { "width": 1522, "height": 1033 },
+  "aspectRatio": 1.473378509,
+  "worldMapping": {
+    "originPx": { "x": 724.5, "y": 480.0 },
+    "pixelsPerWorldUnit": 20.0,
+    "logicalTilePpu": 16,
+    "bakePpu": 32
+  },
+  "campusWorldBounds": {
+    "minX": -36.225,
+    "maxX": 39.875,
+    "minZ": -23.80,
+    "maxZ": 27.85,
+    "width": 76.10,
+    "height": 51.65
+  },
+  "buildingBounds": {
+    "minX": -22.55,
+    "minXUpper": -22.05,
+    "westJogZ": -12.40,
+    "maxX": 24.55,
+    "maxXUpper": 24.00,
+    "eastJogZ": -11.60,
+    "minZ": -20.60,
+    "nwStepX": -19.70,
+    "neStepX": 22.10,
+    "northStepDrop": 0.72,
+    "maxZ": 21.85,
+    "southWingWallZ": 17.15,
+    "southPlinthBottomZ": 20.50,
+    "chamferSW": { "x1": -22.55, "z1": 13.45, "x2": -19.15, "z2": 17.15 },
+    "chamferSE": { "x1": 24.55, "z1": 13.50, "x2": 21.15, "z2": 17.15 }
+  },
+  "brainCoreRotunda": {
+    "cx": -0.05,
+    "cz": -13.80,
+    "rxOuter": 7.55,
+    "ryOuter": 6.50,
+    "rWallThickness": 0.66,
+    "rxDais": 4.30,
+    "ryDais": 3.30,
+    "daisCz": -13.38,
+    "rCore": 2.55,
+    "northClipZ": -20.45,
+    "southClipZ": -7.28
+  },
+  "receptionArch": {
+    "cx": -0.02,
+    "cz": 20.29,
+    "rxArch": 9.19,
+    "ryArch": 9.19,
+    "sideXLeft": -6.32,
+    "sideXRight": 6.28,
+    "shoulderZ": 13.60,
+    "sideEndZ": 18.85,
+    "gateHalfW": 2.35,
+    "gateZ": 21.35
+  },
+  "rooms": {
+    "home_workspace": { "minX": -22.05, "maxX": -8.32, "minZ": -20.60, "maxZ": -8.15 },
+    "agent_space":    { "minX": -22.55, "maxX": -7.75, "minZ": -8.15,  "maxZ": 4.25 },
+    "knowledge_hub":  { "minX": -22.55, "maxX": -8.32, "minZ": 4.25,   "maxZ": 17.15 },
+    "brain_chamber":  { "minX": -8.32,  "maxX": 8.15,  "minZ": -20.60, "maxZ": -7.28 },
+    "command_hub":    { "minX": -5.35,  "maxX": 5.35,  "minZ": -7.28,  "maxZ": 2.45 },
+    "meeting_room":   { "minX": -5.35,  "maxX": 5.35,  "minZ": 2.45,   "maxZ": 12.15 },
+    "reception":      { "minX": -6.32,  "maxX": 6.28,  "minZ": 11.05,  "maxZ": 21.85 },
+    "showcase":       { "minX": 8.15,   "maxX": 24.00, "minZ": -20.60, "maxZ": -7.45 },
+    "office_floor":   { "minX": 7.80,   "maxX": 24.55, "minZ": -7.45,  "maxZ": 3.55 },
+    "ai_club":        { "minX": 8.42,   "maxX": 24.55, "minZ": 3.55,   "maxZ": 17.15 }
+  },
+  "exteriorRegions": {
+    "walkwayRing": { "minX": -26.4, "maxX": 29.0, "minZ": -23.0, "maxZ": 24.4 },
+    "westKiosk": { "x": -31.1, "z": 0.7, "w": 3.0, "h": 3.2 },
+    "eastPond": { "x": 34.9, "z": -7.8, "w": 11.0, "h": 19.0 },
+    "woodenBridge": { "x": 35.8, "z": -7.05, "w": 8.2, "h": 3.9 },
+    "southEntrancePlaza": { "minX": -2.15, "maxX": 2.15, "minZ": 21.3, "maxZ": 28.0 },
+    "flankStairWest": { "minX": -9.82, "maxX": -8.02, "minZ": 17.15, "maxZ": 22.15 },
+    "flankStairEast": { "minX": 7.98, "maxX": 9.78, "minZ": 17.15, "maxZ": 22.15 },
+    "southFlowerBedWest": { "minX": -18.1, "maxX": -11.3, "minZ": 20.65, "maxZ": 22.55 },
+    "southFlowerBedEast": { "minX": 11.3, "maxX": 18.1, "minZ": 20.65, "maxZ": 22.55 }
+  }
+}

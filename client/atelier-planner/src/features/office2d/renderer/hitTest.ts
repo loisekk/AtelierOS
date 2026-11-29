@@ -1,34 +1,72 @@
-import { ROOM_ZONES } from '../../canvas/architecture/SpatialConfig';
+import { ROOM_ZONES_2D } from '../phaser/premium/planGeometry';
 import type { Camera2D } from './Camera2D';
-import type { Agent2D, Office2DFrame } from '../types';
+import type { Agent2D, HelperBotSnapshot, Office2DFrame } from '../types';
 
 /** ── Phase 14.5/18 — hit testing ─────────────────────────────────────────
- *  Priority: agent > workstation (ws-flagged desk item) > room. Screen-space
- *  entry (Canvas renderer) + world-space entry (Phaser scene). Pure
- *  functions: read state, return a hit description, mutate nothing. */
+ *  Priority: agent > helper bot > pet > workstation > room. Pure functions:
+ *  read state, return a hit description, mutate nothing. */
+
+export interface PetHitCandidate {
+  id: string;
+  name: string;
+  species: 'cat' | 'dog' | 'bird' | 'duck' | 'squirrel';
+  state: string;
+  x: number;
+  z: number;
+}
 
 export type HitTarget =
   | { kind: 'agent'; id: string; agent: Agent2D }
+  | { kind: 'bot'; id: string; bot: HelperBotSnapshot }
+  | { kind: 'pet'; id: string; name: string; species: PetHitCandidate['species']; state: string }
   | { kind: 'workstation'; id: string; label: string }
   | { kind: 'room'; id: string; label: string }
   | null;
 
-/** World-space hit test — shared by both renderers. Agents get a generous
- *  world radius (they are the primary interaction target); workstations
- *  next; rooms are the catch-all. */
+/** World-space hit test — shared by both renderers. */
 export function hitTestWorldPoint(
-  f: Pick<Office2DFrame, 'items' | 'agents'>, wx: number, wz: number,
+  f: Pick<Office2DFrame, 'items' | 'agents'>,
+  wx: number,
+  wz: number,
+  pets: PetHitCandidate[] = [],
+  bots: HelperBotSnapshot[] = [],
 ): HitTarget {
-  // ── 1. agents — nearest within ~0.6 world units ──
+  // ── 1. agents — nearest within ~0.75 world units ──
   let bestAgent: Agent2D | null = null;
-  let bestD = 0.6;
+  let bestD = 0.75;
   for (const a of f.agents) {
     const d = Math.hypot(a.x - wx, a.z - wz);
     if (d < bestD) { bestD = d; bestAgent = a; }
   }
   if (bestAgent) return { kind: 'agent', id: bestAgent.id, agent: bestAgent };
 
-  // ── 2. workstations — ws-flagged furniture items within ~1.0 world units ──
+  // ── 2. helper bots — nearest within ~0.75 world units ──
+  let bestBot: HelperBotSnapshot | null = null;
+  let bestBD = 0.75;
+  for (const b of bots) {
+    const d = Math.hypot(b.x - wx, b.z - wz);
+    if (d < bestBD) { bestBD = d; bestBot = b; }
+  }
+  if (bestBot) return { kind: 'bot', id: bestBot.id, bot: bestBot };
+
+  // ── 3. pets & campus wildlife — nearest within ~0.75 world units ──
+  let bestPet: PetHitCandidate | null = null;
+  let bestPD = 0.75;
+  for (const p of pets) {
+    const d = Math.hypot(p.x - wx, p.z - wz);
+    if (d < bestPD) { bestPD = d; bestPet = p; }
+  }
+  if (bestPet) {
+    return {
+      kind: 'pet',
+      id: bestPet.id,
+      name: bestPet.name,
+      species: bestPet.species,
+      state: bestPet.state,
+    };
+  }
+
+  // ── 3. workstations — ws-flagged furniture items within ~1.0 world units ──
   let bestWs: { id: string; label: string } | null = null;
   let bestWD = 1.0;
   for (const it of f.items) {
@@ -39,7 +77,7 @@ export function hitTestWorldPoint(
   if (bestWs) return { kind: 'workstation', id: bestWs.id, label: bestWs.label };
 
   // ── 3. room — the zone containing the world point ──
-  const zone = ROOM_ZONES.find(z =>
+  const zone = ROOM_ZONES_2D.find(z =>
     wx >= z.minX && wx <= z.maxX && wz >= z.minZ && wz <= z.maxZ);
   if (zone) return { kind: 'room', id: zone.id, label: zone.label };
 

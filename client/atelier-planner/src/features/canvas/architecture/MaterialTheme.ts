@@ -1,38 +1,66 @@
 import * as THREE from 'three';
-import { ROOM_ZONES } from './SpatialConfig';
+import { BRAIN_ANCHOR, ROOM_ZONES } from './SpatialConfig';
+import { getPBRTextures } from './PBRTextures';
 
 const M = (color: number, rough = 0.85, metal = 0.0, extra: THREE.MeshStandardMaterialParameters = {}) =>
-  new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, envMapIntensity: 0.45, ...extra });
+  new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, envMapIntensity: 0.35, ...extra });
 
-export const AtelierWarmMaterials = {
-  wall:      M(0xEDE0CC, 0.92, 0.0, { envMapIntensity: 0.32 }),
-  wallDark:  M(0x423329, 0.90, 0.0, { envMapIntensity: 0.28 }),
-  floor:     M(0xC9A27A, 0.70, 0.08),
-  floorDark: M(0x3E3029, 0.75, 0.08),
-  wood:      M(0x9A6F4E, 0.60),
-  woodDark:  M(0x654533, 0.65),
-  desk:      M(0x5A4030, 0.50, 0.15),
-  table:     M(0x9A6B48, 0.55),
-  chair:     M(0x403A36, 0.85, 0.05),
-  fabric:    M(0x53443D, 0.95),
-  metal:     M(0x413730, 0.35, 0.80, { envMapIntensity: 0.9 }),
-  glass:     new THREE.MeshPhysicalMaterial({ color: 0xD8DED8, transmission: 0.85, transparent: true, opacity: 0.55, roughness: 0.12, ior: 1.5, envMapIntensity: 0.45, side: THREE.DoubleSide }),
-  screen:    M(0x07131A, 0.25, 0.40, { emissive: 0x5FE7F2, emissiveIntensity: 0.95, envMapIntensity: 0.6 }),
-  brain:     M(0x7F5BB2, 0.30, 0.40, { emissive: 0xA75FFF, emissiveIntensity: 1.4, envMapIntensity: 0.7 }),
-  plant:     M(0x3F744A, 0.90),
-  pot:       M(0x9A684B, 0.75),
-  stone:     M(0xD3B79D, 0.88, 0.0, { envMapIntensity: 0.35 }),
-  default:   M(0xC7A98D, 0.80),
-  /** v3: shared material for vertex-painted merged meshes (one for the whole building).
-   *  Over-bloom fix: matte-first (roughness 0.95) + low env response (0.28) —
-   *  with the equirect sky flooding the env probe, 0.88/0.42 made even "matte"
-   *  walls cross the bloom threshold. */
-  painted:   new THREE.MeshStandardMaterial({ color: 0xFFFFFF, vertexColors: true, roughness: 0.95, envMapIntensity: 0.28 }),
-};
+function texturedStd(
+  tex: { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap: THREE.Texture },
+  color: number,
+  rough = 1.0,
+  metal = 0.0,
+  normalScale = 0.65,
+  extra: THREE.MeshStandardMaterialParameters = {},
+): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    color,
+    map: tex.map,
+    normalMap: tex.normalMap,
+    normalScale: new THREE.Vector2(normalScale, normalScale),
+    roughnessMap: tex.roughnessMap,
+    roughness: rough,
+    metalness: metal,
+    envMapIntensity: 0.32,
+    ...extra,
+  });
+}
 
-const BOOK_MATS = [0x7A4636, 0x5A3B2B, 0x6E4A4A, 0x4F5B43, 0x8A6245].map(c => M(c, 0.85));
+function createMaterialRegistry() {
+  const pbr = getPBRTextures();
+  return {
+    wall:      texturedStd(pbr.sandstone, 0xFFF3E4, 0.92, 0.0, 0.55, { envMapIntensity: 0.25 }),
+    wallDark:  texturedStd(pbr.stoneDark, 0xFFFFFF, 0.88, 0.0, 0.60, { envMapIntensity: 0.25 }),
+    coping:    texturedStd(pbr.coping, 0xFFF7EA, 0.86, 0.0, 0.50, { envMapIntensity: 0.28 }),
+    floor:     texturedStd(pbr.oak, 0xFFFFFF, 0.78, 0.02, 0.55, { envMapIntensity: 0.30 }),
+    floorDark: texturedStd(pbr.walnut, 0xFFFFFF, 0.72, 0.03, 0.55, { envMapIntensity: 0.30 }),
+    wood:      texturedStd(pbr.oak, 0xE8C8A5, 0.68, 0.02, 0.45),
+    woodDark:  texturedStd(pbr.walnut, 0xDFC4AE, 0.64, 0.04, 0.45),
+    desk:      texturedStd(pbr.walnut, 0xE2C4AE, 0.62, 0.05, 0.40),
+    deskTop:   texturedStd(pbr.oak, 0xF5DFC4, 0.58, 0.04, 0.35),
+    table:     texturedStd(pbr.oak, 0xE8C5A0, 0.64, 0.02, 0.40),
+    chair:     texturedStd(pbr.fabric, 0xD2C7C0, 0.92, 0.03, 0.45),
+    fabric:    texturedStd(pbr.fabric, 0xE5D8CE, 0.95, 0.0, 0.50),
+    metal:     M(0x3D3632, 0.36, 0.82, { envMapIntensity: 0.65 }),
+    brass:     M(0xB88A4C, 0.32, 0.85, { envMapIntensity: 0.70 }),
+    boardSurface: M(0xEAE3D7, 0.88, 0.0, { envMapIntensity: 0.20 }),
+    glass:     new THREE.MeshPhysicalMaterial({ color: 0xBDD0DC, transparent: true, opacity: 0.36, roughness: 0.10, metalness: 0.08, clearcoat: 0.6, envMapIntensity: 0.85, side: THREE.DoubleSide, depthWrite: false }),
+    screen:    M(0x07131A, 0.25, 0.35, { emissive: 0x5FE7F2, emissiveIntensity: 0.9, envMapIntensity: 0.5 }),
+    brain:     M(0x7F5BB2, 0.26, 0.35, { emissive: 0xA75FFF, emissiveIntensity: 1.25, envMapIntensity: 0.65 }),
+    brainStone: texturedStd(pbr.brainStone, 0xFFFFFF, 0.72, 0.08, 0.65),
+    plant:     texturedStd(pbr.foliage, 0xDCECC8, 0.88, 0.0, 0.45),
+    pot:       texturedStd(pbr.stoneDark, 0xD48358, 0.82, 0.0, 0.35),
+    stone:     texturedStd(pbr.stonePath, 0xF0E6D8, 0.88, 0.0, 0.60, { envMapIntensity: 0.28 }),
+    default:   texturedStd(pbr.sandstone, 0xE6D1B8, 0.85, 0.0, 0.40),
+    painted:   new THREE.MeshStandardMaterial({ color: 0xFFFFFF, roughness: 0.84, metalness: 0.02, envMapIntensity: 0.28 }),
+  };
+}
 
-// [castShadow, receiveShadow] per role — glass/screens never cast solid shadows
+export const AtelierWarmMaterials = createMaterialRegistry();
+
+const BOOK_MATS = [0x824334, 0x5D3E2D, 0x4E6851, 0x3D5573, 0xA67546, 0x6F4660].map(c => M(c, 0.82));
+
+// [castShadow, receiveShadow] per role — glass/screens/floors never cast solid shadows
 const SHADOW_POLICY: Record<string, [boolean, boolean]> = {
   glass: [false, false], screen: [false, true], floor: [false, true], floorDark: [false, true],
 };
@@ -60,73 +88,214 @@ function classify(name: string): string | null {
 }
 
 /**
- * v3 — VERTEX-COLOR BAKING for merged meshes (the single `tripo_node_*`
- * building). The building is ONE mesh, so per-mesh materials can never color
- * its walls — every surface fell to the flat `default` tan. Instead we
- * classify every VERTEX by its world normal + height and paint it:
- *   up-normal & low   → oak floor
- *   up-normal & high  → warm ceiling
- *   down-normal       → soffit
- *   vertical & low    → walnut wainscot
- *   vertical & mid    → warm cream wall
- * One mesh, one draw call, full material richness. The brain-chamber dark
- * rotunda treatment also happens IN THE PAINT (the old Pass-0 name-regex
- * never matched the merged mesh, so it silently never fired).
+ * World-space triplanar + room-aware PBR shader for the merged Tripo GLB building.
+ * Why triplanar instead of raw TEXCOORD_0:
+ *   Tripo auto-generated 1000+ micro UV islands with random orientations, so direct
+ *   UV tiling twists wood/stone grains across every triangle. World-space triplanar
+ *   projection yields uniform texel density, crisp oak/walnut planks, sandstone
+ *   masonry courses, coping caps, wainscot trim, dark stone foundation, Brain Core
+ *   violet stonework, AND uses the baked Tripo luminance to preserve window frames
+ *   and crevice AO.
  */
-function paintMergedMesh(mesh: THREE.Mesh, brainC: THREE.Vector3 | null, brainR: number) {
-  const geometry = mesh.geometry;
-  if (!geometry.attributes.normal) geometry.computeVertexNormals();
-  const pos = geometry.attributes.position;
-  const nor = geometry.attributes.normal;
-  const colors = new Float32Array(pos.count * 3);
+function createBuildingPBRMaterial(
+  origMap: THREE.Texture | null,
+  floorY: number,
+  brainCenter: THREE.Vector3,
+  brainRadius: number,
+): THREE.MeshStandardMaterial {
+  const pbr = getPBRTextures();
+  const aiClub = ROOM_ZONES.find(z => z.id === 'ai_club');
+  const reception = ROOM_ZONES.find(z => z.id === 'reception');
 
-  const v = new THREE.Vector3();
-  const n = new THREE.Vector3();
-  const normalMat = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
-
-  const C = {
-    floor:     new THREE.Color(0xC9A27A),
-    wallLow:   new THREE.Color(0x6B4E3A),
-    wall:      new THREE.Color(0xEFE3D0),
-    wallHigh:  new THREE.Color(0xE0D0B8),
-    ceiling:   new THREE.Color(0xB9AA93),
-    soffit:    new THREE.Color(0x7A6A58),
-    brainDark: new THREE.Color(0x352B3E), // dusk violet — the rotunda mood
-  };
-  const tmp = new THREE.Color();
-
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
-    n.fromBufferAttribute(nor, i).applyMatrix3(normalMat).normalize();
-    const y = v.y, ny = n.y;
-
-    let c: THREE.Color;
-    if (ny > 0.55)       c = y < 1.2 ? C.floor : (y > 2.8 ? C.ceiling : C.wall);
-    else if (ny < -0.55) c = C.soffit;
-    else if (y < 0.9)    c = C.wallLow;
-    else                 c = y > 3.6 ? C.wallHigh : C.wall;
-
-    // Brain-chamber darkening — zone-based (the dead name-regex is gone)
-    if (brainC && y < 4.2 && Math.hypot(v.x - brainC.x, v.z - brainC.z) < brainR) {
-      tmp.copy(c).lerp(C.brainDark, 0.72);
-      c = tmp;
-    }
-
-    colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
+  if (origMap) {
+    origMap.colorSpace = THREE.SRGBColorSpace;
+    origMap.needsUpdate = true;
   }
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0xFFFFFF,
+    map: origMap,
+    roughness: 0.86,
+    metalness: 0.02,
+    envMapIntensity: 0.26,
+    side: THREE.DoubleSide,
+  });
+
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uFloorY = { value: floorY };
+    shader.uniforms.uBrainCenter = { value: new THREE.Vector2(brainCenter.x, brainCenter.z) };
+    shader.uniforms.uBrainRadius = { value: brainRadius };
+    shader.uniforms.uAiClubBounds = {
+      value: new THREE.Vector4(aiClub?.minX ?? 1, aiClub?.maxX ?? 22.5, aiClub?.minZ ?? -16.5, aiClub?.maxZ ?? -8),
+    };
+    shader.uniforms.uRecBounds = {
+      value: new THREE.Vector4(reception?.minX ?? 15, reception?.maxX ?? 22.5, reception?.minZ ?? -7.5, reception?.maxZ ?? 7.5),
+    };
+    shader.uniforms.uHasTripoMap = { value: origMap ? 1.0 : 0.0 };
+    shader.uniforms.uSandMap = { value: pbr.sandstone.map };
+    shader.uniforms.uSandNorm = { value: pbr.sandstone.normalMap };
+    shader.uniforms.uCopingMap = { value: pbr.coping.map };
+    shader.uniforms.uOakMap = { value: pbr.oak.map };
+    shader.uniforms.uOakNorm = { value: pbr.oak.normalMap };
+    shader.uniforms.uWalnutMap = { value: pbr.walnut.map };
+    shader.uniforms.uStoneDarkMap = { value: pbr.stoneDark.map };
+    shader.uniforms.uBrainMap = { value: pbr.brainStone.map };
+    shader.uniforms.uStonePathMap = { value: pbr.stonePath.map };
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vAtelierWorldPos;
+varying vec3 vAtelierWorldNorm;`,
+      )
+      .replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+vec4 atelierWp = modelMatrix * vec4( transformed, 1.0 );
+vAtelierWorldPos = atelierWp.xyz;
+vAtelierWorldNorm = normalize( mat3( modelMatrix ) * objectNormal );`,
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vAtelierWorldPos;
+varying vec3 vAtelierWorldNorm;
+uniform float uFloorY;
+uniform vec2 uBrainCenter;
+uniform float uBrainRadius;
+uniform vec4 uAiClubBounds;
+uniform vec4 uRecBounds;
+uniform float uHasTripoMap;
+uniform sampler2D uSandMap;
+uniform sampler2D uSandNorm;
+uniform sampler2D uCopingMap;
+uniform sampler2D uOakMap;
+uniform sampler2D uOakNorm;
+uniform sampler2D uWalnutMap;
+uniform sampler2D uStoneDarkMap;
+uniform sampler2D uBrainMap;
+uniform sampler2D uStonePathMap;
+
+vec2 pickPlanarUV(vec3 wp, vec3 n, float scale) {
+  vec3 an = abs(n);
+  if (an.y >= an.x && an.y >= an.z) return wp.xz * scale;
+  if (an.x >= an.z) return wp.zy * scale;
+  return wp.xy * scale;
+}`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+vec3 aPos = vAtelierWorldPos;
+vec3 aNorm = normalize(vAtelierWorldNorm);
+float yRel = aPos.y - uFloorY;
+float tripoLum = uHasTripoMap > 0.5 ? dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)) : 0.65;
+
+float distBrain = length(aPos.xz - uBrainCenter);
+float inBrain = 1.0 - smoothstep(uBrainRadius - 0.6, uBrainRadius + 0.4, distBrain);
+float inAiClub = step(uAiClubBounds.x, aPos.x) * step(aPos.x, uAiClubBounds.y)
+               * step(uAiClubBounds.z, aPos.z) * step(aPos.z, uAiClubBounds.w);
+float inRec = step(uRecBounds.x, aPos.x) * step(aPos.x, uRecBounds.y)
+            * step(uRecBounds.z, aPos.z) * step(aPos.z, uRecBounds.w);
+
+vec2 wallUv = pickPlanarUV(aPos, aNorm, 0.17);
+vec2 normUv = wallUv;
+bool sampleOakNorm = false;
+
+vec3 matCol;
+float zoneRough = 0.85;
+float isWindowRecess = 0.0;
+
+if (aNorm.y > 0.58) {
+  normUv = aPos.xz * 0.28;
+  if (yRel < 1.05) {
+    sampleOakNorm = true;
+    vec3 floorMat = texture2D(uOakMap, normUv).rgb;
+    if (inAiClub > 0.01) floorMat = mix(floorMat, texture2D(uWalnutMap, normUv).rgb, inAiClub);
+    if (inRec > 0.01) floorMat = mix(floorMat, texture2D(uStonePathMap, aPos.xz * 0.30).rgb, inRec);
+    if (inBrain > 0.01) floorMat = mix(floorMat, texture2D(uBrainMap, aPos.xz * 0.22).rgb, inBrain);
+    float daisMask = smoothstep(0.45, 0.65, yRel) * (1.0 - smoothstep(0.88, 1.05, yRel));
+    floorMat = mix(floorMat, floorMat * vec3(1.12, 1.02, 1.24), daisMask * inBrain);
+    matCol = floorMat;
+    zoneRough = mix(0.60, 0.72, max(inBrain, inRec));
+  } else if (yRel > 2.2) {
+    vec3 copingCol = texture2D(uCopingMap, aPos.xz * 0.22).rgb;
+    matCol = inBrain > 0.01
+      ? mix(copingCol, texture2D(uBrainMap, aPos.xz * 0.22).rgb * 1.15, inBrain * 0.7)
+      : copingCol;
+    zoneRough = 0.80;
+  } else {
+    matCol = texture2D(uCopingMap, aPos.xz * 0.22).rgb * 0.94;
+    zoneRough = 0.82;
+  }
+} else if (aNorm.y < -0.58) {
+  matCol = texture2D(uStoneDarkMap, aPos.xz * 0.20).rgb * 1.15;
+  zoneRough = 0.90;
+} else {
+  vec3 sandCol = texture2D(uSandMap, wallUv).rgb;
+  if (yRel < -0.35) {
+    float baseBand = 1.0 - smoothstep(1.2, 2.6, aPos.y);
+    matCol = baseBand > 0.01
+      ? mix(sandCol * 0.95, texture2D(uStoneDarkMap, pickPlanarUV(aPos, aNorm, 0.20)).rgb, baseBand)
+      : sandCol * 0.95;
+    float corniceBand = 1.0 - smoothstep(0.0, 0.55, abs(yRel + 0.55));
+    if (corniceBand > 0.01) {
+      matCol = mix(matCol, texture2D(uCopingMap, pickPlanarUV(aPos, aNorm, 0.22)).rgb, corniceBand * 0.75);
+    }
+    zoneRough = mix(0.84, 0.88, baseBand);
+  } else if (yRel < 0.72) {
+    vec3 wainscot = texture2D(uWalnutMap, wallUv).rgb * 1.05;
+    matCol = inBrain > 0.01
+      ? mix(wainscot, texture2D(uBrainMap, pickPlanarUV(aPos, aNorm, 0.22)).rgb, inBrain)
+      : wainscot;
+    zoneRough = 0.68;
+  } else {
+    matCol = inBrain > 0.01
+      ? mix(sandCol, texture2D(uBrainMap, pickPlanarUV(aPos, aNorm, 0.22)).rgb * 1.25, inBrain * 0.78)
+      : sandCol;
+    zoneRough = mix(0.86, 0.74, inBrain);
+  }
+
+  if (uHasTripoMap > 0.5 && yRel < 4.4) {
+    isWindowRecess = 1.0 - smoothstep(0.08, 0.28, tripoLum);
+    vec3 windowGlaze = vec3(0.09, 0.13, 0.17);
+    matCol = mix(matCol, windowGlaze, isWindowRecess * 0.82);
+    zoneRough = mix(zoneRough, 0.24, isWindowRecess * 0.80);
+  }
 }
 
-export function applyMaterialTheme(model: THREE.Object3D) {
+float aoMod = mix(0.76, 1.04, smoothstep(0.18, 0.62, tripoLum));
+float cornerAo = (abs(aNorm.y) < 0.58 && yRel >= 0.0 && yRel < 0.45) ? mix(0.78, 1.0, yRel / 0.45) : 1.0;
+diffuseColor.rgb = matCol * mix(aoMod, 1.0, isWindowRecess * 0.7) * cornerAo;`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+roughnessFactor = clamp(zoneRough, 0.18, 0.96);`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+vec3 triNormSample = (sampleOakNorm
+  ? texture2D(uOakNorm, normUv).rgb
+  : texture2D(uSandNorm, wallUv).rgb) * 2.0 - 1.0;
+vec3 worldPerturb = vec3(triNormSample.x * 0.16, 0.0, triNormSample.y * 0.16);
+normal = normalize(normal + (viewMatrix * vec4(worldPerturb, 0.0)).xyz);`,
+      );
+  };
+
+  mat.customProgramCacheKey = () => `atelier-building-pbr-v5-${floorY.toFixed(2)}`;
+  return mat;
+}
+
+export function applyMaterialTheme(model: THREE.Object3D, floorY = 10.685) {
   model.updateMatrixWorld(true);
 
-  // Brain chamber center — ZONE-BASED (v3). The old name-regex never matched
-  // the merged tripo mesh, so the dark rotunda treatment silently never ran.
-  const zone = ROOM_ZONES.find(z => z.id === 'brain_chamber');
-  const brainC = zone
-    ? new THREE.Vector3((zone.minX + zone.maxX) / 2, 0, (zone.minZ + zone.maxZ) / 2)
-    : null;
-  const brainR = zone ? Math.max(zone.maxX - zone.minX, zone.maxZ - zone.minZ) * 0.55 : 0;
+  const brainC = new THREE.Vector3(BRAIN_ANCHOR.x, floorY, BRAIN_ANCHOR.z);
+  const brainR = 6.45;
 
   const modelBox = new THREE.Box3().setFromObject(model);
   const modelSize = modelBox.getSize(new THREE.Vector3());
@@ -144,19 +313,19 @@ export function applyMaterialTheme(model: THREE.Object3D) {
       _box.setFromObject(mesh); _box.getSize(_size); mesh.getWorldPosition(_wp);
       const isBigMerged = _size.x > modelSize.x * 0.6 && _size.z > modelSize.z * 0.6;
       if (isBigMerged) {
-        // The whole-building mesh → vertex-paint it (floors/walls/ceiling/
-        // wainscot in ONE mesh, ONE draw call) instead of flat default tan.
-        paintMergedMesh(mesh, brainC, brainR);
-        mesh.material = AtelierWarmMaterials.painted;
-        mesh.castShadow = true; mesh.receiveShadow = true;
+        const origMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+        const origMap = origMat && 'map' in origMat ? (origMat as THREE.MeshStandardMaterial).map : null;
+        if (!mesh.geometry.attributes.normal) mesh.geometry.computeVertexNormals();
+        mesh.material = createBuildingPBRMaterial(origMap, floorY, brainC, brainR);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
         return;
       }
-      // Geometry heuristics when names are useless (the "all white" fallback)
       const flat = _size.y < 0.15 && _size.x * _size.z > 4;
-      if (flat && _box.min.y < 0.35) role = 'floor';
-      else if (flat && _box.min.y > 1.8) role = 'wall';
+      if (flat && _box.min.y < floorY + 0.35) role = 'floor';
+      else if (flat && _box.min.y > floorY + 1.8) role = 'wall';
       else if (Math.min(_size.x, _size.z) < 0.35 && _size.y > 1.5 && Math.max(_size.x, _size.z) > 2) role = 'wall';
-      else if (_size.y < 0.9 && _size.x > 1.2 && _size.z > 0.5 && _wp.y > 0.3 && _wp.y < 0.9) role = 'desk';
+      else if (_size.y < 0.9 && _size.x > 1.2 && _size.z > 0.5 && _wp.y > floorY + 0.3 && _wp.y < floorY + 0.9) role = 'desk';
     }
 
     if (!role) {
@@ -164,12 +333,13 @@ export function applyMaterialTheme(model: THREE.Object3D) {
       if (samples.length < 12 && name) samples.push(name);
     }
 
-    // SHARED material instances — never clone per mesh (draw-call/GC friendly)
-    mesh.material = role === 'book' ? BOOK_MATS[hash(mesh.name) % BOOK_MATS.length] : (AtelierWarmMaterials as Record<string, THREE.Material>)[role];
+    mesh.material = role === 'book'
+      ? BOOK_MATS[hash(mesh.name) % BOOK_MATS.length]
+      : (AtelierWarmMaterials as Record<string, THREE.Material>)[role];
     const [cast, recv] = SHADOW_POLICY[role] ?? [true, true];
     mesh.castShadow = cast; mesh.receiveShadow = recv;
   });
 
-  console.log(`Material Theme v3 applied (vertex-paint + zone brain chamber). Unclassified: ${unclassified}`,
+  console.log(`Material Theme v4 applied (PBR triplanar + baked window/AO detail + Brain Core zone @ floorY=${floorY.toFixed(3)}). Unclassified: ${unclassified}`,
     samples.length ? `Rename these meshes for better mapping: ${samples.join(', ')}` : '');
 }

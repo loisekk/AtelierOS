@@ -31,24 +31,13 @@ export function roomBannerFor(zoneId: string): { text: string; sub: string; acce
   return (ROOM_BANNERS as Record<string, { text: string; sub: string; accent: string }>)[zoneId] ?? null;
 }
 
-const BANNER_HOVER = 2.8;   // low in-room hover (img 3 look) — the high office rig still clears every interior wall
-const BANNER_W = 5.2;       // sprite world width (height keeps the canvas aspect)
+const BANNER_HOVER = 2.65;  // compact in-room hover well aligned over room floors
+const BANNER_W = 3.55;      // proportional badge width so close-ups aren't overwhelmed
 
-// v4.2.6 — close-orbit fade. The building is an open-top diorama with
-// depthTest ON, so from any raised angle the sight line to every banner
-// passes over the walls — all 10 read at once, and close orbiting stacks
-// them visually. Fade is camera-distance-driven, NOT per-depth flags:
-//   · camera ≥ BANNER_FADE_CAM_FAR from origin (zoomed-out dollhouse,
-//     incl. the default office rig ≈ 43) → every banner full opacity
-//   · ortho (2D top view) → always full
-//   · camera ≤ BANNER_FADE_CAM_NEAR (close inspection) → only banners
-//     within BANNER_FADE_NEAR_D of the camera stay full; the rest fade
-//     to zero over BANNER_FADE_SPAN, so the inspected room's banner
-//     reads on top instead of all ten superimposed.
-const BANNER_FADE_CAM_NEAR = 22; // camera distance below this → fading active
-const BANNER_FADE_CAM_FAR = 40;  // camera distance above this → all banners full
-const BANNER_FADE_NEAR_D = 25;   // label within this distance of camera stays full
-const BANNER_FADE_SPAN = 45;     // labels fade to zero over this span beyond it
+const BANNER_FADE_CAM_NEAR = 28; // camera distance below this → fading active
+const BANNER_FADE_CAM_FAR = 42;  // camera distance above this → all banners full
+const BANNER_FADE_NEAR_D = 16;   // only inspected room badge stays full up close
+const BANNER_FADE_SPAN = 18;     // distant neighboring labels fade smoothly out of close views
 
 function createLabelTexture(text: string, subtext: string, accent: string): THREE.Texture {
   const canvas = document.createElement('canvas');
@@ -102,25 +91,16 @@ function createLabelTexture(text: string, subtext: string, accent: string): THRE
  *     stays north of the brain, clear of the 14-unit ring.
  */
 export const ROOM_ANCHORS: Record<RoomId, { x: number; z: number; hover?: number }> = {
-  // v4.4 — IN-ROOM placement (reference img 2/img 3): every banner sits just
-  // INSIDE its room's top (screen-up = −X) edge, horizontally centered, at a
-  // LOW hover (2.8). Inset from the rear wall: rear band 5.0, middle/front
-  // bands 4.5; z = zone center. v4.3's rear-edge + hover-4.2 anchors
-  // projected above the outer walls on the default office rig (elev ≈ 31°:
-  // hover shifts up-screen 0.86/unit, room depth only 0.52/unit).
-  home_workspace: { x: -17.5, z: 12.2 },
-  brain_chamber:  { x: -16.0, z: -0.3, hover: 4.8 }, // measured rotunda west rim — see note above
-  showcase:       { x: -17.5, z: -12.2 },
-  agent_space:    { x: -5.5,  z: 12.2 },
-  command_hub:    { x: -5.5,  z: 0 },
-  office_floor:   { x: -5.5,  z: -12.2 },
-  // v4.2.8 — front row zones v1.3: Knowledge Hub = front-left corner room,
-  // AI Club Lounge = front-right corner room, Meeting Room = middle front,
-  // Reception = the gate ONLY. Banners just inside each room's rear wall.
-  knowledge_hub:  { x: 5.5,   z: 12.2 },
-  meeting_room:   { x: 5.5,   z: 0 },
-  ai_club:        { x: 5.5,   z: -12.2 },
-  reception:      { x: 18.5,  z: 0 }, // gate foyer arch, per img 2
+  home_workspace: { x: -16.2, z: 12.2 },
+  brain_chamber:  { x: -15.6, z: -0.3, hover: 4.5 }, // measured rotunda west rim — clear of brain rings
+  showcase:       { x: -16.2, z: -12.2 },
+  agent_space:    { x: -6.2,  z: 12.2 },
+  command_hub:    { x: 5.8,   z: -0.3 },
+  office_floor:   { x: -6.2,  z: -12.2 },
+  knowledge_hub:  { x: 8.8,   z: 12.2 },
+  meeting_room:   { x: 13.3,  z: 0.0 },
+  ai_club:        { x: 8.8,   z: -12.2 },
+  reception:      { x: 19.0,  z: 0.0, hover: 3.4 }, // sits cleanly above reconstructed reception foyer
 };
 
 interface BannerGround { x: number; z: number; hover: number }

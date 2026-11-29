@@ -1,0 +1,418 @@
+{
+  "name": "AtelierOS Pixel-Art World",
+  "version": "1.0.0",
+  "grid": {
+    "tile_size": 32,
+    "sub_tile": 16,
+    "ppu": 64
+  },
+  "world": {
+    "pixel_width": 1290,
+    "pixel_height": 864,
+    "spatial_bounds": {
+      "minX": -22.5,
+      "maxX": 22.5,
+      "minZ": -16.5,
+      "maxZ": 16.5
+    },
+    "scale_px_per_world_unit": 28.67
+  },
+  "rooms": [
+    {
+      "id": "home_workspace",
+      "name": "Home Workspace",
+      "subtitle": "CEO Personal Overview",
+      "department": "Executive",
+      "bounds_px": {
+        "x0": 224,
+        "y0": 52,
+        "x1": 484,
+        "y1": 288
+      },
+      "world_zone": {
+        "minX": -22.5,
+        "maxX": -10,
+        "minZ": 8,
+        "maxZ": 16.5
+      },
+      "theme": {
+        "primary": "#ca9f78",
+        "floor": "oak_parquet",
+        "wall": "stone_sand"
+      },
+      "props": [
+        "desk_executive",
+        "sofa_couch_blue",
+        "cat_sleeping",
+        "bookshelf_tall",
+        "plant_ficus_pot"
+      ]
+    },
+    {
+      "id": "brain_chamber",
+      "name": "CEO Brain Core",
+      "subtitle": "Your 3D Brain & Command Center",
+      "department": "Executive / AI Core",
+      "bounds_px": {
+        "x0": 482,
+        "y0": 52,
+        "x1": 796,
+        "y1": 288
+      },
+      "world_zone": {
+        "minX": -22.5,
+        "maxX": -10,
+        "minZ": -7.5,
+        "maxZ": 7.5
+      },
+      "center_px": {
+        "x": 638,
+        "y": 168
+      },
+      "theme": {
+        "primary": "#a855f7",
+        "floor": "rotunda_stone",
+        "wall": "stone_column"
+      },
+      "props": [
+        "rotunda_dais",
+        "ceo_brain_pulse",
+        "chair_executive",
+        "plant_ficus_pot"
+      ]
+    },
+    {
+      "id": "showcase",
+      "name": "Workspace Showcase",
+      "subtitle": "Atelier Projects Overview",
+      "department": "Projects",
+      "bounds_px": {
+        "x0": 794,
+        "y0": 52,
+        "x1": 1052,
+        "y1": 288
+      },
+      "world_zone": {
+        "minX": -22.5,
+        "maxX": -10,
+        "minZ": -16.5,
+        "maxZ": -8
+      },
+      "theme": {
+        "primary": "#ca9f78",
+        "floor": "oak_parquet",
+        "wall": "stone_sand"
+      },
+      "props": [
+        "desk_team",
+        "table_conference",
+        "bookshelf_tall",
+        "computer_dual_monitor"
+      ]
+    },
+    {
+      "id": "agent_space",
+      "name": "Agent Space",
+      "subtitle": "Your AI Employees",
+      "department": "Engineering",
+      "bounds_px": {
+        "x0": 224,
+        "y0": 286,
+        "x1": 484,
+        "y1": 506
+      },
+      "world_zone": {
+        "minX": -10,
+        "maxX": 1,
+        "minZ": 8,
+        "maxZ": 16.5
+      },
+      "theme": {
+        "primary": "#0284c7",
+        "floor": "oak_plank",
+        "wall": "stone_sand"
+      },
+      "props": [
+        "desk_circular_pod",
+        "chair_office_down",
+        "computer_dual_monitor"
+      ]
+    },
+    {
+      "id": "command_hub",
+      "name": "Command Hub",
+      "subtitle": "Dispatch, Monitor, Control",
+      "department": "Operations",
+      "bounds_px": {
+        "x0": 482,
+        "y0": 286,
+        "x1": 796,
+        "y1": 506
+      },
+      "world_zone": {
+        "minX": -10,
+        "maxX": 1,
+        "minZ": -7.5,
+        "maxZ": 7.5
+      },
+      "theme": {
+        "primary": "#f59e0b",
+        "floor": "reception_marble",
+        "wall": "stone_sand"
+      },
+      "props": [
+        "desk_curved_command",
+        "chair_executive",
+        "monitor_telemetry"
+      ]
+    },
+    {
+      "id": "office_floor",
+      "name": "Office Floor",
+      "subtitle": "One-Workers & Teams",
+      "department": "Cross-Functional",
+      "bounds_px": {
+        "x0": 794,
+        "y0": 286,
+        "x1": 1052,
+        "y1": 506
+      },
+      "world_zone": {
+        "minX": -10,
+        "maxX": 1,
+        "minZ": -16.5,
+        "maxZ": -8
+      },
+      "theme": {
+        "primary": "#c49870",
+        "floor": "oak_plank",
+        "wall": "stone_sand"
+      },
+      "props": [
+        "desk_team",
+        "chair_office_down",
+        "computer_dual_monitor"
+      ]
+    },
+    {
+      "id": "knowledge_hub",
+      "name": "Knowledge Hub",
+      "subtitle": "Company Memory & Docs",
+      "department": "Research",
+      "bounds_px": {
+        "x0": 224,
+        "y0": 504,
+        "x1": 484,
+        "y1": 764
+      },
+      "world_zone": {
+        "minX": 1,
+        "maxX": 22.5,
+        "minZ": 8,
+        "maxZ": 16.5
+      },
+      "theme": {
+        "primary": "#78350f",
+        "floor": "walnut_parquet",
+        "wall": "stone_sand"
+      },
+      "props": [
+        "bookshelf_tall",
+        "desk_circular_pod",
+        "plant_bonsai"
+      ]
+    },
+    {
+      "id": "meeting_room",
+      "name": "Meeting Room",
+      "subtitle": "Team Meetings & Strategy",
+      "department": "Executive & Teams",
+      "bounds_px": {
+        "x0": 482,
+        "y0": 504,
+        "x1": 796,
+        "y1": 650
+      },
+      "world_zone": {
+        "minX": 1,
+        "maxX": 15,
+        "minZ": -7.5,
+        "maxZ": 7.5
+      },
+      "theme": {
+        "primary": "#9c683c",
+        "floor": "oak_parquet",
+        "wall": "stone_sand"
+      },
+      "props": [
+        "table_conference",
+        "chair_office_down",
+        "monitor_telemetry",
+        "plant_ficus_pot"
+      ]
+    },
+    {
+      "id": "reception",
+      "name": "Reception",
+      "subtitle": "Welcome to AtelierOS",
+      "department": "Hospitality / Front Desk",
+      "bounds_px": {
+        "x0": 482,
+        "y0": 648,
+        "x1": 796,
+        "y1": 820
+      },
+      "world_zone": {
+        "minX": 15,
+        "maxX": 22.5,
+        "minZ": -7.5,
+        "maxZ": 7.5
+      },
+      "theme": {
+        "primary": "#f8f2eb",
+        "floor": "reception_marble",
+        "wall": "stone_arch"
+      },
+      "props": [
+        "reception_counter",
+        "entrance_stairs",
+        "plant_ficus_pot"
+      ]
+    },
+    {
+      "id": "ai_club",
+      "name": "AI Club Lounge",
+      "subtitle": "Break, Chat & Social",
+      "department": "Culture & Social",
+      "bounds_px": {
+        "x0": 794,
+        "y0": 504,
+        "x1": 1052,
+        "y1": 764
+      },
+      "world_zone": {
+        "minX": 1,
+        "maxX": 22.5,
+        "minZ": -16.5,
+        "maxZ": -8
+      },
+      "theme": {
+        "primary": "#6a4a8c",
+        "floor": "club_carpet",
+        "wall": "stone_sand"
+      },
+      "props": [
+        "ai_club_neon",
+        "arcade_cabinet",
+        "sofa_couch_blue",
+        "plant_ficus_pot"
+      ]
+    }
+  ],
+  "characters": [
+    {
+      "id": "ceo",
+      "role": "Master Controller",
+      "department": "Executive",
+      "sprite": "characters/ceo/spritesheet.png"
+    },
+    {
+      "id": "alice",
+      "role": "Backend Engineer",
+      "department": "Engineering",
+      "sprite": "characters/engineering/spritesheet.png"
+    },
+    {
+      "id": "bob",
+      "role": "Data Scientist",
+      "department": "Research",
+      "sprite": "characters/research/spritesheet.png"
+    },
+    {
+      "id": "navi",
+      "role": "UI/UX Designer",
+      "department": "Design",
+      "sprite": "characters/design/spritesheet.png"
+    },
+    {
+      "id": "echo",
+      "role": "QA & Security",
+      "department": "QA / Security",
+      "sprite": "characters/qa/spritesheet.png"
+    },
+    {
+      "id": "ops",
+      "role": "DevOps Lead",
+      "department": "Operations",
+      "sprite": "characters/operations/spritesheet.png"
+    },
+    {
+      "id": "mkt",
+      "role": "Growth Lead",
+      "department": "Marketing",
+      "sprite": "characters/marketing/spritesheet.png"
+    },
+    {
+      "id": "concierge",
+      "role": "Atelier Receptionist",
+      "department": "Reception",
+      "sprite": "characters/receptionist/spritesheet.png"
+    }
+  ],
+  "animation_specs": {
+    "frame_size": {
+      "width": 32,
+      "height": 32
+    },
+    "sequences": {
+      "idle": {
+        "row": 0,
+        "frames": 4,
+        "frameRate": 6,
+        "repeat": -1
+      },
+      "walk_down": {
+        "row": 1,
+        "frames": 4,
+        "frameRate": 8,
+        "repeat": -1
+      },
+      "walk_up": {
+        "row": 2,
+        "frames": 4,
+        "frameRate": 8,
+        "repeat": -1
+      },
+      "walk_left": {
+        "row": 3,
+        "frames": 4,
+        "frameRate": 8,
+        "repeat": -1
+      },
+      "walk_right": {
+        "row": 4,
+        "frames": 4,
+        "frameRate": 8,
+        "repeat": -1
+      },
+      "type": {
+        "row": 5,
+        "frames": 4,
+        "frameRate": 7,
+        "repeat": -1
+      },
+      "think": {
+        "row": 6,
+        "frames": 4,
+        "frameRate": 5,
+        "repeat": -1
+      },
+      "celebrate": {
+        "row": 7,
+        "frames": 4,
+        "frameRate": 7,
+        "repeat": -1
+      }
+    }
+  }
+}

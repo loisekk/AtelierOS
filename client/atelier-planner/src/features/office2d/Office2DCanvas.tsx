@@ -1,54 +1,243 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FC, RefObject } from 'react';
 import type { AtelierEngine } from '../canvas/engine/AtelierEngine';
 import type { PlacedItemMeta } from '../ai-agents/types';
+import type { BrainColorPresetId } from '../simulation/brainPresets';
 import { Office2DCanvasFallback } from './Office2DCanvasFallback';
 import type { HitTarget } from './renderer/hitTest';
-import type { Office2DAppState, OfficeScene } from './phaser/OfficeScene';
+import type { Office2DAppState, OfficeScene, ViewportSafeInsets } from './phaser/OfficeScene';
+import type {
+  AgentRuntimeState2D,
+  HelperBotCapability,
+  HelperBotSnapshot,
+} from './types';
+
+export interface CameraCommand2D {
+  kind: 'overview' | 'room' | 'entity' | 'zoomIn' | 'zoomOut';
+  targetId?: string;
+  nonce: number;
+}
+
+export interface SceneAction2D {
+  kind: 'openDoor' | 'movePreset' | 'botCapability' | 'summonBot' | 'returnBotDock' | 'selectBot' | 'unassignEmployee';
+  doorId?: string;
+  agentId?: string;
+  botId?: string | null;
+  capability?: HelperBotCapability;
+  destination?: string;
+  nonce: number;
+}
 
 interface Office2DCanvasProps {
   engineRef: RefObject<AtelierEngine | null>;
   items: PlacedItemMeta[];
   selectedId: string | null;
   labelsVisible: boolean;
+  zonesVisible?: boolean;
   /** Phase 14.4 — live Brain state (tasks running / HITL pending). */
   brainActive: boolean;
+  brainPreset?: BrainColorPresetId;
+  /** v2 — fire-egress drill state (3D Fire-button parity in the 2D view). */
+  fireActive: boolean;
+  isConnected?: boolean;
+  ceoPose?: { x: number; z: number; yaw2d: number; isFirstPerson: boolean; roomLabel: string } | null;
+  /** Phase D P03 — edge-to-edge locked fullscreen frame mode. */
+  fullscreenLocked?: boolean;
+  /** Phase D P03 — programmatic camera focus / zoom / reset command. */
+  cameraCommand?: CameraCommand2D | null;
+  sceneAction?: SceneAction2D | null;
   onSelect: (id: string | null) => void;
+  onSelectBot?: (botId: string | null) => void;
+  onAgentRuntimeUpdate?: (snapshot: AgentRuntimeState2D[]) => void;
+  onHelperBotsUpdate?: (snapshot: HelperBotSnapshot[]) => void;
+  onNavigationNotice?: (message: string) => void;
 }
+
+const ROOM_SUBTITLES: Record<string, string> = {
+  home_workspace: 'CEO Personal Overview',
+  brain_chamber: 'Your 3D Brain & Command Center',
+  showcase: 'Atelier Projects Overview',
+  agent_space: 'Your AI Employees',
+  command_hub: 'Dispatch, Monitor, Control',
+  office_floor: 'Co-Workers & Teams',
+  knowledge_hub: 'Company Memory & Docs',
+  meeting_room: 'Team Meetings & Strategy',
+  ai_club: 'Break, Chat & Social',
+  reception: 'Welcome to AtelierOS',
+};
 
 function tooltipContent(hit: HitTarget): { title: string; subtitle: string } | null {
   if (!hit) return null;
   if (hit.kind === 'agent') {
-    return { title: hit.agent.name, subtitle: `${hit.agent.role ?? 'Agent'} · ${(hit.agent.status ?? 'idle').toUpperCase()}` };
+    const stateStr = (hit.agent.motionState ?? hit.agent.status ?? 'idle').replace('_', ' ').toUpperCase();
+    return { title: hit.agent.name, subtitle: `${hit.agent.role ?? 'Agent'} · ${stateStr}` };
+  }
+  if (hit.kind === 'bot') {
+    const st = hit.bot.state.replace(/_/g, ' ').toUpperCase();
+    return {
+      title: hit.bot.name,
+      subtitle: `${hit.bot.modelLabel} · ${st}${hit.bot.activeTaskLabel ? ` · ${hit.bot.activeTaskLabel}` : ''}`,
+    };
+  }
+  if (hit.kind === 'pet') {
+    const speciesLabel = hit.species === 'cat'
+      ? 'Office Cat'
+      : hit.species === 'dog'
+        ? 'Office Dog'
+        : hit.species === 'duck'
+          ? 'Pond Duck'
+          : hit.species === 'squirrel'
+            ? 'Forest Squirrel'
+            : 'Songbird';
+    return {
+      title: hit.name,
+      subtitle: `${speciesLabel} · ${hit.state.toUpperCase()}`,
+    };
   }
   if (hit.kind === 'workstation') return { title: hit.label, subtitle: 'WORKSTATION' };
-  if (hit.kind === 'room') return { title: hit.label, subtitle: 'ROOM' };
+  if (hit.kind === 'room') return { title: hit.label, subtitle: ROOM_SUBTITLES[hit.id] ?? 'ROOM' };
   return null;
 }
 
-interface Tooltip { x: number; y: number; title: string; subtitle: string }
+function measureViewportInsets(
+  host: HTMLElement | null,
+  fullscreenLocked: boolean,
+): { insets: ViewportSafeInsets; fullscreen: boolean } {
+  if (fullscreenLocked || !host) {
+    return { insets: { left: 0, right: 0, top: 0, bottom: 0 }, fullscreen: fullscreenLocked };
+  }
+  const rect = host.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) {
+    return { insets: { left: 0, right: 0, top: 0, bottom: 0 }, fullscreen: false };
+  }
+
+  let left = 0;
+  let right = 0;
+  let top = 0;
+  let bottom = 0;
+
+  const isVisible = (el: Element | null): el is HTMLElement => {
+    if (!(el instanceof HTMLElement)) return false;
+    const style = window.getComputedStyle(el);
+    return style.display !== 'none' && style.visibility !== 'hidden' && el.getBoundingClientRect().width > 0;
+  };
+
+  const leftPanel = document.querySelector('.floating-left');
+  if (isVisible(leftPanel)) {
+    left = Math.max(0, leftPanel.getBoundingClientRect().right - rect.left + 8);
+  }
+  const rightPanel = document.querySelector('.floating-right');
+  if (isVisible(rightPanel)) {
+    right = Math.max(0, rect.right - rightPanel.getBoundingClientRect().left + 8);
+  }
+  const topBar = document.querySelector('.topbar-glass');
+  if (isVisible(topBar)) {
+    top = Math.max(0, topBar.getBoundingClientRect().bottom - rect.top + 6);
+  }
+  const bottomHud = document.querySelector('.hud-bc');
+  if (isVisible(bottomHud)) {
+    bottom = Math.max(0, rect.bottom - bottomHud.getBoundingClientRect().top + 8);
+  }
+
+  return {
+    insets: { left, right, top, bottom },
+    fullscreen: false,
+  };
+}
+
+interface Tooltip { x: number; y: number; title: string; subtitle: string; isRoom?: boolean }
 
 /**
- * Phase 18 — the 2D presentation of the ONE live office, Phaser-hybrid:
- * a lazily-loaded Phaser game renders the baked architectural sheet + live
- * sprite layer; the proven Canvas renderer stays as automatic fallback if
- * the chunk fails. Pure projection either way — mounting/unmounting can
- * never reset tasks, agents, selection, or the backend connection.
+ * Phase 18 / Phase D — the 2D presentation of the ONE live office, Phaser-hybrid:
+ * renders the layered campus plan, reconstructed 10-room furniture, 48x48 animated characters,
+ * top-down pets, permanent architectural room plaques, and locked-frame central-viewport camera.
  */
-export const Office2DCanvas: FC<Office2DCanvasProps> = ({ engineRef, items, selectedId, labelsVisible, brainActive, onSelect }) => {
+export const Office2DCanvas: FC<Office2DCanvasProps> = ({
+  engineRef,
+  items,
+  selectedId,
+  labelsVisible,
+  zonesVisible = false,
+  brainActive,
+  brainPreset = 'neural_violet',
+  fireActive,
+  isConnected = false,
+  ceoPose = null,
+  fullscreenLocked = false,
+  cameraCommand = null,
+  sceneAction = null,
+  onSelect,
+  onSelectBot,
+  onAgentRuntimeUpdate,
+  onHelperBotsUpdate,
+  onNavigationNotice,
+}) => {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
   const [mode, setMode] = useState<'loading' | 'phaser' | 'fallback'>('loading');
   const [tooltip, setTooltip] = useState<Tooltip | null>(null);
-  const [zonesOn, setZonesOn] = useState(false);
+  const [liveCeoPose, setLiveCeoPose] = useState<Office2DAppState['ceoPose']>(ceoPose);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    return engine.subscribeCeoPose((snap) => {
+      setLiveCeoPose({
+        x: snap.pos2d.x,
+        z: snap.pos2d.z,
+        yaw2d: snap.pos2d.yaw2d,
+        isFirstPerson: snap.isFirstPerson,
+        roomLabel: snap.roomLabel,
+      });
+    });
+  }, [engineRef, mode]);
 
   const onSelectRef = useRef(onSelect);
   useEffect(() => { onSelectRef.current = onSelect; }, [onSelect]);
 
+  const onSelectBotRef = useRef(onSelectBot);
+  useEffect(() => { onSelectBotRef.current = onSelectBot; }, [onSelectBot]);
+
+  const onRuntimeRef = useRef(onAgentRuntimeUpdate);
+  useEffect(() => { onRuntimeRef.current = onAgentRuntimeUpdate; }, [onAgentRuntimeUpdate]);
+
+  const onBotsRef = useRef(onHelperBotsUpdate);
+  useEffect(() => { onBotsRef.current = onHelperBotsUpdate; }, [onHelperBotsUpdate]);
+
+  const onNoticeRef = useRef(onNavigationNotice);
+  useEffect(() => { onNoticeRef.current = onNavigationNotice; }, [onNavigationNotice]);
+
+  const fullscreenRef = useRef(fullscreenLocked);
+  useEffect(() => { fullscreenRef.current = fullscreenLocked; }, [fullscreenLocked]);
+
+  const labelsVisibleRef = useRef(labelsVisible);
+  useEffect(() => {
+    labelsVisibleRef.current = labelsVisible;
+  }, [labelsVisible]);
+
+  const getInsets = useCallback(
+    () => measureViewportInsets(hostRef.current, fullscreenRef.current),
+    [],
+  );
+
   // Latest-ref for the scene deps (created once, never stale).
   const hoverRef = useRef((hit: HitTarget | null, at: { x: number; y: number }) => {
+    if (!labelsVisibleRef.current && hit?.kind === 'room') {
+      setTooltip(null);
+      return;
+    }
     const c = tooltipContent(hit);
-    setTooltip(c && at.x >= 0 ? { x: at.x, y: at.y, ...c } : null);
+    if (!c || at.x < 0) {
+      setTooltip(null);
+      return;
+    }
+    const maxW = hostRef.current?.clientWidth ?? 1600;
+    setTooltip({
+      x: Math.max(12, Math.min(maxW - 210, at.x + 14)),
+      y: Math.max(54, at.y - 10),
+      isRoom: hit?.kind === 'room',
+      ...c,
+    });
   });
   const agentsRef = useRef(() => engineRef.current?.getAgentSnapshot() ?? []);
 
@@ -59,65 +248,129 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({ engineRef, items, sele
       .then(([phaserMod, { OfficeScene: Scene }]) => {
         const parent = hostRef.current;
         if (disposed || !parent) return;
-        // 'phaser' is typed `export = Phaser`. Its ESM build exposes the
-        // namespace as NAMED exports while its CJS/UMD build exposes it as
-        // `default` — accept either chunk shape (Phase 18).
         const Phaser = (phaserMod as unknown as { default?: typeof phaserMod }).default ?? phaserMod;
         const scene = new Scene({
           getAgents: () => agentsRef.current(),
           onSelect: (id) => onSelectRef.current(id),
+          onSelectBot: (botId) => onSelectBotRef.current?.(botId),
           onHover: (hit, at) => hoverRef.current(hit, at),
+          getViewportInsets: () => getInsets(),
+          onAgentRuntimeUpdate: (snap) => onRuntimeRef.current?.(snap),
+          onHelperBotsUpdate: (bots) => onBotsRef.current?.(bots),
+          onNavigationNotice: (msg) => onNoticeRef.current?.(msg),
         });
         game = new Phaser.Game({
           type: Phaser.AUTO,
           parent,
-          backgroundColor: '#F1E7D8',
+          backgroundColor: '#201F2B',
           scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
-          render: { antialias: true },
+          render: { antialias: false, pixelArt: true, roundPixels: true },
           scene: [scene],
         });
         sceneRef.current = scene;
         setMode('phaser');
       })
-      .catch(() => { if (!disposed) setMode('fallback'); }); // Canvas fallback engages
+      .catch(() => { if (!disposed) setMode('fallback'); });
     return () => {
       disposed = true;
       sceneRef.current = null;
       game?.destroy(true);
       game = null;
     };
-  }, []);
+  }, [getInsets]);
 
-  // App state → scene (no re-init; the game loop picks it up next frame).
+  // Forward engine walk commands (RightPanel / Start Standup / Voice) directly to 2D A* nav
   useEffect(() => {
-    const state: Office2DAppState = { items, selectedId, labelsVisible, zonesVisible: zonesOn, brainActive };
+    const engine = engineRef.current;
+    if (!engine) return;
+    return engine.subscribeWalkCommands((cmd) => {
+      sceneRef.current?.commandAgentToPreset(cmd.agentId, cmd.destination);
+    });
+  }, [engineRef, mode]);
+
+  // Explicit 2D actions (Open blocking door / Preset movement / Helper bots)
+  useEffect(() => {
+    if (!sceneAction || !sceneRef.current) return;
+    if (sceneAction.kind === 'openDoor' && sceneAction.doorId) {
+      const states = sceneRef.current.getDoorStates();
+      if (!states[sceneAction.doorId]) {
+        sceneRef.current.toggleDoor(sceneAction.doorId);
+      }
+    } else if (sceneAction.kind === 'movePreset' && sceneAction.agentId && sceneAction.destination) {
+      sceneRef.current.commandAgentToPreset(sceneAction.agentId, sceneAction.destination);
+    } else if (sceneAction.kind === 'selectBot') {
+      sceneRef.current.selectHelperBot(sceneAction.botId ?? null);
+    } else if (sceneAction.kind === 'botCapability' && sceneAction.botId && sceneAction.capability) {
+      sceneRef.current.commandHelperBotCapability(sceneAction.botId, sceneAction.capability, sceneAction.agentId);
+    } else if (sceneAction.kind === 'summonBot' && sceneAction.agentId && sceneAction.capability) {
+      sceneRef.current.summonHelperBotForEmployee(sceneAction.agentId, sceneAction.capability);
+    } else if (sceneAction.kind === 'returnBotDock' && sceneAction.botId) {
+      sceneRef.current.returnHelperBotToDock(sceneAction.botId);
+    } else if (sceneAction.kind === 'unassignEmployee' && sceneAction.agentId) {
+      sceneRef.current.unassignHelperBotEmployee(sceneAction.agentId);
+    }
+  }, [sceneAction]);
+
+  // Sync live UI panel bounds & fullscreen frame state into Phaser camera
+  useEffect(() => {
+    const syncInsets = () => {
+      const m = measureViewportInsets(hostRef.current, fullscreenLocked);
+      sceneRef.current?.setViewportInsets(m.insets, m.fullscreen);
+    };
+    const raf = window.requestAnimationFrame(syncInsets);
+    window.addEventListener('resize', syncInsets);
+    const ro = typeof ResizeObserver !== 'undefined' && hostRef.current
+      ? new ResizeObserver(syncInsets)
+      : null;
+    if (ro && hostRef.current) ro.observe(hostRef.current);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('resize', syncInsets);
+      ro?.disconnect();
+    };
+  }, [fullscreenLocked, mode, items.length]);
+
+  // Programmatic camera navigation / focus / zoom / reset
+  useEffect(() => {
+    if (!cameraCommand || !sceneRef.current) return;
+    if (cameraCommand.kind === 'overview') {
+      sceneRef.current.resetOverview();
+    } else if (cameraCommand.kind === 'room' && cameraCommand.targetId) {
+      sceneRef.current.focusRoom(cameraCommand.targetId);
+    } else if (cameraCommand.kind === 'entity' && cameraCommand.targetId) {
+      sceneRef.current.focusEntity(cameraCommand.targetId);
+    } else if (cameraCommand.kind === 'zoomIn') {
+      sceneRef.current.zoomByStep(1.24);
+    } else if (cameraCommand.kind === 'zoomOut') {
+      sceneRef.current.zoomByStep(1 / 1.24);
+    }
+  }, [cameraCommand]);
+
+  // App state -> scene (no re-init; the game loop picks it up next frame).
+  useEffect(() => {
+    const state: Office2DAppState = {
+      items, selectedId, labelsVisible, zonesVisible, brainActive, brainPreset, fireActive, isConnected, ceoPose: liveCeoPose,
+    };
     sceneRef.current?.setAppState(state);
-  }, [items, selectedId, labelsVisible, zonesOn, brainActive, mode]);
+  }, [items, selectedId, labelsVisible, zonesVisible, brainActive, brainPreset, fireActive, isConnected, liveCeoPose, mode]);
 
   return (
-    <div className="office2d-root">
+    <div className="office2d-root" style={{ backgroundColor: '#201F2B' }} onContextMenu={(e) => e.preventDefault()}>
       {mode === 'fallback' ? (
         <Office2DCanvasFallback
           engineRef={engineRef} items={items} selectedId={selectedId}
-          labelsVisible={labelsVisible} zonesOn={zonesOn} brainActive={brainActive}
+          labelsVisible={labelsVisible} zonesOn={zonesVisible} brainActive={brainActive}
           onSelect={onSelect} onHover={(hit, at) => hoverRef.current(hit, at)}
         />
       ) : (
         <div ref={hostRef} style={{ position: 'absolute', inset: 0 }} />
       )}
 
-      <button
-        type="button"
-        className={`btn ${zonesOn ? 'active' : ''}`}
-        style={{ position: 'absolute', top: 74, right: 328, zIndex: 30, padding: '4px 10px', fontSize: '10px' }}
-        onClick={() => setZonesOn(v => !v)}
-        title="Toggle zone overlay"
-      >
-        <i className="fa-solid fa-layer-group text-[10px]"></i> Zones
-      </button>
-
-      {tooltip && (
-        <div className="office2d-tooltip" style={{ left: tooltip.x + 14, top: tooltip.y - 10 }}>
+      {tooltip && (!tooltip.isRoom || labelsVisible) && (
+        <div
+          className="office2d-tooltip"
+          style={{ left: tooltip.x, top: tooltip.y }}
+        >
           <div className="office2d-tooltip-title">{tooltip.title}</div>
           <div className="office2d-tooltip-sub">{tooltip.subtitle}</div>
         </div>

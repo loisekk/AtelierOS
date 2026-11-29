@@ -1,0 +1,5790 @@
+{
+  "manifestVersion": "1.0.0",
+  "generatedAt": "2026-10-29T23:51:30.634Z",
+  "buildingBounds": {
+    "minX": -23.5,
+    "maxX": 23.5,
+    "minZ": -16.5,
+    "maxZ": 16.5
+  },
+  "layoutVersion": "4.0.0",
+  "preset": "default (CEO hand-placed office)",
+  "totals": {
+    "totalPlacedItems": 185,
+    "totalCatalogTypes": 28,
+    "totalWorkstations": 12,
+    "totalSeats": 141,
+    "totalRooms": 10
+  },
+  "rooms": {
+    "home_workspace": {
+      "name": "Home Workspace",
+      "itemCount": 7,
+      "workstations": 0,
+      "seats": 8,
+      "categories": {
+        "FURNITURE": 4,
+        "DECORATION": 2,
+        "TECHNOLOGY": 1
+      },
+      "types": {
+        "conference_table": 1,
+        "bookshelf_large": 2,
+        "coffee_table": 1,
+        "plant_large": 1,
+        "plant": 1,
+        "projector_screen": 1
+      },
+      "bounds": {
+        "minX": -22.5,
+        "maxX": -10,
+        "minZ": 8,
+        "maxZ": 16.5,
+        "width": 12.5,
+        "depth": 8.5
+      },
+      "center": {
+        "x": -16.25,
+        "z": 12.25
+      },
+      "palette": "#B5895C"
+    },
+    "brain_chamber": {
+      "name": "CEO Brain Core",
+      "itemCount": 10,
+      "workstations": 0,
+      "seats": 7,
+      "categories": {
+        "FURNITURE": 5,
+        "DECORATION": 5
+      },
+      "types": {
+        "lounge_sofa": 1,
+        "plant_large": 5,
+        "chair": 4
+      },
+      "bounds": {
+        "minX": -22.5,
+        "maxX": -10,
+        "minZ": -7.5,
+        "maxZ": 7.5,
+        "width": 12.5,
+        "depth": 15
+      },
+      "center": {
+        "x": -16.25,
+        "z": 0
+      },
+      "palette": "#4E4260"
+    },
+    "showcase": {
+      "name": "Workspace Showcase",
+      "itemCount": 7,
+      "workstations": 0,
+      "seats": 8,
+      "categories": {
+        "FURNITURE": 3,
+        "DECORATION": 3,
+        "TECHNOLOGY": 1
+      },
+      "types": {
+        "conference_table": 1,
+        "pendant": 1,
+        "bookshelf_large": 2,
+        "plant_large": 2,
+        "projector_screen": 1
+      },
+      "bounds": {
+        "minX": -22.5,
+        "maxX": -10,
+        "minZ": -16.5,
+        "maxZ": -8,
+        "width": 12.5,
+        "depth": 8.5
+      },
+      "center": {
+        "x": -16.25,
+        "z": -12.25
+      },
+      "palette": "#C9AA7E"
+    },
+    "agent_space": {
+      "name": "Agent Space",
+      "itemCount": 19,
+      "workstations": 5,
+      "seats": 13,
+      "categories": {
+        "FURNITURE": 15,
+        "DECORATION": 4
+      },
+      "types": {
+        "round_table": 2,
+        "chair": 8,
+        "workstation_set": 5,
+        "plant": 4
+      },
+      "bounds": {
+        "minX": -10,
+        "maxX": 1,
+        "minZ": 8,
+        "maxZ": 16.5,
+        "width": 11,
+        "depth": 8.5
+      },
+      "center": {
+        "x": -4.5,
+        "z": 12.25
+      },
+      "palette": "#8F8272"
+    },
+    "command_hub": {
+      "name": "Command Hub",
+      "itemCount": 14,
+      "workstations": 1,
+      "seats": 10,
+      "categories": {
+        "FURNITURE": 8,
+        "DECORATION": 6
+      },
+      "types": {
+        "workstation_set": 3,
+        "chair": 4,
+        "plant_large": 6,
+        "lounge_sofa": 1
+      },
+      "bounds": {
+        "minX": -10,
+        "maxX": 1,
+        "minZ": -7.5,
+        "maxZ": 7.5,
+        "width": 11,
+        "depth": 15
+      },
+      "center": {
+        "x": -4.5,
+        "z": 0
+      },
+      "palette": "#5E6B72"
+    },
+    "office_floor": {
+      "name": "Office Floor",
+      "itemCount": 17,
+      "workstations": 6,
+      "seats": 9,
+      "categories": {
+        "DECORATION": 6,
+        "FURNITURE": 11
+      },
+      "types": {
+        "plant_large": 4,
+        "workstation_set": 9,
+        "bookshelf_large": 2,
+        "plant": 2
+      },
+      "bounds": {
+        "minX": -10,
+        "maxX": 1,
+        "minZ": -16.5,
+        "maxZ": -8,
+        "width": 11,
+        "depth": 8.5
+      },
+      "center": {
+        "x": -4.5,
+        "z": -12.25
+      },
+      "palette": "#C2A075"
+    },
+    "knowledge_hub": {
+      "name": "Knowledge Hub",
+      "itemCount": 38,
+      "workstations": 0,
+      "seats": 20,
+      "categories": {
+        "TECHNOLOGY": 4,
+        "FURNITURE": 25,
+        "DECORATION": 9
+      },
+      "types": {
+        "wall_screen": 2,
+        "bookshelf_large": 10,
+        "reading_table": 2,
+        "round_table": 2,
+        "chair": 4,
+        "lounge_sofa": 4,
+        "coffee_table": 1,
+        "plant_large": 1,
+        "archive_server": 1,
+        "filing_cabinet": 1,
+        "laptop": 1,
+        "whiteboard": 1,
+        "pendant": 5,
+        "plant": 3
+      },
+      "bounds": {
+        "minX": 1,
+        "maxX": 22.5,
+        "minZ": 8,
+        "maxZ": 16.5,
+        "width": 21.5,
+        "depth": 8.5
+      },
+      "center": {
+        "x": 11.75,
+        "z": 12.25
+      },
+      "palette": "#A57C53"
+    },
+    "meeting_room": {
+      "name": "Meeting Room",
+      "itemCount": 32,
+      "workstations": 0,
+      "seats": 32,
+      "categories": {
+        "FURNITURE": 14,
+        "TECHNOLOGY": 3,
+        "DECORATION": 15
+      },
+      "types": {
+        "chair": 2,
+        "wall_screen": 2,
+        "conference_table": 2,
+        "plant_large": 3,
+        "bookshelf_large": 3,
+        "pendant": 6,
+        "round_table": 1,
+        "waiting_bench": 3,
+        "command_console": 1,
+        "archive_server": 1,
+        "plant": 6,
+        "lounge_chair": 2
+      },
+      "bounds": {
+        "minX": 1,
+        "maxX": 15,
+        "minZ": -7.5,
+        "maxZ": 7.5,
+        "width": 14,
+        "depth": 15
+      },
+      "center": {
+        "x": 8,
+        "z": 0
+      },
+      "palette": "#B48B62"
+    },
+    "ai_club": {
+      "name": "AI Club Lounge",
+      "itemCount": 25,
+      "workstations": 0,
+      "seats": 26,
+      "categories": {
+        "TECHNOLOGY": 2,
+        "FURNITURE": 13,
+        "DECORATION": 10
+      },
+      "types": {
+        "wall_screen": 2,
+        "conference_table": 1,
+        "plant_large": 3,
+        "coffee_table": 2,
+        "lounge_sofa": 6,
+        "pendant": 4,
+        "round_table": 2,
+        "bookshelf_large": 2,
+        "plant": 3
+      },
+      "bounds": {
+        "minX": 1,
+        "maxX": 22.5,
+        "minZ": -16.5,
+        "maxZ": -8,
+        "width": 21.5,
+        "depth": 8.5
+      },
+      "center": {
+        "x": 11.75,
+        "z": -12.25
+      },
+      "palette": "#9C6F58"
+    },
+    "reception": {
+      "name": "Reception",
+      "itemCount": 16,
+      "workstations": 0,
+      "seats": 8,
+      "categories": {
+        "FURNITURE": 6,
+        "DECORATION": 10
+      },
+      "types": {
+        "reception_desk": 1,
+        "chair": 1,
+        "pendant": 1,
+        "plant_large": 4,
+        "bookshelf_large": 2,
+        "waiting_bench": 2,
+        "plant": 2,
+        "entrance_mat": 1,
+        "path_light": 2
+      },
+      "bounds": {
+        "minX": 15,
+        "maxX": 22.5,
+        "minZ": -7.5,
+        "maxZ": 7.5,
+        "width": 7.5,
+        "depth": 15
+      },
+      "center": {
+        "x": 18.75,
+        "z": 0
+      },
+      "palette": "#D6BCA0"
+    },
+    "exterior": {
+      "name": "Exterior Grounds & Perimeter",
+      "itemCount": 0,
+      "workstations": 0,
+      "seats": 0,
+      "categories": {},
+      "types": {},
+      "bounds": {
+        "minX": -23.5,
+        "maxX": 23.5,
+        "minZ": -16.5,
+        "maxZ": 16.5,
+        "width": 47,
+        "depth": 33
+      },
+      "center": {
+        "x": 0,
+        "z": 0
+      },
+      "palette": "#EDE0CC"
+    }
+  },
+  "waypoints": {
+    "office_center": [
+      -4.5,
+      0,
+      -11.9
+    ],
+    "office_door": [
+      -4.5,
+      0,
+      -6.2
+    ],
+    "spine_center": [
+      -3,
+      0,
+      0
+    ],
+    "meeting_door": [
+      2.5,
+      0,
+      0
+    ],
+    "meeting_table": [
+      6,
+      0,
+      0
+    ],
+    "knowledge_door": [
+      1.5,
+      0,
+      6.2
+    ],
+    "knowledge_center": [
+      6,
+      0,
+      12
+    ],
+    "ceo_door": [
+      -9,
+      0,
+      0
+    ],
+    "ceo_center": [
+      -14,
+      0,
+      0
+    ]
+  },
+  "egressPoints": [
+    [
+      -4,
+      0.02,
+      -12
+    ],
+    [
+      6,
+      0.02,
+      -12
+    ],
+    [
+      14,
+      0.02,
+      -8
+    ],
+    [
+      19,
+      0.02,
+      -3
+    ]
+  ],
+  "cameraRigs": {
+    "office": {
+      "pos": [
+        26,
+        22,
+        26
+      ],
+      "lookAt": [
+        0,
+        0,
+        0
+      ],
+      "fov": 40
+    },
+    "ceo": {
+      "pos": [
+        2.8,
+        5.5,
+        0.4
+      ],
+      "lookAt": [
+        -11.2,
+        2.6,
+        0.4
+      ],
+      "fov": 35
+    },
+    "command": {
+      "pos": [
+        8,
+        11,
+        10
+      ],
+      "lookAt": [
+        -4.5,
+        1,
+        0
+      ],
+      "fov": 45
+    },
+    "knowledge": {
+      "pos": [
+        23,
+        11,
+        18
+      ],
+      "lookAt": [
+        11.5,
+        1,
+        12.3
+      ],
+      "fov": 45
+    },
+    "top": {
+      "pos": [
+        0,
+        60,
+        0.01
+      ],
+      "lookAt": [
+        0,
+        0,
+        0
+      ],
+      "fov": 34
+    }
+  },
+  "items": [
+    {
+      "id": "item_001_conference_table",
+      "sourceId": "placed_1",
+      "name": "Conference Table",
+      "type": "conference_table",
+      "category": "FURNITURE",
+      "roomId": "home_workspace",
+      "roomName": "Home Workspace",
+      "position": {
+        "x": -11.027,
+        "y": 0,
+        "z": 13.055
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 4.6,
+        "depth": 1.7
+      },
+      "seats": 8,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_002_bookshelf_large",
+      "sourceId": "placed_2",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "home_workspace",
+      "roomName": "Home Workspace",
+      "position": {
+        "x": -17.475,
+        "y": 0,
+        "z": 15.65
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_003_bookshelf_large",
+      "sourceId": "placed_3",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "home_workspace",
+      "roomName": "Home Workspace",
+      "position": {
+        "x": -16.275,
+        "y": 0,
+        "z": 15.65
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_004_lounge_sofa",
+      "sourceId": "placed_4",
+      "name": "Lounge Sofa",
+      "type": "lounge_sofa",
+      "category": "FURNITURE",
+      "roomId": "brain_chamber",
+      "roomName": "CEO Brain Core",
+      "position": {
+        "x": -11.929,
+        "y": 0,
+        "z": 7.633
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 2.4,
+        "depth": 1
+      },
+      "seats": 3,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_005_coffee_table",
+      "sourceId": "placed_5",
+      "name": "Coffee Table",
+      "type": "coffee_table",
+      "category": "FURNITURE",
+      "roomId": "home_workspace",
+      "roomName": "Home Workspace",
+      "position": {
+        "x": -11.662,
+        "y": 0,
+        "z": 9.386
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 1.2,
+        "depth": 1.2
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_006_plant_large",
+      "sourceId": "placed_6",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "home_workspace",
+      "roomName": "Home Workspace",
+      "position": {
+        "x": -14.53,
+        "y": 0,
+        "z": 7.854
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_007_plant_large",
+      "sourceId": "placed_7",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "brain_chamber",
+      "roomName": "CEO Brain Core",
+      "position": {
+        "x": -15.902,
+        "y": 0,
+        "z": 4.844
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_008_wall_screen",
+      "sourceId": "placed_8",
+      "name": "TV Wall Screen",
+      "type": "wall_screen",
+      "category": "TECHNOLOGY",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 11.672,
+        "y": 0,
+        "z": -11.773
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 4.2,
+        "depth": 0.2
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_009_workstation_set",
+      "sourceId": "placed_9",
+      "name": "Workstation",
+      "type": "workstation_set",
+      "category": "FURNITURE",
+      "roomId": "command_hub",
+      "roomName": "Command Hub",
+      "position": {
+        "x": -0.054,
+        "y": 0,
+        "z": 2.526
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": -4.7124,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 1.2
+      },
+      "seats": 1,
+      "isWorkstation": true,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified",
+      "notes": "Screen-linked Workstation."
+    },
+    {
+      "id": "item_010_chair",
+      "sourceId": "placed_10",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "command_hub",
+      "roomName": "Command Hub",
+      "position": {
+        "x": -9.722,
+        "y": 0.73,
+        "z": 3.026
+      },
+      "rotation": {
+        "deg": 23,
+        "rad": 0.3927,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0.73,
+      "source": "canonical-layout",
+      "confidence": "verified",
+      "notes": "Raised floor elevation dy=+0.73m (Dais)."
+    },
+    {
+      "id": "item_011_chair",
+      "sourceId": "placed_11",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "command_hub",
+      "roomName": "Command Hub",
+      "position": {
+        "x": -7.774,
+        "y": 0.73,
+        "z": 1.078
+      },
+      "rotation": {
+        "deg": 68,
+        "rad": 1.1781,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0.73,
+      "source": "canonical-layout",
+      "confidence": "verified",
+      "notes": "Raised floor elevation dy=+0.73m (Dais)."
+    },
+    {
+      "id": "item_012_chair",
+      "sourceId": "placed_12",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "command_hub",
+      "roomName": "Command Hub",
+      "position": {
+        "x": -7.774,
+        "y": 0.73,
+        "z": -1.678
+      },
+      "rotation": {
+        "deg": 113,
+        "rad": 1.9635,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0.73,
+      "source": "canonical-layout",
+      "confidence": "verified",
+      "notes": "Raised floor elevation dy=+0.73m (Dais)."
+    },
+    {
+      "id": "item_013_chair",
+      "sourceId": "placed_13",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "command_hub",
+      "roomName": "Command Hub",
+      "position": {
+        "x": -9.722,
+        "y": 0.73,
+        "z": -3.626
+      },
+      "rotation": {
+        "deg": 158,
+        "rad": 2.7489,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0.73,
+      "source": "canonical-layout",
+      "confidence": "verified",
+      "notes": "Raised floor elevation dy=+0.73m (Dais)."
+    },
+    {
+      "id": "item_014_chair",
+      "sourceId": "placed_14",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "brain_chamber",
+      "roomName": "CEO Brain Core",
+      "position": {
+        "x": -12.478,
+        "y": 0.73,
+        "z": -3.626
+      },
+      "rotation": {
+        "deg": 202,
+        "rad": -2.7489,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0.73,
+      "source": "canonical-layout",
+      "confidence": "verified",
+      "notes": "Raised floor elevation dy=+0.73m (Dais)."
+    },
+    {
+      "id": "item_015_chair",
+      "sourceId": "placed_15",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "brain_chamber",
+      "roomName": "CEO Brain Core",
+      "position": {
+        "x": -14.426,
+        "y": 0.73,
+        "z": -1.678
+      },
+      "rotation": {
+        "deg": 247,
+        "rad": -1.9635,
+        "facing": "W"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0.73,
+      "source": "canonical-layout",
+      "confidence": "verified",
+      "notes": "Raised floor elevation dy=+0.73m (Dais)."
+    },
+    {
+      "id": "item_016_chair",
+      "sourceId": "placed_16",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "brain_chamber",
+      "roomName": "CEO Brain Core",
+      "position": {
+        "x": -14.426,
+        "y": 0.73,
+        "z": 1.078
+      },
+      "rotation": {
+        "deg": 292,
+        "rad": -1.1781,
+        "facing": "W"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0.73,
+      "source": "canonical-layout",
+      "confidence": "verified",
+      "notes": "Raised floor elevation dy=+0.73m (Dais)."
+    },
+    {
+      "id": "item_017_chair",
+      "sourceId": "placed_17",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "brain_chamber",
+      "roomName": "CEO Brain Core",
+      "position": {
+        "x": -12.478,
+        "y": 0.73,
+        "z": 3.026
+      },
+      "rotation": {
+        "deg": 337,
+        "rad": -0.3927,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0.73,
+      "source": "canonical-layout",
+      "confidence": "verified",
+      "notes": "Raised floor elevation dy=+0.73m (Dais)."
+    },
+    {
+      "id": "item_018_chair",
+      "sourceId": "placed_18",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 4.754,
+        "y": 0,
+        "z": -3.501
+      },
+      "rotation": {
+        "deg": 112,
+        "rad": -4.3197,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_019_chair",
+      "sourceId": "placed_19",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 4.935,
+        "y": 0,
+        "z": 2.644
+      },
+      "rotation": {
+        "deg": 67,
+        "rad": -5.1051,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_020_plant_large",
+      "sourceId": "placed_20",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "brain_chamber",
+      "roomName": "CEO Brain Core",
+      "position": {
+        "x": -11.563,
+        "y": 0,
+        "z": 5.25
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_021_plant_large",
+      "sourceId": "placed_21",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "brain_chamber",
+      "roomName": "CEO Brain Core",
+      "position": {
+        "x": -11.563,
+        "y": 0,
+        "z": -5.25
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_022_conference_table",
+      "sourceId": "placed_22",
+      "name": "Conference Table",
+      "type": "conference_table",
+      "category": "FURNITURE",
+      "roomId": "showcase",
+      "roomName": "Workspace Showcase",
+      "position": {
+        "x": -11.219,
+        "y": 0,
+        "z": -12.37
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 4.6,
+        "depth": 1.7
+      },
+      "seats": 8,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_023_conference_table",
+      "sourceId": "placed_23",
+      "name": "Conference Table",
+      "type": "conference_table",
+      "category": "FURNITURE",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 13.955,
+        "y": 0,
+        "z": -11.608
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 4.6,
+        "depth": 1.7
+      },
+      "seats": 8,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_024_pendant",
+      "sourceId": "placed_24",
+      "name": "Pendant Light",
+      "type": "pendant",
+      "category": "DECORATION",
+      "roomId": "showcase",
+      "roomName": "Workspace Showcase",
+      "position": {
+        "x": -11.22,
+        "y": 0,
+        "z": -11.303
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.4,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_025_wall_screen",
+      "sourceId": "placed_25",
+      "name": "TV Wall Screen",
+      "type": "wall_screen",
+      "category": "TECHNOLOGY",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 1.648,
+        "y": 0,
+        "z": -0.612
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 4.2,
+        "depth": 0.2
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_026_bookshelf_large",
+      "sourceId": "placed_26",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "showcase",
+      "roomName": "Workspace Showcase",
+      "position": {
+        "x": -15.478,
+        "y": 0,
+        "z": -8.538
+      },
+      "rotation": {
+        "deg": 270,
+        "rad": 4.7124,
+        "facing": "W"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_027_bookshelf_large",
+      "sourceId": "placed_27",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "showcase",
+      "roomName": "Workspace Showcase",
+      "position": {
+        "x": -13.717,
+        "y": 0,
+        "z": -7.84
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_028_plant_large",
+      "sourceId": "placed_28",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "office_floor",
+      "roomName": "Office Floor",
+      "position": {
+        "x": -8.647,
+        "y": 0,
+        "z": -8.373
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_029_plant_large",
+      "sourceId": "placed_29",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 12.268,
+        "y": 0,
+        "z": -15.309
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_030_plant_large",
+      "sourceId": "placed_30",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "showcase",
+      "roomName": "Workspace Showcase",
+      "position": {
+        "x": -11.767,
+        "y": 0,
+        "z": -8.318
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_031_plant_large",
+      "sourceId": "placed_31",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "showcase",
+      "roomName": "Workspace Showcase",
+      "position": {
+        "x": -10.867,
+        "y": 0,
+        "z": -16.5
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_032_round_table",
+      "sourceId": "placed_32",
+      "name": "Round Table",
+      "type": "round_table",
+      "category": "FURNITURE",
+      "roomId": "agent_space",
+      "roomName": "Agent Space",
+      "position": {
+        "x": -6.81,
+        "y": 0,
+        "z": 14.162
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 1.2,
+        "depth": 1.2
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_033_chair",
+      "sourceId": "placed_33",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "agent_space",
+      "roomName": "Agent Space",
+      "position": {
+        "x": -6.81,
+        "y": 0,
+        "z": 13.112
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_034_chair",
+      "sourceId": "placed_34",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "agent_space",
+      "roomName": "Agent Space",
+      "position": {
+        "x": -6.81,
+        "y": 0,
+        "z": 15.213
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_035_chair",
+      "sourceId": "placed_35",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "agent_space",
+      "roomName": "Agent Space",
+      "position": {
+        "x": -7.86,
+        "y": 0,
+        "z": 14.162
+      },
+      "rotation": {
+        "deg": 270,
+        "rad": -1.5708,
+        "facing": "W"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_036_chair",
+      "sourceId": "placed_36",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "agent_space",
+      "roomName": "Agent Space",
+      "position": {
+        "x": -5.76,
+        "y": 0,
+        "z": 14.162
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_037_round_table",
+      "sourceId": "placed_37",
+      "name": "Round Table",
+      "type": "round_table",
+      "category": "FURNITURE",
+      "roomId": "agent_space",
+      "roomName": "Agent Space",
+      "position": {
+        "x": -6.912,
+        "y": 0,
+        "z": 10.527
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 1.2,
+        "depth": 1.2
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_038_chair",
+      "sourceId": "placed_38",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "agent_space",
+      "roomName": "Agent Space",
+      "position": {
+        "x": -6.81,
+        "y": 0,
+        "z": 9.287
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_039_chair",
+      "sourceId": "placed_39",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "agent_space",
+      "roomName": "Agent Space",
+      "position": {
+        "x": -6.81,
+        "y": 0,
+        "z": 11.388
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_040_chair",
+      "sourceId": "placed_40",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "agent_space",
+      "roomName": "Agent Space",
+      "position": {
+        "x": -7.86,
+        "y": 0,
+        "z": 10.338
+      },
+      "rotation": {
+        "deg": 270,
+        "rad": -1.5708,
+        "facing": "W"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_041_chair",
+      "sourceId": "placed_41",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "agent_space",
+      "roomName": "Agent Space",
+      "position": {
+        "x": -5.76,
+        "y": 0,
+        "z": 10.338
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_042_workstation_set",
+      "sourceId": "placed_42",
+      "name": "Workstation",
+      "type": "workstation_set",
+      "category": "FURNITURE",
+      "roomId": "agent_space",
+      "roomName": "Agent Space",
+      "position": {
+        "x": -1.475,
+        "y": 0,
+        "z": 14.8
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": -4.7124,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 1.2
+      },
+      "seats": 1,
+      "isWorkstation": true,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified",
+      "notes": "Screen-linked Workstation."
+    },
+    {
+      "id": "item_043_workstation_set",
+      "sourceId": "placed_43",
+      "name": "Workstation",
+      "type": "workstation_set",
+      "category": "FURNITURE",
+      "roomId": "agent_space",
+      "roomName": "Agent Space",
+      "position": {
+        "x": -1.475,
+        "y": 0,
+        "z": 12.25
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": -4.7124,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 1.2
+      },
+      "seats": 1,
+      "isWorkstation": true,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified",
+      "notes": "Screen-linked Workstation."
+    },
+    {
+      "id": "item_044_workstation_set",
+      "sourceId": "placed_44",
+      "name": "Workstation",
+      "type": "workstation_set",
+      "category": "FURNITURE",
+      "roomId": "agent_space",
+      "roomName": "Agent Space",
+      "position": {
+        "x": -1.475,
+        "y": 0,
+        "z": 9.7
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": -4.7124,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 1.2
+      },
+      "seats": 1,
+      "isWorkstation": true,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified",
+      "notes": "Screen-linked Workstation."
+    },
+    {
+      "id": "item_045_workstation_set",
+      "sourceId": "placed_45",
+      "name": "Workstation",
+      "type": "workstation_set",
+      "category": "FURNITURE",
+      "roomId": "agent_space",
+      "roomName": "Agent Space",
+      "position": {
+        "x": -4.225,
+        "y": 0,
+        "z": 15.14
+      },
+      "rotation": {
+        "deg": 270,
+        "rad": -1.5708,
+        "facing": "W"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 1.2
+      },
+      "seats": 1,
+      "isWorkstation": true,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified",
+      "notes": "Screen-linked Workstation."
+    },
+    {
+      "id": "item_046_workstation_set",
+      "sourceId": "placed_46",
+      "name": "Workstation",
+      "type": "workstation_set",
+      "category": "FURNITURE",
+      "roomId": "agent_space",
+      "roomName": "Agent Space",
+      "position": {
+        "x": -4.225,
+        "y": 0,
+        "z": 9.36
+      },
+      "rotation": {
+        "deg": 270,
+        "rad": -1.5708,
+        "facing": "W"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 1.2
+      },
+      "seats": 1,
+      "isWorkstation": true,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified",
+      "notes": "Screen-linked Workstation."
+    },
+    {
+      "id": "item_047_conference_table",
+      "sourceId": "placed_47",
+      "name": "Conference Table",
+      "type": "conference_table",
+      "category": "FURNITURE",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 12.926,
+        "y": 0,
+        "z": -0.514
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 4.6,
+        "depth": 1.7
+      },
+      "seats": 8,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_048_wall_screen",
+      "sourceId": "placed_48",
+      "name": "TV Wall Screen",
+      "type": "wall_screen",
+      "category": "TECHNOLOGY",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 11.633,
+        "y": 0,
+        "z": 11.586
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 4.2,
+        "depth": 0.2
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_049_wall_screen",
+      "sourceId": "placed_49",
+      "name": "TV Wall Screen",
+      "type": "wall_screen",
+      "category": "TECHNOLOGY",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 10.478,
+        "y": 0,
+        "z": -0.452
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 4.2,
+        "depth": 0.2
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_050_plant_large",
+      "sourceId": "placed_50",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "command_hub",
+      "roomName": "Command Hub",
+      "position": {
+        "x": -0.754,
+        "y": 0,
+        "z": 5.985
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_051_plant_large",
+      "sourceId": "placed_51",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "command_hub",
+      "roomName": "Command Hub",
+      "position": {
+        "x": -0.746,
+        "y": 0,
+        "z": -6.277
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_052_workstation_set",
+      "sourceId": "placed_52",
+      "name": "Workstation",
+      "type": "workstation_set",
+      "category": "FURNITURE",
+      "roomId": "office_floor",
+      "roomName": "Office Floor",
+      "position": {
+        "x": -6.975,
+        "y": 0,
+        "z": -9.7
+      },
+      "rotation": {
+        "deg": 270,
+        "rad": -1.5708,
+        "facing": "W"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 1.2
+      },
+      "seats": 1,
+      "isWorkstation": true,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified",
+      "notes": "Screen-linked Workstation."
+    },
+    {
+      "id": "item_053_workstation_set",
+      "sourceId": "placed_53",
+      "name": "Workstation",
+      "type": "workstation_set",
+      "category": "FURNITURE",
+      "roomId": "office_floor",
+      "roomName": "Office Floor",
+      "position": {
+        "x": -5.408,
+        "y": 0,
+        "z": -9.898
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": -4.7124,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 1.2
+      },
+      "seats": 1,
+      "isWorkstation": true,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified",
+      "notes": "Screen-linked Workstation."
+    },
+    {
+      "id": "item_054_workstation_set",
+      "sourceId": "placed_54",
+      "name": "Workstation",
+      "type": "workstation_set",
+      "category": "FURNITURE",
+      "roomId": "office_floor",
+      "roomName": "Office Floor",
+      "position": {
+        "x": -6.975,
+        "y": 0,
+        "z": -12.25
+      },
+      "rotation": {
+        "deg": 270,
+        "rad": -1.5708,
+        "facing": "W"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 1.2
+      },
+      "seats": 1,
+      "isWorkstation": true,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified",
+      "notes": "Screen-linked Workstation."
+    },
+    {
+      "id": "item_055_workstation_set",
+      "sourceId": "placed_55",
+      "name": "Workstation",
+      "type": "workstation_set",
+      "category": "FURNITURE",
+      "roomId": "office_floor",
+      "roomName": "Office Floor",
+      "position": {
+        "x": -5.504,
+        "y": 0,
+        "z": -12.298
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": -4.7124,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 1.2
+      },
+      "seats": 1,
+      "isWorkstation": true,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified",
+      "notes": "Screen-linked Workstation."
+    },
+    {
+      "id": "item_056_workstation_set",
+      "sourceId": "placed_56",
+      "name": "Workstation",
+      "type": "workstation_set",
+      "category": "FURNITURE",
+      "roomId": "office_floor",
+      "roomName": "Office Floor",
+      "position": {
+        "x": -6.975,
+        "y": 0,
+        "z": -14.8
+      },
+      "rotation": {
+        "deg": 270,
+        "rad": -1.5708,
+        "facing": "W"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 1.2
+      },
+      "seats": 1,
+      "isWorkstation": true,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified",
+      "notes": "Screen-linked Workstation."
+    },
+    {
+      "id": "item_057_workstation_set",
+      "sourceId": "placed_57",
+      "name": "Workstation",
+      "type": "workstation_set",
+      "category": "FURNITURE",
+      "roomId": "office_floor",
+      "roomName": "Office Floor",
+      "position": {
+        "x": -5.525,
+        "y": 0,
+        "z": -14.752
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": -4.7124,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 1.2
+      },
+      "seats": 1,
+      "isWorkstation": true,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified",
+      "notes": "Screen-linked Workstation."
+    },
+    {
+      "id": "item_058_bookshelf_large",
+      "sourceId": "placed_58",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "office_floor",
+      "roomName": "Office Floor",
+      "position": {
+        "x": -6.665,
+        "y": 0,
+        "z": -8.117
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_059_bookshelf_large",
+      "sourceId": "placed_59",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "office_floor",
+      "roomName": "Office Floor",
+      "position": {
+        "x": -4.274,
+        "y": 0,
+        "z": -8.028
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_060_plant_large",
+      "sourceId": "placed_60",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "office_floor",
+      "roomName": "Office Floor",
+      "position": {
+        "x": -8.185,
+        "y": 0,
+        "z": -16.5
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_061_plant_large",
+      "sourceId": "placed_61",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "office_floor",
+      "roomName": "Office Floor",
+      "position": {
+        "x": -0.21,
+        "y": 0,
+        "z": -15.65
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_062_wall_screen",
+      "sourceId": "placed_62",
+      "name": "TV Wall Screen",
+      "type": "wall_screen",
+      "category": "TECHNOLOGY",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 2.244,
+        "y": 0,
+        "z": -12.523
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 4.2,
+        "depth": 0.2
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_063_bookshelf_large",
+      "sourceId": "placed_63",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 3.775,
+        "y": 0,
+        "z": 15.65
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_064_bookshelf_large",
+      "sourceId": "placed_64",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 4.925,
+        "y": 0,
+        "z": 15.65
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_065_bookshelf_large",
+      "sourceId": "placed_65",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 6.075,
+        "y": 0,
+        "z": 15.65
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_066_bookshelf_large",
+      "sourceId": "placed_66",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 7.225,
+        "y": 0,
+        "z": 15.65
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_067_reading_table",
+      "sourceId": "placed_67",
+      "name": "Reading Table",
+      "type": "reading_table",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 3.39,
+        "y": 0,
+        "z": 13.974
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 1.6,
+        "depth": 1.6
+      },
+      "seats": 2,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_068_reading_table",
+      "sourceId": "placed_68",
+      "name": "Reading Table",
+      "type": "reading_table",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 8.977,
+        "y": 0,
+        "z": 8.85
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 1.6,
+        "depth": 1.6
+      },
+      "seats": 2,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_069_round_table",
+      "sourceId": "placed_69",
+      "name": "Round Table",
+      "type": "round_table",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 8.25,
+        "y": 0,
+        "z": 13.738
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 1.2,
+        "depth": 1.2
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_070_chair",
+      "sourceId": "placed_70",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 8.25,
+        "y": 0,
+        "z": 12.688
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_071_chair",
+      "sourceId": "placed_71",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 8.25,
+        "y": 0,
+        "z": 14.788
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_072_chair",
+      "sourceId": "placed_72",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 7.2,
+        "y": 0,
+        "z": 13.738
+      },
+      "rotation": {
+        "deg": 270,
+        "rad": -1.5708,
+        "facing": "W"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_073_chair",
+      "sourceId": "placed_73",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 9.3,
+        "y": 0,
+        "z": 13.738
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_074_lounge_sofa",
+      "sourceId": "placed_74",
+      "name": "Lounge Sofa",
+      "type": "lounge_sofa",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 4.463,
+        "y": 0,
+        "z": 8.728
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 2.4,
+        "depth": 1
+      },
+      "seats": 3,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_075_coffee_table",
+      "sourceId": "placed_75",
+      "name": "Coffee Table",
+      "type": "coffee_table",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 4.347,
+        "y": 0,
+        "z": 10.25
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 1.2,
+        "depth": 1.2
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_076_plant_large",
+      "sourceId": "placed_76",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 2.326,
+        "y": 0,
+        "z": 15.008
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_077_plant_large",
+      "sourceId": "placed_77",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 4.044,
+        "y": 0,
+        "z": 7.272
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_078_wall_screen",
+      "sourceId": "placed_78",
+      "name": "TV Wall Screen",
+      "type": "wall_screen",
+      "category": "TECHNOLOGY",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 2,
+        "y": 0,
+        "z": 11.825
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 4.2,
+        "depth": 0.2
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_079_bookshelf_large",
+      "sourceId": "placed_79",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 1.889,
+        "y": 0,
+        "z": 7.963
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_080_conference_table",
+      "sourceId": "placed_80",
+      "name": "Conference Table",
+      "type": "conference_table",
+      "category": "FURNITURE",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 7.456,
+        "y": 0,
+        "z": -0.31
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 4.6,
+        "depth": 1.7
+      },
+      "seats": 8,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_081_plant_large",
+      "sourceId": "placed_81",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 2,
+        "y": 0,
+        "z": 5.85
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_082_plant_large",
+      "sourceId": "placed_82",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 10,
+        "y": 0,
+        "z": 5.85
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_083_bookshelf_large",
+      "sourceId": "placed_83",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 12.757,
+        "y": 0,
+        "z": 15.153
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_084_coffee_table",
+      "sourceId": "placed_84",
+      "name": "Coffee Table",
+      "type": "coffee_table",
+      "category": "FURNITURE",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 6.5,
+        "y": 0,
+        "z": -12.25
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 1.2,
+        "depth": 1.2
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_085_lounge_sofa",
+      "sourceId": "placed_85",
+      "name": "Lounge Sofa",
+      "type": "lounge_sofa",
+      "category": "FURNITURE",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 4.29,
+        "y": 0,
+        "z": -12.25
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 2.4,
+        "depth": 1
+      },
+      "seats": 3,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_086_lounge_sofa",
+      "sourceId": "placed_86",
+      "name": "Lounge Sofa",
+      "type": "lounge_sofa",
+      "category": "FURNITURE",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 8.71,
+        "y": 0,
+        "z": -12.25
+      },
+      "rotation": {
+        "deg": 270,
+        "rad": -1.5708,
+        "facing": "W"
+      },
+      "dimensions": {
+        "width": 2.4,
+        "depth": 1
+      },
+      "seats": 3,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_087_lounge_sofa",
+      "sourceId": "placed_87",
+      "name": "Lounge Sofa",
+      "type": "lounge_sofa",
+      "category": "FURNITURE",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 6.503,
+        "y": 0,
+        "z": -14.291
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 2.4,
+        "depth": 1
+      },
+      "seats": 3,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_088_lounge_sofa",
+      "sourceId": "placed_88",
+      "name": "Lounge Sofa",
+      "type": "lounge_sofa",
+      "category": "FURNITURE",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 6.5,
+        "y": 0,
+        "z": -10.04
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 2.4,
+        "depth": 1
+      },
+      "seats": 3,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_089_bookshelf_large",
+      "sourceId": "placed_89",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 6.729,
+        "y": 0,
+        "z": -7.523
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_090_bookshelf_large",
+      "sourceId": "placed_90",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 4.209,
+        "y": 0,
+        "z": -7.615
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_091_pendant",
+      "sourceId": "placed_91",
+      "name": "Pendant Light",
+      "type": "pendant",
+      "category": "DECORATION",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 6.5,
+        "y": 0,
+        "z": -12.25
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.4,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_092_plant_large",
+      "sourceId": "placed_92",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 10,
+        "y": 0,
+        "z": -8.935
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_093_plant_large",
+      "sourceId": "placed_93",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 10,
+        "y": 0,
+        "z": -15.565
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_094_reception_desk",
+      "sourceId": "placed_94",
+      "name": "Reception Desk",
+      "type": "reception_desk",
+      "category": "FURNITURE",
+      "roomId": "reception",
+      "roomName": "Reception",
+      "position": {
+        "x": 17.613,
+        "y": 0,
+        "z": 0
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 3.6,
+        "depth": 1.9
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_095_chair",
+      "sourceId": "placed_95",
+      "name": "Office Chair",
+      "type": "chair",
+      "category": "FURNITURE",
+      "roomId": "reception",
+      "roomName": "Reception",
+      "position": {
+        "x": 16.06,
+        "y": 0,
+        "z": 0
+      },
+      "rotation": {
+        "deg": 270,
+        "rad": -1.5708,
+        "facing": "W"
+      },
+      "dimensions": {
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_096_pendant",
+      "sourceId": "placed_96",
+      "name": "Pendant Light",
+      "type": "pendant",
+      "category": "DECORATION",
+      "roomId": "reception",
+      "roomName": "Reception",
+      "position": {
+        "x": 17.613,
+        "y": 0,
+        "z": 0
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.4,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_097_plant_large",
+      "sourceId": "placed_97",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "reception",
+      "roomName": "Reception",
+      "position": {
+        "x": 20.89,
+        "y": 0,
+        "z": 4.125
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_098_plant_large",
+      "sourceId": "placed_98",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "reception",
+      "roomName": "Reception",
+      "position": {
+        "x": 20.89,
+        "y": 0,
+        "z": -4.125
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_099_bookshelf_large",
+      "sourceId": "placed_99",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 15.129,
+        "y": 0,
+        "z": 15.116
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_100_bookshelf_large",
+      "sourceId": "placed_100",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 11.614,
+        "y": 0,
+        "z": 8.338
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_101_bookshelf_large",
+      "sourceId": "placed_101",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 13.657,
+        "y": 0,
+        "z": 7.067
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_102_bookshelf_large",
+      "sourceId": "placed_102",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "reception",
+      "roomName": "Reception",
+      "position": {
+        "x": 16.147,
+        "y": 0,
+        "z": 7.067
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_103_archive_server",
+      "sourceId": "placed_103",
+      "name": "Memory Server",
+      "type": "archive_server",
+      "category": "TECHNOLOGY",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 11.681,
+        "y": 0,
+        "z": 14.375
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.9,
+        "depth": 0.7
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_104_lounge_sofa",
+      "sourceId": "placed_104",
+      "name": "Lounge Sofa",
+      "type": "lounge_sofa",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 14.181,
+        "y": 0,
+        "z": 13.596
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 2.4,
+        "depth": 1
+      },
+      "seats": 3,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_105_lounge_sofa",
+      "sourceId": "placed_105",
+      "name": "Lounge Sofa",
+      "type": "lounge_sofa",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 14.333,
+        "y": 0,
+        "z": 9.506
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 2.4,
+        "depth": 1
+      },
+      "seats": 3,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_106_lounge_sofa",
+      "sourceId": "placed_106",
+      "name": "Lounge Sofa",
+      "type": "lounge_sofa",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 16.546,
+        "y": 0,
+        "z": 11.42
+      },
+      "rotation": {
+        "deg": 270,
+        "rad": 4.7124,
+        "facing": "W"
+      },
+      "dimensions": {
+        "width": 2.4,
+        "depth": 1
+      },
+      "seats": 3,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_107_filing_cabinet",
+      "sourceId": "placed_107",
+      "name": "Filing Cabinet",
+      "type": "filing_cabinet",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 16.176,
+        "y": 0,
+        "z": 13.638
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.55,
+        "depth": 0.65
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_108_round_table",
+      "sourceId": "placed_108",
+      "name": "Round Table",
+      "type": "round_table",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 14.093,
+        "y": 0,
+        "z": 11.61
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 1.2,
+        "depth": 1.2
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_109_laptop",
+      "sourceId": "placed_109",
+      "name": "Laptop",
+      "type": "laptop",
+      "category": "TECHNOLOGY",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 13.442,
+        "y": 0,
+        "z": 11.732
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.35,
+        "depth": 0.25
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_110_whiteboard",
+      "sourceId": "placed_110",
+      "name": "Whiteboard",
+      "type": "whiteboard",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 13.001,
+        "y": 0,
+        "z": 8.352
+      },
+      "rotation": {
+        "deg": 75,
+        "rad": 1.309,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_111_bookshelf_large",
+      "sourceId": "placed_111",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "reception",
+      "roomName": "Reception",
+      "position": {
+        "x": 18.378,
+        "y": 0,
+        "z": 7.234
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_112_bookshelf_large",
+      "sourceId": "placed_112",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 20.049,
+        "y": 0,
+        "z": 8.057
+      },
+      "rotation": {
+        "deg": 120,
+        "rad": 2.0944,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_113_bookshelf_large",
+      "sourceId": "placed_113",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 19.927,
+        "y": 0,
+        "z": 10.586
+      },
+      "rotation": {
+        "deg": 75,
+        "rad": 1.309,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_114_pendant",
+      "sourceId": "placed_114",
+      "name": "Pendant Light",
+      "type": "pendant",
+      "category": "DECORATION",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 15.984,
+        "y": 0,
+        "z": 9.762
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.4,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_115_pendant",
+      "sourceId": "placed_115",
+      "name": "Pendant Light",
+      "type": "pendant",
+      "category": "DECORATION",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 13.192,
+        "y": 0,
+        "z": -1.538
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.4,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_116_pendant",
+      "sourceId": "placed_116",
+      "name": "Pendant Light",
+      "type": "pendant",
+      "category": "DECORATION",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 13.039,
+        "y": 0,
+        "z": 0.821
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.4,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_117_pendant",
+      "sourceId": "placed_117",
+      "name": "Pendant Light",
+      "type": "pendant",
+      "category": "DECORATION",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 14.077,
+        "y": 0,
+        "z": -10.06
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.4,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_118_pendant",
+      "sourceId": "placed_118",
+      "name": "Pendant Light",
+      "type": "pendant",
+      "category": "DECORATION",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 14.075,
+        "y": 0,
+        "z": -12.72
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.4,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_119_pendant",
+      "sourceId": "placed_119",
+      "name": "Pendant Light",
+      "type": "pendant",
+      "category": "DECORATION",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 10.794,
+        "y": 0,
+        "z": -3.944
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.4,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_120_pendant",
+      "sourceId": "placed_120",
+      "name": "Pendant Light",
+      "type": "pendant",
+      "category": "DECORATION",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 16.608,
+        "y": 0,
+        "z": 14.619
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.4,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_121_pendant",
+      "sourceId": "placed_121",
+      "name": "Pendant Light",
+      "type": "pendant",
+      "category": "DECORATION",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 12.822,
+        "y": 0,
+        "z": 14.386
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.4,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_122_pendant",
+      "sourceId": "placed_122",
+      "name": "Pendant Light",
+      "type": "pendant",
+      "category": "DECORATION",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 8.312,
+        "y": 0,
+        "z": 13.771
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.4,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_123_pendant",
+      "sourceId": "placed_123",
+      "name": "Pendant Light",
+      "type": "pendant",
+      "category": "DECORATION",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 4.169,
+        "y": 0,
+        "z": 10.326
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.4,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_124_pendant",
+      "sourceId": "placed_124",
+      "name": "Pendant Light",
+      "type": "pendant",
+      "category": "DECORATION",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 4.277,
+        "y": 0,
+        "z": 5.562
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.4,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_125_pendant",
+      "sourceId": "placed_125",
+      "name": "Pendant Light",
+      "type": "pendant",
+      "category": "DECORATION",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 11.958,
+        "y": 0,
+        "z": 5.804
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.4,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_126_pendant",
+      "sourceId": "placed_126",
+      "name": "Pendant Light",
+      "type": "pendant",
+      "category": "DECORATION",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 12.084,
+        "y": 0,
+        "z": -6.357
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.4,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_127_lounge_sofa",
+      "sourceId": "placed_127",
+      "name": "Lounge Sofa",
+      "type": "lounge_sofa",
+      "category": "FURNITURE",
+      "roomId": "command_hub",
+      "roomName": "Command Hub",
+      "position": {
+        "x": -6.408,
+        "y": 0,
+        "z": 7.629
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 2.4,
+        "depth": 1
+      },
+      "seats": 3,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_128_workstation_set",
+      "sourceId": "placed_128",
+      "name": "Workstation",
+      "type": "workstation_set",
+      "category": "FURNITURE",
+      "roomId": "command_hub",
+      "roomName": "Command Hub",
+      "position": {
+        "x": -0.066,
+        "y": 0,
+        "z": -0.076
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 1.2
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_129_workstation_set",
+      "sourceId": "placed_129",
+      "name": "Workstation",
+      "type": "workstation_set",
+      "category": "FURNITURE",
+      "roomId": "command_hub",
+      "roomName": "Command Hub",
+      "position": {
+        "x": -0.047,
+        "y": 0,
+        "z": -2.628
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 1.2
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_130_workstation_set",
+      "sourceId": "placed_130",
+      "name": "Workstation",
+      "type": "workstation_set",
+      "category": "FURNITURE",
+      "roomId": "office_floor",
+      "roomName": "Office Floor",
+      "position": {
+        "x": -0.291,
+        "y": 0,
+        "z": -8.923
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 1.2
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_131_workstation_set",
+      "sourceId": "placed_131",
+      "name": "Workstation",
+      "type": "workstation_set",
+      "category": "FURNITURE",
+      "roomId": "office_floor",
+      "roomName": "Office Floor",
+      "position": {
+        "x": -0.308,
+        "y": 0,
+        "z": -11.304
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 1.2
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_132_workstation_set",
+      "sourceId": "placed_132",
+      "name": "Workstation",
+      "type": "workstation_set",
+      "category": "FURNITURE",
+      "roomId": "office_floor",
+      "roomName": "Office Floor",
+      "position": {
+        "x": -0.427,
+        "y": 0,
+        "z": -13.775
+      },
+      "rotation": {
+        "deg": 90,
+        "rad": 1.5708,
+        "facing": "E"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 1.2
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_133_round_table",
+      "sourceId": "placed_133",
+      "name": "Round Table",
+      "type": "round_table",
+      "category": "FURNITURE",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 10.873,
+        "y": 0,
+        "z": 2.881
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 1.2,
+        "depth": 1.2
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_134_round_table",
+      "sourceId": "placed_134",
+      "name": "Round Table",
+      "type": "round_table",
+      "category": "FURNITURE",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 2.586,
+        "y": 0,
+        "z": -8.66
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 1.2,
+        "depth": 1.2
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_135_round_table",
+      "sourceId": "placed_135",
+      "name": "Round Table",
+      "type": "round_table",
+      "category": "FURNITURE",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 2.678,
+        "y": 0,
+        "z": -15.462
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 1.2,
+        "depth": 1.2
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_136_bookshelf_large",
+      "sourceId": "placed_136",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 18.591,
+        "y": 0,
+        "z": -7.772
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_137_bookshelf_large",
+      "sourceId": "placed_137",
+      "name": "Library Bookshelf",
+      "type": "bookshelf_large",
+      "category": "FURNITURE",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 14.341,
+        "y": 0,
+        "z": -7.758
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 1.9,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_138_lounge_sofa",
+      "sourceId": "placed_138",
+      "name": "Lounge Sofa",
+      "type": "lounge_sofa",
+      "category": "FURNITURE",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 18.388,
+        "y": 0,
+        "z": -9.857
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 2.4,
+        "depth": 1
+      },
+      "seats": 3,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_139_lounge_sofa",
+      "sourceId": "placed_139",
+      "name": "Lounge Sofa",
+      "type": "lounge_sofa",
+      "category": "FURNITURE",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 18.049,
+        "y": 0,
+        "z": -12.872
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 2.4,
+        "depth": 1
+      },
+      "seats": 3,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_140_waiting_bench",
+      "sourceId": "placed_140",
+      "name": "Waiting Bench",
+      "type": "waiting_bench",
+      "category": "FURNITURE",
+      "roomId": "reception",
+      "roomName": "Reception",
+      "position": {
+        "x": 16.502,
+        "y": 0,
+        "z": -7.69
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 0.6
+      },
+      "seats": 3,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_141_waiting_bench",
+      "sourceId": "placed_141",
+      "name": "Waiting Bench",
+      "type": "waiting_bench",
+      "category": "FURNITURE",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 14.73,
+        "y": 0,
+        "z": -6.542
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 0.6
+      },
+      "seats": 3,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_142_waiting_bench",
+      "sourceId": "placed_142",
+      "name": "Waiting Bench",
+      "type": "waiting_bench",
+      "category": "FURNITURE",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 5.966,
+        "y": 0,
+        "z": -6.359
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 0.6
+      },
+      "seats": 3,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_143_waiting_bench",
+      "sourceId": "placed_143",
+      "name": "Waiting Bench",
+      "type": "waiting_bench",
+      "category": "FURNITURE",
+      "roomId": "reception",
+      "roomName": "Reception",
+      "position": {
+        "x": 15.299,
+        "y": 0,
+        "z": 5.688
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 0.6
+      },
+      "seats": 3,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_144_waiting_bench",
+      "sourceId": "placed_144",
+      "name": "Waiting Bench",
+      "type": "waiting_bench",
+      "category": "FURNITURE",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 7.34,
+        "y": 0,
+        "z": 5.79
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 2,
+        "depth": 0.6
+      },
+      "seats": 3,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_145_command_console",
+      "sourceId": "placed_145",
+      "name": "Command Console",
+      "type": "command_console",
+      "category": "FURNITURE",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 4.048,
+        "y": 0,
+        "z": -0.615
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.1416,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 4.4,
+        "depth": 1.6
+      },
+      "seats": 3,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_146_archive_server",
+      "sourceId": "placed_146",
+      "name": "Memory Server",
+      "type": "archive_server",
+      "category": "TECHNOLOGY",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 12.724,
+        "y": 0,
+        "z": -7.709
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.9,
+        "depth": 0.7
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_147_plant_large",
+      "sourceId": "placed_147",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "reception",
+      "roomName": "Reception",
+      "position": {
+        "x": 18.059,
+        "y": 0,
+        "z": -5.438
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_148_plant_large",
+      "sourceId": "placed_148",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "reception",
+      "roomName": "Reception",
+      "position": {
+        "x": 18.251,
+        "y": 0,
+        "z": 4.757
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_149_plant_large",
+      "sourceId": "placed_149",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "command_hub",
+      "roomName": "Command Hub",
+      "position": {
+        "x": -3.904,
+        "y": 0,
+        "z": 5.132
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_150_plant_large",
+      "sourceId": "placed_150",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "command_hub",
+      "roomName": "Command Hub",
+      "position": {
+        "x": -3.322,
+        "y": 0,
+        "z": 3.558
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_151_plant_large",
+      "sourceId": "placed_151",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "command_hub",
+      "roomName": "Command Hub",
+      "position": {
+        "x": -2.981,
+        "y": 0,
+        "z": -4.472
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_152_plant_large",
+      "sourceId": "placed_152",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "brain_chamber",
+      "roomName": "CEO Brain Core",
+      "position": {
+        "x": -13.861,
+        "y": 0,
+        "z": -6.395
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_153_plant_large",
+      "sourceId": "placed_153",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "brain_chamber",
+      "roomName": "CEO Brain Core",
+      "position": {
+        "x": -15.518,
+        "y": 0,
+        "z": -5.54
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_154_plant_large",
+      "sourceId": "placed_154",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "office_floor",
+      "roomName": "Office Floor",
+      "position": {
+        "x": -5.577,
+        "y": 0,
+        "z": -16.5
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_155_plant",
+      "sourceId": "placed_155",
+      "name": "Planter",
+      "type": "plant",
+      "category": "DECORATION",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 20.07,
+        "y": 0,
+        "z": -8.031
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_156_plant",
+      "sourceId": "placed_156",
+      "name": "Planter",
+      "type": "plant",
+      "category": "DECORATION",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 20.041,
+        "y": 0,
+        "z": -12.344
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_157_plant",
+      "sourceId": "placed_157",
+      "name": "Planter",
+      "type": "plant",
+      "category": "DECORATION",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 15.668,
+        "y": 0,
+        "z": -14.896
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_158_plant",
+      "sourceId": "placed_158",
+      "name": "Planter",
+      "type": "plant",
+      "category": "DECORATION",
+      "roomId": "office_floor",
+      "roomName": "Office Floor",
+      "position": {
+        "x": -2.178,
+        "y": 0,
+        "z": -8.456
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_159_plant",
+      "sourceId": "placed_159",
+      "name": "Planter",
+      "type": "plant",
+      "category": "DECORATION",
+      "roomId": "office_floor",
+      "roomName": "Office Floor",
+      "position": {
+        "x": -2.211,
+        "y": 0,
+        "z": -14.158
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_160_plant",
+      "sourceId": "placed_160",
+      "name": "Planter",
+      "type": "plant",
+      "category": "DECORATION",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 2.25,
+        "y": 0,
+        "z": 3.097
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_161_plant",
+      "sourceId": "placed_161",
+      "name": "Planter",
+      "type": "plant",
+      "category": "DECORATION",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 9.151,
+        "y": 0,
+        "z": 3.132
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_162_plant",
+      "sourceId": "placed_162",
+      "name": "Planter",
+      "type": "plant",
+      "category": "DECORATION",
+      "roomId": "reception",
+      "roomName": "Reception",
+      "position": {
+        "x": 15.947,
+        "y": 0,
+        "z": 3.225
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_163_plant",
+      "sourceId": "placed_163",
+      "name": "Planter",
+      "type": "plant",
+      "category": "DECORATION",
+      "roomId": "reception",
+      "roomName": "Reception",
+      "position": {
+        "x": 16.011,
+        "y": 0,
+        "z": -3.219
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_164_plant",
+      "sourceId": "placed_164",
+      "name": "Planter",
+      "type": "plant",
+      "category": "DECORATION",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 8.852,
+        "y": 0,
+        "z": -3.386
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_165_plant",
+      "sourceId": "placed_165",
+      "name": "Planter",
+      "type": "plant",
+      "category": "DECORATION",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 2.321,
+        "y": 0,
+        "z": -3.833
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_166_plant",
+      "sourceId": "placed_166",
+      "name": "Planter",
+      "type": "plant",
+      "category": "DECORATION",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 10.146,
+        "y": 0,
+        "z": 14.608
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_167_plant",
+      "sourceId": "placed_167",
+      "name": "Planter",
+      "type": "plant",
+      "category": "DECORATION",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 17.415,
+        "y": 0,
+        "z": 13.324
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_168_plant",
+      "sourceId": "placed_168",
+      "name": "Planter",
+      "type": "plant",
+      "category": "DECORATION",
+      "roomId": "knowledge_hub",
+      "roomName": "Knowledge Hub",
+      "position": {
+        "x": 18.471,
+        "y": 0,
+        "z": 12.408
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_169_plant",
+      "sourceId": "placed_169",
+      "name": "Planter",
+      "type": "plant",
+      "category": "DECORATION",
+      "roomId": "agent_space",
+      "roomName": "Agent Space",
+      "position": {
+        "x": -2.092,
+        "y": 0,
+        "z": 15.898
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_170_plant",
+      "sourceId": "placed_170",
+      "name": "Planter",
+      "type": "plant",
+      "category": "DECORATION",
+      "roomId": "agent_space",
+      "roomName": "Agent Space",
+      "position": {
+        "x": 0.442,
+        "y": 0,
+        "z": 15.185
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_171_plant",
+      "sourceId": "placed_171",
+      "name": "Planter",
+      "type": "plant",
+      "category": "DECORATION",
+      "roomId": "agent_space",
+      "roomName": "Agent Space",
+      "position": {
+        "x": -2.389,
+        "y": 0,
+        "z": 8.156
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_172_plant",
+      "sourceId": "placed_172",
+      "name": "Planter",
+      "type": "plant",
+      "category": "DECORATION",
+      "roomId": "home_workspace",
+      "roomName": "Home Workspace",
+      "position": {
+        "x": -13.836,
+        "y": 0,
+        "z": 15.961
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_173_plant",
+      "sourceId": "placed_173",
+      "name": "Planter",
+      "type": "plant",
+      "category": "DECORATION",
+      "roomId": "agent_space",
+      "roomName": "Agent Space",
+      "position": {
+        "x": -8.742,
+        "y": 0,
+        "z": 15.929
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_174_coffee_table",
+      "sourceId": "placed_174",
+      "name": "Coffee Table",
+      "type": "coffee_table",
+      "category": "FURNITURE",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 18.462,
+        "y": 0,
+        "z": -11.339
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 1.2,
+        "depth": 1.2
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_175_pendant",
+      "sourceId": "placed_175",
+      "name": "Pendant Light",
+      "type": "pendant",
+      "category": "DECORATION",
+      "roomId": "ai_club",
+      "roomName": "AI Club Lounge",
+      "position": {
+        "x": 18.39,
+        "y": 0,
+        "z": -11.261
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.4,
+        "depth": 0.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_176_lounge_chair",
+      "sourceId": "placed_176",
+      "name": "Accent Chair",
+      "type": "lounge_chair",
+      "category": "FURNITURE",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 3.691,
+        "y": 0,
+        "z": -1.62
+      },
+      "rotation": {
+        "deg": 270,
+        "rad": 4.7124,
+        "facing": "W"
+      },
+      "dimensions": {
+        "width": 1.1,
+        "depth": 1
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_177_lounge_chair",
+      "sourceId": "placed_177",
+      "name": "Accent Chair",
+      "type": "lounge_chair",
+      "category": "FURNITURE",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 3.814,
+        "y": 0,
+        "z": 0.652
+      },
+      "rotation": {
+        "deg": 270,
+        "rad": 4.7124,
+        "facing": "W"
+      },
+      "dimensions": {
+        "width": 1.1,
+        "depth": 1
+      },
+      "seats": 1,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_178_plant",
+      "sourceId": "placed_178",
+      "name": "Planter",
+      "type": "plant",
+      "category": "DECORATION",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 9.178,
+        "y": 0,
+        "z": -5.214
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_179_plant",
+      "sourceId": "placed_179",
+      "name": "Planter",
+      "type": "plant",
+      "category": "DECORATION",
+      "roomId": "meeting_room",
+      "roomName": "Meeting Room",
+      "position": {
+        "x": 4.79,
+        "y": 0,
+        "z": -5.15
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_180_plant_large",
+      "sourceId": "placed_180",
+      "name": "Large Planter",
+      "type": "plant_large",
+      "category": "DECORATION",
+      "roomId": "command_hub",
+      "roomName": "Command Hub",
+      "position": {
+        "x": -4.12,
+        "y": 0,
+        "z": -6.043
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_181_projector_screen",
+      "sourceId": "placed_181",
+      "name": "Projector Screen",
+      "type": "projector_screen",
+      "category": "TECHNOLOGY",
+      "roomId": "showcase",
+      "roomName": "Workspace Showcase",
+      "position": {
+        "x": -14.074,
+        "y": 0.735,
+        "z": -13.733
+      },
+      "rotation": {
+        "deg": 255,
+        "rad": 4.4506,
+        "facing": "W"
+      },
+      "dimensions": {
+        "width": 6.4,
+        "depth": 1.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0.735,
+      "source": "canonical-layout",
+      "confidence": "verified",
+      "notes": "Raised floor elevation dy=+0.735m (Dais)."
+    },
+    {
+      "id": "item_182_projector_screen",
+      "sourceId": "placed_182",
+      "name": "Projector Screen",
+      "type": "projector_screen",
+      "category": "TECHNOLOGY",
+      "roomId": "home_workspace",
+      "roomName": "Home Workspace",
+      "position": {
+        "x": -14.912,
+        "y": 0,
+        "z": 11.802
+      },
+      "rotation": {
+        "deg": 270,
+        "rad": 4.7124,
+        "facing": "W"
+      },
+      "dimensions": {
+        "width": 6.4,
+        "depth": 1.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_183_entrance_mat",
+      "sourceId": "placed_183",
+      "name": "Entrance Mat",
+      "type": "entrance_mat",
+      "category": "DECORATION",
+      "roomId": "reception",
+      "roomName": "Reception",
+      "position": {
+        "x": 20.276,
+        "y": 0,
+        "z": 0
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 3.2,
+        "depth": 1.8
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_184_path_light",
+      "sourceId": "placed_184",
+      "name": "Path Light",
+      "type": "path_light",
+      "category": "DECORATION",
+      "roomId": "reception",
+      "roomName": "Reception",
+      "position": {
+        "x": 20.44,
+        "y": 0,
+        "z": 2.604
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.3,
+        "depth": 0.3
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "item_185_path_light",
+      "sourceId": "placed_185",
+      "name": "Path Light",
+      "type": "path_light",
+      "category": "DECORATION",
+      "roomId": "reception",
+      "roomName": "Reception",
+      "position": {
+        "x": 20.44,
+        "y": 0,
+        "z": -2.604
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 0.3,
+        "depth": 0.3
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "dy": 0,
+      "source": "canonical-layout",
+      "confidence": "verified"
+    },
+    {
+      "id": "arch_ceo_brain_core",
+      "sourceId": "BRAIN_ANCHOR",
+      "name": "CEO Brain Neural Core (Anchor)",
+      "type": "ceo_brain_core",
+      "category": "SPECIAL",
+      "roomId": "brain_chamber",
+      "roomName": "CEO Brain Core",
+      "position": {
+        "x": -11.1,
+        "y": 0,
+        "z": -0.3
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 3.2,
+        "depth": 3.2
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "source": "verified-reference",
+      "confidence": "verified",
+      "notes": "Central neural brain core in the rotunda chamber. Raised on dais (dy=0.73m)."
+    },
+    {
+      "id": "arch_rotunda_dais",
+      "sourceId": "BRAIN_DAIS",
+      "name": "Rotunda Raised Dais Platform",
+      "type": "rotunda_dais",
+      "category": "STRUCTURAL",
+      "roomId": "brain_chamber",
+      "roomName": "CEO Brain Core",
+      "position": {
+        "x": -11.1,
+        "y": 0,
+        "z": -0.3
+      },
+      "rotation": {
+        "deg": 0,
+        "rad": 0,
+        "facing": "N"
+      },
+      "dimensions": {
+        "width": 9.4,
+        "depth": 9.4
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "source": "glb-geometry",
+      "confidence": "verified",
+      "notes": "Concentric dais platform of radius ~4.7m, elevation +0.73m above floor slab."
+    },
+    {
+      "id": "arch_dag_screen_mount",
+      "sourceId": "DAG_SCREEN_MOUNT",
+      "name": "Command Hub DAG Dispatch Screen Mount",
+      "type": "dag_screen_mount",
+      "category": "TECHNOLOGY",
+      "roomId": "command_hub",
+      "roomName": "Command Hub",
+      "position": {
+        "x": -4.5,
+        "y": 1.8,
+        "z": -3.76
+      },
+      "rotation": {
+        "deg": 180,
+        "rad": 3.141592653589793,
+        "facing": "S"
+      },
+      "dimensions": {
+        "width": 4.4,
+        "depth": 0.2
+      },
+      "seats": 0,
+      "isWorkstation": false,
+      "source": "glb-geometry",
+      "confidence": "verified",
+      "notes": "GLB-probed North wall (z=-3.76m) dispatch monitoring screen mount."
+    }
+  ]
+}

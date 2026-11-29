@@ -1,77 +1,96 @@
 import * as THREE from 'three';
+import { WORLD } from '../architecture/SpatialConfig';
+import { unifiedNav3D } from '../../simulation/unifiedNav';
+import type { AgentNavStatus } from '../../simulation/types';
 
-// Helper function to easily create Vector3s from arrays (replaces the missing 'V' import)
-const V = (arr: [number, number, number]) => new THREE.Vector3(arr[0], arr[1], arr[2]);
-
-// TODO: UPDATE THESE COORDINATES USING THE logCameraPosition() DEBUG TOOL IN ATELIERENGINE.TS
-// For now, they are set to temporary placeholders for rapid validation.
-const WAYPOINT_SEEDS: Record<string, [number, number, number]> = {
-  office_center: [0, 0, 5],
-  office_door: [0, 0, 3],
-  spine_center: [0, 0, 0],
-  meeting_door: [0, 0, -3],
-  meeting_table: [0, 0, -5],
-  knowledge_door: [-8, 0, 4.5],
-  knowledge_center: [-19.5, 0, 7.5],
-  ceo_door: [0, 0, -4.5],
-  ceo_center: [0, 0, -8.0]
+export const WAYPOINTS: Record<string, THREE.Vector3> = {
+  reception_gate: new THREE.Vector3(21.4, WORLD.floorY, 0.0),
+  reception: new THREE.Vector3(19.8, WORLD.floorY, 0.0),
+  meeting_table: new THREE.Vector3(14.5, WORLD.floorY, 0.0),
+  command_hub: new THREE.Vector3(6.0, WORLD.floorY, -0.3),
+  brain_core: new THREE.Vector3(-8.8, WORLD.floorY + 0.73, -0.3),
+  ceo_center: new THREE.Vector3(-8.8, WORLD.floorY + 0.73, -0.3),
+  knowledge_center: new THREE.Vector3(6.2, WORLD.floorY, 11.4),
+  ai_club: new THREE.Vector3(14.0, WORLD.floorY, -11.4),
+  agent_space: new THREE.Vector3(-6.2, WORLD.floorY, 12.0),
+  office_floor: new THREE.Vector3(-6.2, WORLD.floorY, -12.2),
+  home_workspace: new THREE.Vector3(-12.5, WORLD.floorY, 11.4),
+  showcase: new THREE.Vector3(-12.5, WORLD.floorY, -12.0),
+  pond_bridge: new THREE.Vector3(28.0, 0, -6.5),
 };
 
-// Convert the seeds into actual THREE.Vector3 objects for the pathfinding engine
-export const WAYPOINTS: Record<string, THREE.Vector3> = Object.fromEntries(
-  Object.entries(WAYPOINT_SEEDS).map(([key, pos]) => [key, V(pos)])
-);
-
-const EDGES: Record<string, string[]> = {
-  office_center: ['office_door'],
-  office_door: ['office_center', 'spine_center'],
-  spine_center: ['office_door', 'meeting_door', 'knowledge_door', 'ceo_door'],
-  meeting_door: ['spine_center', 'meeting_table'],
-  meeting_table: ['meeting_door'],
-  knowledge_door: ['spine_center', 'knowledge_center'],
-  knowledge_center: ['knowledge_door'],
-  ceo_door: ['spine_center', 'ceo_center'],
-  ceo_center: ['ceo_door']
-};
-
-export function findPath(startKey: string, endKey: string): THREE.Vector3[] {
-  const queue: string[] = [startKey];
-  const visited: Record<string, boolean> = { [startKey]: true };
-  const parent: Record<string, string | null> = { [startKey]: null };
-
-  while (queue.length > 0) {
-    const current = queue.shift()!;
-    if (current === endKey) break;
-    (EDGES[current] || []).forEach(neighbor => {
-      if (!visited[neighbor]) {
-        visited[neighbor] = true;
-        parent[neighbor] = current;
-        queue.push(neighbor);
-      }
-    });
-  }
-
-  const path: THREE.Vector3[] = [];
-  let current: string | null = endKey;
-  while (current) {
-    // Safety check: if a waypoint is somehow missing, default to 0,0,0 to prevent crashes
-    path.unshift(WAYPOINTS[current] || new THREE.Vector3(0, 0, 0));
-    current = parent[current];
-  }
-  return path;
+export interface RouteQueryResult {
+  points: THREE.Vector3[];
+  reachable: boolean;
+  status: AgentNavStatus;
+  doorIds: string[];
+  blockedByDoorId?: string;
 }
 
-export function getClosestWaypoint(pos: THREE.Vector3): string {
-  let closestWaypoint = 'office_center';
-  let minDist = Infinity;
-  
-  Object.entries(WAYPOINTS).forEach(([key, p]) => {
-    const d = pos.distanceTo(p);
-    if (d < minDist) { 
-      minDist = d; 
-      closestWaypoint = key; 
+/**
+ * 3D Room-to-Room & Coordinate Navigation Adapter backed by UnifiedNavGrid
+ * (real GLB wall geometry, carved & physical doorway openings, dynamic furniture
+ * footprints, outdoor terrain/pond obstacles, and door state recovery).
+ */
+export const Navigation = {
+  /**
+   * Compute collision-free waypoints from `start` to `end` in 3D world space.
+   * Always routes through open architectural doorways and around furniture.
+   */
+  findCoordinatePath(
+    start: THREE.Vector3,
+    end: THREE.Vector3,
+    opts?: { ignoreObstacleIds?: Set<string>; agentId?: string },
+  ): THREE.Vector3[] {
+    const res = unifiedNav3D.findPath(
+      { x: start.x, z: start.z },
+      { x: end.x, z: end.z },
+      opts,
+    );
+    if (!res.reachable) {
+      return [];
     }
-  });
-  
-  return closestWaypoint;
-}
+    return res.waypoints.map((w) => new THREE.Vector3(w.x, end.y ?? WORLD.floorY, w.z));
+  },
+
+  /**
+   * Rich route query returning nav status (`navigating` | `paused_door` | `blocked`)
+   * and ordered doors along the path so agents open them automatically upon arrival
+   * at each doorway threshold (or block cleanly when `autoRequestOpenDoor` is false).
+   */
+  findRouteDetailed(
+    start: THREE.Vector3,
+    end: THREE.Vector3,
+    opts?: { ignoreObstacleIds?: Set<string>; agentId?: string; autoRequestOpenDoor?: boolean },
+  ): RouteQueryResult {
+    const res = unifiedNav3D.findPath(
+      { x: start.x, z: start.z },
+      { x: end.x, z: end.z },
+      {
+        ignoreObstacleIds: opts?.ignoreObstacleIds,
+        agentId: opts?.agentId,
+        allowAutoOpenDoors: opts?.autoRequestOpenDoor ?? false,
+      },
+    );
+    return {
+      points: res.waypoints.map((w) => new THREE.Vector3(w.x, end.y ?? WORLD.floorY, w.z)),
+      reachable: res.reachable,
+      status: res.status,
+      doorIds: res.doorIds,
+      blockedByDoorId: res.blockedByDoorId,
+    };
+  },
+
+  isWalkable(x: number, z: number, ignoreObstacleIds?: Set<string>, pad?: number): boolean {
+    return unifiedNav3D.isPointWalkable(x, z, { ignoreObstacleIds, pad });
+  },
+
+  findNearestWalkable(x: number, z: number, ignoreObstacleIds?: Set<string>): THREE.Vector3 {
+    const p = unifiedNav3D.findNearestWalkable(x, z, { ignoreObstacleIds });
+    return new THREE.Vector3(p.x, WORLD.floorY, p.z);
+  },
+
+  hasLineOfSight(a: THREE.Vector3, b: THREE.Vector3, ignoreObstacleIds?: Set<string>): boolean {
+    return unifiedNav3D.hasLineOfSight({ x: a.x, z: a.z }, { x: b.x, z: b.z }, false, ignoreObstacleIds);
+  },
+};

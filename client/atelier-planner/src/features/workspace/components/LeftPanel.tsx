@@ -3,38 +3,62 @@ import { ITEM_CATALOG } from '../../furniture/catalog';
 
 interface LeftPanelProps {
   mode: 'main' | 'settings';
+  viewMode?: '3d' | '2d';
   selectedType: string | null;
   onSelectType: (type: string | null) => void;
   onUndo: () => void;
   onClear: () => void;
   onExitCustomize: () => void;
   placedCount: number;
+  employeesCount?: number;
   onHireClick: (type: string) => void;
+  onOpenHireModal?: () => void;
   setView: (v: 'office' | 'ceo' | 'command' | 'knowledge' | 'top') => void;
+  onSelectRoom2D?: (roomId: string | 'overview') => void;
+  onFocusRoom3D?: (roomId: string) => void;
+  activeNavRoom?: string;
 }
 
 const NAV_ITEMS = [
-  { icon: 'fa-house', label: 'Home Workspace', zone: 'ceo' },
-  { icon: 'fa-building', label: 'Office Floor', zone: 'office' },
-  { icon: 'fa-users', label: 'Agent Space', zone: 'office' },
-  { icon: 'fa-chart-network', label: 'Command Hub', zone: 'command' },
-  { icon: 'fa-brain', label: 'CEO Brain', zone: 'ceo' },
-  { icon: 'fa-folder-tree', label: 'Workspace Showcase', zone: 'office' },
-  { icon: 'fa-book', label: 'Knowledge Hub', zone: 'knowledge' },
+  { icon: 'fa-house', label: 'Home Workspace', zone: 'ceo', room2d: 'home_workspace' },
+  { icon: 'fa-building', label: 'Office', zone: 'office', room2d: 'overview' },
+  { icon: 'fa-users', label: 'Agent Space', zone: 'office', room2d: 'agent_space' },
+  { icon: 'fa-bullseye', label: 'Command Hub', zone: 'command', room2d: 'command_hub' },
+  { icon: 'fa-brain', label: 'CEO Brain', zone: 'ceo', room2d: 'brain_chamber' },
+  { icon: 'fa-folder-tree', label: 'Workspace Showcase', zone: 'office', room2d: 'showcase' },
+  { icon: 'fa-book', label: 'Knowledge Hub', zone: 'knowledge', room2d: 'knowledge_hub' },
+  { icon: 'fa-chart-line', label: 'Meeting Room', zone: 'office', room2d: 'meeting_room' },
+  { icon: 'fa-mug-hot', label: 'AI Club Lounge', zone: 'office', room2d: 'ai_club' },
+  { icon: 'fa-concierge-bell', label: 'Reception', zone: 'office', room2d: 'reception' },
+];
+
+const DEPARTMENTS = [
+  { icon: 'fa-bolt', name: 'Engineering', count: '4 agents', color: '#f59e0b', room2d: 'agent_space' },
+  { icon: 'fa-flask', name: 'Research', count: '2 agents', color: '#38bdf8', room2d: 'knowledge_hub' },
+  { icon: 'fa-palette', name: 'Design', count: '2 agents', color: '#c084fc', room2d: 'agent_space' },
+  { icon: 'fa-shield-halved', name: 'QA / Security', count: '1 agent', color: '#a855f7', room2d: 'agent_space' },
+  { icon: 'fa-sliders', name: 'Operations', count: '1 agent', color: '#2dd4bf', room2d: 'command_hub' },
+  { icon: 'fa-bullhorn', name: 'Marketing', count: '1 agent', color: '#fb923c', room2d: 'office_floor' },
 ];
 
 export const LeftPanel: FC<LeftPanelProps> = ({ 
   mode, 
+  viewMode = '3d',
   selectedType, 
   onSelectType, 
   onUndo, 
   onClear,
   onExitCustomize,
-  placedCount, 
-  onHireClick, 
-  setView 
+  placedCount,
+  employeesCount,
+  onHireClick,
+  onOpenHireModal,
+  setView,
+  onSelectRoom2D,
+  onFocusRoom3D,
+  activeNavRoom,
 }) => {
-  const employees = Object.entries(ITEM_CATALOG).filter(([_, item]) => item.role);
+  const employees = Object.entries(ITEM_CATALOG).filter(([key, item]) => Boolean(item.role) && key !== 'ceo_desk');
   const furniture = Object.entries(ITEM_CATALOG).filter(([_, item]) => !item.role);
 
   return (
@@ -44,56 +68,110 @@ export const LeftPanel: FC<LeftPanelProps> = ({
       {mode === 'main' ? (
         <>
           <div className="glass-card">
-            <div className="text-[10px] font-semibold tracking-widest uppercase" style={{ color: 'var(--charcoal-3)' }}>AI Company</div>
-            <div className="text-[12px] mt-1 font-semibold" style={{ color: 'var(--charcoal)' }}>{placedCount} Employees</div>
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-semibold tracking-widest uppercase" style={{ color: 'var(--charcoal-3)' }}>AI Company</span>
+              <span className="text-[11px] font-mono" style={{ color: 'var(--charcoal-2)' }}>{employeesCount ?? placedCount} Employees</span>
+            </div>
           </div>
 
           <div className="glass-card">
             <div className="panel-section-title">Navigation</div>
             <div className="space-y-0.5">
-              {NAV_ITEMS.map(item => (
-                <button
-                  key={item.label}
-                  onClick={() => setView(item.zone as 'office' | 'ceo' | 'command' | 'knowledge' | 'top')}
-                  className="w-full flex items-center gap-3 p-2 rounded-md text-left transition-colors hover:bg-[var(--accent-soft)]"
-                >
-                  <i className={`fa-solid ${item.icon} text-[12px] w-5 text-center`} style={{ color: 'var(--accent)' }}></i>
-                  <span className="text-[12px] font-medium" style={{ color: 'var(--charcoal)' }}>{item.label}</span>
-                </button>
-              ))}
+              {NAV_ITEMS.map((item, idx) => {
+                const isActive = activeNavRoom ? activeNavRoom === item.room2d : idx === 1;
+                const isBrain = item.label === 'CEO Brain';
+                return (
+                  <button
+                    key={item.label}
+                    onClick={() => {
+                      if (viewMode === '2d' && onSelectRoom2D) {
+                        onSelectRoom2D(item.room2d);
+                      } else if (onFocusRoom3D) {
+                        onFocusRoom3D(item.room2d);
+                      } else {
+                        setView(item.zone as 'office' | 'ceo' | 'command' | 'knowledge' | 'top');
+                      }
+                    }}
+                    className={`nav-item-pixel ${isActive ? 'active' : ''} ${isBrain ? 'brain' : ''}`}
+                  >
+                    <i className={`fa-solid ${item.icon} text-[11px] w-4 text-center`} style={{ color: isBrain ? '#c084fc' : isActive ? 'var(--accent)' : 'var(--charcoal-3)' }}></i>
+                    <span className="text-[11.5px] truncate">{item.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          <div className="glass-card">
-            <div className="panel-section-title">Hire Employee</div>
-            <div className="space-y-1.5">
-              {employees.map(([key, item]) => (
-                <button
-                  key={key}
-                  type="button"
-                  className={`item-card w-full ${selectedType === key ? 'active' : ''}`}
-                  onClick={() => selectedType === key ? onSelectType(null) : onHireClick(key)}
-                >
-                  <div className="item-icon"><i className={`fa-solid ${item.icon}`}></i></div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-[12px] font-semibold truncate" style={{ color: 'var(--charcoal)' }}>{item.name}</div>
-                    <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>{item.role}</div>
-                  </div>
-                  <i className={`fa-solid ${selectedType === key ? 'fa-xmark' : 'fa-plus'} text-[10px]`} style={{ color: 'var(--charcoal-3)' }}></i>
-                </button>
-              ))}
-            </div>
-          </div>
+          {viewMode === '2d' ? (
+            <>
+              <div className="glass-card">
+                <div className="panel-section-title">Departments</div>
+                <div className="space-y-1">
+                  {DEPARTMENTS.map(dept => (
+                    <button
+                      key={dept.name}
+                      type="button"
+                      onClick={() => onSelectRoom2D?.(dept.room2d)}
+                      className="dept-item-pixel w-full cursor-pointer text-left border-0 bg-transparent"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <i className={`fa-solid ${dept.icon} text-[11px] w-4 text-center`} style={{ color: dept.color }}></i>
+                        <span className="font-medium text-[11px]" style={{ color: 'var(--charcoal)' }}>{dept.name}</span>
+                      </div>
+                      <span className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>{dept.count}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-          <div className="glass-card flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0" style={{ background: 'var(--charcoal)' }}>
-              <i className="fa-solid fa-user-tie text-white"></i>
+              {onOpenHireModal && (
+                <div className="glass-card">
+                  <div className="panel-section-title">Team Lifecycle</div>
+                  <button
+                    type="button"
+                    data-testid="hire-employee-2d-btn"
+                    className="btn btn-accent w-full justify-center text-[11px]"
+                    onClick={onOpenHireModal}
+                  >
+                    <i className="fa-solid fa-user-plus text-[10px]"></i>
+                    Hire Employee
+                  </button>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="glass-card">
+              <div className="panel-section-title">Hire Employee</div>
+              <div className="space-y-1.5">
+                {employees.map(([key, item]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`item-card w-full ${selectedType === key ? 'active' : ''}`}
+                    onClick={() => selectedType === key ? onSelectType(null) : onHireClick(key)}
+                  >
+                    <div className="item-icon"><i className={`fa-solid ${item.icon}`}></i></div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[12px] font-semibold truncate" style={{ color: 'var(--charcoal)' }}>{item.name}</div>
+                      <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>{item.role}</div>
+                    </div>
+                    <i className={`fa-solid ${selectedType === key ? 'fa-xmark' : 'fa-plus'} text-[10px]`} style={{ color: 'var(--charcoal-3)' }}></i>
+                  </button>
+                ))}
+              </div>
             </div>
-            <div>
-              <div className="text-[12px] font-bold" style={{ color: 'var(--charcoal)' }}>You (CEO)</div>
-              <div className="text-[10px] flex items-center gap-1.5" style={{ color: 'var(--success)' }}>
-                <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)]"></span>
-                Master Controller
+          )}
+
+          <div className="ceo-profile-card">
+            <div className="ceo-avatar-badge">
+              <i className="fa-solid fa-brain"></i>
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-[12px] font-bold truncate" style={{ color: 'var(--charcoal)' }}>You (CEO)</div>
+              <div className="text-[10px] font-mono leading-tight" style={{ color: 'var(--charcoal-3)' }}>Master Controller</div>
+              <div className="text-[10px] flex items-center gap-1.5 mt-0.5" style={{ color: 'var(--success)' }}>
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)] shadow-[0_0_6px_var(--success)]"></span>
+                <span>Online</span>
               </div>
             </div>
           </div>

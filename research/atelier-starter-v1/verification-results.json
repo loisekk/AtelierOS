@@ -1,0 +1,202 @@
+{
+  "bundleMode": "vite preview (production dist)",
+  "port": 50839,
+  "freshBoot": {
+    "workspaceId": "default",
+    "preset": "default",
+    "initialization": {
+      "initialized": true,
+      "starterPresetId": "atelier-starter-v1",
+      "starterPresetVersion": "1.0.0",
+      "workspaceSchemaVersion": 1,
+      "initializedAt": "2026-11-29T08:26:43.029Z",
+      "updatedAt": "2026-11-29T08:26:43.029Z"
+    },
+    "itemCount": 291,
+    "furnitureCount": 284,
+    "staffCount": 7,
+    "seats": 139,
+    "estimatedTotalUsd": 116610,
+    "starterManifestTotals": {
+      "totalObjects": 291,
+      "furnitureObjects": 284,
+      "staffObjects": 7,
+      "seats": 139,
+      "estimatedTotalUsd": 116610
+    },
+    "manifestValidation": {
+      "valid": true,
+      "totalObjects": 291,
+      "furnitureObjects": 284,
+      "staffObjects": 7,
+      "computedSeats": 139,
+      "computedTotalUsd": 116610,
+      "missingCatalogTypes": [],
+      "duplicateIds": [],
+      "outOfBoundsIds": [],
+      "errors": []
+    }
+  },
+  "bootDetails": {
+    "view": "office",
+    "doorCount": 18,
+    "openDoorsAtBoot": 0,
+    "pathLights": 76,
+    "staffRoles": [
+      {
+        "type": "ceo_desk",
+        "role": "CEO",
+        "name": "Marcus Vance",
+        "x": -13.88,
+        "z": 9.95
+      },
+      {
+        "type": "frontend_desk",
+        "role": "Frontend",
+        "name": "Alice Chen",
+        "x": -4.78,
+        "z": 15.14
+      },
+      {
+        "type": "backend_desk",
+        "role": "Backend",
+        "name": "Bob Smith",
+        "x": -4.78,
+        "z": 9.36
+      },
+      {
+        "type": "qa_desk",
+        "role": "QA",
+        "name": "Charlie Day",
+        "x": -7,
+        "z": -9.1
+      },
+      {
+        "type": "operations_desk",
+        "role": "Operations",
+        "name": "Diana Prince",
+        "x": 4.3,
+        "z": -0.61
+      },
+      {
+        "type": "research_desk",
+        "role": "Research",
+        "name": "Dr. Elena Rostova",
+        "x": 3.36,
+        "z": 13.77
+      },
+      {
+        "type": "receptionist_desk",
+        "role": "Receptionist",
+        "name": "Robin Banks",
+        "x": 18.47,
+        "z": 0
+      }
+    ],
+    "uniqueIds": 291,
+    "seatsHudText": true
+  },
+  "exportModalHas139And116610": true,
+  "liveLeakAudit": {
+    "passed": true,
+    "totalRawLeaks": 0,
+    "clusteredLeakGroups": 0
+  },
+  "corridorCheck": {
+    "swMeshes": [
+      {
+        "x": 16.4,
+        "y": 0.3,
+        "z": 3.81,
+        "depth": 0.84,
+        "minZ": 3.39,
+        "maxZ": 4.23
+      },
+      {
+        "x": 16.41,
+        "y": 1.73,
+        "z": 3.885,
+        "depth": 0.65,
+        "minZ": 3.56,
+        "maxZ": 4.21
+      },
+      {
+        "x": 16.41,
+        "y": 2.82,
+        "z": 3.87,
+        "depth": 0.7,
+        "minZ": 3.52,
+        "maxZ": 4.22
+      }
+    ],
+    "routeReachable": true,
+    "routePts": 2,
+    "routeWaypoints": [
+      {
+        "x": 16.700000000000003,
+        "z": 4.700000000000003
+      },
+      {
+        "x": 18.2,
+        "z": 0
+      }
+    ],
+    "corridorSamples": [
+      {
+        "z": 4.1,
+        "walkableAtX16_4": false
+      },
+      {
+        "z": 4.3,
+        "walkableAtX16_4": false
+      },
+      {
+        "z": 4.5,
+        "walkableAtX16_4": false
+      },
+      {
+        "z": 4.7,
+        "walkableAtX16_4": true
+      },
+      {
+        "z": 4.9,
+        "walkableAtX16_4": true
+      },
+      {
+        "z": 5.1,
+        "walkableAtX16_4": true
+      },
+      {
+        "z": 5.3,
+        "walkableAtX16_4": true
+      },
+      {
+        "z": 5.5,
+        "walkableAtX16_4": true
+      },
+      {
+        "z": 5.7,
+        "walkableAtX16_4": false
+      }
+    ]
+  },
+  "mode2dCheck": {
+    "canvasCount": 3,
+    "hasHelperBots6": true,
+    "has139Seats": true,
+    "has6Employees": true
+  },
+  "afterReload": {
+    "itemCount": 291,
+    "staffCount": 7,
+    "seats": 139,
+    "estimatedTotalUsd": 116610
+  },
+  "customCountAfterReload": 292,
+  "profileBetaSeeded": 291,
+  "profileDefaultStillCustomized": 292,
+  "countAfterReset": 291,
+  "errors": [],
+  "walkthroughVideoWebm": "c:\\Users\\yashb\\Desktop\\open-agents\\research\\atelier-starter-v1\\starter_v1_walkthrough.webm",
+  "walkthroughVideoMp4": "c:\\Users\\yashb\\Desktop\\open-agents\\research\\atelier-starter-v1\\starter_v1_walkthrough.mp4"
+}

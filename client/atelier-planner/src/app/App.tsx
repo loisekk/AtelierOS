@@ -2,8 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { jsPDF } from 'jspdf';
 import { ITEM_CATALOG } from '../features/furniture/catalog';
 import { useAtelier } from '../features/workspace/hooks/useAtelier';
-import { useGateway } from '../features/workspace/hooks/useGateway';
+import { getGatewayConfig, setGatewayConfig, useGateway } from '../features/workspace/hooks/useGateway';
 import type { GatewayMessage } from '../features/workspace/hooks/useGateway';
+import {
+  clearDesktopRecoveryNotice,
+  createManualDatabaseBackup,
+  getDesktopRecoveryNotice,
+  getDesktopRuntimeInfo,
+  isTauriDesktop,
+  setNativeDesktopFullscreen,
+  type DesktopRuntimeInfo,
+} from '../platform/desktopBridge';
 import { useVoice } from '../features/workspace/hooks/useVoice';
 import { useAgentSpeech } from '../features/workspace/hooks/useAgentSpeech';
 import { routeVoiceCommand } from '../features/workspace/voice/voiceCommands';
@@ -11,23 +20,54 @@ import { TopBar } from '../features/workspace/components/TopBar';
 import { LeftPanel } from '../features/workspace/components/LeftPanel';
 import { RightPanel } from '../features/workspace/components/RightPanel';
 import { AgentModal } from '../features/workspace/components/AgentModal';
+import type { WorkstationChoice } from '../features/workspace/components/AgentModal';
 import { DispatchModal } from '../features/workspace/components/DispatchModal';
 import { RotationHud } from '../features/workspace/components/RotationHud';
+import { CeoHudOverlay } from '../features/workspace/components/CeoHudOverlay';
+import { PixelTransitionOverlay } from '../features/workspace/components/PixelTransitionOverlay';
+import type { PixelTransitionTrigger } from '../features/workspace/components/PixelTransitionOverlay';
 import { Office2DCanvas } from '../features/office2d';
+import type {
+  AgentRuntimeState2D,
+  CameraCommand2D,
+  HelperBotCapability,
+  HelperBotSnapshot,
+  SceneAction2D,
+} from '../features/office2d';
 import { BOUNDS } from '../features/canvas/architecture/SpatialConfig';
-import type { AgentStatus, AgentConfig, Task } from '../features/ai-agents/types';
+import type { RoomId } from '../features/canvas/architecture/SpatialConfig';
+import {
+  DAY_LENGTH_OPTIONS,
+  DAY_PHASE_PRESETS,
+  simulationTime,
+  type SimulationTimeState,
+} from '../features/simulation/SimulationTimeService';
+import {
+  loadSavedQualityTier,
+  QUALITY_TIER_LIST,
+  type QualityTier,
+} from '../features/simulation/qualitySettings';
+import {
+  BRAIN_PRESET_LIST,
+  loadSavedBrainPresetId,
+  type BrainColorPresetId,
+} from '../features/simulation/brainPresets';
+import { isStaffEmployee, type AgentStatus, type AgentConfig, type PlacedItemMeta, type Task } from '../features/ai-agents/types';
 
 const ROOM_AREA = 1800;
 const MAX_CAPACITY = 100;
 const BRAND_SWATCHES = ['#C75D3F', '#1F3A5F', '#6B8E4E', '#D49B3B', '#2A2826'];
 
 const HELP_SHORTCUTS = [
+  { keys: 'F', desc: 'Toggle 2D Full Screen Locked Frame' },
+  { keys: 'R / 0', desc: 'Reset 2D Camera to Full Overview' },
+  { keys: 'Scroll / Drag / WASD', desc: 'Zoom to pointer & pan inside locked bounds (2D)' },
   { keys: 'Click item + floor', desc: 'Place furniture/employee' },
   { keys: 'Drag item', desc: 'Move furniture/employee' },
   { keys: 'Q/E · R/Shift+R · Scroll', desc: 'Rotate ghost or selected item (Customize Mode)' },
   { keys: 'Delete / Backspace', desc: 'Remove selected item' },
   { keys: 'Ctrl+Z', desc: 'Undo last action' },
-  { keys: 'Esc', desc: 'Cancel / close panels' },
+  { keys: 'Esc', desc: 'Cancel / close panels / exit Full Screen' },
 ];
 
 interface DagStep {
@@ -37,24 +77,73 @@ interface DagStep {
 
 function App() {
   const containerRef = useRef<HTMLDivElement>(null);
-  const { engineRef, placedItems, selectedId, ghostDegrees } = useAtelier(containerRef);
+  const { engineRef, placedItems, selectedId, ghostDegrees, webglContextLost, engineError } = useAtelier(containerRef);
   const toastTimer = useRef<number | null>(null);
   const dagStepsRef = useRef<DagStep[]>([]);
+  const [desktopInfo, setDesktopInfo] = useState<DesktopRuntimeInfo | null>(null);
+  const [gatewayEnabled, setGatewayEnabled] = useState<boolean>(() => getGatewayConfig().enabled);
 
   const [view, setView] = useState<'office' | 'ceo' | 'command' | 'knowledge' | 'top'>('office');
+  const [activeNavRoom, setActiveNavRoom] = useState<string>('overview');
   // Phase 14 — presentation mode: '3d' (engine) | '2d' (architectural renderer).
   // ViewMode NEVER touches app/engine state — it only swaps which renderer
   // displays the SAME live office. Nothing resets on switch, by construction.
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
-  const [labelsVisible, setLabelsVisible] = useState(true);
-  const toggleLabels = useCallback(() => {
-    setLabelsVisible(prev => {
+  const [fullscreen2d, setFullscreen2d] = useState(false);
+  const enteredNativeFsRef = useRef(false);
+  const [cameraCmd, setCameraCmd] = useState<CameraCommand2D | null>(null);
+  const sendCameraCmd = useCallback((kind: CameraCommand2D['kind'], targetId?: string) => {
+    setCameraCmd(prev => ({ kind, targetId, nonce: (prev?.nonce ?? 0) + 1 }));
+  }, []);
+  const toggleFullscreen2d = useCallback(() => {
+    setFullscreen2d(prev => {
       const next = !prev;
-      engineRef.current?.setRoomLabelsVisible(next);
+      if (isTauriDesktop()) {
+        enteredNativeFsRef.current = next;
+        void setNativeDesktopFullscreen(next);
+      } else if (next) {
+        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+          document.documentElement.requestFullscreen()
+            .then(() => { enteredNativeFsRef.current = true; })
+            .catch(() => { enteredNativeFsRef.current = false; });
+        }
+      } else {
+        enteredNativeFsRef.current = false;
+        if (document.fullscreenElement) {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      }
       return next;
     });
-  }, [engineRef]);
+  }, []);
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement && enteredNativeFsRef.current) {
+        enteredNativeFsRef.current = false;
+        setFullscreen2d(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+  const [labelsVisible, setLabelsVisible] = useState(true);
+  const labelsVisibleRef = useRef(true);
+  useEffect(() => {
+    labelsVisibleRef.current = labelsVisible;
+    engineRef.current?.setRoomLabelsVisible(labelsVisible);
+  }, [labelsVisible, engineRef]);
+  const [zonesVisible, setZonesVisible] = useState(false);
+  const toggleZones = useCallback(() => setZonesVisible(prev => !prev), []);
+  const toggleLabels = useCallback(() => {
+    setLabelsVisible(prev => !prev);
+  }, []);
+  const [pixelTransition, setPixelTransition] = useState<PixelTransitionTrigger | null>(null);
+  const pendingView3DRef = useRef<'office' | 'ceo' | 'command' | 'knowledge' | 'top'>('office');
   const [brandColor, setBrandColor] = useState('#C75D3F');
+  const [brainPreset, setBrainPreset] = useState<BrainColorPresetId>(() => loadSavedBrainPresetId());
+  const [qualityTier, setQualityTier] = useState<QualityTier>(() => loadSavedQualityTier());
+  const [simTime, setSimTime] = useState<SimulationTimeState>(() => simulationTime.getState());
+  useEffect(() => simulationTime.subscribe(setSimTime), []);
   const [fireActive, setFireActive] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -67,6 +156,13 @@ function App() {
 
   const [agentModalOpen, setAgentModalOpen] = useState(false);
   const [hiringType, setHiringType] = useState<string | null>(null);
+  const [availableWorkstations, setAvailableWorkstations] = useState<WorkstationChoice[]>([]);
+  const [offboardTarget, setOffboardTarget] = useState<PlacedItemMeta | null>(null);
+  const [auditLog, setAuditLog] = useState<Array<{ id: string; text: string; time: string }>>([]);
+  const [agentRuntimeMap, setAgentRuntimeMap] = useState<Record<string, AgentRuntimeState2D>>({});
+  const [helperBots, setHelperBots] = useState<HelperBotSnapshot[]>([]);
+  const [selectedBotId, setSelectedBotId] = useState<string | null>(null);
+  const [sceneAction2D, setSceneAction2D] = useState<SceneAction2D | null>(null);
 
   const [dispatchModalOpen, setDispatchModalOpen] = useState(false);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -80,6 +176,53 @@ function App() {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 2200);
   }, []);
+
+  useEffect(() => {
+    const notice = getDesktopRecoveryNotice();
+    if (notice) {
+      clearDesktopRecoveryNotice();
+      queueMicrotask(() => showToast(notice.detail));
+    }
+    if (isTauriDesktop()) {
+      void getDesktopRuntimeInfo().then((info) => {
+        if (info) setDesktopInfo(info);
+      });
+    }
+  }, [showToast]);
+
+  const [ceoViewActive, setCeoViewActive] = useState(false);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const unsubView = engine.subscribeCeoViewChange((active) => setCeoViewActive(active));
+    const unsubNotice = engine.subscribeCeoNotice((msg) => showToast(msg));
+    return () => {
+      unsubView();
+      unsubNotice();
+    };
+  }, [engineRef, showToast, placedItems.length]);
+
+  const handleToggleCeoView = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    if (viewMode === '2d') {
+      setPixelTransition(null);
+      setFullscreen2d(false);
+      if (isTauriDesktop()) void setNativeDesktopFullscreen(false);
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+      setViewMode('3d');
+      engine.setRenderingPaused(false);
+      engine.setRoomLabelsVisible(labelsVisibleRef.current);
+      engine.enterCeoView();
+      return;
+    }
+    engine.toggleCeoView();
+  }, [engineRef, viewMode]);
+
+  const handleExitCeoView = useCallback(() => {
+    engineRef.current?.exitCeoView();
+  }, [engineRef]);
 
   const handleGatewayMessage = useCallback((msg: GatewayMessage) => {
     if (msg.type === 'agent_status' && msg.agent_id && msg.status) {
@@ -99,7 +242,7 @@ function App() {
     } else if (msg.type === 'approval_required' && msg.command && msg.sub_task_id) {
       setApprovalData({ taskId: msg.task_id, command: msg.command, subTaskId: msg.sub_task_id });
       engineRef.current?.updateAgentStatus(msg.sub_task_id, 'waiting');
-      const targetEmployee = placedItems.find(i => i.role);
+      const targetEmployee = placedItems.find(isStaffEmployee);
       if (targetEmployee) {
         engineRef.current?.updateAgentStatus(targetEmployee.id, 'waiting');
         engineRef.current?.updateAgentLog(targetEmployee.id, `REQ APPROVAL: ${msg.command}`);
@@ -124,7 +267,7 @@ function App() {
       dagStepsRef.current = newSteps;
       engineRef.current?.updateDAG(newSteps);
 
-      const targetEmployee = placedItems.find(i => i.role?.toLowerCase() === msg.role?.toLowerCase());
+      const targetEmployee = placedItems.find(i => isStaffEmployee(i) && i.role?.toLowerCase() === msg.role?.toLowerCase());
       if (targetEmployee) {
         engineRef.current?.updateAgentLog(targetEmployee.id, logMessage);
         setLogs(prev => {
@@ -140,7 +283,7 @@ function App() {
           }, 2500);
         }
       } else {
-        const fallbackEmployee = placedItems.find(i => i.role);
+        const fallbackEmployee = placedItems.find(isStaffEmployee);
         if (fallbackEmployee) {
           engineRef.current?.updateAgentLog(fallbackEmployee.id, logMessage);
         }
@@ -174,9 +317,19 @@ function App() {
     showToast(`Task dispatched to Python Engine!`);
   }, [sendMessage, showToast]);
 
+  useEffect(() => {
+    engineRef.current?.setLiveDisplayContext({
+      isConnected,
+      tasks,
+      auditLog,
+      brainResponses,
+      dagNodes: dagStepsRef.current,
+    });
+  }, [engineRef, isConnected, tasks, auditLog, brainResponses, placedItems]);
+
   const handleTranscript = useCallback((text: string) => {
     showToast(`Heard: "${text}"`);
-    const employees = placedItems.filter(i => i.role);
+    const employees = placedItems.filter(isStaffEmployee);
 
     // Phase 15A — the router gets first refusal; only unhandled free speech
     // falls through to the legacy dispatch-to-first-employee path.
@@ -208,6 +361,20 @@ function App() {
   }, [placedItems, handleDispatch, showToast, speak, engineRef]);
 
   const { isListening, startListening, stopListening, getAudioData } = useVoice(handleTranscript);
+  const isListeningRef = useRef(isListening);
+  useEffect(() => {
+    isListeningRef.current = isListening;
+  }, [isListening]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    engine?.setVoiceAudioProvider(() => (isListeningRef.current ? getAudioData() : null));
+    return () => engine?.setVoiceAudioProvider(null);
+  }, [engineRef, getAudioData]);
+
+  useEffect(() => {
+    engineRef.current?.setBrainPreset(brainPreset);
+  }, [engineRef, brainPreset]);
 
   const toggleListening = () => {
     if (isListening) stopListening();
@@ -232,29 +399,90 @@ function App() {
 
   const seats = placedItems.reduce((s, i) => s + i.seats, 0);
   const total = placedItems.reduce((s, i) => s + i.price, 0);
-  const employees = placedItems.filter(i => i.role);
+  const employees = placedItems.filter(isStaffEmployee);
   // Phase 14.4 — live Brain state for the 2D rotunda core: active while any
   // task runs or a HITL approval pends. (DAG steps live in a ref, not state —
   // tasks/approvalData are the React-visible truth of "the Brain is busy".)
   const brainActive = tasks.some(t => t.status === 'running') || approvalData !== null;
+  const errorCount = employees.filter(e => e.status === 'error').length;
+  const systemHealth = isConnected ? Math.max(10, 100 - errorCount * 20) : null;
 
-  const handleView = (v: 'office' | 'ceo' | 'command' | 'knowledge' | 'top' | '2d') => {
-    if (v === '2d') {
+  const applyModeSwitch = useCallback((toMode: '2d' | '3d') => {
+    if (toMode === '2d') {
       setViewMode('2d');
       engineRef.current?.setRenderingPaused(true); // sim keeps running; GPU skips the hidden canvas
       return;
     }
+    setFullscreen2d(false);
+    if (isTauriDesktop()) void setNativeDesktopFullscreen(false);
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     setViewMode('3d');
     engineRef.current?.setRenderingPaused(false);
+    engineRef.current?.setRoomLabelsVisible(labelsVisibleRef.current);
+    const v = pendingView3DRef.current;
     setView(v);
     engineRef.current?.setView(v);
+  }, [engineRef]);
+
+  const handleView = (
+    v: 'office' | 'ceo' | 'command' | 'knowledge' | 'top' | '2d',
+    origin?: { x: number; y: number },
+  ) => {
+    if (ceoViewActive) {
+      engineRef.current?.exitCeoView();
+    }
+    const targetMode: '2d' | '3d' = v === '2d' ? '2d' : '3d';
+    if (v !== '2d') pendingView3DRef.current = v;
+
+    if (!pixelTransition && targetMode === viewMode) {
+      if (v !== '2d') {
+        setView(v);
+        setActiveNavRoom(v === 'ceo' ? 'brain_chamber' : v === 'command' ? 'command_hub' : v === 'knowledge' ? 'knowledge_hub' : 'overview');
+        engineRef.current?.setView(v);
+      }
+      return;
+    }
+
+    setPixelTransition(prev => ({
+      id: (prev?.id ?? 0) + 1,
+      toMode: targetMode,
+      originX: origin?.x ?? Math.round(window.innerWidth * 0.65),
+      originY: origin?.y ?? 30,
+    }));
   };
+
+  const handleSelectRoom2D = useCallback((roomId: string | 'overview') => {
+    setActiveNavRoom(roomId);
+    if (roomId === 'overview') sendCameraCmd('overview');
+    else sendCameraCmd('room', roomId);
+  }, [sendCameraCmd]);
+
+  const handleFocusRoom3D = useCallback((roomId: string | 'overview') => {
+    setActiveNavRoom(roomId);
+    const engine = engineRef.current;
+    if (!engine) return;
+    if (roomId === 'overview') {
+      setView('office');
+      engine.setView('office');
+    } else if (roomId === 'brain_chamber') {
+      setView('ceo');
+      engine.setView('ceo');
+    } else {
+      engine.focusRoom(roomId as RoomId);
+    }
+  }, [engineRef]);
 
   /** 2D selection routes through the ENGINE as the single hub — same path as
    *  3D clicks — so the selection ring, React selectedId, panels and both
    *  renderers stay in sync with one call. */
   const handle2DSelect = useCallback((id: string | null) => {
+    if (id !== null) setSelectedBotId(null);
     engineRef.current?.setSelected(id);
+  }, [engineRef]);
+
+  const handle2DSelectBot = useCallback((botId: string | null) => {
+    setSelectedBotId(botId);
+    if (botId !== null) engineRef.current?.setSelected(null);
   }, [engineRef]);
 
   const handleBrand = (c: string) => {
@@ -287,15 +515,85 @@ function App() {
     showToast('Exited Customize Mode');
   }, [engineRef ,showToast]);
 
+  const appendAudit = useCallback((text: string) => {
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const ss = String(now.getSeconds()).padStart(2, '0');
+    setAuditLog(prev => [
+      { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, text, time: `${hh}:${mm}:${ss}` },
+      ...prev.slice(0, 19),
+    ]);
+  }, []);
+
   const handleHireClick = (type: string) => {
+    engineRef.current?.setSelected(null);
+    setSelectedBotId(null);
+    setAvailableWorkstations(
+      (engineRef.current?.getAvailableWorkstations() ?? []).map(w => ({ id: w.id, label: w.label })),
+    );
     setHiringType(type);
     setAgentModalOpen(true);
   };
 
-  const handleHire = (type: string, config: AgentConfig) => {
+  const handleOpenHireModal = () => {
+    handleHireClick('__pick__');
+  };
+
+  const handleHire = (type: string, config: AgentConfig, seatId?: string | null) => {
+    const engine = engineRef.current;
+    if (engine) {
+      engine.hireEmployee(type, config, { seatId, walkIn: viewMode === '3d' });
+      appendAudit(`Hired ${config.name} (${type.replace('_desk', '').toUpperCase()})`);
+      showToast(`${config.name} hired and seated in the office.`);
+      return;
+    }
     setSelectedType(type);
-    engineRef.current?.setSelectedItemType(type);
     showToast(`${config.name} hired. Click anywhere in the office to seat them.`);
+  };
+
+  const handleDeactivateEmployee = (id: string) => {
+    const emp = placedItems.find(i => i.id === id && isStaffEmployee(i));
+    if (!emp) return;
+    if (engineRef.current?.deactivateEmployee(id)) {
+      setSceneAction2D(prev => ({
+        kind: 'unassignEmployee',
+        agentId: id,
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
+      const nm = emp.config?.name || emp.name;
+      appendAudit(`Deactivated ${nm} (On Leave)`);
+      showToast(`${nm} marked On Leave`);
+    }
+  };
+
+  const handleReactivateEmployee = (id: string) => {
+    const emp = placedItems.find(i => i.id === id && isStaffEmployee(i));
+    if (!emp) return;
+    if (engineRef.current?.reactivateEmployee(id)) {
+      const nm = emp.config?.name || emp.name;
+      appendAudit(`Reactivated ${nm} — returned to active duty`);
+      showToast(`${nm} returned to active duty`);
+    }
+  };
+
+  const handleConfirmOffboard = () => {
+    const target = offboardTarget;
+    if (!target) return;
+    const nm = target.config?.name || target.name;
+    setTasks(prev => prev.map(t => ({
+      ...t,
+      assigneeIds: t.assigneeIds.filter(aid => aid !== target.id),
+    })));
+    setSceneAction2D(prev => ({
+      kind: 'unassignEmployee',
+      agentId: target.id,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+    engineRef.current?.offboardEmployee(target.id);
+    appendAudit(`Offboarded ${nm} (${target.role ?? 'Employee'}) — released seat & unassigned tasks`);
+    setOffboardTarget(null);
+    showToast(`${nm} offboarded cleanly.`);
   };
 
   const handleConfigure = (id: string) => {
@@ -368,12 +666,33 @@ function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (ceoViewActive) return;
+      const tag = (document.activeElement as HTMLElement | null)?.tagName ?? '';
+      const inInput = tag === 'INPUT' || tag === 'TEXTAREA';
       if (e.key === 'Escape') {
+        if (fullscreen2d) {
+          setFullscreen2d(false);
+          if (isTauriDesktop()) void setNativeDesktopFullscreen(false);
+          if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+          return;
+        }
         setExportOpen(false); setHelpOpen(false); setSettingsOpen(false);
         setAgentModalOpen(false); setDispatchModalOpen(false); setSelectedType(null);
         engineRef.current?.setSelectedItemType(null);
         if (isCustomizing) handleExitCustomize();
         return;
+      }
+      if (!inInput && viewMode === '2d' && !helpOpen && !settingsOpen && !agentModalOpen && !dispatchModalOpen) {
+        if (e.key.toLowerCase() === 'f') {
+          e.preventDefault();
+          toggleFullscreen2d();
+          return;
+        }
+        if (e.key.toLowerCase() === 'r' || e.key === '0') {
+          e.preventDefault();
+          sendCameraCmd('overview');
+          return;
+        }
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && !helpOpen && !settingsOpen && !agentModalOpen && !dispatchModalOpen) {
         engineRef.current?.deleteSelected(); return;
@@ -382,7 +701,7 @@ function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [helpOpen, settingsOpen, agentModalOpen, dispatchModalOpen, engineRef, isCustomizing, handleExitCustomize]);
+  }, [ceoViewActive, helpOpen, settingsOpen, agentModalOpen, dispatchModalOpen, engineRef, isCustomizing, handleExitCustomize, fullscreen2d, viewMode, toggleFullscreen2d, sendCameraCmd]);
 
   const selectedItem = placedItems.find(i => i.id === selectedId);
   const breakdown = placedItems.reduce<Record<string, { count: number; unit: number }>>((acc, i) => {
@@ -394,18 +713,59 @@ function App() {
     // Phase 13 G — full-bleed glass shell: the 3D office runs edge-to-edge,
     // glass panels + HUD float above it. (The old flex-column shell crushed
     // the stage and stretched the panels to the full window.)
-    <div className="workspace-full">
+    <div className={`workspace-full ${viewMode === '2d' ? 'theme-pixel-2d' : ''} ${viewMode === '2d' && fullscreen2d ? 'fullscreen-2d-locked' : ''}`}>
       {/* 3D stage: NEVER unmounted — display:none only (unmount = engine
           dispose = state reset). Engine + simulation keep running in 2D mode. */}
       <div ref={containerRef} className={`blueprint-grid stage-full ${viewMode === '2d' ? 'stage-hidden' : ''}`} />
+      {(webglContextLost || engineError) && viewMode === '3d' && (
+        <div
+          role="status"
+          className="absolute inset-0 z-[95] flex items-center justify-center p-6 pointer-events-auto"
+          style={{ background: 'rgba(18, 14, 13, 0.86)', backdropFilter: 'blur(8px)' }}
+        >
+          <div className="max-w-md w-full p-5 rounded-xl border" style={{ background: '#1C1715', borderColor: 'var(--glass-border)' }}>
+            <div className="text-[13px] font-bold mb-1" style={{ color: 'var(--charcoal)' }}>
+              {webglContextLost ? '3D Graphics Context Paused' : '3D Scene Initialization Issue'}
+            </div>
+            <p className="text-[11.5px] mb-4" style={{ color: 'var(--charcoal-3)' }}>
+              {webglContextLost
+                ? 'Windows GPU driver reset the WebGL context. You can continue working in 2D or reload the 3D stage.'
+                : engineError}
+            </p>
+            <div className="flex items-center gap-2">
+              <button type="button" className="btn btn-accent" onClick={() => handleView('2d')}>
+                Switch to 2D View
+              </button>
+              <button type="button" className="btn" onClick={() => window.location.reload()}>
+                Reload App
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {viewMode === '2d' && (
         <Office2DCanvas
           engineRef={engineRef}
           items={placedItems}
           selectedId={selectedId}
           labelsVisible={labelsVisible}
+          zonesVisible={zonesVisible}
           brainActive={brainActive}
+          brainPreset={brainPreset}
+          fireActive={fireActive}
+          isConnected={isConnected}
+          fullscreenLocked={fullscreen2d}
+          cameraCommand={cameraCmd}
+          sceneAction={sceneAction2D}
           onSelect={handle2DSelect}
+          onSelectBot={handle2DSelectBot}
+          onAgentRuntimeUpdate={(snap) => {
+            const next: Record<string, AgentRuntimeState2D> = {};
+            for (const row of snap) next[row.id] = row;
+            setAgentRuntimeMap(next);
+          }}
+          onHelperBotsUpdate={setHelperBots}
+          onNavigationNotice={showToast}
         />
       )}
       <TopBar
@@ -413,41 +773,116 @@ function App() {
         toggleFire={handleToggleFire} fireActive={fireActive}
         openExport={() => setExportOpen(true)} openHelp={() => setHelpOpen(true)}
         openSettings={() => setSettingsOpen(true)} openDispatch={() => setDispatchModalOpen(true)}
+        simTime={simTime}
+        onToggleTimePause={() => simulationTime.togglePaused()}
+        onSetTimeMinutes={(m) => engineRef.current?.setSimulationTimeMinutes(m) ?? simulationTime.setTimeMinutes(m)}
+        onSetDayPhase={(p) => engineRef.current?.setDayPhase(p) ?? simulationTime.setPhasePreset(p)}
+        ceoViewActive={ceoViewActive}
+        onToggleCeoView={handleToggleCeoView}
         isListening={isListening} toggleListening={toggleListening}
         labelsVisible={labelsVisible} toggleLabels={toggleLabels}
+        fullscreen2d={fullscreen2d} toggleFullscreen2d={toggleFullscreen2d}
       />
 
-      <div className="floating-left">
+      {ceoViewActive && viewMode === '3d' && (
+        <CeoHudOverlay
+          engineRef={engineRef}
+          onExit={handleExitCeoView}
+          onLockPointer={() => engineRef.current?.lockCeoPointer()}
+          onInteract={() => engineRef.current?.interactCeo()}
+        />
+      )}
+
+      <div className="floating-left" style={{ display: ceoViewActive ? 'none' : undefined }}>
         <LeftPanel
           mode={isCustomizing ? 'settings' : 'main'}
+          viewMode={viewMode}
           selectedType={selectedType}
           onSelectType={handleSelectType}
           onUndo={handleUndo}
           onClear={handleClear}
           onExitCustomize={handleExitCustomize}
-          placedCount={placedItems.filter(i => i.role).length}
+          placedCount={employees.length}
+          employeesCount={employees.length}
           onHireClick={handleHireClick}
+          onOpenHireModal={handleOpenHireModal}
           setView={(v) => handleView(v)}
+          onSelectRoom2D={handleSelectRoom2D}
+          onFocusRoom3D={handleFocusRoom3D}
+          activeNavRoom={activeNavRoom}
         />
       </div>
 
-        <div className="stage-hud-layer">
-          <div className="hud hud-tr">
-            <div className="flex items-center gap-4 text-[10.5px]">
-              <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full" style={{ background: 'var(--success)' }}></span>
-                <span className="font-mono" style={{ color: 'var(--charcoal)' }}>System Health: 100%</span>
+        <div className="stage-hud-layer" style={{ display: ceoViewActive ? 'none' : undefined }}>
+          {viewMode === '3d' && (
+            <div className="hud hud-tr">
+              <div className="flex items-center gap-4 text-[10.5px]">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full" style={{ background: isConnected ? 'var(--success)' : 'var(--danger)' }}></span>
+                  <span className="font-mono" style={{ color: 'var(--charcoal)' }}>
+                    System Health: {isConnected ? `${systemHealth}%` : 'Offline'}
+                  </span>
+                </div>
+                <div className="font-mono" style={{ color: 'var(--charcoal-3)' }}>{employees.length} Agents</div>
               </div>
-              <div className="font-mono" style={{ color: 'var(--charcoal-3)' }}>{employees.length} Agents</div>
             </div>
-          </div>
+          )}
+
+          {fullscreen2d && (
+            <div className="fullscreen-2d-pill glass-chip">
+              {viewMode === '2d' && (
+                <>
+                  <button className="btn" style={{ border: 'none', background: 'transparent', boxShadow: 'none' }} title="Overview (R / 0)" onClick={() => sendCameraCmd('overview')}>
+                    <i className="fa-solid fa-house text-[11px]"></i>
+                    <span>Overview</span>
+                  </button>
+                  <button className="btn btn-icon" style={{ border: 'none', background: 'transparent', boxShadow: 'none' }} title="Zoom Out" onClick={() => sendCameraCmd('zoomOut')}>
+                    <i className="fa-solid fa-magnifying-glass-minus text-[11px]"></i>
+                  </button>
+                  <button className="btn btn-icon" style={{ border: 'none', background: 'transparent', boxShadow: 'none' }} title="Zoom In" onClick={() => sendCameraCmd('zoomIn')}>
+                    <i className="fa-solid fa-magnifying-glass-plus text-[11px]"></i>
+                  </button>
+                </>
+              )}
+              <button
+                className="btn btn-icon btn-mode-2d-active"
+                onClick={toggleFullscreen2d}
+                aria-label="Exit Full Screen"
+                title="Exit Full Screen (F / Esc)"
+              >
+                <i className="fa-solid fa-compress text-[11px]"></i>
+              </button>
+            </div>
+          )}
 
           <div className="hud hud-bc">
             <div className="flex items-center gap-3 text-[10.5px]">
-              <button className="btn btn-icon" title="Walk Mode" onClick={() => handleView('office')}><i className="fa-solid fa-person-walking text-[10px]"></i></button>
-              <button className="btn btn-icon" title="Fly Mode" onClick={() => handleView('top')}><i className="fa-solid fa-paper-plane text-[10px]"></i></button>
-              <button className="btn btn-icon" title="Focus Agent" onClick={() => handleView('office')}><i className="fa-solid fa-crosshairs text-[10px]"></i></button>
+              {viewMode === '2d' ? (
+                <>
+                  <button className="btn btn-icon" title="Overview Frame (R / 0)" onClick={() => sendCameraCmd('overview')}><i className="fa-solid fa-house text-[10px]"></i></button>
+                  <button className="btn btn-icon" title="Zoom In" onClick={() => sendCameraCmd('zoomIn')}><i className="fa-solid fa-magnifying-glass-plus text-[10px]"></i></button>
+                  <button className="btn btn-icon" title="Zoom Out" onClick={() => sendCameraCmd('zoomOut')}><i className="fa-solid fa-magnifying-glass-minus text-[10px]"></i></button>
+                  <button className="btn btn-icon" title={selectedId ? 'Focus Selected Agent / Station' : 'Center Campus Frame'} onClick={() => selectedId ? sendCameraCmd('entity', selectedId) : sendCameraCmd('overview')}><i className="fa-solid fa-crosshairs text-[10px]"></i></button>
+                  <button className="btn btn-icon" title="Lock Full Screen Frame (F)" onClick={toggleFullscreen2d}><i className="fa-solid fa-expand text-[10px]"></i></button>
+                </>
+              ) : (
+                <>
+                  <button className="btn btn-icon" title="Overview Frame" onClick={() => handleFocusRoom3D('overview')}><i className="fa-solid fa-house text-[10px]"></i></button>
+                  <button className="btn btn-icon" title="Zoom In" onClick={() => engineRef.current?.zoomBy(0.8)}><i className="fa-solid fa-magnifying-glass-plus text-[10px]"></i></button>
+                  <button className="btn btn-icon" title="Zoom Out" onClick={() => engineRef.current?.zoomBy(1.25)}><i className="fa-solid fa-magnifying-glass-minus text-[10px]"></i></button>
+                  <button className="btn btn-icon" title={selectedId ? 'Focus Selected Agent / Item' : 'Center Campus Frame'} onClick={() => selectedId ? engineRef.current?.focusEntity(selectedId) : handleFocusRoom3D('overview')}><i className="fa-solid fa-crosshairs text-[10px]"></i></button>
+                  <button className="btn btn-icon" title="Top Dollhouse View" onClick={() => handleView('top')}><i className="fa-solid fa-paper-plane text-[10px]"></i></button>
+                </>
+              )}
+              <button className={`btn ${zonesVisible ? 'btn-accent' : 'btn-icon'}`} title="Toggle Zones" onClick={toggleZones}>
+                <i className="fa-solid fa-layer-group text-[10px]"></i>
+              </button>
+              <button className={`btn ${labelsVisible ? 'btn-accent' : 'btn-icon'}`} title="Toggle Labels" onClick={toggleLabels}>
+                <i className="fa-solid fa-tags text-[10px]"></i>
+              </button>
               
+              <div className="w-px h-4" style={{ background: 'var(--line)' }}></div>
+
               <button className="btn btn-accent" title="Gather Team for Meeting" onClick={handleStartMeeting}>
                 <i className="fa-solid fa-users-medical text-[10px]"></i> Start Standup
               </button>
@@ -486,9 +921,10 @@ function App() {
           />
         </div>
 
-      <div className="floating-right">
+      <div className="floating-right" style={{ display: ceoViewActive ? 'none' : undefined }}>
         <RightPanel 
           mode={isCustomizing ? 'settings' : 'main'} 
+          viewMode={viewMode}
           placedItems={placedItems} 
           selectedId={selectedId}
           maxCapacity={MAX_CAPACITY} 
@@ -497,8 +933,66 @@ function App() {
           onStatusChange={handleStatusChange} 
           onConfigure={handleConfigure} 
           onWalkTo={(id, dest) => {
+            const targetItem = placedItems.find(i => i.id === id);
+            if (targetItem?.status === 'on_leave') {
+              showToast('Employee is On Leave — reactivate before issuing movement.');
+              return;
+            }
             if (dest === 'desk') engineRef.current?.returnAgentToDesk(id);
             else engineRef.current?.walkAgentTo(id, dest);
+            if (viewMode === '2d') {
+              setSceneAction2D(prev => ({
+                kind: 'movePreset',
+                agentId: id,
+                destination: dest,
+                nonce: (prev?.nonce ?? 0) + 1,
+              }));
+            }
+          }}
+          onDeactivate={handleDeactivateEmployee}
+          onReactivate={handleReactivateEmployee}
+          onOffboardRequest={setOffboardTarget}
+          auditLog={auditLog}
+          agentRuntimeMap={agentRuntimeMap}
+          helperBots={helperBots}
+          selectedBotId={selectedBotId}
+          onSelectBot={(botId) => {
+            handle2DSelectBot(botId);
+            setSceneAction2D(prev => ({
+              kind: 'selectBot',
+              botId,
+              nonce: (prev?.nonce ?? 0) + 1,
+            }));
+          }}
+          onBotCapability={(botId: string, capability: HelperBotCapability) => {
+            setSceneAction2D(prev => ({
+              kind: 'botCapability',
+              botId,
+              capability,
+              nonce: (prev?.nonce ?? 0) + 1,
+            }));
+          }}
+          onReturnBotDock={(botId: string) => {
+            setSceneAction2D(prev => ({
+              kind: 'returnBotDock',
+              botId,
+              nonce: (prev?.nonce ?? 0) + 1,
+            }));
+          }}
+          onSummonHelperBot={(empId: string, capability: HelperBotCapability) => {
+            setSceneAction2D(prev => ({
+              kind: 'summonBot',
+              agentId: empId,
+              capability,
+              nonce: (prev?.nonce ?? 0) + 1,
+            }));
+          }}
+          onOpenBlockingDoor={(doorId) => {
+            setSceneAction2D(prev => ({
+              kind: 'openDoor',
+              doorId,
+              nonce: (prev?.nonce ?? 0) + 1,
+            }));
           }}
           brainResponses={brainResponses}
           isListening={isListening}
@@ -509,15 +1003,61 @@ function App() {
           speechMuted={speechMuted}
           toggleSpeechMuted={() => setSpeechMuted(m => !m)}
           tasks={tasks}
+          isConnected={isConnected}
         />
       </div>
 
+      <PixelTransitionOverlay
+        trigger={pixelTransition}
+        onMidpoint={applyModeSwitch}
+        onComplete={() => setPixelTransition(null)}
+      />
+
       {/* key remounts the modal per employee/hire session — enables lazy state init in AgentModal */}
       <AgentModal 
-        key={selectedItem?.role ? selectedItem.id : `hire-${hiringType ?? 'none'}`}
+        key={selectedItem && isStaffEmployee(selectedItem) ? selectedItem.id : `hire-${hiringType ?? 'none'}-${agentModalOpen ? '1' : '0'}`}
         isOpen={agentModalOpen} onClose={() => setAgentModalOpen(false)} onHire={handleHire} 
-        onUpdate={handleUpdateAgent} selectedEmployee={selectedItem?.role ? selectedItem : null} hiringType={hiringType}
+        onUpdate={handleUpdateAgent} selectedEmployee={selectedItem && isStaffEmployee(selectedItem) ? selectedItem : null} hiringType={hiringType}
+        availableWorkstations={availableWorkstations}
       />
+
+      {/* Offboard Employee Confirmation Dialog */}
+      <div
+        data-testid="offboard-confirm-modal"
+        className={`export-modal ${offboardTarget ? 'open' : ''}`}
+        onClick={(e) => { if (e.target === e.currentTarget) setOffboardTarget(null); }}
+      >
+        {offboardTarget && (
+          <div className="export-sheet" style={{ width: 440, background: 'var(--surface, #1f1916)', color: 'var(--charcoal)', borderColor: 'var(--danger)' }}>
+            <div className="flex items-center gap-3 mb-3">
+              <div className="w-10 h-10 rounded-full flex items-center justify-center" style={{ background: 'rgba(220,38,38,0.18)', color: '#f87171' }}>
+                <i className="fa-solid fa-user-minus"></i>
+              </div>
+              <div>
+                <h3 className="panel-section-title" style={{ margin: 0 }}>Confirm Offboard Employee</h3>
+                <div className="text-[11px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                  {offboardTarget.config?.name || offboardTarget.name} · {offboardTarget.role}
+                </div>
+              </div>
+            </div>
+            <p className="text-[12px] leading-relaxed mb-4" style={{ color: 'var(--charcoal-2)' }}>
+              Removing this employee will release their workstation seat, unassign active tasks and helper bots, and remove them from both the 2D and 3D office while preserving a lifecycle audit log entry.
+            </p>
+            <div className="flex gap-2">
+              <button type="button" className="btn flex-1 justify-center" onClick={() => setOffboardTarget(null)}>Cancel</button>
+              <button
+                type="button"
+                data-testid="confirm-offboard-btn"
+                className="btn flex-1 justify-center"
+                style={{ background: '#dc2626', borderColor: '#ef4444', color: '#fff' }}
+                onClick={handleConfirmOffboard}
+              >
+                Confirm Offboard
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
       <DispatchModal 
         isOpen={dispatchModalOpen} onClose={() => setDispatchModalOpen(false)} onDispatch={handleDispatch} employees={employees}
       />
@@ -584,9 +1124,201 @@ function App() {
                 <button className="btn btn-primary w-full justify-center" onClick={() => { setIsCustomizing(true); engineRef.current?.setCustomizing(true); setSettingsOpen(false); showToast("Entered Customization Mode"); }}>
                   <i className="fa-solid fa-couch text-[11px]"></i> Enter Customization Mode
                 </button>
-                <button className="btn w-full justify-center mt-2" onClick={() => { engineRef.current?.resetOffice(); setSettingsOpen(false); showToast('Office reset to canonical default layout'); }}>
+                <button className="btn w-full justify-center mt-2" onClick={() => { engineRef.current?.resetOffice('default'); setSettingsOpen(false); showToast('Office reset to official Starter Workspace v1'); }}>
                   <i className="fa-solid fa-rotate text-[11px]"></i> Reset Office Layout
                 </button>
+              </div>
+            </div>
+
+            <div>
+              <h4 className="text-[12px] font-semibold mb-2" style={{ color: 'var(--charcoal)' }}>Desktop Storage &amp; Runtime</h4>
+              <div className="p-3 rounded-lg border space-y-2.5" style={{ borderColor: 'var(--line-soft)', background: 'var(--surface-2)' }}>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[12px] font-semibold" style={{ color: 'var(--charcoal)' }}>
+                      {desktopInfo ? `AtelierOS Desktop v${desktopInfo.appVersion}` : 'Local Web Storage Mode'}
+                    </div>
+                    <div className="text-[10px] font-mono break-all" style={{ color: 'var(--charcoal-3)' }}>
+                      {desktopInfo ? `SQLite AppData · ${desktopInfo.appConfigDir}` : 'Runs offline in browser storage'}
+                    </div>
+                  </div>
+                  {isTauriDesktop() && (
+                    <button
+                      type="button"
+                      data-testid="desktop-backup-btn"
+                      className="btn shrink-0"
+                      onClick={() => {
+                        void createManualDatabaseBackup('manual')
+                          .then((path) => showToast(path ? 'SQLite database backup saved' : 'Database not initialized yet'))
+                          .catch(() => showToast('Failed to create database backup'));
+                      }}
+                    >
+                      <i className="fa-solid fa-shield-halved text-[11px]" /> Backup DB
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t" style={{ borderColor: 'var(--line-soft)' }}>
+                  <div>
+                    <div className="text-[11.5px] font-semibold" style={{ color: 'var(--charcoal)' }}>Optional Developer Gateway</div>
+                    <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                      {gatewayEnabled ? 'Connecting to local Python engine (ws://127.0.0.1:8000)' : 'Disabled (Standalone local workspace mode)'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="gateway-toggle-btn"
+                    className="btn shrink-0"
+                    onClick={() => {
+                      const next = !gatewayEnabled;
+                      setGatewayEnabled(next);
+                      setGatewayConfig(next);
+                      showToast(next ? 'Developer Cognitive Gateway enabled' : 'Switched to standalone offline mode');
+                    }}
+                  >
+                    {gatewayEnabled ? 'Disable' : 'Enable'}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <h4 className="text-[12px] font-semibold mb-2" style={{ color: 'var(--charcoal)' }}>Brain Core Neural Theme</h4>
+              <div className="grid grid-cols-3 gap-2">
+                {BRAIN_PRESET_LIST.map(preset => {
+                  const selected = brainPreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      data-testid={`brain-preset-${preset.id}`}
+                      onClick={() => {
+                        setBrainPreset(preset.id);
+                        engineRef.current?.setBrainPreset(preset.id);
+                        showToast(`Brain preset: ${preset.label}`);
+                      }}
+                      className="p-2.5 rounded-lg border text-left transition-all"
+                      style={{
+                        borderColor: selected ? preset.ringHex : 'var(--line-soft)',
+                        background: selected ? 'rgba(255,255,255,0.06)' : 'var(--surface-2)',
+                      }}
+                    >
+                      <div className="flex items-center gap-1.5 mb-1">
+                        <span className="w-3 h-3 rounded-full" style={{ background: preset.primaryHex }} />
+                        <span className="w-3 h-3 rounded-full" style={{ background: preset.secondaryHex }} />
+                        <span className="w-3 h-3 rounded-full" style={{ background: preset.highlightHex }} />
+                      </div>
+                      <div className="text-[11px] font-semibold" style={{ color: 'var(--charcoal)' }}>{preset.label}</div>
+                      <div className="text-[9.5px] leading-tight mt-0.5" style={{ color: 'var(--charcoal-3)' }}>{preset.description}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <h4 className="text-[12px] font-semibold mb-2" style={{ color: 'var(--charcoal)' }}>Time & Atmosphere</h4>
+              <div className="p-3 rounded-lg border space-y-2.5" style={{ borderColor: 'var(--line-soft)', background: 'var(--surface-2)' }}>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[12px] font-mono font-semibold" style={{ color: 'var(--charcoal)' }}>
+                      {simTime.formattedTime} · {simTime.phaseLabel} (Day {simTime.dayCount})
+                    </div>
+                    <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                      {simTime.isNightShiftHours ? 'Night shift schedule window' : 'Day shift schedule window'}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <select
+                      data-testid="day-length-select"
+                      value={simTime.dayLengthRealMinutes}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        engineRef.current?.setDayLengthRealMinutes(val);
+                        simulationTime.setDayLengthRealMinutes(val);
+                      }}
+                      className="rounded-md px-2 py-1 text-[11px] font-mono border"
+                      style={{ borderColor: 'var(--line-soft)', background: 'var(--surface)', color: 'var(--charcoal)' }}
+                    >
+                      {DAY_LENGTH_OPTIONS.map(opt => (
+                        <option key={opt.realMinutes} value={opt.realMinutes}>{opt.label}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      data-testid="settings-time-pause"
+                      className="btn btn-icon"
+                      onClick={() => simulationTime.togglePaused()}
+                      title={simTime.paused ? 'Resume clock' : 'Pause clock'}
+                    >
+                      <i className={`fa-solid ${simTime.paused ? 'fa-play' : 'fa-pause'} text-[11px]`} />
+                    </button>
+                  </div>
+                </div>
+                <input
+                  data-testid="settings-time-scrubber"
+                  type="range"
+                  min={0}
+                  max={1439}
+                  step={5}
+                  value={Math.floor(simTime.minutesOfDay)}
+                  onChange={(e) => {
+                    const mins = Number(e.target.value);
+                    if (engineRef.current) engineRef.current.setSimulationTimeMinutes(mins);
+                    else simulationTime.setTimeMinutes(mins);
+                  }}
+                  className="w-full accent-[#D4622B] cursor-pointer"
+                />
+                <div className="grid grid-cols-6 gap-1.5">
+                  {DAY_PHASE_PRESETS.map(p => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      data-testid={`settings-phase-${p.id}`}
+                      onClick={() => {
+                        if (engineRef.current) engineRef.current.setDayPhase(p.id);
+                        else simulationTime.setPhasePreset(p.id);
+                      }}
+                      className="px-2 py-1.5 rounded-md text-[10.5px] font-semibold border text-center transition-all"
+                      style={{
+                        borderColor: simTime.phase === p.id ? p.badgeColor : 'var(--line-soft)',
+                        background: simTime.phase === p.id ? 'rgba(255,255,255,0.09)' : 'var(--surface)',
+                        color: 'var(--charcoal)',
+                      }}
+                    >
+                      {p.shortLabel}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <h4 className="text-[12px] font-semibold mb-2" style={{ color: 'var(--charcoal)' }}>Graphics & Environment Quality</h4>
+              <div className="grid grid-cols-2 gap-2">
+                {QUALITY_TIER_LIST.map(q => {
+                  const selected = qualityTier === q.id;
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      data-testid={`quality-tier-${q.id}`}
+                      onClick={() => {
+                        setQualityTier(q.id);
+                        engineRef.current?.setQualityTier(q.id);
+                        showToast(`Graphics quality: ${q.label}`);
+                      }}
+                      className="p-2.5 rounded-lg border text-left transition-all"
+                      style={{
+                        borderColor: selected ? 'var(--accent)' : 'var(--line-soft)',
+                        background: selected ? 'rgba(212, 98, 43, 0.14)' : 'var(--surface-2)',
+                      }}
+                    >
+                      <div className="text-[11px] font-semibold" style={{ color: 'var(--charcoal)' }}>{q.label}</div>
+                      <div className="text-[9.5px] leading-tight mt-0.5" style={{ color: 'var(--charcoal-3)' }}>{q.description}</div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 
-export type AgentStatus = 'idle' | 'working' | 'waiting' | 'error' | 'walking' | 'celebrate';
+export type AgentStatus = 'idle' | 'working' | 'waiting' | 'error' | 'walking' | 'celebrate' | 'on_leave';
+
+export type ShiftType = 'day' | 'evening' | 'night' | 'flexible';
 
 export interface AgentConfig {
   name: string;
   harness: string;
   model: string;
   provider: string;
+  shift?: ShiftType;
 }
 
 export interface PlacedItemMeta {
@@ -22,6 +25,14 @@ export interface PlacedItemMeta {
   status?: AgentStatus;
   config?: AgentConfig;
   ws?: boolean; // screen-linked workstation desk (registry mirrors this via deskItemId)
+}
+
+/**
+ * True for hireable/walkable staff employees; false for the permanent Home Workspace
+ * CEO Desk Avatar (`ceo_desk`), which stays seated at the executive computer.
+ */
+export function isStaffEmployee(item: { type?: string | null; role?: string | null }): boolean {
+  return Boolean(item.role && item.type !== 'ceo_desk');
 }
 
 export interface CatalogItem {
