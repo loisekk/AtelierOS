@@ -277,6 +277,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
       .catch(() => { if (!disposed) setMode('fallback'); });
     return () => {
       disposed = true;
+      sceneRef.current?.cleanupLifecycle();
       sceneRef.current = null;
       game?.destroy(true);
       game = null;

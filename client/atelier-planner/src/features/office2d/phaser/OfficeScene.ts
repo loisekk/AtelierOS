@@ -722,25 +722,18 @@ export class OfficeScene extends Phaser.Scene {
     });
 
     this.doorUnsub2D = doorRegistry.subscribe((doorId, isOpen) => {
-      if (this.syncingDoorFromRegistry) return;
+      if (!this.created || this.syncingDoorFromRegistry) return;
       if (this.openDoorIds.has(doorId) !== isOpen) {
         this.applyDoorState2D(doorId, isOpen, false);
       }
     });
 
-    this.events.once('shutdown', () => {
-      this.doorUnsub2D?.();
-      this.doorUnsub2D = null;
+    const onTeardown = () => {
       this.persistCamera();
-      this.petManager?.destroy();
-      this.petManager = null;
-      this.botManager?.destroy();
-      this.botManager = null;
-      if (import.meta.env.DEV) {
-        const w = window as unknown as Record<string, unknown>;
-        if (w.__office2d === this) delete w.__office2d;
-      }
-    });
+      this.cleanupLifecycle();
+    };
+    this.events.once('shutdown', onTeardown);
+    this.events.once('destroy', onTeardown);
     this.drawZones();
 
     if (import.meta.env.DEV) {
@@ -1234,7 +1227,24 @@ export class OfficeScene extends Phaser.Scene {
     return out;
   }
 
+  /** Idempotently release external subscriptions and child managers when Phaser shuts down, destroys, or unmounts. */
+  public cleanupLifecycle(): void {
+    this.created = false;
+    this.doorUnsub2D?.();
+    this.doorUnsub2D = null;
+    this.doorSprites.clear();
+    this.petManager?.destroy();
+    this.petManager = null;
+    this.botManager?.destroy();
+    this.botManager = null;
+    if (import.meta.env.DEV) {
+      const w = window as unknown as Record<string, unknown>;
+      if (w.__office2d === this) delete w.__office2d;
+    }
+  }
+
   public toggleDoor(id: string): boolean | null {
+    if (!this.created) return null;
     const def = DOOR_DEFS_2D.find(d => d.id === id);
     if (!def) return null;
     const nowOpen = !this.openDoorIds.has(id);
@@ -1256,8 +1266,12 @@ export class OfficeScene extends Phaser.Scene {
       }
     }
 
+    if (!this.created || !this.sys?.isActive() || !this.textures) {
+      return nowOpen;
+    }
+
     const sprite = this.doorSprites.get(id);
-    if (sprite) {
+    if (sprite && sprite.scene) {
       sprite.setTexture(doorAssetLibrary.getTextureKeyForDoor(def, nowOpen));
     }
 
@@ -2383,6 +2397,9 @@ export class OfficeScene extends Phaser.Scene {
       label?: string;
     },
   ): { ok: boolean; blockedReason: string | null; blockingDoorId: string | null } {
+    if (!this.created || !this.time) {
+      return { ok: false, blockedReason: '2D scene is not active', blockingDoorId: null };
+    }
     const rt = this.runtimeAgents.get(agentId);
     if (!rt) return { ok: false, blockedReason: 'Employee not found in 2D scene', blockingDoorId: null };
     if (rt.engineStatus === 'on_leave') {
@@ -2762,7 +2779,8 @@ export class OfficeScene extends Phaser.Scene {
   }
 
   private persistCamera(): void {
-    const cam = this.cameras.main;
+    const cam = this.cameras?.main;
+    if (!cam) return;
     persist.x = this.camFocusX;
     persist.z = this.camFocusZ;
     persist.zoom = cam.zoom;

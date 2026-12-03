@@ -40,7 +40,7 @@ const {
   saveWorkspaceItems,
   workspaceStorageKey,
 } = await import('../src/data/starter-workspace/workspacePersistence');
-const { sanitizeGatewayUrl } = await import('../src/features/workspace/hooks/useGateway');
+const { getGatewayConfig, sanitizeGatewayUrl } = await import('../src/features/workspace/hooks/useGateway');
 const { computeRecordChecksum } = await import('../src/platform/desktopBridge');
 
 class MemoryStorage implements StorageLike {
@@ -102,11 +102,44 @@ const resetRecord = resetPersistedWorkspaceToStarter('default', 'default', undef
 assert.equal(resetRecord.items.length, 291);
 console.log('✓ Explicit reset restores official 291-object Starter Workspace v1');
 
-// 6. Security helpers: gateway URL sanitization & deterministic FNV-1a checksums
+// 6. Security helpers: gateway URL sanitization, opt-in default config & deterministic FNV-1a checksums
 assert.equal(sanitizeGatewayUrl('ws://127.0.0.1:8000/ws/cognitive'), 'ws://127.0.0.1:8000/ws/cognitive');
 assert.equal(sanitizeGatewayUrl('wss://gateway.atelieros.local/ws'), 'wss://gateway.atelieros.local/ws');
 assert.equal(sanitizeGatewayUrl('ws://untrusted.example.com/ws'), null);
 assert.equal(sanitizeGatewayUrl('javascript:alert(1)'), null);
+
+const prevWin = (globalThis as Record<string, unknown>).window;
+try {
+  const mockStorage = new MemoryStorage();
+  (globalThis as Record<string, unknown>).window = {
+    localStorage: mockStorage,
+    location: { search: '' },
+  };
+  assert.equal(getGatewayConfig().enabled, false);
+
+  mockStorage.setItem('atelier.gatewayEnabled.v1', 'true');
+  assert.equal(getGatewayConfig().enabled, true);
+
+  (globalThis as Record<string, unknown>).window = {
+    localStorage: mockStorage,
+    location: { search: '?gateway=off' },
+  };
+  assert.equal(getGatewayConfig().enabled, false);
+
+  mockStorage.setItem('atelier.gatewayEnabled.v1', 'false');
+  (globalThis as Record<string, unknown>).window = {
+    localStorage: mockStorage,
+    location: { search: '?gateway=ws://127.0.0.1:8000/ws/cognitive' },
+  };
+  assert.equal(getGatewayConfig().enabled, true);
+} finally {
+  if (prevWin === undefined) {
+    delete (globalThis as Record<string, unknown>).window;
+  } else {
+    (globalThis as Record<string, unknown>).window = prevWin;
+  }
+}
+
 assert.equal(computeRecordChecksum('atelier-test'), computeRecordChecksum('atelier-test'));
 assert.notEqual(computeRecordChecksum('atelier-test'), computeRecordChecksum('atelier-test-2'));
-console.log('✓ Gateway URL validation & SQLite checksum helpers verified');
+console.log('✓ Gateway URL validation, offline default config & SQLite checksum helpers verified');

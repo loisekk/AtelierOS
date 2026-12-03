@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { isTauriDesktop, syncDesktopSetting } from '../../../platform/desktopBridge';
+import { syncDesktopSetting } from '../../../platform/desktopBridge';
 
 export interface GatewayMessage {
   type: 'agent_status' | 'terminal_log' | 'cognitive_step' | 'cognitive_complete' | 'approval_required';
@@ -37,18 +37,41 @@ export function sanitizeGatewayUrl(raw?: string | null): string | null {
   return null;
 }
 
+function closeWebSocketSafely(socket: WebSocket | null): void {
+  if (!socket) return;
+  socket.onopen = null;
+  socket.onclose = null;
+  socket.onmessage = null;
+  if (socket.readyState === WebSocket.CONNECTING) {
+    // Closing synchronously while CONNECTING emits Chromium's "WebSocket is closed before the connection is established" warning.
+    socket.onerror = () => {};
+    socket.addEventListener('open', () => socket.close(), { once: true });
+    return;
+  }
+  socket.onerror = null;
+  if (socket.readyState === WebSocket.OPEN) {
+    socket.close();
+  }
+}
+
 export function getGatewayConfig(): { enabled: boolean; url: string } {
   let storedEnabled: string | null = null;
   let storedUrl: string | null = null;
   let queryGateway: string | null = null;
   try {
-    storedEnabled = window.localStorage.getItem(GATEWAY_ENABLED_KEY);
-    storedUrl = window.localStorage.getItem(GATEWAY_URL_KEY);
-    if (window.location?.search) {
-      queryGateway = new URLSearchParams(window.location.search).get('gateway');
+    if (typeof window !== 'undefined') {
+      storedEnabled = window.localStorage?.getItem(GATEWAY_ENABLED_KEY) ?? null;
+      storedUrl = window.localStorage?.getItem(GATEWAY_URL_KEY) ?? null;
+      if (window.location?.search) {
+        queryGateway = new URLSearchParams(window.location.search).get('gateway');
+      }
     }
   } catch {
     // Ignore storage read failures
+  }
+
+  if (queryGateway === 'off') {
+    return { enabled: false, url: sanitizeGatewayUrl(storedUrl) ?? DEFAULT_GATEWAY_URL };
   }
 
   const queryValid = sanitizeGatewayUrl(queryGateway);
@@ -57,12 +80,8 @@ export function getGatewayConfig(): { enabled: boolean; url: string } {
   }
 
   const url = sanitizeGatewayUrl(storedUrl) ?? DEFAULT_GATEWAY_URL;
-  // In standalone Tauri desktop and packaged production builds, default to local offline mode
-  // unless the user explicitly enables the optional external cognitive gateway.
-  const isViteDev = Boolean((import.meta as { env?: { DEV?: boolean } }).env?.DEV);
-  const enabled =
-    storedEnabled === 'true' ||
-    (storedEnabled === null && !isTauriDesktop() && isViteDev && queryGateway !== 'off');
+  // Standalone local workspace mode stays offline unless explicitly enabled via Settings or ?gateway=<ws-url>.
+  const enabled = storedEnabled === 'true';
   return { enabled, url };
 }
 
@@ -96,13 +115,14 @@ export const useGateway = (onMessage: (msg: GatewayMessage) => void) => {
 
   useEffect(() => {
     if (!gatewayEnabled) {
-      wsRef.current?.close();
+      closeWebSocketSafely(wsRef.current);
       wsRef.current = null;
       return;
     }
 
     let disposed = false;
     let retry = 0;
+    let connectTimer: number | null = null;
     let reconnectTimer: number | null = null;
     let ws: WebSocket | null = null;
 
@@ -116,6 +136,10 @@ export const useGateway = (onMessage: (msg: GatewayMessage) => void) => {
       }
       wsRef.current = ws;
       ws.onopen = () => {
+        if (disposed) {
+          closeWebSocketSafely(ws);
+          return;
+        }
         retry = 0;
         setSocketConnected(true);
       };
@@ -126,7 +150,11 @@ export const useGateway = (onMessage: (msg: GatewayMessage) => void) => {
           reconnectTimer = window.setTimeout(connect, delayMs);
         }
       };
-      ws.onerror = () => ws?.close();
+      ws.onerror = () => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.close();
+        }
+      };
       ws.onmessage = (e) => {
         try {
           cbRef.current(JSON.parse(e.data) as GatewayMessage);
@@ -136,11 +164,12 @@ export const useGateway = (onMessage: (msg: GatewayMessage) => void) => {
       };
     };
 
-    connect();
+    connectTimer = window.setTimeout(connect, 0);
     return () => {
       disposed = true;
+      if (connectTimer !== null) window.clearTimeout(connectTimer);
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
-      ws?.close();
+      closeWebSocketSafely(ws);
       wsRef.current = null;
     };
   }, [gatewayEnabled, gatewayUrl, configVersion]);
