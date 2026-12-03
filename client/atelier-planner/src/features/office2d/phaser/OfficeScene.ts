@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { ROOM_ZONES_2D, BOUNDS_2D, ROTUNDA_2D, DOOR_DEFS_2D, CAMPUS_WORLD } from './premium/planGeometry';
 import { hitTestWorldPoint } from '../renderer/hitTest';
 import type { HitTarget } from '../renderer/hitTest';
-import { bakeLayeredStaticPlan, PLAN_WORLD } from './bakeStaticPlan';
+import { bakeLayeredStaticPlan, bakeStaticPlan, PLAN_WORLD } from './bakeStaticPlan';
 import { floorTileLibrary } from './premium/floorTileLibrary';
 import type { FloorLayerId } from './premium/paintFloorLayers';
 import { doorAssetLibrary, isPointBlockedByClosedDoor, verifyCirculationGraph } from './premium/doorSystem';
@@ -59,6 +59,7 @@ export interface OfficeSceneDeps {
   onAgentRuntimeUpdate?: (agents: AgentRuntimeState2D[]) => void;
   onHelperBotsUpdate?: (bots: HelperBotSnapshot[]) => void;
   onNavigationNotice?: (message: string) => void;
+  softwareRenderer?: boolean;
 }
 
 export interface Office2DAppState {
@@ -906,6 +907,27 @@ export class OfficeScene extends Phaser.Scene {
 
     if (!this.textures.exists('floor_tileset_16x16')) {
       this.registerNearestCanvasTexture('floor_tileset_16x16', floorTileLibrary.createFloorTilesetAtlas());
+    }
+
+    // Software-rendered browsers avoid 7x full-world WebGL texture overdraw by baking a single 16-PPU composite.
+    if (this.deps.softwareRenderer) {
+      const compKey = `office-composite-${seq}`;
+      this.registerNearestCanvasTexture(compKey, bakeStaticPlan([], 16));
+      nextKeys.push(compKey);
+      if (this.exteriorImage) {
+        this.exteriorImage.setPosition(CAMPUS_CENTER_X, CAMPUS_CENTER_Z)
+          .setTexture(compKey)
+          .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h);
+      } else {
+        this.exteriorImage = this.add.image(CAMPUS_CENTER_X, CAMPUS_CENTER_Z, compKey)
+          .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h)
+          .setDepth(0.30);
+      }
+      this.bakedKeys = nextKeys;
+      for (const old of oldKeys) {
+        if (old && this.textures.exists(old)) this.textures.remove(old);
+      }
+      return;
     }
 
     const layered = bakeLayeredStaticPlan();
@@ -2188,8 +2210,10 @@ export class OfficeScene extends Phaser.Scene {
       );
       extTint = Phaser.Display.Color.GetColor(Math.round(c.r), Math.round(c.g), Math.round(c.b));
     }
-    this.outdoorTileLayer?.setTint(extTint);
-    this.exteriorImage?.setTint(extTint);
+    if (!this.deps.softwareRenderer) {
+      this.outdoorTileLayer?.setTint(extTint);
+      this.exteriorImage?.setTint(extTint);
+    }
     const lampTimeScale = 0.16 + env2d.nightFactor * 0.88;
     for (const glow of this.campusLampGlows) {
       glow.img.setAlpha(glow.baseAlpha * (0.88 + 0.12 * Math.sin(t * 2.4 + glow.phase)) * lampTimeScale);
@@ -2268,16 +2292,18 @@ export class OfficeScene extends Phaser.Scene {
     const breathe = 1 + Math.sin(t * (active ? 4.2 : 1.6)) * (active ? 0.10 : 0.045);
     const base = ROTUNDA_R * 0.44;
     this.brainCore.setDisplaySize(base * breathe, base * breathe);
-    this.brainCore.setTint(pPrimary);
+    if (!this.deps.softwareRenderer) this.brainCore.setTint(pPrimary);
     this.brainGlow.setAlpha(active ? 0.85 + 0.15 * Math.sin(t * 4.2) : 0.56 + 0.14 * Math.sin(t * 1.9));
-    this.brainGlow.setTint(pRing);
+    if (!this.deps.softwareRenderer) this.brainGlow.setTint(pRing);
 
     if (this.brainPixelSprite) {
       this.brainPixelSprite.anims.timeScale = active ? 1.6 : 0.85;
       const pBreathe = 1 + Math.sin(t * (active ? 4.2 : 1.6)) * (active ? 0.08 : 0.035);
       const pBase = ROTUNDA_R * 0.64;
       this.brainPixelSprite.setDisplaySize(pBase * pBreathe, pBase * 0.94 * pBreathe);
-      this.brainPixelSprite.setTint(preset.id === 'neural_violet' ? 0xffffff : pPrimary);
+      if (!this.deps.softwareRenderer) {
+        this.brainPixelSprite.setTint(preset.id === 'neural_violet' ? 0xffffff : pPrimary);
+      }
     }
 
     if (this.neonClubSign) {
@@ -2289,10 +2315,13 @@ export class OfficeScene extends Phaser.Scene {
     const orbitAlpha = active ? 0.92 : 0.52;
     for (let i = 0; i < this.brainDots.length; i++) {
       const a = t * orbitSpeed + (i * TAU) / Math.max(1, this.brainDots.length);
-      this.brainDots[i].setPosition(
+      const dot = this.brainDots[i].setPosition(
         BRAIN_ANCHOR_2D.x + Math.cos(a) * ROTUNDA_R * 0.43,
         BRAIN_ANCHOR_2D.z + Math.sin(a) * ROTUNDA_R * 0.43,
-      ).setVisible(true).setAlpha(orbitAlpha).setTint(i === 1 ? pHighlight : i === 2 ? pSecondary : pRing);
+      ).setVisible(true).setAlpha(orbitAlpha);
+      if (!this.deps.softwareRenderer) {
+        dot.setTint(i === 1 ? pHighlight : i === 2 ? pSecondary : pRing);
+      }
     }
     this.fx.lineStyle(0.032, pRing, active ? 0.42 : 0.2);
     for (let i = 0; i < 14; i++) {

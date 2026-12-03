@@ -40,7 +40,7 @@ export const useVoice = (onTranscript: (text: string) => void) => {
     streamRef.current?.getTracks().forEach(track => track.stop());
     streamRef.current = null;
     if (audioContextRef.current) {
-      audioContextRef.current.close();
+      void audioContextRef.current.close().catch(() => {});
       audioContextRef.current = null;
     }
     analyserRef.current = null;
@@ -49,6 +49,10 @@ export const useVoice = (onTranscript: (text: string) => void) => {
   }, []);
 
   const startListening = useCallback(async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      console.error('Microphone API unavailable in this environment');
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;

@@ -140,8 +140,8 @@ body { font-family: 'Manrope', sans-serif; background: var(--bg); color: var(--c
 .export-sheet { background: rgba(24, 19, 18, 0.96); color: var(--charcoal); border: 1px solid var(--glass-border); border-radius: 14px; padding: 28px; width: 540px; max-width: 92vw; max-height: 92vh; overflow: auto; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6); }
 .export-sheet select option { background: #1c1715; color: #f5ede4; }
 
-.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(140%); background: rgba(24, 19, 18, 0.94); color: var(--charcoal); border: 1px solid var(--glass-border); padding: 11px 18px; border-radius: 10px; font-size: 12px; font-weight: 500; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55); z-index: 200; transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1); display: flex; align-items: center; gap: 8px; }
-.toast.show { transform: translateX(-50%) translateY(0); }
+.toast { position: fixed; bottom: 74px; left: 50%; transform: translateX(-50%) translateY(calc(100% + 90px)); background: rgba(24, 19, 18, 0.94); color: var(--charcoal); border: 1px solid var(--glass-border); padding: 11px 18px; border-radius: 10px; font-size: 12px; font-weight: 500; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55); z-index: 200; transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease; opacity: 0; pointer-events: none; display: flex; align-items: center; gap: 8px; }
+.toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
 
 .workspace { display: grid; grid-template-columns: 240px 1fr 300px; height: 100%; min-height: 0; }
 .panel-left { border-right: 1px solid var(--line); overflow-y: auto; background: var(--surface); backdrop-filter: blur(20px); }

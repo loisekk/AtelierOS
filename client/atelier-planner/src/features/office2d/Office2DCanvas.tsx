@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FC, RefObject } from 'react';
 import type { AtelierEngine } from '../canvas/engine/AtelierEngine';
+import { detectSoftwareWebGL } from '../canvas/engine/softwareRenderer';
 import type { PlacedItemMeta } from '../ai-agents/types';
 import type { BrainColorPresetId } from '../simulation/brainPresets';
 import { Office2DCanvasFallback } from './Office2DCanvasFallback';
@@ -249,6 +250,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
         const parent = hostRef.current;
         if (disposed || !parent) return;
         const Phaser = (phaserMod as unknown as { default?: typeof phaserMod }).default ?? phaserMod;
+        const softwareRenderer = engineRef.current?.isSoftwareWebGL ?? detectSoftwareWebGL();
         const scene = new Scene({
           getAgents: () => agentsRef.current(),
           onSelect: (id) => onSelectRef.current(id),
@@ -258,13 +260,15 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
           onAgentRuntimeUpdate: (snap) => onRuntimeRef.current?.(snap),
           onHelperBotsUpdate: (bots) => onBotsRef.current?.(bots),
           onNavigationNotice: (msg) => onNoticeRef.current?.(msg),
+          softwareRenderer,
         });
         game = new Phaser.Game({
-          type: Phaser.AUTO,
+          type: softwareRenderer ? Phaser.CANVAS : Phaser.AUTO,
           parent,
           backgroundColor: '#201F2B',
           scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
           render: { antialias: false, pixelArt: true, roundPixels: true },
+          ...(softwareRenderer ? { fps: { target: 10, limit: 10, forceSetTimeOut: true } } : {}),
           scene: [scene],
         });
         sceneRef.current = scene;
@@ -277,7 +281,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
       game?.destroy(true);
       game = null;
     };
-  }, [getInsets]);
+  }, [getInsets, engineRef]);
 
   // Forward engine walk commands (RightPanel / Start Standup / Voice) directly to 2D A* nav
   useEffect(() => {

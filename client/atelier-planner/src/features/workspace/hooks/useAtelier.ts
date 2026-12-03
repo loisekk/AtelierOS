@@ -21,16 +21,23 @@ export function useAtelier(containerRef: RefObject<HTMLDivElement | null>) {
   useEffect(() => {
     if (!containerRef.current) return;
 
-    const engine = new AtelierEngine(containerRef.current, {
-      // Engine mutates its internal array in place — clone to trigger re-render.
-      onStatsUpdate: (items) => setPlacedItems([...items]),
-      onSelect: (id) => setSelectedId(id),
-      // Live ghost yaw for the rotation HUD (Customize Mode placement).
-      onGhostRotate: (degrees) => setGhostDegrees(degrees),
-      onContextLost: () => setWebglContextLost(true),
-      onContextRestored: () => setWebglContextLost(false),
-      onEngineError: (message) => setEngineError(message),
-    });
+    let engine: AtelierEngine;
+    try {
+      engine = new AtelierEngine(containerRef.current, {
+        // Engine mutates its internal array in place — clone to trigger re-render.
+        onStatsUpdate: (items) => setPlacedItems([...items]),
+        onSelect: (id) => setSelectedId(id),
+        // Live ghost yaw for the rotation HUD (Customize Mode placement).
+        onGhostRotate: (degrees) => setGhostDegrees(degrees),
+        onContextLost: () => setWebglContextLost(true),
+        onContextRestored: () => setWebglContextLost(false),
+        onEngineError: (message) => setEngineError(message),
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to initialize 3D WebGL scene';
+      queueMicrotask(() => setEngineError(message));
+      return;
+    }
     engineRef.current = engine;
 
     // Quirk #5: expose engine for browser-console diagnostics

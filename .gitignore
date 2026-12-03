@@ -80,3 +80,6 @@ client/atelier-planner/.floorplan-probe.log
 
 # External Research Repositories
 research/munder-difflin/
+
+# TestSprite failure artifacts
+.testsprite/

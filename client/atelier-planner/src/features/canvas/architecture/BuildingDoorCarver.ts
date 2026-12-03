@@ -148,10 +148,12 @@ function carveMeshGeometry(
 ): number {
   const geom = mesh.geometry as THREE.BufferGeometry;
   const posAttr = geom.getAttribute('position');
-  if (!posAttr) return 0;
+  if (!posAttr || worldCarveBoxes.length === 0) return 0;
 
   mesh.updateWorldMatrix(true, false);
   const mw = mesh.matrixWorld;
+  const me = mw.elements;
+  const affine = me[3] === 0 && me[7] === 0 && me[11] === 0 && me[15] === 1;
   const mwInv = mw.clone().invert();
   const normMatWorld = new THREE.Matrix3().getNormalMatrix(mw);
   const normMatLocal = new THREE.Matrix3().getNormalMatrix(mwInv);
@@ -160,44 +162,26 @@ function carveMeshGeometry(
   const uvAttr = geom.getAttribute('uv');
   const idx = geom.getIndex();
   const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(posAttr.count / 3);
+  if (triCount === 0) return 0;
+
+  let unionMinX = Infinity, unionMaxX = -Infinity;
+  let unionMinY = Infinity, unionMaxY = -Infinity;
+  let unionMinZ = Infinity, unionMaxZ = -Infinity;
+  for (const box of worldCarveBoxes) {
+    if (box.minX < unionMinX) unionMinX = box.minX;
+    if (box.maxX > unionMaxX) unionMaxX = box.maxX;
+    if (box.minYRel < unionMinY) unionMinY = box.minYRel;
+    if (box.maxYRel > unionMaxY) unionMaxY = box.maxYRel;
+    if (box.minZ < unionMinZ) unionMinZ = box.minZ;
+    if (box.maxZ > unionMaxZ) unionMaxZ = box.maxZ;
+  }
 
   const vTmp = new THREE.Vector3();
   const nTmp = new THREE.Vector3();
 
-  // First check whether this mesh intersects ANY carve box in world space
-  let anyOverlap = false;
-  const checkVertWorld = (vi: number) => {
-    vTmp.set(posAttr.getX(vi), posAttr.getY(vi), posAttr.getZ(vi)).applyMatrix4(mw);
-    return vTmp;
-  };
-  for (let t = 0; t < triCount && !anyOverlap; t++) {
-    const i0 = idx ? idx.getX(t * 3) : t * 3;
-    const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
-    const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
-    const a = checkVertWorld(i0).clone();
-    const b = checkVertWorld(i1).clone();
-    const c = checkVertWorld(i2).clone();
-    const minX = Math.min(a.x, b.x, c.x);
-    const maxX = Math.max(a.x, b.x, c.x);
-    const minY = Math.min(a.y, b.y, c.y);
-    const maxY = Math.max(a.y, b.y, c.y);
-    const minZ = Math.min(a.z, b.z, c.z);
-    const maxZ = Math.max(a.z, b.z, c.z);
-    for (const box of worldCarveBoxes) {
-      if (
-        maxX > box.minX &&
-        minX < box.maxX &&
-        maxY > box.minYRel &&
-        minY < box.maxYRel &&
-        maxZ > box.minZ &&
-        minZ < box.maxZ
-      ) {
-        anyOverlap = true;
-        break;
-      }
-    }
-  }
-  if (!anyOverlap) return 0;
+  // Keep untouched triangles indexed instead of de-indexing the entire mesh (~1.88M tris).
+  const keptIndices = new Uint32Array(triCount * 3);
+  let keptCount = 0;
 
   const outPos: number[] = [];
   const outNorm: number[] = [];
@@ -237,6 +221,66 @@ function carveMeshGeometry(
     const i0 = idx ? idx.getX(t * 3) : t * 3;
     const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
     const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+
+    let ax: number, ay: number, az: number;
+    let bx: number, by: number, bz: number;
+    let cx: number, cy: number, cz: number;
+
+    if (affine) {
+      const x0 = posAttr.getX(i0), y0 = posAttr.getY(i0), z0 = posAttr.getZ(i0);
+      const x1 = posAttr.getX(i1), y1 = posAttr.getY(i1), z1 = posAttr.getZ(i1);
+      const x2 = posAttr.getX(i2), y2 = posAttr.getY(i2), z2 = posAttr.getZ(i2);
+      ax = me[0] * x0 + me[4] * y0 + me[8] * z0 + me[12];
+      ay = me[1] * x0 + me[5] * y0 + me[9] * z0 + me[13];
+      az = me[2] * x0 + me[6] * y0 + me[10] * z0 + me[14];
+      bx = me[0] * x1 + me[4] * y1 + me[8] * z1 + me[12];
+      by = me[1] * x1 + me[5] * y1 + me[9] * z1 + me[13];
+      bz = me[2] * x1 + me[6] * y1 + me[10] * z1 + me[14];
+      cx = me[0] * x2 + me[4] * y2 + me[8] * z2 + me[12];
+      cy = me[1] * x2 + me[5] * y2 + me[9] * z2 + me[13];
+      cz = me[2] * x2 + me[6] * y2 + me[10] * z2 + me[14];
+    } else {
+      vTmp.set(posAttr.getX(i0), posAttr.getY(i0), posAttr.getZ(i0)).applyMatrix4(mw);
+      ax = vTmp.x; ay = vTmp.y; az = vTmp.z;
+      vTmp.set(posAttr.getX(i1), posAttr.getY(i1), posAttr.getZ(i1)).applyMatrix4(mw);
+      bx = vTmp.x; by = vTmp.y; bz = vTmp.z;
+      vTmp.set(posAttr.getX(i2), posAttr.getY(i2), posAttr.getZ(i2)).applyMatrix4(mw);
+      cx = vTmp.x; cy = vTmp.y; cz = vTmp.z;
+    }
+
+    const minX = ax < bx ? (ax < cx ? ax : cx) : (bx < cx ? bx : cx);
+    const maxX = ax > bx ? (ax > cx ? ax : cx) : (bx > cx ? bx : cx);
+    const minY = ay < by ? (ay < cy ? ay : cy) : (by < cy ? by : cy);
+    const maxY = ay > by ? (ay > cy ? ay : cy) : (by > cy ? by : cy);
+    const minZ = az < bz ? (az < cz ? az : cz) : (bz < cz ? bz : cz);
+    const maxZ = az > bz ? (az > cz ? az : cz) : (bz > cz ? bz : cz);
+
+    let overlapsAny = false;
+    if (
+      maxX > unionMinX && minX < unionMaxX &&
+      maxY > unionMinY && minY < unionMaxY &&
+      maxZ > unionMinZ && minZ < unionMaxZ
+    ) {
+      for (let bIdx = 0; bIdx < worldCarveBoxes.length; bIdx++) {
+        const box = worldCarveBoxes[bIdx];
+        if (
+          maxX > box.minX && minX < box.maxX &&
+          maxY > box.minYRel && minY < box.maxYRel &&
+          maxZ > box.minZ && minZ < box.maxZ
+        ) {
+          overlapsAny = true;
+          break;
+        }
+      }
+    }
+
+    if (!overlapsAny) {
+      keptIndices[keptCount++] = i0;
+      keptIndices[keptCount++] = i1;
+      keptIndices[keptCount++] = i2;
+      continue;
+    }
+
     let polys: PolyVertex[][] = [[readVertWorld(i0), readVertWorld(i1), readVertWorld(i2)]];
 
     for (const box of worldCarveBoxes) {
@@ -261,16 +305,62 @@ function carveMeshGeometry(
     }
   }
 
+  if (carvedCount === 0 && keptCount === triCount * 3) {
+    return 0;
+  }
+
+  const origVertCount = posAttr.count;
+  const extraVertCount = Math.floor(outPos.length / 3);
+  const totalVertCount = origVertCount + extraVertCount;
+
+  const finalPos = new Float32Array(totalVertCount * 3);
+  for (let i = 0; i < origVertCount; i++) {
+    const o = i * 3;
+    finalPos[o] = posAttr.getX(i);
+    finalPos[o + 1] = posAttr.getY(i);
+    finalPos[o + 2] = posAttr.getZ(i);
+  }
+  finalPos.set(outPos, origVertCount * 3);
+
   const nextGeom = new THREE.BufferGeometry();
-  nextGeom.setAttribute('position', new THREE.Float32BufferAttribute(outPos, 3));
+  nextGeom.setAttribute('position', new THREE.BufferAttribute(finalPos, 3));
+
   if (normAttr && outNorm.length === outPos.length) {
-    nextGeom.setAttribute('normal', new THREE.Float32BufferAttribute(outNorm, 3));
+    const finalNorm = new Float32Array(totalVertCount * 3);
+    for (let i = 0; i < origVertCount; i++) {
+      const o = i * 3;
+      finalNorm[o] = normAttr.getX(i);
+      finalNorm[o + 1] = normAttr.getY(i);
+      finalNorm[o + 2] = normAttr.getZ(i);
+    }
+    finalNorm.set(outNorm, origVertCount * 3);
+    nextGeom.setAttribute('normal', new THREE.BufferAttribute(finalNorm, 3));
   } else {
     nextGeom.computeVertexNormals();
   }
-  if (uvAttr && outUv.length > 0) {
-    nextGeom.setAttribute('uv', new THREE.Float32BufferAttribute(outUv, 2));
+
+  if (uvAttr) {
+    const finalUv = new Float32Array(totalVertCount * 2);
+    for (let i = 0; i < origVertCount; i++) {
+      const o = i * 2;
+      finalUv[o] = uvAttr.getX(i);
+      finalUv[o + 1] = uvAttr.getY(i);
+    }
+    if (outUv.length === extraVertCount * 2) {
+      finalUv.set(outUv, origVertCount * 2);
+    }
+    nextGeom.setAttribute('uv', new THREE.BufferAttribute(finalUv, 2));
   }
+
+  const totalIdxCount = keptCount + extraVertCount;
+  const finalIdx = totalVertCount <= 65535
+    ? new Uint16Array(totalIdxCount)
+    : new Uint32Array(totalIdxCount);
+  finalIdx.set(keptIndices.subarray(0, keptCount), 0);
+  for (let i = 0; i < extraVertCount; i++) {
+    finalIdx[keptCount + i] = origVertCount + i;
+  }
+  nextGeom.setIndex(new THREE.BufferAttribute(finalIdx, 1));
   nextGeom.computeBoundingBox();
   nextGeom.computeBoundingSphere();
 

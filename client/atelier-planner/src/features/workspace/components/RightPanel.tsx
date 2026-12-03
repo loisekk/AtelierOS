@@ -99,6 +99,20 @@ const VoiceWave: FC<{ isListening: boolean; getAudioData: () => Uint8Array | nul
   );
 };
 
+/** Render recent lifecycle and workspace audit events shared across 2D and 3D panels. */
+function AuditLogSection({ entries }: { entries: Array<{ id: string; text: string; time: string }> }) {
+  if (entries.length === 0) return null;
+  return (
+    <div className="mt-2 pt-2 border-t space-y-1 max-h-24 overflow-y-auto scroll-thin" data-testid="lifecycle-audit-list" style={{ borderColor: 'var(--line-soft)' }}>
+      {entries.slice(0, 6).map(ev => (
+        <div key={ev.id} className="text-[9.5px] font-mono leading-snug" style={{ color: 'var(--charcoal-2)' }}>
+          <span style={{ color: '#fbbf24' }}>[{ev.time}]</span> {ev.text}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export const RightPanel: FC<RightPanelProps> = ({
   mode,
   viewMode = '3d',
@@ -512,15 +526,7 @@ export const RightPanel: FC<RightPanelProps> = ({
                 ))}
               </div>
             )}
-            {auditLog.length > 0 && (
-              <div className="mt-2 pt-2 border-t space-y-1 max-h-24 overflow-y-auto scroll-thin" data-testid="lifecycle-audit-list" style={{ borderColor: 'var(--line-soft)' }}>
-                {auditLog.slice(0, 6).map(ev => (
-                  <div key={ev.id} className="text-[9.5px] font-mono leading-snug" style={{ color: 'var(--charcoal-2)' }}>
-                    <span style={{ color: '#fbbf24' }}>[{ev.time}]</span> {ev.text}
-                  </div>
-                ))}
-              </div>
-            )}
+            <AuditLogSection entries={auditLog} />
           </div>
 
           {/* 5. AI Brain Response Card (Honest live responses only!) */}
@@ -707,23 +713,28 @@ export const RightPanel: FC<RightPanelProps> = ({
           )}
         </div>
 
-        <div className="glass-card">
+        <div className="glass-card" data-testid="live-activity-card">
           <div className="panel-section-title">Live Activity</div>
-          {tasks.length === 0 ? (
+          {tasks.length === 0 && auditLog.length === 0 ? (
             <div className="text-[11px] text-center py-4" style={{ color: 'var(--charcoal-3)' }}>No active tasks. Dispatch work to your team!</div>
           ) : (
-            <div className="space-y-2">
-              {tasks.map((task) => (
-                <div key={task.id} className="p-2 rounded-md border" style={{ borderColor: 'var(--line-soft)', background: 'rgba(34, 27, 24, 0.72)' }}>
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-[10px] uppercase font-semibold" style={{ color: task.status === 'running' ? 'var(--success)' : 'var(--charcoal-3)' }}>
-                      {task.status}
-                    </span>
-                  </div>
-                  <div className="text-[11px] font-semibold truncate" style={{ color: 'var(--charcoal)' }}>{task.prompt}</div>
+            <>
+              {tasks.length > 0 && (
+                <div className="space-y-2">
+                  {tasks.map((task) => (
+                    <div key={task.id} className="p-2 rounded-md border" style={{ borderColor: 'var(--line-soft)', background: 'rgba(34, 27, 24, 0.72)' }}>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-[10px] uppercase font-semibold" style={{ color: task.status === 'running' ? 'var(--success)' : 'var(--charcoal-3)' }}>
+                          {task.status}
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-semibold truncate" style={{ color: 'var(--charcoal)' }}>{task.prompt}</div>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              )}
+              <AuditLogSection entries={auditLog} />
+            </>
           )}
         </div>
       </aside>

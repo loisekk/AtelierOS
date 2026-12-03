@@ -110,7 +110,7 @@ function App() {
       } else {
         enteredNativeFsRef.current = false;
         if (document.fullscreenElement) {
-          document.exitFullscreen?.().catch(() => {});
+          document.exitFullscreen?.().catch(() => { });
         }
       }
       return next;
@@ -174,14 +174,14 @@ function App() {
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 2200);
+    toastTimer.current = window.setTimeout(() => setToast(null), 6000);
   }, []);
 
   useEffect(() => {
     const notice = getDesktopRecoveryNotice();
     if (notice) {
-      clearDesktopRecoveryNotice();
       queueMicrotask(() => showToast(notice.detail));
+      clearDesktopRecoveryNotice();
     }
     if (isTauriDesktop()) {
       void getDesktopRuntimeInfo().then((info) => {
@@ -210,7 +210,7 @@ function App() {
       setPixelTransition(null);
       setFullscreen2d(false);
       if (isTauriDesktop()) void setNativeDesktopFullscreen(false);
-      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => { });
       setViewMode('3d');
       engine.setRenderingPaused(false);
       engine.setRoomLabelsVisible(labelsVisibleRef.current);
@@ -415,7 +415,7 @@ function App() {
     }
     setFullscreen2d(false);
     if (isTauriDesktop()) void setNativeDesktopFullscreen(false);
-    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => { });
     setViewMode('3d');
     engineRef.current?.setRenderingPaused(false);
     engineRef.current?.setRoomLabelsVisible(labelsVisibleRef.current);
@@ -498,6 +498,17 @@ function App() {
     });
   };
 
+  const appendAudit = useCallback((text: string) => {
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const ss = String(now.getSeconds()).padStart(2, '0');
+    setAuditLog(prev => [
+      { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, text, time: `${hh}:${mm}:${ss}` },
+      ...prev.slice(0, 19),
+    ]);
+  }, []);
+
   const handleSelectType = (type: string | null) => {
     setSelectedType(type);
     engineRef.current?.setSelectedItemType(type);
@@ -512,19 +523,9 @@ function App() {
     setSelectedType(null);
     engineRef.current?.setSelectedItemType(null);
     engineRef.current?.setCustomizing(false);
+    appendAudit('Exited Customize Mode');
     showToast('Exited Customize Mode');
-  }, [engineRef ,showToast]);
-
-  const appendAudit = useCallback((text: string) => {
-    const now = new Date();
-    const hh = String(now.getHours()).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
-    const ss = String(now.getSeconds()).padStart(2, '0');
-    setAuditLog(prev => [
-      { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, text, time: `${hh}:${mm}:${ss}` },
-      ...prev.slice(0, 19),
-    ]);
-  }, []);
+  }, [appendAudit, engineRef, showToast]);
 
   const handleHireClick = (type: string) => {
     engineRef.current?.setSelected(null);
@@ -614,6 +615,7 @@ function App() {
       return;
     }
     engineRef.current?.startMeeting(ids);
+    appendAudit("Team gathering in the Meeting Room...");
     showToast("Team gathering in the Meeting Room...");
   };
 
@@ -673,7 +675,7 @@ function App() {
         if (fullscreen2d) {
           setFullscreen2d(false);
           if (isTauriDesktop()) void setNativeDesktopFullscreen(false);
-          if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+          if (document.fullscreenElement) document.exitFullscreen?.().catch(() => { });
           return;
         }
         setExportOpen(false); setHelpOpen(false); setSettingsOpen(false);
@@ -813,125 +815,125 @@ function App() {
         />
       </div>
 
-        <div className="stage-hud-layer" style={{ display: ceoViewActive ? 'none' : undefined }}>
-          {viewMode === '3d' && (
-            <div className="hud hud-tr">
-              <div className="flex items-center gap-4 text-[10.5px]">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full" style={{ background: isConnected ? 'var(--success)' : 'var(--danger)' }}></span>
-                  <span className="font-mono" style={{ color: 'var(--charcoal)' }}>
-                    System Health: {isConnected ? `${systemHealth}%` : 'Offline'}
-                  </span>
-                </div>
-                <div className="font-mono" style={{ color: 'var(--charcoal-3)' }}>{employees.length} Agents</div>
+      <div className="stage-hud-layer" style={{ display: ceoViewActive ? 'none' : undefined }}>
+        {viewMode === '3d' && (
+          <div className="hud hud-tr">
+            <div className="flex items-center gap-4 text-[10.5px]">
+              <div className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full" style={{ background: isConnected ? 'var(--success)' : 'var(--danger)' }}></span>
+                <span className="font-mono" style={{ color: 'var(--charcoal)' }}>
+                  System Health: {isConnected ? `${systemHealth}%` : 'Offline'}
+                </span>
               </div>
-            </div>
-          )}
-
-          {fullscreen2d && (
-            <div className="fullscreen-2d-pill glass-chip">
-              {viewMode === '2d' && (
-                <>
-                  <button className="btn" style={{ border: 'none', background: 'transparent', boxShadow: 'none' }} title="Overview (R / 0)" onClick={() => sendCameraCmd('overview')}>
-                    <i className="fa-solid fa-house text-[11px]"></i>
-                    <span>Overview</span>
-                  </button>
-                  <button className="btn btn-icon" style={{ border: 'none', background: 'transparent', boxShadow: 'none' }} title="Zoom Out" onClick={() => sendCameraCmd('zoomOut')}>
-                    <i className="fa-solid fa-magnifying-glass-minus text-[11px]"></i>
-                  </button>
-                  <button className="btn btn-icon" style={{ border: 'none', background: 'transparent', boxShadow: 'none' }} title="Zoom In" onClick={() => sendCameraCmd('zoomIn')}>
-                    <i className="fa-solid fa-magnifying-glass-plus text-[11px]"></i>
-                  </button>
-                </>
-              )}
-              <button
-                className="btn btn-icon btn-mode-2d-active"
-                onClick={toggleFullscreen2d}
-                aria-label="Exit Full Screen"
-                title="Exit Full Screen (F / Esc)"
-              >
-                <i className="fa-solid fa-compress text-[11px]"></i>
-              </button>
-            </div>
-          )}
-
-          <div className="hud hud-bc">
-            <div className="flex items-center gap-3 text-[10.5px]">
-              {viewMode === '2d' ? (
-                <>
-                  <button className="btn btn-icon" title="Overview Frame (R / 0)" onClick={() => sendCameraCmd('overview')}><i className="fa-solid fa-house text-[10px]"></i></button>
-                  <button className="btn btn-icon" title="Zoom In" onClick={() => sendCameraCmd('zoomIn')}><i className="fa-solid fa-magnifying-glass-plus text-[10px]"></i></button>
-                  <button className="btn btn-icon" title="Zoom Out" onClick={() => sendCameraCmd('zoomOut')}><i className="fa-solid fa-magnifying-glass-minus text-[10px]"></i></button>
-                  <button className="btn btn-icon" title={selectedId ? 'Focus Selected Agent / Station' : 'Center Campus Frame'} onClick={() => selectedId ? sendCameraCmd('entity', selectedId) : sendCameraCmd('overview')}><i className="fa-solid fa-crosshairs text-[10px]"></i></button>
-                  <button className="btn btn-icon" title="Lock Full Screen Frame (F)" onClick={toggleFullscreen2d}><i className="fa-solid fa-expand text-[10px]"></i></button>
-                </>
-              ) : (
-                <>
-                  <button className="btn btn-icon" title="Overview Frame" onClick={() => handleFocusRoom3D('overview')}><i className="fa-solid fa-house text-[10px]"></i></button>
-                  <button className="btn btn-icon" title="Zoom In" onClick={() => engineRef.current?.zoomBy(0.8)}><i className="fa-solid fa-magnifying-glass-plus text-[10px]"></i></button>
-                  <button className="btn btn-icon" title="Zoom Out" onClick={() => engineRef.current?.zoomBy(1.25)}><i className="fa-solid fa-magnifying-glass-minus text-[10px]"></i></button>
-                  <button className="btn btn-icon" title={selectedId ? 'Focus Selected Agent / Item' : 'Center Campus Frame'} onClick={() => selectedId ? engineRef.current?.focusEntity(selectedId) : handleFocusRoom3D('overview')}><i className="fa-solid fa-crosshairs text-[10px]"></i></button>
-                  <button className="btn btn-icon" title="Top Dollhouse View" onClick={() => handleView('top')}><i className="fa-solid fa-paper-plane text-[10px]"></i></button>
-                </>
-              )}
-              <button className={`btn ${zonesVisible ? 'btn-accent' : 'btn-icon'}`} title="Toggle Zones" onClick={toggleZones}>
-                <i className="fa-solid fa-layer-group text-[10px]"></i>
-              </button>
-              <button className={`btn ${labelsVisible ? 'btn-accent' : 'btn-icon'}`} title="Toggle Labels" onClick={toggleLabels}>
-                <i className="fa-solid fa-tags text-[10px]"></i>
-              </button>
-              
-              <div className="w-px h-4" style={{ background: 'var(--line)' }}></div>
-
-              <button className="btn btn-accent" title="Gather Team for Meeting" onClick={handleStartMeeting}>
-                <i className="fa-solid fa-users-medical text-[10px]"></i> Start Standup
-              </button>
-
-              <div className="w-px h-4" style={{ background: 'var(--line)' }}></div>
-              <span className="font-mono" style={{ color: 'var(--charcoal)' }}>{seats} Seats</span>
-              <span className="w-px h-3" style={{ background: 'var(--line)' }}></span>
-              <span className="flex items-center gap-1.5 font-mono">
-                <span className="w-1.5 h-1.5 rounded-full" style={{ background: isConnected ? 'var(--success)' : 'var(--danger)' }}></span>
-                <span style={{ color: isConnected ? 'var(--success)' : 'var(--danger)' }}>{isConnected ? 'Cognitive Engine Online' : 'Engine Offline'}</span>
-              </span>
+              <div className="font-mono" style={{ color: 'var(--charcoal-3)' }}>{employees.length} Agents</div>
             </div>
           </div>
+        )}
 
-          {selectedItem && (
-            <div className="hud hud-bl">
-              <div className="flex items-center gap-2 mb-1">
-                <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'var(--accent)' }}></span>
-                <span className="text-[11px] font-bold" style={{ color: 'var(--charcoal)' }}>{selectedItem.config?.name || selectedItem.name}</span>
-              </div>
-              {logs[selectedItem.id] && (
-                <div className="mt-1 p-2 rounded-md text-[9px] font-mono max-h-24 overflow-y-auto scroll-thin" style={{ background: '#000', color: 'var(--success)', border: '1px solid var(--line)' }}>
-                  {logs[selectedItem.id].map((l, i) => <div key={i}>{l}</div>)}
-                </div>
-              )}
-            </div>
-          )}
+        {fullscreen2d && (
+          <div className="fullscreen-2d-pill glass-chip">
+            {viewMode === '2d' && (
+              <>
+                <button className="btn" style={{ border: 'none', background: 'transparent', boxShadow: 'none' }} title="Overview (R / 0)" onClick={() => sendCameraCmd('overview')}>
+                  <i className="fa-solid fa-house text-[11px]"></i>
+                  <span>Overview</span>
+                </button>
+                <button className="btn btn-icon" style={{ border: 'none', background: 'transparent', boxShadow: 'none' }} title="Zoom Out" onClick={() => sendCameraCmd('zoomOut')}>
+                  <i className="fa-solid fa-magnifying-glass-minus text-[11px]"></i>
+                </button>
+                <button className="btn btn-icon" style={{ border: 'none', background: 'transparent', boxShadow: 'none' }} title="Zoom In" onClick={() => sendCameraCmd('zoomIn')}>
+                  <i className="fa-solid fa-magnifying-glass-plus text-[11px]"></i>
+                </button>
+              </>
+            )}
+            <button
+              className="btn btn-icon btn-mode-2d-active"
+              onClick={toggleFullscreen2d}
+              aria-label="Exit Full Screen"
+              title="Exit Full Screen (F / Esc)"
+            >
+              <i className="fa-solid fa-compress text-[11px]"></i>
+            </button>
+          </div>
+        )}
 
-          <RotationHud
-            customizing={isCustomizing}
-            selectedType={selectedType}
-            selectedItem={selectedItem}
-            ghostDegrees={ghostDegrees}
-            engineRef={engineRef}
-            onUndo={handleUndo}
-          />
+        <div className="hud hud-bc">
+          <div className="flex items-center gap-3 text-[10.5px]">
+            {viewMode === '2d' ? (
+              <>
+                <button className="btn btn-icon" title="Overview Frame (R / 0)" onClick={() => sendCameraCmd('overview')}><i className="fa-solid fa-house text-[10px]"></i></button>
+                <button className="btn btn-icon" title="Zoom In" onClick={() => sendCameraCmd('zoomIn')}><i className="fa-solid fa-magnifying-glass-plus text-[10px]"></i></button>
+                <button className="btn btn-icon" title="Zoom Out" onClick={() => sendCameraCmd('zoomOut')}><i className="fa-solid fa-magnifying-glass-minus text-[10px]"></i></button>
+                <button className="btn btn-icon" title={selectedId ? 'Focus Selected Agent / Station' : 'Center Campus Frame'} onClick={() => selectedId ? sendCameraCmd('entity', selectedId) : sendCameraCmd('overview')}><i className="fa-solid fa-crosshairs text-[10px]"></i></button>
+                <button className="btn btn-icon" title="Lock Full Screen Frame (F)" onClick={toggleFullscreen2d}><i className="fa-solid fa-expand text-[10px]"></i></button>
+              </>
+            ) : (
+              <>
+                <button className="btn btn-icon" title="Overview Frame" onClick={() => handleFocusRoom3D('overview')}><i className="fa-solid fa-house text-[10px]"></i></button>
+                <button className="btn btn-icon" title="Zoom In" onClick={() => engineRef.current?.zoomBy(0.8)}><i className="fa-solid fa-magnifying-glass-plus text-[10px]"></i></button>
+                <button className="btn btn-icon" title="Zoom Out" onClick={() => engineRef.current?.zoomBy(1.25)}><i className="fa-solid fa-magnifying-glass-minus text-[10px]"></i></button>
+                <button className="btn btn-icon" title={selectedId ? 'Focus Selected Agent / Item' : 'Center Campus Frame'} onClick={() => selectedId ? engineRef.current?.focusEntity(selectedId) : handleFocusRoom3D('overview')}><i className="fa-solid fa-crosshairs text-[10px]"></i></button>
+                <button className="btn btn-icon" title="Top Dollhouse View" onClick={() => handleView('top')}><i className="fa-solid fa-paper-plane text-[10px]"></i></button>
+              </>
+            )}
+            <button className={`btn ${zonesVisible ? 'btn-accent' : 'btn-icon'}`} title="Toggle Zones" onClick={toggleZones}>
+              <i className="fa-solid fa-layer-group text-[10px]"></i>
+            </button>
+            <button className={`btn ${labelsVisible ? 'btn-accent' : 'btn-icon'}`} title="Toggle Labels" onClick={toggleLabels}>
+              <i className="fa-solid fa-tags text-[10px]"></i>
+            </button>
+
+            <div className="w-px h-4" style={{ background: 'var(--line)' }}></div>
+
+            <button className="btn btn-accent" title="Gather Team for Meeting" onClick={handleStartMeeting}>
+              <i className="fa-solid fa-users-medical text-[10px]"></i> Start Standup
+            </button>
+
+            <div className="w-px h-4" style={{ background: 'var(--line)' }}></div>
+            <span className="font-mono" style={{ color: 'var(--charcoal)' }}>{seats} Seats</span>
+            <span className="w-px h-3" style={{ background: 'var(--line)' }}></span>
+            <span className="flex items-center gap-1.5 font-mono">
+              <span className="w-1.5 h-1.5 rounded-full" style={{ background: isConnected ? 'var(--success)' : 'var(--danger)' }}></span>
+              <span style={{ color: isConnected ? 'var(--success)' : 'var(--danger)' }}>{isConnected ? 'Cognitive Engine Online' : 'Engine Offline'}</span>
+            </span>
+          </div>
         </div>
 
+        {selectedItem && (
+          <div className="hud hud-bl">
+            <div className="flex items-center gap-2 mb-1">
+              <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'var(--accent)' }}></span>
+              <span className="text-[11px] font-bold" style={{ color: 'var(--charcoal)' }}>{selectedItem.config?.name || selectedItem.name}</span>
+            </div>
+            {logs[selectedItem.id] && (
+              <div className="mt-1 p-2 rounded-md text-[9px] font-mono max-h-24 overflow-y-auto scroll-thin" style={{ background: '#000', color: 'var(--success)', border: '1px solid var(--line)' }}>
+                {logs[selectedItem.id].map((l, i) => <div key={i}>{l}</div>)}
+              </div>
+            )}
+          </div>
+        )}
+
+        <RotationHud
+          customizing={isCustomizing}
+          selectedType={selectedType}
+          selectedItem={selectedItem}
+          ghostDegrees={ghostDegrees}
+          engineRef={engineRef}
+          onUndo={handleUndo}
+        />
+      </div>
+
       <div className="floating-right" style={{ display: ceoViewActive ? 'none' : undefined }}>
-        <RightPanel 
-          mode={isCustomizing ? 'settings' : 'main'} 
+        <RightPanel
+          mode={isCustomizing ? 'settings' : 'main'}
           viewMode={viewMode}
-          placedItems={placedItems} 
+          placedItems={placedItems}
           selectedId={selectedId}
-          maxCapacity={MAX_CAPACITY} 
-          roomArea={ROOM_AREA} 
-          openCost={() => setSettingsOpen(true)} 
-          onStatusChange={handleStatusChange} 
-          onConfigure={handleConfigure} 
+          maxCapacity={MAX_CAPACITY}
+          roomArea={ROOM_AREA}
+          openCost={() => setSettingsOpen(true)}
+          onStatusChange={handleStatusChange}
+          onConfigure={handleConfigure}
           onWalkTo={(id, dest) => {
             const targetItem = placedItems.find(i => i.id === id);
             if (targetItem?.status === 'on_leave') {
@@ -1014,9 +1016,9 @@ function App() {
       />
 
       {/* key remounts the modal per employee/hire session — enables lazy state init in AgentModal */}
-      <AgentModal 
+      <AgentModal
         key={selectedItem && isStaffEmployee(selectedItem) ? selectedItem.id : `hire-${hiringType ?? 'none'}-${agentModalOpen ? '1' : '0'}`}
-        isOpen={agentModalOpen} onClose={() => setAgentModalOpen(false)} onHire={handleHire} 
+        isOpen={agentModalOpen} onClose={() => setAgentModalOpen(false)} onHire={handleHire}
         onUpdate={handleUpdateAgent} selectedEmployee={selectedItem && isStaffEmployee(selectedItem) ? selectedItem : null} hiringType={hiringType}
         availableWorkstations={availableWorkstations}
       />
@@ -1058,7 +1060,7 @@ function App() {
           </div>
         )}
       </div>
-      <DispatchModal 
+      <DispatchModal
         isOpen={dispatchModalOpen} onClose={() => setDispatchModalOpen(false)} onDispatch={handleDispatch} employees={employees}
       />
 
@@ -1121,7 +1123,7 @@ function App() {
                     <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>Switch to furniture placement mode</div>
                   </div>
                 </div>
-                <button className="btn btn-primary w-full justify-center" onClick={() => { setIsCustomizing(true); engineRef.current?.setCustomizing(true); setSettingsOpen(false); showToast("Entered Customization Mode"); }}>
+                <button className="btn btn-primary w-full justify-center" onClick={() => { setIsCustomizing(true); engineRef.current?.setCustomizing(true); setSettingsOpen(false); appendAudit("Entered Customization Mode"); showToast("Entered Customization Mode"); }}>
                   <i className="fa-solid fa-couch text-[11px]"></i> Enter Customization Mode
                 </button>
                 <button className="btn w-full justify-center mt-2" onClick={() => { engineRef.current?.resetOffice('default'); setSettingsOpen(false); showToast('Office reset to official Starter Workspace v1'); }}>
@@ -1195,6 +1197,7 @@ function App() {
                       onClick={() => {
                         setBrainPreset(preset.id);
                         engineRef.current?.setBrainPreset(preset.id);
+                        appendAudit(`Brain preset: ${preset.label}`);
                         showToast(`Brain preset: ${preset.label}`);
                       }}
                       className="p-2.5 rounded-lg border text-left transition-all"
@@ -1306,6 +1309,7 @@ function App() {
                       onClick={() => {
                         setQualityTier(q.id);
                         engineRef.current?.setQualityTier(q.id);
+                        appendAudit(`Graphics quality: ${q.label}`);
                         showToast(`Graphics quality: ${q.label}`);
                       }}
                       className="p-2.5 rounded-lg border text-left transition-all"
@@ -1367,7 +1371,7 @@ function App() {
         </div>
       </div>
 
-      <div className={`toast ${toast ? 'show' : ''}`}><i className="fa-solid fa-circle-check"></i>{toast}</div>
+      <div className={`toast ${toast ? 'show' : ''}`} data-testid="workspace-toast" role="status" aria-live="polite"><i className="fa-solid fa-circle-check"></i>{toast}</div>
     </div>
   );
 }

@@ -2,6 +2,7 @@
  *  Run: bun scripts/voice-router-smoke.ts  (exits 1 on any failed expectation) */
 import { routeVoiceCommand } from '../src/features/workspace/voice/voiceCommands';
 import type { VoiceCommandContext, VoiceView } from '../src/features/workspace/voice/voiceCommands';
+import { isSpeechSynthesisSupported, selectPreferredSpeechVoice } from '../src/features/workspace/hooks/useAgentSpeech';
 import type { PlacedItemMeta } from '../src/features/ai-agents/types';
 
 const maya: PlacedItemMeta = { id: 'a1', type: 'employee', name: 'Employee', price: 0, seats: 0, position: { x: 0, z: 0 }, rotation: 0, role: 'Engineer', status: 'working', config: { name: 'Maya', harness: 'h', model: 'm', provider: 'p' } };
@@ -134,6 +135,17 @@ function check(label: string, got: boolean, expect: boolean, detail?: string) {
   const c = ctx([]);
   const h = routeVoiceCommand('start a standup', c);
   check('MEETING empty team handled+toasted', h && calls.some(x => x.includes('Hire employees')), true, calls.join(' | '));
+}
+
+// 7 · WEB SPEECH SYNTHESIS GRACEFUL DEGRADATION
+{
+  check('SPEECH missing window returns false cleanly', isSpeechSynthesisSupported(), false);
+  check('SPEECH undefined window.speechSynthesis returns false cleanly', isSpeechSynthesisSupported({ speechSynthesis: undefined }), false);
+
+  const natural = { name: 'Microsoft Aria Natural', lang: 'en-US' } as SpeechSynthesisVoice;
+  const fallback = { name: 'Generic EN', lang: 'en-GB' } as SpeechSynthesisVoice;
+  check('SPEECH prefers en-US neural/natural voice', selectPreferredSpeechVoice([fallback, natural]) === natural, true);
+  check('SPEECH empty voice list returns null', selectPreferredSpeechVoice([]) === null, true);
 }
 
 if (failures > 0) { console.error(`\n${failures} failure(s)`); process.exit(1); }

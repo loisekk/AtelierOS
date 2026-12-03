@@ -66,7 +66,11 @@ function detectFloorHeight(model: THREE.Object3D): number {
   return fallbackY;
 }
 
-export async function loadBuildingGLB(url: string): Promise<THREE.Group> {
+export interface LoadBuildingOptions {
+  softwareRenderer?: boolean;
+}
+
+export async function loadBuildingGLB(url: string, options?: LoadBuildingOptions): Promise<THREE.Group> {
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
 
@@ -106,7 +110,7 @@ export async function loadBuildingGLB(url: string): Promise<THREE.Group> {
         );
 
         // 6. Apply PBR Material Theme (sandstone walls, oak/walnut floors, coping, Brain Core stone)
-        applyMaterialTheme(model, detectedY);
+        applyMaterialTheme(model, detectedY, options);
 
         console.log(`🏗️ Building loaded. Interior floor height detected: ${detectedY.toFixed(3)}`);
 

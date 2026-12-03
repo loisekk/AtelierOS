@@ -19,13 +19,13 @@ export const PLAN_WORLD = {
   maxZ: CAMPUS_WORLD.maxZ,
 };
 
-export function bakeStaticPlan(items: PlacedItemMeta[]): HTMLCanvasElement {
-  const bw = Math.round(PLAN_WORLD.w * PLAN_PPU);
-  const bh = Math.round(PLAN_WORLD.h * PLAN_PPU);
+export function bakeStaticPlan(items: PlacedItemMeta[], ppu = PLAN_PPU): HTMLCanvasElement {
+  const bw = Math.round(PLAN_WORLD.w * ppu);
+  const bh = Math.round(PLAN_WORLD.h * ppu);
   const c = document.createElement('canvas');
   c.width = bw;
   c.height = bh;
-  paintPremiumPlan(c.getContext('2d')!, items, PLAN_PPU, PLAN_WORLD);
+  paintPremiumPlan(c.getContext('2d')!, items, ppu, PLAN_WORLD);
   return c;
 }
 

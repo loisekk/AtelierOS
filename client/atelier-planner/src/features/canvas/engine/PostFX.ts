@@ -23,10 +23,23 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
  * Half-resolution bloom mips internally = negligible GPU cost.
  */
 export class PostFX {
-  private composer: EffectComposer;
-  private bloom: UnrealBloomPass;
+  private composer: EffectComposer | null = null;
+  private bloom: UnrealBloomPass | null = null;
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.Camera;
 
-  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
+  constructor(
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    options?: { disabled?: boolean },
+  ) {
+    this.renderer = renderer;
+    this.scene = scene;
+    this.camera = camera;
+    if (options?.disabled) return;
+
     this.composer = new EffectComposer(renderer);
     this.composer.addPass(new RenderPass(scene, camera));
 
@@ -43,27 +56,35 @@ export class PostFX {
 
   /** Adjust subtle bloom strength / threshold across day, dusk and night phases. */
   public setBloomParams(strength: number, threshold = 1.06): void {
+    if (!this.bloom) return;
     this.bloom.strength = strength;
     this.bloom.threshold = threshold;
   }
 
   /** Replace in animate(): composer.render() uses the internally bound camera. */
   public render(): void {
-    this.composer.render();
+    if (this.composer) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   /** View-switch hook — keep RenderPass in sync with the active camera. */
   public setCamera(camera: THREE.Camera): void {
-    (this.composer.passes[0] as RenderPass).camera = camera;
+    this.camera = camera;
+    if (this.composer) {
+      (this.composer.passes[0] as RenderPass).camera = camera;
+    }
   }
 
   public resize(w: number, h: number): void {
-    this.composer.setSize(w, h);
-    this.bloom.setSize(w, h);
+    this.composer?.setSize(w, h);
+    this.bloom?.setSize(w, h);
   }
 
   public dispose(): void {
-    this.bloom.dispose();
-    this.composer.dispose();
+    this.bloom?.dispose();
+    this.composer?.dispose();
   }
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { detectSoftwareWebGL } from './softwareRenderer';
 import { ITEM_CATALOG } from '../../furniture/catalog';
 import { isStaffEmployee, type PlacedItemMeta, type AgentStatus, type AgentConfig } from '../../ai-agents/types';
 import { addRoomLabels, updateBannerPlacement } from '../architecture/roomLabels';
@@ -139,6 +140,9 @@ export class AtelierEngine {
    *  fully static — only the camera moves. Toggle via setTurntable(on). */
   private idleSpinEnabled = ALLOW_IDLE_SPIN;
   private renderer: THREE.WebGLRenderer;
+  private readonly isSoftwareRenderer: boolean;
+  private softwareRenderDirty = true;
+  private lastSoftwareRenderAt = 0;
   private postfx!: PostFX;
   private campus: CampusEnvironment | null = null;
   private controls: OrbitControls;
@@ -278,8 +282,6 @@ export class AtelierEngine {
     this.activeCamera = this.camera;
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setSize(container.clientWidth, container.clientHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY_TIER_CONFIGS[this.qualityTier].maxPixelRatio));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
@@ -305,12 +307,16 @@ export class AtelierEngine {
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onWebGLContextRestored);
 
     const glCtx = this.renderer.getContext();
-    const dbg = glCtx.getExtension('WEBGL_debug_renderer_info');
-    const rendererStr = dbg ? String(glCtx.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '') : '';
-    glassLibrary.setSoftwareRenderer(/swiftshader|llvmpipe|software|microsoft basic/i.test(rendererStr));
+    this.isSoftwareRenderer = detectSoftwareWebGL(glCtx);
+    if (this.isSoftwareRenderer) {
+      this.renderer.shadowMap.enabled = false;
+    }
+    glassLibrary.setSoftwareRenderer(this.isSoftwareRenderer);
+    this.renderer.setPixelRatio(this.effectivePixelRatio(this.qualityTier));
+    this.renderer.setSize(container.clientWidth, container.clientHeight);
 
-    // Phase 13 H1 — cinematic post-processing (bloom + tone-mapped output).
-    this.postfx = new PostFX(this.renderer, this.scene, this.camera);
+    // Phase 13 H1 — cinematic post-processing (bloom + tone-mapped output); skip render target allocation on software WebGL.
+    this.postfx = new PostFX(this.renderer, this.scene, this.camera, { disabled: this.isSoftwareRenderer });
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
@@ -332,18 +338,24 @@ export class AtelierEngine {
     this.controls.addEventListener('end', () => {
       this.lastInteraction = performance.now();
     });
+    this.controls.addEventListener('change', () => {
+      this.markSoftwareRenderDirty();
+    });
 
-    const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmremGenerator.dispose();
-    this.scene.environmentIntensity = envPreset.envIntensity;
+    if (!this.isSoftwareRenderer) {
+      const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+      this.scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+      pmremGenerator.dispose();
+      this.scene.environmentIntensity = envPreset.envIntensity;
+    }
 
     // Single shadow-casting sunlight source spanning building + full outdoor campus
     const sunLight = new THREE.DirectionalLight(envPreset.sunColor, envPreset.sunIntensity);
     sunLight.position.set(...envPreset.sunDirection);
     sunLight.target.position.set(0, 6, 0);
-    sunLight.castShadow = true;
-    sunLight.shadow.mapSize.set(1536, 1536);
+    sunLight.castShadow = !this.isSoftwareRenderer;
+    const initShadowSize = this.effectiveShadowMapSize(this.qualityTier);
+    sunLight.shadow.mapSize.set(initShadowSize, initShadowSize);
     sunLight.shadow.camera.near = 10;
     sunLight.shadow.camera.far = 175;
     sunLight.shadow.camera.left = -64;
@@ -357,7 +369,10 @@ export class AtelierEngine {
     this.scene.add(sunLight.target);
 
     this.hemiLight = new THREE.HemisphereLight(envPreset.hemiSkyColor, envPreset.hemiGroundColor, envPreset.hemiIntensity);
-    this.ambientLight = new THREE.AmbientLight(envPreset.ambientColor, envPreset.ambientIntensity);
+    this.ambientLight = new THREE.AmbientLight(
+      envPreset.ambientColor,
+      envPreset.ambientIntensity + (this.isSoftwareRenderer ? 0.32 : 0),
+    );
     this.scene.add(this.hemiLight);
     this.scene.add(this.ambientLight);
 
@@ -388,7 +403,7 @@ export class AtelierEngine {
     this.floor.receiveShadow = true;
     this.scene.add(this.floor);
 
-    loadBuildingGLB('/models/agent-build-v1.glb').then((building) => {
+    loadBuildingGLB('/models/agent-build-v1.glb', { softwareRenderer: this.isSoftwareRenderer }).then((building) => {
       this.buildingRoot.add(building);
       this.frameBuilding(building);
       // Phase 13 H3/I3 — sky-side campus (grass, trees, entrance walkway,
@@ -397,7 +412,8 @@ export class AtelierEngine {
       // v4.3 — restored unconditionally: with the idle spin gone the world is
       // fully static, and the campus (grass, trees, walkway, path lights,
       // contact shadow) supplies the real depth the backdrop used to fake.
-      this.campus = setupCampus(this.scene, building, this.qualityTier);
+      const effectiveSceneTier: QualityTier = this.isSoftwareRenderer ? 'medium' : this.qualityTier;
+    this.campus = setupCampus(this.scene, building, effectiveSceneTier);
 
       WORLD.floorY = (building.userData.floorY as number) ?? 0;
       this.floor.position.y = WORLD.floorY;
@@ -415,7 +431,7 @@ export class AtelierEngine {
         WORLD.floorY,
         this.glassArchitecture.windowSpecs,
       );
-      glassLibrary.applyQualityTier(this.qualityTier);
+      glassLibrary.applyQualityTier(this.isSoftwareRenderer ? 'medium' : this.qualityTier);
       this.snapToOfficeOverview();
       console.log(`🏗️ Interior floor height synced: ${WORLD.floorY.toFixed(3)}`);
 
@@ -428,6 +444,7 @@ export class AtelierEngine {
       this.lightingZones?.attachWallLuminaires(wallSurfaceIndex, screenPositions);
       this.wallArtGallery = new WallArtGallery(building, WORLD.floorY, screenPositions, wallSurfaceIndex);
       this.scene.add(this.wallArtGallery.group);
+      this.markSoftwareRenderDirty();
       this.officePets = new OfficePets3D(this.scene, this.getWalkableFloorY);
       this.ceoEntity = new CEOPlayerEntity(this.scene, 20.1, WORLD.floorY, 2.35, -Math.PI * 0.68);
       this.ceoController = new CEOFirstPersonController(
@@ -854,7 +871,7 @@ export class AtelierEngine {
     console.table(summary);
 
     const json = JSON.stringify(reg, null, 2);
-    navigator.clipboard.writeText(json).catch(() => { });
+    void navigator.clipboard?.writeText?.(json)?.catch(() => { });
     console.log('%c📋 Full JSON copied to clipboard', 'color:#2E7D32;font-weight:bold');
 
     return reg;
@@ -1253,6 +1270,7 @@ export class AtelierEngine {
     this.brainAccentLight?.color.set(preset.lightHex);
     this.screenManager.setBrainAccentColor(preset.ringHex, preset.secondaryHex, preset.lightHex);
     this.refreshSystemHUD();
+    this.markSoftwareRenderDirty();
   }
 
   public getBrainMetrics(): {
@@ -1317,7 +1335,14 @@ export class AtelierEngine {
   }
 
   /** Phase 14 — pause/resume the composer render (2D mode hides the canvas). */
-  public setRenderingPaused(paused: boolean) { this.renderingPaused = paused; }
+  public setRenderingPaused(paused: boolean) {
+    this.renderingPaused = paused;
+    if (!paused) this.markSoftwareRenderDirty();
+  }
+
+  private markSoftwareRenderDirty(): void {
+    this.softwareRenderDirty = true;
+  }
 
   /** Renders a single frame synchronously (useful for headless visual verification snapshots). */
   public renderOnce(): void {
@@ -1329,8 +1354,14 @@ export class AtelierEngine {
       true,
     );
     this.updateSmartDisplays(true);
-    this.renderer.shadowMap.needsUpdate = true;
-    this.postfx.render();
+    if (this.isSoftwareRenderer) {
+      this.renderer.render(this.scene, this.activeCamera);
+      this.softwareRenderDirty = false;
+      this.lastSoftwareRenderAt = performance.now();
+    } else {
+      this.renderer.shadowMap.needsUpdate = true;
+      this.postfx.render();
+    }
   }
 
   private updateSmartDisplays(force = false): DisplayVisibilityMetrics {
@@ -1359,12 +1390,14 @@ export class AtelierEngine {
   public setSimulationTimeMinutes(minutes: number): SimulationTimeState {
     const s = simulationTime.setTimeMinutes(minutes);
     this.applyEnvironmentState(evaluateEnvironmentAtTime(s.minutesOfDay), s.minutesOfDay, performance.now() * 0.001, true);
+    this.markSoftwareRenderDirty();
     return s;
   }
 
   public setDayPhase(phase: DayPhaseId): SimulationTimeState {
     const s = simulationTime.setPhasePreset(phase);
     this.applyEnvironmentState(evaluateEnvironmentAtTime(s.minutesOfDay), s.minutesOfDay, performance.now() * 0.001, true);
+    this.markSoftwareRenderDirty();
     return s;
   }
 
@@ -1391,24 +1424,41 @@ export class AtelierEngine {
     };
   }
 
+  public get isSoftwareWebGL(): boolean {
+    return this.isSoftwareRenderer;
+  }
+
   public getQualityTier(): QualityTier {
     return this.qualityTier;
+  }
+
+  private effectivePixelRatio(tier: QualityTier): number {
+    const tierRatio = Math.min(window.devicePixelRatio, QUALITY_TIER_CONFIGS[tier].maxPixelRatio);
+    return this.isSoftwareRenderer ? Math.min(tierRatio, 0.5) : tierRatio;
+  }
+
+  private effectiveShadowMapSize(tier: QualityTier): number {
+    return this.isSoftwareRenderer ? 512 : QUALITY_TIER_CONFIGS[tier].shadowMapSize;
   }
 
   public setQualityTier(tier: QualityTier): void {
     this.qualityTier = tier;
     saveQualityTier(tier);
-    const cfg = QUALITY_TIER_CONFIGS[tier];
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, cfg.maxPixelRatio));
-    if (this.sunLight && this.sunLight.shadow.mapSize.x !== cfg.shadowMapSize) {
-      this.sunLight.shadow.mapSize.set(cfg.shadowMapSize, cfg.shadowMapSize);
+    const effectiveTier: QualityTier = this.isSoftwareRenderer ? 'medium' : tier;
+    const cfg = QUALITY_TIER_CONFIGS[effectiveTier];
+    const targetShadowSize = this.effectiveShadowMapSize(tier);
+    this.renderer.setPixelRatio(this.effectivePixelRatio(tier));
+    this.renderer.setSize(this.container.clientWidth, this.container.clientHeight);
+    if (this.sunLight && this.sunLight.shadow.mapSize.x !== targetShadowSize) {
+      this.sunLight.shadow.mapSize.set(targetShadowSize, targetShadowSize);
       this.sunLight.shadow.map?.dispose();
       this.sunLight.shadow.map = null;
       this.renderer.shadowMap.needsUpdate = true;
     }
     this.atmosphericSky?.setCloudsEnabled(cfg.cloudsEnabled);
-    this.campus?.setQualityTier(tier);
-    glassLibrary.applyQualityTier(tier);
+    this.campus?.setQualityTier(effectiveTier);
+    glassLibrary.applyQualityTier(effectiveTier);
+    this.markSoftwareRenderDirty();
   }
 
   public getGlassMetrics(): GlassMetrics {
@@ -1468,7 +1518,7 @@ export class AtelierEngine {
     }
     if (this.ambientLight) {
       this.ambientLight.color.setHex(env.ambientColor);
-      this.ambientLight.intensity = env.ambientIntensity;
+      this.ambientLight.intensity = env.ambientIntensity + (this.isSoftwareRenderer ? 0.32 : 0);
     }
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.setHex(env.fogColor);
@@ -1476,7 +1526,7 @@ export class AtelierEngine {
       this.scene.fog.far = env.fogFar;
     }
     this.renderer.toneMappingExposure = env.exposure;
-    this.scene.environmentIntensity = env.envIntensity;
+    this.scene.environmentIntensity = this.isSoftwareRenderer ? 0 : env.envIntensity;
     this.postfx.setBloomParams(env.bloomStrength);
     this.atmosphericSky?.update(env, elapsedSeconds);
     this.campus?.updateAtmosphere(env);
@@ -1651,6 +1701,7 @@ export class AtelierEngine {
     this.postfx.setCamera(this.ceoController.camera);
     this.ceoViewListeners.forEach((cb) => cb(true));
     this.emitCeoPoseSnapshot();
+    this.markSoftwareRenderDirty();
     return true;
   }
 
@@ -1812,6 +1863,7 @@ export class AtelierEngine {
   /** Toggle room banner sprites (Labels button). Returns the new state. */
   public setRoomLabelsVisible(visible: boolean): boolean {
     if (this.roomLabelsGroup) this.roomLabelsGroup.visible = visible;
+    this.markSoftwareRenderDirty();
     return visible;
   }
 
@@ -2617,6 +2669,7 @@ export class AtelierEngine {
       this.orthoCamera.updateProjectionMatrix();
       this.controls.update();
       this.postfx.setCamera(this.orthoCamera);
+      this.markSoftwareRenderDirty();
       return;
     }
 
@@ -2624,11 +2677,13 @@ export class AtelierEngine {
       const lookAt = this.brainAnchor.clone();
       const pos = this.brainAnchor.clone().add(new THREE.Vector3(0, 5.2, 11.5));
       this.tweenPerspectiveCamera(pos, lookAt, 36, CAMERA_LIMITS.minDistance);
+      this.markSoftwareRenderDirty();
       return;
     }
 
     const { pos, lookAt, fov } = this.getFloorOffsetRig(CAMERA_RIGS[view]);
     this.tweenPerspectiveCamera(pos, lookAt, fov, ORBIT_LIMITS.minDistance);
+    this.markSoftwareRenderDirty();
   }
 
   public focusRoom(roomId: RoomId): void {
@@ -2643,6 +2698,7 @@ export class AtelierEngine {
     this.controls.autoRotate = false;
     const { pos, lookAt, fov } = this.getFloorOffsetRig(rig);
     this.tweenPerspectiveCamera(pos, lookAt, fov, CAMERA_LIMITS.minDistance);
+    this.markSoftwareRenderDirty();
   }
 
   public focusEntity(id: string): void {
@@ -2748,7 +2804,7 @@ export class AtelierEngine {
 
     const body = Object.entries(this.calibPts).map(([k, p]) => `  ${k}: [${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}],`).join('\n');
     const out = `// Paste into SpatialConfig.ts → WAYPOINTS\n${body}`;
-    navigator.clipboard.writeText(out).catch(() => { });
+    void navigator.clipboard?.writeText?.(out)?.catch(() => { });
     console.log(out);
     this.lastInteraction = performance.now();
     console.log('%c📋 Copied — paste into SpatialConfig.ts AND into the chat', 'color:#2E7D32;font-weight:bold');
@@ -2860,23 +2916,56 @@ export class AtelierEngine {
     // v4.2.4 — banners re-anchor every frame so they stay pinned to their
     // room's top edge under ANY camera (parallax-compensated ground targets).
     if (this.roomLabelsGroup) updateBannerPlacement(this.roomLabelsGroup, this.activeCamera, WORLD.floorY);
+    let softwareDidRender = false;
     if (!this.renderingPaused && !this.contextLost) {
-      this.updateSmartDisplays(false);
-      if (now - this.lastShadowUpdate > 240 && this.placedItems.some(i => i.status === 'walking' || i.status === 'celebrate')) {
-        this.renderer.shadowMap.needsUpdate = true;
-        this.lastShadowUpdate = now;
+      const cameraMoving = this.activeCameraTween !== null || this.isCeoFirstPerson;
+      const shouldRender =
+        !this.isSoftwareRenderer ||
+        this.softwareRenderDirty ||
+        cameraMoving ||
+        now - this.lastSoftwareRenderAt >= 5000;
+      if (shouldRender) {
+        this.updateSmartDisplays(false);
+        // On CPU software WebGL (SwiftShader / llvmpipe), bypass multi-pass EffectComposer bloom
+        // and demand-throttle renders so browser UI events & DOM interactions never starve.
+        if (this.isSoftwareRenderer) {
+          this.renderer.render(this.scene, this.activeCamera);
+          this.softwareRenderDirty = false;
+          this.lastSoftwareRenderAt = performance.now();
+          softwareDidRender = true;
+        } else {
+          if (now - this.lastShadowUpdate > 240 && this.placedItems.some(i => i.status === 'walking' || i.status === 'celebrate')) {
+            this.renderer.shadowMap.needsUpdate = true;
+            this.lastShadowUpdate = now;
+          }
+          this.postfx.render(); // 13 H1 + 14: skip GPU work while hidden in 2D mode
+        }
       }
-      this.postfx.render(); // 13 H1 + 14: skip GPU work while hidden in 2D mode
     }
     if (!this.disposed) {
       const elapsedMs = performance.now() - frameStart;
-      // On slow software WebGL (e.g. headless SwiftShader > 45ms/frame), yield a macrotask
-      // breather so DOM input events & Playwright click hit-testing never starve behind rAF.
-      if (elapsedMs > 50) {
+      if (this.isSoftwareRenderer && softwareDidRender) {
+        // Measure post-commit idle time AFTER Chromium presents the software WebGL frame;
+        // starting setTimeout earlier lets the timeout expire while SwiftShader is still rasterizing.
+        this.animFrameId = requestAnimationFrame(() => {
+          this.lastSoftwareRenderAt = performance.now();
+          if (this.disposed) return;
+          const breatherMs = this.softwareRenderDirty || this.activeCameraTween !== null || this.isCeoFirstPerson
+            ? 320
+            : 450;
+          this.frameYieldTimer = window.setTimeout(() => {
+            this.frameYieldTimer = null;
+            if (!this.disposed) this.animFrameId = requestAnimationFrame(this.animate);
+          }, breatherMs);
+        });
+      } else if (this.isSoftwareRenderer || elapsedMs > 50) {
+        const yieldMs = this.isSoftwareRenderer
+          ? 250
+          : Math.max(32, Math.min(250, Math.round(elapsedMs * 0.6)));
         this.frameYieldTimer = window.setTimeout(() => {
           this.frameYieldTimer = null;
           if (!this.disposed) this.animFrameId = requestAnimationFrame(this.animate);
-        }, 32);
+        }, yieldMs);
       } else {
         this.animFrameId = requestAnimationFrame(this.animate);
       }
@@ -2895,6 +2984,7 @@ export class AtelierEngine {
     this.orthoCamera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     this.postfx.resize(w, h); // Phase 13 H1 — keep the composer buffers in sync
+    this.markSoftwareRenderDirty();
   }
 
   public dispose() {

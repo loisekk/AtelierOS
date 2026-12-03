@@ -291,7 +291,15 @@ normal = normalize(normal + (viewMatrix * vec4(worldPerturb, 0.0)).xyz);`,
   return mat;
 }
 
-export function applyMaterialTheme(model: THREE.Object3D, floorY = 10.685) {
+export interface MaterialThemeOptions {
+  softwareRenderer?: boolean;
+}
+
+export function applyMaterialTheme(
+  model: THREE.Object3D,
+  floorY = 10.685,
+  options?: MaterialThemeOptions,
+) {
   model.updateMatrixWorld(true);
 
   const brainC = new THREE.Vector3(BRAIN_ANCHOR.x, floorY, BRAIN_ANCHOR.z);
@@ -316,6 +324,20 @@ export function applyMaterialTheme(model: THREE.Object3D, floorY = 10.685) {
         const origMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
         const origMap = origMat && 'map' in origMat ? (origMat as THREE.MeshStandardMaterial).map : null;
         if (!mesh.geometry.attributes.normal) mesh.geometry.computeVertexNormals();
+        if (options?.softwareRenderer) {
+          if (origMap) {
+            origMap.colorSpace = THREE.SRGBColorSpace;
+            origMap.needsUpdate = true;
+          }
+          mesh.material = new THREE.MeshLambertMaterial({
+            color: origMap ? 0xFFFFFF : 0xE6D1B8,
+            map: origMap,
+            side: THREE.DoubleSide,
+          });
+          mesh.castShadow = false;
+          mesh.receiveShadow = false;
+          return;
+        }
         mesh.material = createBuildingPBRMaterial(origMap, floorY, brainC, brainR);
         mesh.castShadow = true;
         mesh.receiveShadow = true;
@@ -336,7 +358,7 @@ export function applyMaterialTheme(model: THREE.Object3D, floorY = 10.685) {
     mesh.material = role === 'book'
       ? BOOK_MATS[hash(mesh.name) % BOOK_MATS.length]
       : (AtelierWarmMaterials as Record<string, THREE.Material>)[role];
-    const [cast, recv] = SHADOW_POLICY[role] ?? [true, true];
+    const [cast, recv] = options?.softwareRenderer ? [false, false] : (SHADOW_POLICY[role] ?? [true, true]);
     mesh.castShadow = cast; mesh.receiveShadow = recv;
   });
 
