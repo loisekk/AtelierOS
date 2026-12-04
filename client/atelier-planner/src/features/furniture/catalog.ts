@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Catalog } from '../ai-agents/types';
-import { AtelierWarmMaterials } from '../canvas/architecture/MaterialTheme';
+import { getAtelierWarmMaterials, type AtelierMaterialRegistry } from '../canvas/architecture/MaterialTheme';
 import { createAgentAvatar } from './factories/avatars';
 
 // Shared geometry & material registries — prevents duplicate GPU VBO/shader allocations
@@ -43,35 +43,56 @@ function markShared<T extends THREE.Material>(m: T): T {
   return m;
 }
 
-// Shared PBR Architectural Furniture Materials (from MaterialTheme registry)
-const oakMat = AtelierWarmMaterials.deskTop;
-const boardSurfaceMat = AtelierWarmMaterials.boardSurface;
+// Lazily bound PBR furniture materials (deferred until first 3D furniture factory call).
+let oakMat!: THREE.MeshStandardMaterial;
+let boardSurfaceMat!: THREE.MeshStandardMaterial;
 const darkMat = markShared(new THREE.MeshStandardMaterial({ color: 0x26211F, roughness: 0.42, metalness: 0.65, envMapIntensity: 0.45 }));
-const metalMat = AtelierWarmMaterials.metal;
-const brassMat = AtelierWarmMaterials.brass;
-const fabricMat = AtelierWarmMaterials.fabric;
-const chairMat = AtelierWarmMaterials.chair;
-const woodDarkMat = AtelierWarmMaterials.woodDark;
-const tableMat = AtelierWarmMaterials.table;
-const potMat = AtelierWarmMaterials.pot;
-const screenGlowMat = AtelierWarmMaterials.screen;
+let metalMat!: THREE.MeshStandardMaterial;
+let brassMat!: THREE.MeshStandardMaterial;
+let fabricMat!: THREE.MeshStandardMaterial;
+let chairMat!: THREE.MeshStandardMaterial;
+let woodDarkMat!: THREE.MeshStandardMaterial;
+let tableMat!: THREE.MeshStandardMaterial;
+let potMat!: THREE.MeshStandardMaterial;
+let screenGlowMat!: THREE.MeshStandardMaterial;
 const bookMats = [0x824334, 0x5D3E2D, 0x4E6851, 0x3D5573, 0xA67546, 0x6F4660].map(c =>
   markShared(new THREE.MeshStandardMaterial({ color: c, roughness: 0.84 })),
 );
-const greenMats = [0x35643A, 0x467B48, 0x588C52].map(c => {
-  const m = AtelierWarmMaterials.plant.clone();
-  m.color.setHex(c);
-  return markShared(m);
-});
+let greenMats!: THREE.MeshStandardMaterial[];
 const projectorFrameMat = markShared(new THREE.MeshStandardMaterial({ color: 0x292827, roughness: 0.4, metalness: 0.6 }));
-const receptionBodyMat = markShared(new THREE.MeshStandardMaterial({ map: AtelierWarmMaterials.woodDark.map, normalMap: AtelierWarmMaterials.woodDark.normalMap, roughnessMap: AtelierWarmMaterials.woodDark.roughnessMap, color: 0xDFC4AE, roughness: 0.62, side: THREE.DoubleSide }));
-const receptionTopMat = markShared(new THREE.MeshStandardMaterial({ map: AtelierWarmMaterials.coping.map, normalMap: AtelierWarmMaterials.coping.normalMap, roughnessMap: AtelierWarmMaterials.coping.roughnessMap, color: 0xFFF7EA, roughness: 0.80, side: THREE.DoubleSide }));
-const receptionTrimMat = markShared(new THREE.MeshStandardMaterial({ color: brassMat.color, roughness: 0.32, metalness: 0.85, side: THREE.DoubleSide }));
+let receptionBodyMat!: THREE.MeshStandardMaterial;
+let receptionTopMat!: THREE.MeshStandardMaterial;
+let receptionTrimMat!: THREE.MeshStandardMaterial;
 const consoleBodyMat = markShared(new THREE.MeshStandardMaterial({ color: 0x3b302a, roughness: 0.46, metalness: 0.35, side: THREE.DoubleSide }));
 const consoleTrimMat = markShared(new THREE.MeshStandardMaterial({ color: 0x22262e, roughness: 0.32, metalness: 0.72, side: THREE.DoubleSide }));
 const pendantBulbMat = markShared(new THREE.MeshStandardMaterial({ color: 0xFFF7EA, emissive: 0xFFD9A0, emissiveIntensity: 1.5 }));
 const sconceBarMat = markShared(new THREE.MeshStandardMaterial({ color: 0xFFF4E0, emissive: 0xFFD9A0, emissiveIntensity: 1.6, roughness: 0.4 }));
 const pathCapMat = markShared(new THREE.MeshStandardMaterial({ color: 0xFFF4E0, emissive: 0xFFD9A0, emissiveIntensity: 1.8, roughness: 0.35 }));
+
+let boundMaterials: AtelierMaterialRegistry | null = null;
+function ensureCatalogMats(): void {
+  const mats = getAtelierWarmMaterials();
+  if (boundMaterials === mats) return;
+  oakMat = mats.deskTop;
+  boardSurfaceMat = mats.boardSurface;
+  metalMat = mats.metal;
+  brassMat = mats.brass;
+  fabricMat = mats.fabric;
+  chairMat = mats.chair;
+  woodDarkMat = mats.woodDark;
+  tableMat = mats.table;
+  potMat = mats.pot;
+  screenGlowMat = mats.screen;
+  greenMats = [0x35643A, 0x467B48, 0x588C52].map(c => {
+    const m = mats.plant.clone();
+    m.color.setHex(c);
+    return markShared(m);
+  });
+  receptionBodyMat = markShared(new THREE.MeshStandardMaterial({ map: mats.woodDark.map, normalMap: mats.woodDark.normalMap, roughnessMap: mats.woodDark.roughnessMap, color: 0xDFC4AE, roughness: 0.62, side: THREE.DoubleSide }));
+  receptionTopMat = markShared(new THREE.MeshStandardMaterial({ map: mats.coping.map, normalMap: mats.coping.normalMap, roughnessMap: mats.coping.roughnessMap, color: 0xFFF7EA, roughness: 0.80, side: THREE.DoubleSide }));
+  receptionTrimMat = markShared(new THREE.MeshStandardMaterial({ color: brassMat.color, roughness: 0.32, metalness: 0.85, side: THREE.DoubleSide }));
+  boundMaterials = mats;
+}
 
 let sharedBrandShadeMat: THREE.MeshStandardMaterial | null = null;
 function getSharedBrandShadeMat(brandColor: string): THREE.MeshStandardMaterial {
@@ -659,3 +680,11 @@ export const ITEM_CATALOG: Catalog = {
     }
   },
 };
+
+for (const def of Object.values(ITEM_CATALOG)) {
+  const rawFactory = def.factory;
+  def.factory = (...args: Parameters<typeof rawFactory>) => {
+    ensureCatalogMats();
+    return rawFactory(...args);
+  };
+}

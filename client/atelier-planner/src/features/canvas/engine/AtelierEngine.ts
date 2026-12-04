@@ -50,7 +50,8 @@ import { AtmosphericSky } from '../environment/AtmosphericSky';
 import { LightingZoneManager, type LightingZoneMetrics } from '../lighting/LightingZoneManager';
 import { simulationTime, type DayPhaseId, type SimulationTimeState } from '../../simulation/SimulationTimeService';
 import { loadSavedQualityTier, normalizeQualityTier, QUALITY_TIER_CONFIGS, saveQualityTier, type QualityTier } from '../../simulation/qualitySettings';
-import { AtelierWarmMaterials } from '../architecture/MaterialTheme';
+import { getAtelierWarmMaterials, hasAtelierWarmMaterials } from '../architecture/MaterialTheme';
+import { onPBRTexturesLoaded, preloadPBRTextures } from '../architecture/PBRTextures';
 import { NeuralBrainCore } from '../brain/NeuralBrainCore';
 import {
   BRAIN_COLOR_PRESETS,
@@ -187,6 +188,7 @@ export class AtelierEngine {
   private glassArchitecture: ArchitecturalGlazingBundle | null = null;
   private wallArtGallery: WallArtGallery | null = null;
   private wallSurfaceIndex: WallSurfaceIndex | null = null;
+  private unsubPbrLoaded: (() => void) | null = null;
   private openingRegistry: ArchitecturalOpeningRegistry | null = null;
   private officePets: OfficePets3D | null = null;
   private walkCommandSeq = 0;
@@ -350,6 +352,8 @@ export class AtelierEngine {
       this.lastInteraction = performance.now();
       this.controls.autoRotate = false;
       this.cancelCameraTween();
+    this.unsubPbrLoaded?.();
+    this.unsubPbrLoaded = null;
       this.invalidateRender(4);
     });
     this.controls.addEventListener('end', () => {
@@ -426,7 +430,12 @@ export class AtelierEngine {
     this.lightingZones = new LightingZoneManager(this.scene, WORLD.floorY);
 
     // Keep plinth hidden until building + workspace finish loading so users never see an empty floor slab
-    this.plinth = new THREE.Mesh(new THREE.BoxGeometry(45.5, 0.8, 33.5), AtelierWarmMaterials.wallDark);
+    const warmMats = getAtelierWarmMaterials();
+    this.unsubPbrLoaded = onPBRTexturesLoaded(() => {
+      if (!this.disposed) this.invalidateRender(3);
+    });
+    void preloadPBRTextures();
+    this.plinth = new THREE.Mesh(new THREE.BoxGeometry(45.5, 0.8, 33.5), warmMats.wallDark);
     this.plinth.position.set(0, -0.4, 0);
     this.plinth.receiveShadow = true;
     this.plinth.visible = false;
@@ -519,6 +528,14 @@ export class AtelierEngine {
       this.sceneReady = true;
       this.callbacks.onSceneReady?.();
       this.invalidateRender(4);
+      // Warm remaining off-screen shaders in background without stalling interactive startup
+      if (!this.isSoftwareRenderer && typeof this.renderer.compileAsync === 'function') {
+        window.setTimeout(() => {
+          if (!this.disposed) {
+            void this.renderer.compileAsync(this.scene, this.activeCamera).catch(() => {});
+          }
+        }, 120);
+      }
     }).catch((err: unknown) => {
       console.error('Failed to load building GLB', err);
       const detail = err instanceof Error ? err.message : 'Unable to load 3D office building model';
@@ -549,7 +566,9 @@ export class AtelierEngine {
   // ════════════════════════════════════════════════════════════════════
 
   private disposeObject(root: THREE.Object3D, disposeMaterials = false) {
-    const sharedMats = new Set<THREE.Material>(Object.values(AtelierWarmMaterials));
+    const sharedMats = hasAtelierWarmMaterials()
+      ? new Set<THREE.Material>(Object.values(getAtelierWarmMaterials()))
+      : new Set<THREE.Material>();
     root.traverse(c => {
       if (c instanceof THREE.Mesh || c instanceof THREE.Points) {
         if (c.geometry && !c.geometry.userData?.sharedAsset) {
@@ -1274,7 +1293,7 @@ export class AtelierEngine {
 
     const platform = new THREE.Mesh(
       new THREE.CylinderGeometry(3.25, 3.65, 0.28, 36),
-      AtelierWarmMaterials.brainStone,
+      getAtelierWarmMaterials().brainStone,
     );
     platform.position.set(0, 0.14, 0);
     platform.receiveShadow = true;
@@ -1809,6 +1828,8 @@ export class AtelierEngine {
     if (this.isCeoFirstPerson) return true;
 
     this.cancelCameraTween();
+    this.unsubPbrLoaded?.();
+    this.unsubPbrLoaded = null;
     if (this.customizing) this.setCustomizing(false);
     this.setSelectedItemType(null);
     this.setSelected(null);
@@ -2778,6 +2799,8 @@ export class AtelierEngine {
     minDist = ORBIT_LIMITS.minDistance,
   ): void {
     this.cancelCameraTween();
+    this.unsubPbrLoaded?.();
+    this.unsubPbrLoaded = null;
     this.activeCamera = this.camera;
     this.controls.object = this.camera;
     this.applyOrbitLimits();
@@ -2818,6 +2841,8 @@ export class AtelierEngine {
     this.lastInteraction = performance.now();
     this.controls.autoRotate = false;
     this.cancelCameraTween();
+    this.unsubPbrLoaded?.();
+    this.unsubPbrLoaded = null;
 
     if (view === 'top') {
       const fy = WORLD.floorY;
@@ -2887,6 +2912,8 @@ export class AtelierEngine {
     this.lastInteraction = performance.now();
     this.controls.autoRotate = false;
     this.cancelCameraTween();
+    this.unsubPbrLoaded?.();
+    this.unsubPbrLoaded = null;
 
     if (this.activeCamera === this.orthoCamera) {
       this.orthoCamera.zoom = THREE.MathUtils.clamp(this.orthoCamera.zoom / factor, 0.55, 3.0);
@@ -3183,6 +3210,8 @@ export class AtelierEngine {
   public dispose() {
     this.disposed = true;
     this.cancelCameraTween();
+    this.unsubPbrLoaded?.();
+    this.unsubPbrLoaded = null;
     cancelAnimationFrame(this.animFrameId);
     this.animFrameId = 0;
     if (this.idleHeartbeatTimer !== null) {
@@ -3230,7 +3259,9 @@ export class AtelierEngine {
     if (this.lightingZones) { this.lightingZones.dispose(); this.lightingZones = undefined; }
     if (this.atmosphericSky) { this.atmosphericSky.dispose(); this.atmosphericSky = undefined; }
     if (this.campus) { this.campus.dispose(); this.campus = null; } // campus owns its subtree — out before the generic traverse
-    const sharedMats = new Set<THREE.Material>(Object.values(AtelierWarmMaterials));
+    const sharedMats = hasAtelierWarmMaterials()
+      ? new Set<THREE.Material>(Object.values(getAtelierWarmMaterials()))
+      : new Set<THREE.Material>();
     this.scene.traverse(obj => {
       if (obj instanceof THREE.Mesh || obj instanceof THREE.Points || obj instanceof THREE.Sprite) {
         if (obj.geometry && !obj.geometry.userData?.sharedAsset) obj.geometry.dispose();

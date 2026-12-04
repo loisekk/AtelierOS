@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { DAYTIME_ENVIRONMENT_PRESET, type DynamicEnvironmentState, type EnvironmentPresetConfig } from './EnvironmentConfig';
 import { QUALITY_TIER_CONFIGS, type QualityTier } from '../../simulation/qualitySettings';
 import { getPBRTextures } from './PBRTextures';
-import { AtelierWarmMaterials } from './MaterialTheme';
+import { getAtelierWarmMaterials } from './MaterialTheme';
 
 export interface CampusEnvironmentMetrics {
   qualityTier: QualityTier;
@@ -116,6 +116,7 @@ export function setupCampus(
   };
 
   const pbr = getPBRTextures();
+  const warmMats = getAtelierWarmMaterials();
   const box = new THREE.Box3().setFromObject(building);
   const bSize = box.getSize(new THREE.Vector3());
   const GROUND_Y = 0.0; // Exterior campus ground level at GLB base (interior floor slab sits cleanly inside plinth)
@@ -195,7 +196,7 @@ export function setupCampus(
   group.add(horizonRing);
 
   // ── 2. Stone Courtyard Apron, Reception Promenade, West Path & Soil Beds ──
-  const stonePathMat = trackMat(AtelierWarmMaterials.stone.clone());
+  const stonePathMat = trackMat(warmMats.stone.clone());
   const soilMat = trackMat(new THREE.MeshStandardMaterial({
     map: pbr.soil.map,
     normalMap: pbr.soil.normalMap,
@@ -245,16 +246,16 @@ export function setupCampus(
   const kiosk = new THREE.Group();
   const kioskPostGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.09, 2.5, 8));
   [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]].forEach(([kx, kz]) => {
-    const post = new THREE.Mesh(kioskPostGeo, AtelierWarmMaterials.woodDark);
+    const post = new THREE.Mesh(kioskPostGeo, warmMats.woodDark);
     post.position.set(kx, 1.25, kz);
     post.castShadow = true;
     kiosk.add(post);
   });
-  const counter = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.2, 0.95, 0.7)), AtelierWarmMaterials.deskTop);
+  const counter = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.2, 0.95, 0.7)), warmMats.deskTop);
   counter.position.set(0, 0.48, 0.75);
   counter.castShadow = true;
   kiosk.add(counter);
-  const kioskRoof = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(1.95, 0.95, 4)), AtelierWarmMaterials.woodDark);
+  const kioskRoof = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(1.95, 0.95, 4)), warmMats.woodDark);
   kioskRoof.position.set(0, 2.85, 0);
   kioskRoof.rotation.y = Math.PI / 4;
   kioskRoof.castShadow = true;
@@ -276,7 +277,7 @@ export function setupCampus(
   const blossomGeo = trackGeo(new THREE.IcosahedronGeometry(0.14, 0));
 
   bedCoords.forEach(([bx, bz, bw, bd], bi) => {
-    const curb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(bw + 0.35, 0.28, bd + 0.35)), AtelierWarmMaterials.wallDark);
+    const curb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(bw + 0.35, 0.28, bd + 0.35)), warmMats.wallDark);
     curb.position.set(bx, GROUND_Y + 0.14, bz);
     curb.castShadow = true;
     curb.receiveShadow = true;
@@ -292,7 +293,7 @@ export function setupCampus(
       const fz = bz + (rng() - 0.5) * (bd - 0.5);
       const shrub = new THREE.Mesh(
         trackGeo(displaceCanopyCluster(new THREE.DodecahedronGeometry(0.32 + rng() * 0.14, 1), bi * 11 + j)),
-        AtelierWarmMaterials.plant,
+        warmMats.plant,
       );
       shrub.scale.set(1.1, 0.72, 1.0);
       shrub.position.set(fx, GROUND_Y + 0.42, fz);
@@ -319,16 +320,16 @@ export function setupCampus(
   const benchLegGeo = trackGeo(new THREE.BoxGeometry(0.1, 0.46, 0.48));
   benchData.forEach(([bx, bz, rot]) => {
     const bg = new THREE.Group();
-    const s = new THREE.Mesh(benchSeatGeo, AtelierWarmMaterials.wood);
+    const s = new THREE.Mesh(benchSeatGeo, warmMats.wood);
     s.position.y = 0.46;
     s.castShadow = true;
     bg.add(s);
-    const bk = new THREE.Mesh(benchBackGeo, AtelierWarmMaterials.wood);
+    const bk = new THREE.Mesh(benchBackGeo, warmMats.wood);
     bk.position.set(0, 0.72, -0.22);
     bk.castShadow = true;
     bg.add(bk);
     [-0.65, 0.65].forEach((lx) => {
-      const leg = new THREE.Mesh(benchLegGeo, AtelierWarmMaterials.metal);
+      const leg = new THREE.Mesh(benchLegGeo, warmMats.metal);
       leg.position.set(lx, 0.23, 0);
       bg.add(leg);
     });
@@ -459,7 +460,7 @@ export function setupCampus(
   const bridgeGroup = new THREE.Group();
   const plankGeo = trackGeo(new THREE.BoxGeometry(0.46, 0.1, 2.3));
   for (let i = -5; i <= 5; i++) {
-    const plank = new THREE.Mesh(plankGeo, AtelierWarmMaterials.woodDark);
+    const plank = new THREE.Mesh(plankGeo, warmMats.woodDark);
     plank.position.set(i * 0.48, Math.cos((i / 6) * Math.PI * 0.5) * 0.45 + 0.16, 0);
     plank.rotation.z = -Math.sin((i / 6) * Math.PI * 0.5) * 0.18;
     plank.castShadow = true;
@@ -469,7 +470,7 @@ export function setupCampus(
   const railPostGeo = trackGeo(new THREE.CylinderGeometry(0.055, 0.06, 0.95, 6));
   [-2.3, 0, 2.3].forEach((px) => {
     [-1.08, 1.08].forEach((pz) => {
-      const post = new THREE.Mesh(railPostGeo, AtelierWarmMaterials.woodDark);
+      const post = new THREE.Mesh(railPostGeo, warmMats.woodDark);
       post.position.set(px, 0.62, pz);
       post.castShadow = true;
       bridgeGroup.add(post);
@@ -779,7 +780,7 @@ export function setupCampus(
       shrubSpots.push([sx, sz, 0.65 + (i % 4) * 0.2]);
     }
     if (shrubSpots.length > 0) {
-      const sMesh = new THREE.InstancedMesh(shrubGeo, AtelierWarmMaterials.plant, shrubSpots.length);
+      const sMesh = new THREE.InstancedMesh(shrubGeo, warmMats.plant, shrubSpots.length);
       sMesh.castShadow = false;
       sMesh.receiveShadow = true;
       shrubSpots.forEach(([sx, sz, sc], i) => {
