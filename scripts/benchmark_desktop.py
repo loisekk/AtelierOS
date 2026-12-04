@@ -65,6 +65,17 @@ MOUSEEVENTF_MOVE = 0x0001
 MOUSEEVENTF_LEFTDOWN = 0x0002
 MOUSEEVENTF_LEFTUP = 0x0004
 MOUSEEVENTF_WHEEL = 0x0800
+MOUSEEVENTF_ABSOLUTE = 0x8000
+HWND_TOPMOST = -1
+HWND_NOTOPMOST = -2
+SWP_NOSIZE = 0x0001
+SWP_NOMOVE = 0x0002
+SWP_SHOWWINDOW = 0x0040
+WM_MOUSEMOVE = 0x0200
+WM_LBUTTONDOWN = 0x0201
+WM_LBUTTONUP = 0x0202
+WM_MOUSEWHEEL = 0x020A
+MK_LBUTTON = 0x0001
 
 
 # ---------------------------------------------------------------------------
@@ -322,29 +333,70 @@ def capture_window_png(hwnd: int, dest: Path) -> str | None:
     return None
 
 
-def bring_to_front(hwnd: int) -> None:
+def bring_to_front(hwnd: int) -> bool:
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, SW_RESTORE)
-    user32.SetForegroundWindow(hwnd)
+    fg = user32.GetForegroundWindow()
+    kernel32 = ctypes.windll.kernel32
+    cur_tid = kernel32.GetCurrentThreadId()
+    fg_tid = user32.GetWindowThreadProcessId(fg, None) if fg else 0
+    tgt_tid = user32.GetWindowThreadProcessId(hwnd, None)
+    attached_fg = False
+    attached_tgt = False
+    try:
+        if fg_tid and fg_tid != cur_tid:
+            attached_fg = bool(user32.AttachThreadInput(cur_tid, fg_tid, True))
+        if tgt_tid and tgt_tid != cur_tid:
+            attached_tgt = bool(user32.AttachThreadInput(cur_tid, tgt_tid, True))
+        user32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)
+        user32.SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)
+        user32.BringWindowToTop(hwnd)
+        user32.SetForegroundWindow(hwnd)
+    finally:
+        if attached_tgt:
+            user32.AttachThreadInput(cur_tid, tgt_tid, False)
+        if attached_fg:
+            user32.AttachThreadInput(cur_tid, fg_tid, False)
     time.sleep(0.15)
+    return user32.GetForegroundWindow() == hwnd
+
+
+def _find_input_hwnd_at_screen(screen_x: int, screen_y: int, fallback_hwnd: int) -> tuple[int, int, int]:
+    pt = POINT(screen_x, screen_y)
+    target = user32.WindowFromPoint(pt) or fallback_hwnd
+    c_pt = POINT(screen_x, screen_y)
+    user32.ScreenToClient(target, ctypes.byref(c_pt))
+    return target, c_pt.x, c_pt.y
+
+
+def _lparam(x: int, y: int) -> int:
+    return ((y & 0xFFFF) << 16) | (x & 0xFFFF)
 
 
 def send_client_click(hwnd: int, client_x: float, client_y: float) -> None:
-    bring_to_front(hwnd)
+    focused = bring_to_front(hwnd)
     pt = POINT(int(round(client_x)), int(round(client_y)))
     user32.ClientToScreen(hwnd, ctypes.byref(pt))
     user32.SetCursorPos(pt.x, pt.y)
     time.sleep(0.05)
-    down = INPUT(type=INPUT_MOUSE, mi=MOUSEINPUT(dwFlags=MOUSEEVENTF_LEFTDOWN))
-    up = INPUT(type=INPUT_MOUSE, mi=MOUSEINPUT(dwFlags=MOUSEEVENTF_LEFTUP))
-    user32.SendInput(1, ctypes.byref(down), ctypes.sizeof(INPUT))
-    time.sleep(0.05)
-    user32.SendInput(1, ctypes.byref(up), ctypes.sizeof(INPUT))
+    if focused:
+        down = INPUT(type=INPUT_MOUSE, mi=MOUSEINPUT(dwFlags=MOUSEEVENTF_LEFTDOWN))
+        up = INPUT(type=INPUT_MOUSE, mi=MOUSEINPUT(dwFlags=MOUSEEVENTF_LEFTUP))
+        user32.SendInput(1, ctypes.byref(down), ctypes.sizeof(INPUT))
+        time.sleep(0.05)
+        user32.SendInput(1, ctypes.byref(up), ctypes.sizeof(INPUT))
+    else:
+        target, lx, ly = _find_input_hwnd_at_screen(pt.x, pt.y, hwnd)
+        lp = _lparam(lx, ly)
+        user32.PostMessageW(target, WM_MOUSEMOVE, 0, lp)
+        user32.PostMessageW(target, WM_LBUTTONDOWN, MK_LBUTTON, lp)
+        time.sleep(0.05)
+        user32.PostMessageW(target, WM_LBUTTONUP, 0, lp)
 
 
 def send_camera_pan_and_zoom(hwnd: int, duration_s: float = 5.0) -> None:
     """Exercise 3D orbit drag and zoom wheel across the canvas center."""
-    bring_to_front(hwnd)
+    focused = bring_to_front(hwnd)
     m = get_window_metrics(hwnd)
     cr = m["client_rect_screen"]
     cx = cr["l"] + cr["w"] // 2
@@ -352,25 +404,44 @@ def send_camera_pan_and_zoom(hwnd: int, duration_s: float = 5.0) -> None:
     user32.SetCursorPos(cx, cy)
     time.sleep(0.05)
 
-    down = INPUT(type=INPUT_MOUSE, mi=MOUSEINPUT(dwFlags=MOUSEEVENTF_LEFTDOWN))
-    up = INPUT(type=INPUT_MOUSE, mi=MOUSEINPUT(dwFlags=MOUSEEVENTF_LEFTUP))
-    user32.SendInput(1, ctypes.byref(down), ctypes.sizeof(INPUT))
-    end_t = time.perf_counter() + duration_s * 0.7
-    step = 0
-    while time.perf_counter() < end_t:
-        dx = 16 if (step // 10) % 2 == 0 else -16
-        dy = 3 if (step // 20) % 2 == 0 else -3
-        mv = INPUT(type=INPUT_MOUSE, mi=MOUSEINPUT(dx=dx, dy=dy, dwFlags=MOUSEEVENTF_MOVE))
-        user32.SendInput(1, ctypes.byref(mv), ctypes.sizeof(INPUT))
-        step += 1
-        time.sleep(0.03)
-    user32.SendInput(1, ctypes.byref(up), ctypes.sizeof(INPUT))
+    if focused:
+        down = INPUT(type=INPUT_MOUSE, mi=MOUSEINPUT(dwFlags=MOUSEEVENTF_LEFTDOWN))
+        up = INPUT(type=INPUT_MOUSE, mi=MOUSEINPUT(dwFlags=MOUSEEVENTF_LEFTUP))
+        user32.SendInput(1, ctypes.byref(down), ctypes.sizeof(INPUT))
+        end_t = time.perf_counter() + duration_s * 0.7
+        step = 0
+        while time.perf_counter() < end_t:
+            dx = 16 if (step // 10) % 2 == 0 else -16
+            dy = 3 if (step // 20) % 2 == 0 else -3
+            mv = INPUT(type=INPUT_MOUSE, mi=MOUSEINPUT(dx=dx, dy=dy, dwFlags=MOUSEEVENTF_MOVE))
+            user32.SendInput(1, ctypes.byref(mv), ctypes.sizeof(INPUT))
+            step += 1
+            time.sleep(0.03)
+        user32.SendInput(1, ctypes.byref(up), ctypes.sizeof(INPUT))
 
-    # Zoom in and out
-    for delta in (120, 120, -120, -120):
-        wh = INPUT(type=INPUT_MOUSE, mi=MOUSEINPUT(mouseData=delta & 0xFFFFFFFF, dwFlags=MOUSEEVENTF_WHEEL))
-        user32.SendInput(1, ctypes.byref(wh), ctypes.sizeof(INPUT))
-        time.sleep(0.25)
+        for delta in (120, 120, -120, -120):
+            wh = INPUT(type=INPUT_MOUSE, mi=MOUSEINPUT(mouseData=delta & 0xFFFFFFFF, dwFlags=MOUSEEVENTF_WHEEL))
+            user32.SendInput(1, ctypes.byref(wh), ctypes.sizeof(INPUT))
+            time.sleep(0.25)
+    else:
+        target, lx, ly = _find_input_hwnd_at_screen(cx, cy, hwnd)
+        user32.PostMessageW(target, WM_MOUSEMOVE, 0, _lparam(lx, ly))
+        user32.PostMessageW(target, WM_LBUTTONDOWN, MK_LBUTTON, _lparam(lx, ly))
+        end_t = time.perf_counter() + duration_s * 0.7
+        step = 0
+        cur_x, cur_y = lx, ly
+        while time.perf_counter() < end_t:
+            cur_x += 12 if (step // 10) % 2 == 0 else -12
+            cur_y += 2 if (step // 20) % 2 == 0 else -2
+            user32.PostMessageW(target, WM_MOUSEMOVE, MK_LBUTTON, _lparam(cur_x, cur_y))
+            step += 1
+            time.sleep(0.03)
+        user32.PostMessageW(target, WM_LBUTTONUP, 0, _lparam(cur_x, cur_y))
+
+        for delta in (120, 120, -120, -120):
+            wp = ((delta & 0xFFFF) << 16)
+            user32.PostMessageW(target, WM_MOUSEWHEEL, wp, _lparam(cx, cy))
+            time.sleep(0.25)
 
 
 # ---------------------------------------------------------------------------
@@ -1055,12 +1126,81 @@ async def run_pass2_async(exe_path: Path, port: int, screenshots_dir: Path) -> d
             fps_3d_idle = await measure_raf_window(4.0)
             await _cdp_screenshot(ws, next_id(), screenshots_dir / "pass2_cdp_3d.png")
 
-            # Active camera orbit FPS
-            async def _drag_bg() -> None:
-                await asyncio.sleep(0.3)
-                await asyncio.to_thread(send_camera_pan_and_zoom, hwnd, 3.2)
+            # Active camera orbit FPS via CDP Input.dispatchMouseEvent (sequential over single websocket to avoid recv() overlap)
+            async def _drag_cdp() -> None:
+                await asyncio.sleep(0.25)
+                cx, cy = 720, 460
+                await _cdp_rpc(ws, next_id(), "Input.dispatchMouseEvent", {
+                    "type": "mouseMoved", "x": cx, "y": cy, "button": "none", "buttons": 0,
+                })
+                await _cdp_rpc(ws, next_id(), "Input.dispatchMouseEvent", {
+                    "type": "mousePressed", "x": cx, "y": cy, "button": "left", "buttons": 1, "clickCount": 1,
+                })
+                for step_idx in range(8):
+                    dx = 120 if step_idx % 2 == 0 else -120
+                    dy = 24 if (step_idx // 2) % 2 == 0 else -24
+                    await _cdp_rpc(ws, next_id(), "Input.dispatchMouseEvent", {
+                        "type": "mouseMoved", "x": cx + dx, "y": cy + dy, "button": "left", "buttons": 1,
+                    })
+                    await asyncio.sleep(0.16)
+                await _cdp_rpc(ws, next_id(), "Input.dispatchMouseEvent", {
+                    "type": "mouseReleased", "x": cx, "y": cy, "button": "left", "buttons": 0, "clickCount": 1,
+                })
 
-            fps_3d_drag, _ = await asyncio.gather(measure_raf_window(4.0), _drag_bg())
+            await _cdp_eval(
+                ws,
+                next_id(),
+                """(() => {
+                  window.__dragRafDone = null;
+                  const times = [];
+                  const t0 = performance.now();
+                  const eng = window.atelierEngine;
+                  const startGlFrame = eng && eng.renderer && eng.renderer.info ? eng.renderer.info.render.frame : null;
+                  function tick(now) {
+                    times.push(now);
+                    if (now - t0 >= 4000) {
+                      const endGlFrame = eng && eng.renderer && eng.renderer.info ? eng.renderer.info.render.frame : null;
+                      const deltas = [];
+                      for (let i = 1; i < times.length; i++) deltas.push(times[i] - times[i - 1]);
+                      deltas.sort((a, b) => a - b);
+                      const p50 = deltas.length ? deltas[Math.floor(deltas.length * 0.5)] : 0;
+                      const p95 = deltas.length ? deltas[Math.min(deltas.length - 1, Math.floor(deltas.length * 0.95))] : 0;
+                      const p99 = deltas.length ? deltas[Math.min(deltas.length - 1, Math.floor(deltas.length * 0.99))] : 0;
+                      const mx = deltas.length ? deltas[deltas.length - 1] : 0;
+                      const slowCount = Math.max(1, Math.ceil(deltas.length * 0.01));
+                      const slowSlice = deltas.slice(Math.max(0, deltas.length - slowCount));
+                      const slowMean = slowSlice.length ? slowSlice.reduce((a, b) => a + b, 0) / slowSlice.length : 0;
+                      const fps1Low = slowMean > 0 ? 1000.0 / slowMean : 0;
+                      const totalS = (times[times.length - 1] - times[0]) / 1000;
+                      const fps = totalS > 0 ? (times.length - 1) / totalS : 0;
+                      window.__dragRafDone = {
+                        frames: times.length - 1,
+                        elapsed_s: Number(totalS.toFixed(2)),
+                        fps: Number(fps.toFixed(2)),
+                        fps_1pct_low: Number(fps1Low.toFixed(2)),
+                        frame_p50_ms: Number(p50.toFixed(2)),
+                        frame_p95_ms: Number(p95.toFixed(2)),
+                        frame_p99_ms: Number(p99.toFixed(2)),
+                        frame_max_ms: Number(mx.toFixed(2)),
+                        jank_gt_16ms: deltas.filter(d => d > 16.7).length,
+                        jank_gt_33ms: deltas.filter(d => d > 33.4).length,
+                        webgl_frames_rendered: (startGlFrame !== null && endGlFrame !== null) ? (endGlFrame - startGlFrame) : null
+                      };
+                      return;
+                    }
+                    requestAnimationFrame(tick);
+                  }
+                  requestAnimationFrame(tick);
+                })()""",
+            )
+            await _drag_cdp()
+            fps_3d_drag = None
+            for _ in range(80):
+                done_val = await _cdp_eval(ws, next_id(), "window.__dragRafDone")
+                if done_val:
+                    fps_3d_drag = done_val
+                    break
+                await asyncio.sleep(0.15)
 
             # Active agents walking / door animations (Start Standup)
             meeting_btn = (telemetry_3d or {}).get("buttons", {}).get("meeting")

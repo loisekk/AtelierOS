@@ -1,96 +1,60 @@
-# AtelierOS Windows Desktop Performance Baseline (`v1.0.0` Pre-Optimization)
+# AtelierOS Phase 1 Performance Baseline (`P0` — Pre-Optimization `0fa529e` / `a1582b7`)
 
-Measured on the clean, unmodified `v1.0.0` Windows Tauri release build (`client/atelier-planner/src-tauri/target/release/atelier-os.exe`, `21,964,288` bytes) via [benchmark_desktop.py](file:///c:/Users/yashb/Desktop/open-agents/scripts/benchmark_desktop.py).
+> Captures the dual-environment **P0 baseline** immediately prior to Phase 1 asset/rendering engineering, measured with [benchmark_desktop.py](file:///c:/Users/yashb/Desktop/open-agents/scripts/benchmark_desktop.py) (packaged Windows Tauri `atelier-os.exe`, DevTools closed + Pass 2 CDP) and [benchmark_preview.py](file:///c:/Users/yashb/Desktop/open-agents/scripts/benchmark_preview.py) (Playwright Chromium against production `vite preview`).
 
 ---
 
-## 1. Test Machine & GPU Environment
+## 1. Test Machine & GPU Hardware Separation
 
 | Component | Measured Value |
 |---|---|
-| **OS** | Windows 11 Home Single Language (`10.0.26300` / Build `26H2`) |
-| **CPU** | 12th Gen Intel Core i5-12450HX (12 logical threads @ 4.50 GHz) |
-| **RAM** | 15.71 GiB |
-| **Display** | 1920 × 1080 @ 96 DPI (100% scale) |
-| **WebView2 Runtime** | `158.0.4370.45` |
-| **DXGI Adapters Present** | `Intel(R) UHD Graphics` (`0x8086:0x468b`, driver `32.0.101.7088`, LUID `0x00000000_0x00010459`), `NVIDIA GeForce RTX 3050 6GB Laptop GPU` (`0x10de:0x25ec`, driver `32.0.15.8186`, 6,002 MB VRAM, LUID `0x00000000_0x0001161a`), `Microsoft Basic Render Driver` (`flags: 2`, software) |
-| **Active WebGL Renderer** | `ANGLE (Intel, Intel(R) UHD Graphics (0x0000468B) Direct3D11 vs_5_0 ps_5_0, D3D11)` (`Google Inc. (Intel)`) |
-| **Software WebGL Fallback?** | **No** (`isSoftwareRenderer = false`; `Microsoft Basic Render Driver` GPU usage = `0.0%` across all runs) |
-| **Database Integrity Guard** | `atelieros.db`: `default` workspace (`atelier-starter-v1`), `291` items, `7` staff (`139` computed seats) intact before & after |
-
-**Hardware Acceleration Verdict:** Hardware WebGL via ANGLE Direct3D 11 **is active** — WebView2 is **not** falling back to SwiftShader. However, Windows hybrid graphics schedules `msedgewebview2.exe` on the integrated **Intel(R) UHD Graphics** rather than the discrete RTX 3050, meaning real laptop users hit integrated-GPU shading and draw-call limits unless the scene is lightweight and demand-driven.
+| **OS / CPU / RAM** | Windows 11 Home Single Language (`26H2`) · 12th Gen Intel Core i5-12450HX (`12` threads @ `4.50 GHz`) · `15.71 GiB` RAM · `1920x1080` |
+| **DXGI Adapters** | `Intel(R) UHD Graphics` (`0x8086:0x468b`, `128 MB` dedicated, `is_software: false`), `NVIDIA GeForce RTX 3050 6GB Laptop GPU` (`0x10de:0x25ec`, `6,002 MB` VRAM, `is_software: false`), `Microsoft Basic Render Driver` (`is_software: true`) |
+| **Packaged WebView2 (`baseline_desktop.json`)** | Active GPU: **`Intel(R) UHD Graphics (0x0000468B)`** via ANGLE D3D11 (`isSoftwareRenderer = false`) — Windows Hybrid Graphics routes `msedgewebview2.exe` to integrated graphics by default. |
+| **Chrome `vite preview` (`baseline_preview.json`)** | Active GPU: **`NVIDIA GeForce RTX 3050 6GB Laptop GPU (0x000025EC)`** via ANGLE D3D11 (`isSoftwareRenderer = false`) when `chrome.exe` matches high-performance preference, switching to `Intel(R) UHD Graphics` on subsequent runs depending on OS policy. |
+| **Database Guard** | User SQLite DB (`%APPDATA%\com.atelieros.desktop\atelieros.db`, `77,824` bytes) verified read-only before & after: `default` workspace (`atelier-starter-v1`), `291` items, `7` staff. |
 
 ---
 
-## 2. Pass 1 Results — Real Process & GPU Counters (**DevTools CLOSED**, `N = 3` runs)
+## 2. Historical `v1.0.0` vs Pre-Phase-1 `v1.1` (`0fa529e`) Desktop Delta
 
-Each Pass 1 run launched `atelier-os.exe` with **zero** browser/debugging flags (`DevTools CLOSED`) and isolated temporary `WEBVIEW2_USER_DATA_FOLDER` caches. CPU% is normalized to total machine logical threads (`100%` = all 12 threads; single-core equivalent also shown). GPU% is measured live per PID via Windows PDH `typeperf "\GPU Engine(*)\Utilization Percentage"` mapped by DXGI adapter LUID.
+Prior to Phase 1, the pre-Phase-1 desktop work (`0fa529e`) had already introduced demand-driven 3D/2D idle sleeping (`58.92% -> 0.00%` idle GPU), cut draw calls (`3,950 -> 1,686`), and added frameless show-on-ready startup. However, the **core startup, asset, shader, draw-call, interactive drag, and 2D switching bottlenecks** remained unaddressed at commit `a1582b7`:
 
-| Scenario | Window Visible (med / worst) | Machine CPU % (med / worst) | 1-Core Equiv CPU % | Working Set RAM (med / max) | Private RAM (med) | Intel UHD 3D GPU % (med / worst) | Process Count |
-|---|---|---|---|---|---|---|---|
-| **A. Cold Startup** (`0–12s`, clean cache) | `87.3 ms` / `97.8 ms` | `8.53%` / `9.00%` | `102.35%` | `2,024.2` / `2,037.5 MB` | `1,692.2 MB` | `0.97%` / `1.11%` *(CPU shader compile stalled GPU)* | `7` |
-| **B. Warm Startup** (`0–12s`, warm cache) | `158.0 ms` / `165.9 ms` | `7.35%` / `7.45%` | `88.20%` | `2,198.7` / `2,205.4 MB` | `1,860.8 MB` | `17.72%` / `17.98%` | `7` |
-| **C1. Cold Post-Boot 3D** (`12–22s`, still compiling shaders) | — | `8.35%` / `8.57%` | `100.15%` | `2,102.6` / `2,119.8 MB` | `1,821.7 MB` | `0.08%` / `0.11%` | `7` |
-| **C2. Static 3D Idle** *(steady-state, post-restore)* | — | `4.28%` / `4.50%` | `51.40%` | `2,240.8` / `2,255.3 MB` | `2,008.1 MB` | **`58.92%` / `60.82%`** | `7` |
-| **D. 3D Camera Pan & Zoom** | — | `7.95%` / `8.12%` | `95.35%` | `2,207.7` / `2,207.9 MB` | `1,947.8 MB` | `48.61%` / `55.40%` | `7` |
-| **E. Switch 3D → 2D** | — | `4.62%` / `7.96%` | `55.50%` | `2,228.5` / `2,247.1 MB` | `2,008.4 MB` | `60.25%` / `80.33%` | `7` |
-| **F. Static 2D Idle** | — | `4.42%` / `8.09%` | `53.00%` | `2,232.6` / `2,246.3 MB` | `2,004.5 MB` | **`48.95%` / `69.01%`** | `7` |
-| **G. Switch 2D → 3D** | — | `4.42%` / `4.95%` | `53.05%` | `2,269.1` / `2,273.5 MB` | `2,027.8 MB` | `67.70%` / `77.70%` | `7` |
-| **H. Employee Standup / Walk (3D)** | — | `4.33%` / `4.50%` | `51.95%` | `2,273.9` / `2,282.6 MB` | `2,025.3 MB` | **`69.03%` / `69.42%`** *(peak `91.96%`)* | `7` |
-| **I. Minimized (`SW_MINIMIZE`)** | — | `4.26%` / `4.40%` | `51.15%` | `2,233.0` / `2,247.9 MB` | `1,986.0 MB` | **`59.53%` / `60.68%`** | `7` |
-
-**Per-Process Breakdown (`webview_gpu` vs `webview_renderer` vs Rust host):**
-- `atelier-os.exe` (Rust host): `0.00%` median CPU, `51.7–51.8 MB` RAM.
-- `msedgewebview2.exe --type=gpu-process`: **`7.74–8.12%` CPU (`~95%` of 1 core)** during cold shader compilation, `1.38–1.77%` steady-state, and **`1,170–1,443 MB` working set RAM**!
-- `msedgewebview2.exe --type=renderer`: `2.06–3.27%` CPU steady-state (`~539–580 MB` RAM).
+| Metric (`atelier-os.exe` on Intel UHD `0x468B`) | Historical `v1.0.0` | Phase 1 `P0` Baseline (`a1582b7`) | Remaining Bottleneck at P0 |
+|---|---:|---:|---|
+| **Exe Binary Size** | `21,964,288 B` | `23,606,272 B` (`22.51 MB`) | Bundled `14.57 MB` GLB + full fonts/FA + synchronous JS libs |
+| **Cold Startup Window Visible** (`med / worst`) | `87.3 ms` *(pre-paint flash)* | `2,338.1 ms` / `2,420.4 ms` | `loadBuildingGLB` + 1.88M-tri carve + 36 sync PBR canvas textures |
+| **Warm Startup Window Visible** (`med / worst`) | `158.0 ms` *(pre-paint flash)* | `1,410.7 ms` / `1,414.2 ms` | Runtime geometry carving + sync texture generation repeat on every launch |
+| **Working Set / Private RAM (`static_3d_idle`)** | `2,240.8 / 2,008.1 MB` | `1,974.1 / 1,689.7 MB` | `4096x4096` GLB JPEG + 1.88M-tri CPU buffers + duplicated 2D sprites |
+| **Static 3D Idle GPU / CPU / WebGL Frames** | `58.92%` GPU / `4.28%` CPU | `0.00%` GPU / `0.00%` CPU / `0` frames | Idle sleeping working, but first active frame stalls |
+| **Main Scene RenderPass (`calls / tris`)** | `3,950 / 2,035,703` | **`1,686 / 2,006,291`** | Still >`2.0M` tris & `1,686` unmerged static architectural/campus draw calls |
+| **Geometries / Textures / Shaders** | `3,882 / 129 / 78` | `1,521 / 127 / 80` | `80` shader programs compiled eagerly; `DoorMeshManager`/`Campus`/`Glass` unmerged |
+| **3D JS Heap Used / ArrayBuffers** | `145.91 MB` | `167.66 MB` (`6,311` ArrayBuffers) | Full-res geometry + canvas textures + JS allocations |
+| **Active Agent Walk 3D FPS** (`Pass 2`) | — | **`12.98 FPS`** (`1% low 2.40 FPS`, `p95 = 118.1 ms`, `p99 = 416.5 ms`) | Coupled per-frame lighting/displays + full-res bloom + 1,686 draw calls |
+| **2D Mode Loaded `Resources` / `JSEventListeners`** | `518 / 2,999` | `518 / 1,834` | `359+` 2D PNGs loaded unconditionally (`~176` unused/duplicate/fallback) |
+| **10× 2D↔3D Switch Stress (Post-GC)** | — | **`2,215` nodes, `2,779` listeners** (peak `5,045`), `147.63 MB` heap | Unmounting & destroying `Phaser.Game` on every toggle churned listeners & WebGL contexts |
 
 ---
 
-## 3. Pass 2 Results — Headless CDP Internals & Scene Cost
+## 3. Chrome `vite preview` P0 Baseline (`baseline_preview.json`, RTX 3050 Active)
 
-Collected via WebView2 `--remote-debugging-port` WebSocket with the DevTools inspector UI **closed**:
-
-| Metric | 3D Mode (`default` workspace) | 2D Mode (`default` workspace) | Minimized |
-|---|---|---|---|
-| **Active `qualityTier` / DPR** | `'high'` ("Ultra Campus") / `1.0` | `1.0` | `'high'` / `1.0` |
-| **Main Scene `RenderPass` Draw Calls** | **`3,950` calls / frame** | — | Keeps rendering! |
-| **Main Scene Triangles / Frame** | **`2,035,703` tris / frame** | — | — |
-| **Geometries / Textures / Programs** | `3,882` geoms, `129` texs, **`78` shader programs** | — | — |
-| **Scene Meshes & Lights** | **`4,048` separate `Mesh`es**, `13` `InstancedMesh`, **`29` `PointLight`s** | — | — |
-| **Measured rAF FPS** | **`17.88 FPS`** idle (`p95 = 166.6 ms`, `max = 346.8 ms`) | `52.64 FPS` idle (`max = 201.2 ms`) | **`16.68 FPS`** *(never paused!)* |
-| **Active Camera Orbit Drag FPS** | **`12.04 FPS`** (`p50 = 48.7 ms`, `p95 = 270.7 ms`, `max = 333.4 ms`) | — | — |
-| **Chromium DOM `Nodes`** | `1,128` | `1,675` | — |
-| **Chromium `JSEventListeners`** | `253` | **`2,999`** *(+2,746 spike on 2D init)* | — |
-| **Chromium `JSHeapUsedSize`** | `145.91 MB` (`151.26 MB` total) | `166.36 MB` (`228.86 MB` total) | — |
-| **Loaded `Resources` Count** | `142` | `518` *(+376 local 2D sprites)* | — |
-| **Window & Client Bounds** | `1440 × 900` floating (`is_maximized: false`, `outer: 1456 × 939`) | `1440 × 900` | Minimized |
-
----
-
-## 4. Root Causes Identified (Empirically Verified)
-
-1. **Continuous Full-Pipeline Rendering Even When Static or Minimized (`58.9%–59.5%` Intel UHD GPU, `16.7–17.9 FPS`):**
-   - `AtelierEngine.animate()` submits `EffectComposer` (`RenderPass` + `UnrealBloomPass` + `OutputPass`) + `0.45` transmission pre-pass on every `requestAnimationFrame` tick even with `0` active walking agents, stationary camera, or a minimized window (`fps_3d_minimized = 16.68 FPS`, `59.53%` GPU).
-   - Switching to 2D pauses Three.js rendering, but Phaser `OfficeScene` immediately runs `~52.6 FPS` redrawing clear-and-stroke `Graphics` (`fx.clear()`) while `VoiceWave` in `RightPanel.tsx` runs an unconditional 60 FPS gradient canvas `requestAnimationFrame` loop -> keeping Intel UHD at **`48.95%` median (`69.01%` worst)** in idle 2D mode.
-2. **Massive Draw-Call, Triangle, Geometry, and Light Multiplication (`3,950` draw calls, `2.04M` tris, `29` `PointLight`s, `78` shaders, `1.44 GB` GPU RAM):**
-   - `29` active `THREE.PointLight`s (17 from `pendant` fixtures in `catalog.ts` alone) bloat every PBR fragment shader, causing **78 HLSL shaders** to compile for **~22 seconds** on cold WebView2 startup (`webview_gpu` pinned at `~100%` of 1 core!).
-   - `4,048` independent `THREE.Mesh`es and `3,882` geometries (`23` bookshelves × ~35 meshes, `77` plants, `76` path lights, `20` workstations, `18` chairs without shared geometry/material caches or `InstancedMesh`) generate **3,950 draw calls/frame** and over **2.0 million triangles/frame**.
-   - Default `QualityTier` is `'high'` ("Ultra Campus") instead of Balanced, forcing full post-processing and transmission passes onto integrated GPUs.
-3. **22-Second Cold "Empty Floor + 0 Employees / 0 Seats" Bug (`pass1a_cold_settled_3d.png`, `pass1a_cold_idle22s_3d.png`):**
-   - Verified in DevTools-closed screenshots at `t = 2s`, `t = 12s`, and `t = 22s`: during cold shader compilation + async `loadBuildingGLB`, `AtelierEngine` draws only the brown plinth slab + brain holo card while `placedItems` remains `[]` (`loadWorkspaceOnBoot()` runs inside `.then()` only *after* GLB finishes!). Consequently, the HUD displays **`0 Employees`**, **`0 Agents`**, **`0 Seats`**, and an **empty brown tiled floor** for up to ~22+ seconds on cold boot — **not** because SQLite data was lost (`atelieros.db` had all 291 items & 7 staff), but because UI workspace stats wait on 3D GLB/shader readiness and workspace hydration is coupled to GLB completion.
-4. **Desktop Presentation & Sizing Defects:**
-   - Main window launches immediately at `~87 ms` (`visible` before WebView2 paints) in a floating `1440 × 900` window (`maximized: false`, native OS titlebar `"AtelierOS — AI Company OS"`). Missing `width: 100%` on root layout containers and no `ResizeObserver` on 3D/2D canvas hosts leave resizing/startup sizing fragile, while side panels slightly crowd dense layouts.
-5. **2D Mode Listener Jump (`253 -> 2,999` JSEventListeners):**
-   - Initializing 2D mode loads 376 individual textures and attaches `setInteractive` + UI listeners (`2,999` Blink listeners, `228.9 MB` JS heap total).
-
----
-
-## 5. Ranked Optimization Plan (Executing Next)
-
-| Priority | Target Fix | Expected Impact |
+| Metric | P0 Value (`baseline_preview.json`) | Root Cause Identified |
 |---|---|---|
-| **P0** | **Render-on-demand (3D & 2D) + Pause when Minimized / Hidden + Gate `VoiceWave` rAF** | Drop steady idle 3D/2D GPU from `49%–60%` to `~0–2%` and idle CPU to `< 2%` |
-| **P0** | **Eliminate 17 Pendant `PointLight`s + Cache Shared Geometries/Materials + `InstancedMesh` Repeated Furniture + Simplify/Gate Transmission** | Cut draw calls (`3,950 -> < 400`), triangles (`2.04M -> < 500K`), shader count (`78 -> ~20`), cold shader stall (`22s -> < 3s`), GPU RAM (`1.44 GB -> << 600 MB`), and raise interactive drag FPS from `12 FPS` to `45–60 FPS` |
-| **P1** | **Immediate SQLite Workspace Stats Hydration + Pre-GLB Loading Experience + `Eco / Balanced / Ultra` Quality Tiers (`Balanced` default)** | Zero "empty floor / 0 seats / 0 employees" state on cold launch |
-| **P1** | **Show-on-Ready Maximized Frameless Desktop Window + Custom `BETA` Titlebar + `ResizeObserver` Canvas Sync** | Proper full-workarea desktop presentation with zero native branding or startup flash |
-| **P2** | **Reduce 2D `JSEventListeners` (`2,999 -> < 600`) & Idle Redraws + Signed Tauri 2 Updater (`tauri-plugin-updater` + dark full-screen update UI)** | Lean 2D memory/CPU + safe production updates |
+| **GPU Renderer** | `NVIDIA GeForce RTX 3050 6GB Laptop GPU` (`0x25EC`) | Discrete GPU active on Chrome |
+| **Cold `isSceneReady()`** | **`5,375.2 ms`** | `14.57 MB` GLB download/decode + runtime 1.88M-tri carve + 36 sync 512² PBR canvases |
+| **Warm `isSceneReady()`** | **`3,448.7 ms`** | CPU carving + PBR canvas loops still repeat on warm reload |
+| **HTTP Transfer / Resources** | **`15,539,284 B`** / `17` resources | Unsimplified `14.57 MB` GLB dominates initial network payload |
+| **Main Pass (`calls / tris / geoms`)** | **`1,677` / `2,005,879` / `1,521`** | Unbatched doors (`465`), glass (`284`), campus (`277`), lighting (`118`), singleton furniture |
+| **3D Camera Drag (6 steps, 144Hz monitor)** | **`3.39 FPS`** (`1% low 0.77 FPS`, `p50 = 138.6 ms`, **`p95 = 1,305.4 ms`**), **`50,601.5 ms`** dispatch wall, `2,205` WebGL renders | Unpaced 144Hz `requestAnimationFrame` flooded ANGLE/D3D11 command queue with `postfx.render()` + per-frame `LightingZoneManager`/`updateSmartDisplays` |
+| **3D Active Agents (Standup)** | `44.13 FPS` (`p50 = 20.9 ms`, `p95 = 27.9 ms`, `p99 = 76.4 ms`) | Even on RTX 3050, drops well below 60 FPS under `1,677` draw calls + 2M tris |
+| **10× 2D↔3D Switch Stress** | `1,023–1,331 ms`/switch; peak **`7,055`** listeners; post-GC **`3,506`** listeners, `2,452` nodes, **`151.46 MB`** heap | `Office2DCanvas` destroyed/recreated `Phaser.Game` + reloaded all 2D PNGs every switch |
+
+---
+
+## 4. Architectural Bottlenecks Diagnosed in P0
+
+1. **Runtime GLB Processing (`BuildingLoader.ts` / `BuildingDoorCarver.ts`):** Every boot downloaded `14,567,240` bytes (`4096x4096` JPEG embedded), traversed `1,027,241` vertices twice, cast 7 full-mesh raycasts, clipped `79,269` doorway triangles out of `1,878,665` triangles at runtime, and built `UnifiedNavGrid` + `WallSurfaceIndex` over the high-poly mesh.
+2. **Synchronous PBR Generation (`PBRTextures.ts` / `MaterialTheme.ts`):** `createMaterialRegistry()` generated 36 `512x512` procedural Canvas2D textures (`map`, `normal`, `roughness` × 12) synchronously on initial access, while the triplanar GLSL shader (`v5`) performed wasted texture fetches on non-sandstone/floor materials.
+3. **Unbatched Draw Calls & GPU Queue Flood (`AtelierEngine.ts` / `PostFX.ts` / `LightingZoneManager.ts` / `StaticBatcher.ts`):** Static doors/seals (`465`), glass/signage (`284`), campus props (`277`), lighting fixtures (`118`), wall art (`27`), and singleton furniture (`entries.length === 1`) produced `~1,680` draw calls; `UnrealBloomPass` ran at full native resolution; `animate()` ran environment/lighting evaluation and `updateSmartDisplays()` (`~5.4 ms`) every frame; and 144Hz rAF lacked non-blocking WebGL2 fence backpressure, saturating D3D11 on interactive drags.
+4. **Phaser Lifecycle & 2D Asset Over-Preloading (`App.tsx` / `Office2DCanvas.tsx` / `OfficeScene.ts`):** Switching to 3D unmounted `<Office2DCanvas>` and called `game.destroy(true)`, forcing full asset preload (`325` registry sprites + `9` short aliases + unused `monitor_telemetry_sheet`) on every switch back to 2D while retaining DOM/event-listener churn. In addition, `OfficeScene.frameForHit()` (`line 2734`) and `roomLightZones` (`lines 424`, `2259`) compared 2D pointer/world coordinates against unprojected 3D coordinates.
+5. **Eager Bundle Bloat (`App.tsx` / `main.tsx` / `Office2DCanvas.tsx`):** `jspdf` (`630 kB`), `Office2DCanvasFallback` (`26 kB`), non-Latin/legacy `.woff` `@fontsource` files, and full Font Awesome (`all.min.css` incl. `fa-brands` & `fa-regular`, plus broken Pro icon `fa-users-medical`) were pulled eagerly into startup bundles.
