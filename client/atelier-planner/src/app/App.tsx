@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { jsPDF } from 'jspdf';
 import { ITEM_CATALOG } from '../features/furniture/catalog';
 import { useAtelier } from '../features/workspace/hooks/useAtelier';
 import { getGatewayConfig, setGatewayConfig, useGateway } from '../features/workspace/hooks/useGateway';
@@ -771,41 +770,47 @@ function App() {
 
   const handleStatusChange = (id: string, status: AgentStatus) => engineRef.current?.updateAgentStatus(id, status);
 
-  const handleExport = () => {
+  const handleExport = async () => {
     if (placedItems.length === 0) { setExportOpen(false); showToast('Add some items before exporting'); return; }
-    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(20);
-    doc.text('Atelier HQ — Floor Plan', 14, 18);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(100);
-    doc.text(`Generated ${new Date().toLocaleString()}`, 14, 25); doc.setTextColor(0);
-    doc.setDrawColor(0); doc.setLineWidth(0.4); doc.line(14, 29, 196, 29);
+    try {
+      const { jsPDF } = await import('jspdf');
+      const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(20);
+      doc.text('Atelier HQ — Floor Plan', 14, 18);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(100);
+      doc.text(`Generated ${new Date().toLocaleString()}`, 14, 25); doc.setTextColor(0);
+      doc.setDrawColor(0); doc.setLineWidth(0.4); doc.line(14, 29, 196, 29);
 
-    const spanX = BOUNDS.maxX - BOUNDS.minX;
-    const spanZ = BOUNDS.maxZ - BOUNDS.minZ;
-    const scale = 150 / spanX;
-    const ox = 14, oy = 42;
-    doc.setLineWidth(0.8); doc.rect(ox, oy, spanX * scale, spanZ * scale);
-    doc.setDrawColor(199, 93, 63); doc.setLineWidth(0.4);
-    placedItems.forEach(item => {
-      const cx = ox + (item.position.x - BOUNDS.minX) * scale;
-      const cy = oy + (item.position.z - BOUNDS.minZ) * scale;
-      const dim = ITEM_CATALOG[item.type]?.dim ?? [0.6, 0.6];
-      const w = dim[0] * scale, h = dim[1] * scale;
-      if (item.type === 'chair' || item.type === 'stool') doc.circle(cx, cy, 2.2);
-      else doc.rect(cx - w / 2, cy - h / 2, w, h);
-    });
+      const spanX = BOUNDS.maxX - BOUNDS.minX;
+      const spanZ = BOUNDS.maxZ - BOUNDS.minZ;
+      const scale = 150 / spanX;
+      const ox = 14, oy = 42;
+      doc.setLineWidth(0.8); doc.rect(ox, oy, spanX * scale, spanZ * scale);
+      doc.setDrawColor(199, 93, 63); doc.setLineWidth(0.4);
+      placedItems.forEach(item => {
+        const cx = ox + (item.position.x - BOUNDS.minX) * scale;
+        const cy = oy + (item.position.z - BOUNDS.minZ) * scale;
+        const dim = ITEM_CATALOG[item.type]?.dim ?? [0.6, 0.6];
+        const w = dim[0] * scale, h = dim[1] * scale;
+        if (item.type === 'chair' || item.type === 'stool') doc.circle(cx, cy, 2.2);
+        else doc.rect(cx - w / 2, cy - h / 2, w, h);
+      });
 
-    let y = 170;
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('Inventory', 14, y);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); y += 7;
-    placedItems.forEach(item => {
-      if (y > 278) return;
-      doc.text(`${item.name}  (${item.position.x.toFixed(1)}, ${item.position.z.toFixed(1)})`, 14, y);
-      doc.text(`$${item.price}`, 185, y, { align: 'right' }); y += 5;
-    });
-    y += 7; doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
-    doc.text(`Seats: ${seats}    Estimated total: $${total.toLocaleString()}`, 14, y);
-    doc.save('atelier-hq-floorplan.pdf'); setExportOpen(false); showToast('PDF exported');
+      let y = 170;
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('Inventory', 14, y);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9); y += 7;
+      placedItems.forEach(item => {
+        if (y > 278) return;
+        doc.text(`${item.name}  (${item.position.x.toFixed(1)}, ${item.position.z.toFixed(1)})`, 14, y);
+        doc.text(`$${item.price}`, 185, y, { align: 'right' }); y += 5;
+      });
+      y += 7; doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
+      doc.text(`Seats: ${seats}    Estimated total: $${total.toLocaleString()}`, 14, y);
+      doc.save('atelier-hq-floorplan.pdf'); setExportOpen(false); showToast('PDF exported');
+    } catch (err) {
+      console.error('PDF export failed', err);
+      showToast('Failed to load PDF exporter');
+    }
   };
 
   useEffect(() => {
@@ -1051,7 +1056,7 @@ function App() {
             <div className="w-px h-4" style={{ background: 'var(--line)' }}></div>
 
             <button className="btn btn-accent" title="Gather Team for Meeting" onClick={handleStartMeeting}>
-              <i className="fa-solid fa-users-medical text-[10px]"></i> Start Standup
+              <i className="fa-solid fa-users text-[10px]"></i> Start Standup
             </button>
 
             <div className="w-px h-4" style={{ background: 'var(--line)' }}></div>
@@ -1262,7 +1267,7 @@ function App() {
               <div className="text-[12px] font-semibold" style={{ color: 'var(--charcoal)' }}>{placedItems.length} items</div>
               <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>${total.toLocaleString()} · {seats} seats</div>
             </div>
-            <button className="btn btn-primary" onClick={handleExport}><i className="fa-solid fa-file-arrow-down text-[11px]"></i>Generate PDF</button>
+            <button className="btn btn-primary" onClick={() => void handleExport()}><i className="fa-solid fa-file-arrow-down text-[11px]"></i>Generate PDF</button>
           </div>
           <div className="flex items-center gap-3">
             {BRAND_SWATCHES.map(c => (

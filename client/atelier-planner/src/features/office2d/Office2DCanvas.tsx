@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FC, RefObject } from 'react';
 import type { AtelierEngine } from '../canvas/engine/AtelierEngine';
 import { detectSoftwareWebGL } from '../canvas/engine/softwareRenderer';
 import type { PlacedItemMeta } from '../ai-agents/types';
 import type { BrainColorPresetId } from '../simulation/brainPresets';
-import { Office2DCanvasFallback } from './Office2DCanvasFallback';
 import type { HitTarget } from './renderer/hitTest';
+
+const LazyOffice2DCanvasFallback = lazy(() =>
+  import('./Office2DCanvasFallback').then((mod) => ({ default: mod.Office2DCanvasFallback })),
+);
 import type { Office2DAppState, OfficeScene, ViewportSafeInsets } from './phaser/OfficeScene';
 import type {
   AgentRuntimeState2D,
@@ -418,11 +421,13 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
       onContextMenu={(e) => e.preventDefault()}
     >
       {mode === 'fallback' ? (
-        <Office2DCanvasFallback
-          engineRef={engineRef} items={items} selectedId={selectedId}
-          labelsVisible={labelsVisible} zonesOn={zonesVisible} brainActive={brainActive}
-          onSelect={onSelect} onHover={(hit, at) => hoverRef.current(hit, at)}
-        />
+        <Suspense fallback={null}>
+          <LazyOffice2DCanvasFallback
+            engineRef={engineRef} items={items} selectedId={selectedId}
+            labelsVisible={labelsVisible} zonesOn={zonesVisible} brainActive={brainActive}
+            onSelect={onSelect} onHover={(hit, at) => hoverRef.current(hit, at)}
+          />
+        </Suspense>
       ) : (
         <div ref={hostRef} style={{ position: 'absolute', inset: 0 }} />
       )}
