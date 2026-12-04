@@ -443,7 +443,11 @@ export class AtelierEngine {
     this.floor.receiveShadow = true;
     this.scene.add(this.floor);
 
-    loadBuildingGLB('/models/agent-build-v1.glb', { softwareRenderer: this.isSoftwareRenderer }).then((building) => {
+    loadBuildingGLB('/models/agent-build-v1-opt.glb', { softwareRenderer: this.isSoftwareRenderer }).then((building) => {
+      if (this.disposed) {
+        this.disposeObject(building, true);
+        return;
+      }
       this.buildingRoot.add(building);
       this.frameBuilding(building);
       // Phase 13 H3/I3 — sky-side campus (grass, trees, entrance walkway,
@@ -463,7 +467,9 @@ export class AtelierEngine {
       doorRegistry.resetDefaults();
       this.doorManager = new DoorMeshManager(WORLD.floorY);
       this.scene.add(this.doorManager.group);
-      const wallSurfaceIndex = new WallSurfaceIndex(building, WORLD.floorY);
+      const wallSurfaceIndex =
+        (building.userData.wallSurfaceIndex as WallSurfaceIndex | undefined) ??
+        new WallSurfaceIndex(building, WORLD.floorY);
       this.wallSurfaceIndex = wallSurfaceIndex;
       this.glassArchitecture = buildGlassAndBrandingArchitecture(building, WORLD.floorY, wallSurfaceIndex);
       this.scene.add(this.glassArchitecture.group);
