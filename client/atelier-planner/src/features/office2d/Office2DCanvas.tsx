@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FC, RefObject } from 'react';
 import type { AtelierEngine } from '../canvas/engine/AtelierEngine';
 import { detectSoftwareWebGL } from '../canvas/engine/softwareRenderer';
@@ -30,6 +30,7 @@ export interface SceneAction2D {
 }
 
 interface Office2DCanvasProps {
+  active?: boolean;
   engineRef: RefObject<AtelierEngine | null>;
   items: PlacedItemMeta[];
   selectedId: string | null;
@@ -154,6 +155,7 @@ interface Tooltip { x: number; y: number; title: string; subtitle: string; isRoo
  * top-down pets, permanent architectural room plaques, and locked-frame central-viewport camera.
  */
 export const Office2DCanvas: FC<Office2DCanvasProps> = ({
+  active = true,
   engineRef,
   items,
   selectedId,
@@ -175,13 +177,28 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
 }) => {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
+  const activeRef = useRef(active);
+  useEffect(() => { activeRef.current = active; }, [active]);
   const [mode, setMode] = useState<'loading' | 'phaser' | 'fallback'>('loading');
   const [tooltip, setTooltip] = useState<Tooltip | null>(null);
   const [liveCeoPose, setLiveCeoPose] = useState<Office2DAppState['ceoPose']>(ceoPose);
 
+  const appState = useMemo<Office2DAppState>(() => ({
+    items,
+    selectedId,
+    labelsVisible,
+    zonesVisible,
+    brainActive,
+    brainPreset,
+    fireActive,
+    isConnected,
+    ceoPose: liveCeoPose,
+  }), [items, selectedId, labelsVisible, zonesVisible, brainActive, brainPreset, fireActive, isConnected, liveCeoPose]);
+  const latestAppStateRef = useRef<Office2DAppState>(appState);
+
   useEffect(() => {
     const engine = engineRef.current;
-    if (!engine) return;
+    if (!engine || !active) return;
     return engine.subscribeCeoPose((snap) => {
       setLiveCeoPose({
         x: snap.pos2d.x,
@@ -191,7 +208,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
         roomLabel: snap.roomLabel,
       });
     });
-  }, [engineRef, mode]);
+  }, [engineRef, mode, active]);
 
   const onSelectRef = useRef(onSelect);
   useEffect(() => { onSelectRef.current = onSelect; }, [onSelect]);
@@ -223,7 +240,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
 
   // Latest-ref for the scene deps (created once, never stale).
   const hoverRef = useRef((hit: HitTarget | null, at: { x: number; y: number }) => {
-    if (!labelsVisibleRef.current && hit?.kind === 'room') {
+    if (!activeRef.current || (!labelsVisibleRef.current && hit?.kind === 'room')) {
       setTooltip(null);
       return;
     }
@@ -274,14 +291,18 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
           scene: [scene],
         });
         sceneRef.current = scene;
+        scene.setAppState(latestAppStateRef.current);
+        scene.setPausedByView(!activeRef.current);
         setMode('phaser');
       })
       .catch(() => { if (!disposed) setMode('fallback'); });
     const onVisibilityChange = () => {
       if (!game) return;
-      if (document.hidden) {
+      if (document.hidden || !activeRef.current) {
+        sceneRef.current?.setPausedByView(true);
         game.loop?.sleep();
       } else {
+        sceneRef.current?.setPausedByView(false);
         sceneRef.current?.wakeLoop(10);
       }
     };
@@ -295,6 +316,19 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
       game = null;
     };
   }, [getInsets, engineRef]);
+
+  // Sleep/wake cached single Phaser instance across 3D<->2D mode switches without tearing down WebGL context
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    scene.setPausedByView(!active);
+    if (!active) {
+      return;
+    }
+    const m = measureViewportInsets(hostRef.current, fullscreenRef.current);
+    scene.setViewportInsets(m.insets, m.fullscreen);
+    scene.setAppState(latestAppStateRef.current);
+  }, [active, mode]);
 
   // Forward engine walk commands (RightPanel / Start Standup / Voice) directly to 2D A* nav
   useEffect(() => {
@@ -330,6 +364,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
 
   // Sync live UI panel bounds & fullscreen frame state into Phaser camera
   useEffect(() => {
+    if (!active) return;
     const syncInsets = () => {
       const m = measureViewportInsets(hostRef.current, fullscreenLocked);
       sceneRef.current?.setViewportInsets(m.insets, m.fullscreen);
@@ -345,11 +380,11 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
       window.removeEventListener('resize', syncInsets);
       ro?.disconnect();
     };
-  }, [fullscreenLocked, mode, items.length]);
+  }, [active, fullscreenLocked, mode, items.length]);
 
   // Programmatic camera navigation / focus / zoom / reset
   useEffect(() => {
-    if (!cameraCommand || !sceneRef.current) return;
+    if (!active || !cameraCommand || !sceneRef.current) return;
     if (cameraCommand.kind === 'overview') {
       sceneRef.current.resetOverview();
     } else if (cameraCommand.kind === 'room' && cameraCommand.targetId) {
@@ -361,18 +396,27 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
     } else if (cameraCommand.kind === 'zoomOut') {
       sceneRef.current.zoomByStep(1 / 1.24);
     }
-  }, [cameraCommand]);
+  }, [active, cameraCommand]);
 
   // App state -> scene (no re-init; the game loop picks it up next frame).
   useEffect(() => {
-    const state: Office2DAppState = {
-      items, selectedId, labelsVisible, zonesVisible, brainActive, brainPreset, fireActive, isConnected, ceoPose: liveCeoPose,
-    };
-    sceneRef.current?.setAppState(state);
-  }, [items, selectedId, labelsVisible, zonesVisible, brainActive, brainPreset, fireActive, isConnected, liveCeoPose, mode]);
+    latestAppStateRef.current = appState;
+    if (!active) return;
+    sceneRef.current?.setAppState(appState);
+  }, [active, appState, mode]);
 
   return (
-    <div className="office2d-root" style={{ backgroundColor: '#201F2B' }} onContextMenu={(e) => e.preventDefault()}>
+    <div
+      className="office2d-root"
+      style={{
+        backgroundColor: '#201F2B',
+        visibility: active ? 'visible' : 'hidden',
+        pointerEvents: active ? 'auto' : 'none',
+        zIndex: active ? undefined : -1,
+      }}
+      aria-hidden={!active}
+      onContextMenu={(e) => e.preventDefault()}
+    >
       {mode === 'fallback' ? (
         <Office2DCanvasFallback
           engineRef={engineRef} items={items} selectedId={selectedId}
@@ -383,7 +427,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
         <div ref={hostRef} style={{ position: 'absolute', inset: 0 }} />
       )}
 
-      {tooltip && (!tooltip.isRoom || labelsVisible) && (
+      {active && tooltip && (!tooltip.isRoom || labelsVisible) && (
         <div
           className="office2d-tooltip"
           style={{ left: tooltip.x, top: tooltip.y }}

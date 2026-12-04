@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { ROOM_ZONES_2D, BOUNDS_2D, ROTUNDA_2D, DOOR_DEFS_2D, CAMPUS_WORLD } from './premium/planGeometry';
-import { hitTestWorldPoint } from '../renderer/hitTest';
+import { hitTestWorldPoint, projectAgents3DTo2D, projectItems3DTo2D } from '../renderer/hitTest';
 import type { HitTarget } from '../renderer/hitTest';
 import { bakeLayeredStaticPlan, bakeStaticPlan, PLAN_WORLD } from './bakeStaticPlan';
 import { floorTileLibrary } from './premium/floorTileLibrary';
@@ -17,7 +17,7 @@ import {
   isCampusPointWalkable,
   wallMountDepth,
 } from './premium/campusExterior';
-import { getAssetTextureKeysForPreload } from '../assets/atelierAssetRegistry';
+import { getAssetDef, getLayoutAssetTexturesForPreload } from '../assets/atelierAssetRegistry';
 import type { EditableFurnitureItem } from '../assets/atelierAssetRegistry';
 import { AgentSprite } from './AgentSprite';
 import { PetManager } from './PetCompanion';
@@ -30,7 +30,7 @@ import { BRAIN_COLOR_PRESETS, type BrainColorPresetId } from '../../simulation/b
 import { simulationTime } from '../../simulation/SimulationTimeService';
 import { isAgentOnDuty } from '../../simulation/shiftSchedule';
 import { evaluateEnvironmentAtTime } from '../../canvas/architecture/EnvironmentConfig';
-import { ROOM_ZONES, type RoomId } from '../../canvas/architecture/SpatialConfig';
+import type { RoomId } from '../../canvas/architecture/SpatialConfig';
 import { resolve2DSeatFacing } from '../../simulation/orientation';
 import type { SpriteFacing2D } from '../../simulation/types';
 import {
@@ -297,6 +297,7 @@ export class OfficeScene extends Phaser.Scene {
   private dragPreviewPath: PathResult2D | null = null;
   private lastPreviewCalcAt = 0;
   private loopSleeping = false;
+  private pausedByView = false;
   private labelLayer!: Phaser.GameObjects.Container;
   private labelSyncAt = 0;
   private lastPersist = 0;
@@ -306,6 +307,11 @@ export class OfficeScene extends Phaser.Scene {
   private lastExtTint = -1;
   private idleWakeTimer: number | null = null;
   private detachWakeListeners: (() => void) | null = null;
+  private attachGlobalWakeKey: (() => void) | null = null;
+  private detachGlobalWakeKey: (() => void) | null = null;
+  private pendingLazyTextures = new Set<string>();
+  private lastSourceItemsRef: PlacedItemMeta[] | null = null;
+  private hitItems2D: PlacedItemMeta[] = [];
 
   constructor(deps: OfficeSceneDeps) {
     super('office');
@@ -330,15 +336,30 @@ export class OfficeScene extends Phaser.Scene {
       loadImg(`ui_plaque_${r}`, `/assets/pixel-world/ui/${r}_plaque.png`);
     }
 
-    // 2. Layout JSON (230 reconstructed objects + workstations + pets)
+    // 2. Layout JSON (load first so only active starter/custom sprites are preloaded)
+    const campusSprites = [
+      'outdoor_tileset', 'pond_water', 'pond_lilies_koi', 'bridge_wooden', 'west_info_kiosk', 'north_trellis_arch',
+      'flowerbed_planter', 'flower_hedge_strip', 'park_bench_h', 'park_bench_v', 'campus_boulder',
+      'lamp_post_amber', 'lamp_post_white', 'lamp_glow', 'bush_cluster', 'shrub_small',
+      'tree_oak_lg_trunk', 'tree_oak_lg_canopy', 'tree_oak_md_trunk', 'tree_oak_md_canopy',
+      'tree_oak_sm_trunk', 'tree_oak_sm_canopy',
+      ...FAB_CAMPUS_TEXTURES,
+    ];
+    const campusKeySet = new Set<string>(campusSprites);
+
+    this.load.once(
+      'filecomplete-json-office_layout_data',
+      (_key: string, _type: string, layoutData: { rooms?: Array<{ furniture?: EditableFurnitureItem[] }> }) => {
+        for (const asset of getLayoutAssetTexturesForPreload(layoutData, campusKeySet)) {
+          loadImg(asset.id, asset.url);
+        }
+      },
+    );
     this.load.json('office_layout_data', '/data/atelieros-2d-layout.json');
 
     // 3. Environmental Effects & Animated Spritesheets
     this.load.spritesheet('ceo_brain_pulse_sheet', '/assets/pixel-world/effects/ceo_brain_pulse_sheet.png', {
       frameWidth: 64, frameHeight: 64,
-    });
-    this.load.spritesheet('monitor_telemetry_sheet', '/assets/pixel-world/effects/monitor_telemetry_sheet.png', {
-      frameWidth: 24, frameHeight: 16,
     });
     this.load.spritesheet('p2_ai_bot_sheet', '/assets/pixel-world/furniture/p2_ai_bot_sheet.png', {
       frameWidth: 32, frameHeight: 32,
@@ -376,31 +397,7 @@ export class OfficeScene extends Phaser.Scene {
       });
     }
 
-    // 5. Typed Asset Catalog Preload (LimeZu mined props, P2 heroes, Campus Fab oaks/shrubs)
-    for (const asset of getAssetTextureKeysForPreload()) {
-      loadImg(asset.id, asset.url);
-    }
-
-    // Backwards-compatible short alias keys
-    loadImg('limezu_exec_desk', '/assets/pixel-world/furniture/limezu_executive_mahogany_desk.png');
-    loadImg('limezu_conf_table', '/assets/pixel-world/furniture/limezu_conference_table_long.png');
-    loadImg('limezu_espresso_bar', '/assets/pixel-world/furniture/limezu_espresso_coffee_bar.png');
-    loadImg('limezu_server_rack', '/assets/pixel-world/furniture/limezu_server_rack_dual.png');
-    loadImg('limezu_cyber_monitor', '/assets/pixel-world/furniture/limezu_cyber_dual_monitor.png');
-    loadImg('limezu_bookshelf_oak', '/assets/pixel-world/furniture/limezu_bookshelf_oak_tall.png');
-    loadImg('limezu_monstera_plant', '/assets/pixel-world/furniture/limezu_potted_monstera_plant.png');
-    loadImg('library_globe', '/assets/pixel-world/furniture/library_globe_pedestal.png');
-    loadImg('reception_medallion', '/assets/pixel-world/furniture/reception_floor_medallion.png');
-
-    // 6. Outdoor Campus 16x16 Tileset & Sprites (including pixel-converted green Fab oaks/shrubs)
-    const campusSprites = [
-      'outdoor_tileset', 'pond_water', 'pond_lilies_koi', 'bridge_wooden', 'west_info_kiosk', 'north_trellis_arch',
-      'flowerbed_planter', 'flower_hedge_strip', 'park_bench_h', 'park_bench_v', 'campus_boulder',
-      'lamp_post_amber', 'lamp_post_white', 'lamp_glow', 'bush_cluster', 'shrub_small',
-      'tree_oak_lg_trunk', 'tree_oak_lg_canopy', 'tree_oak_md_trunk', 'tree_oak_md_canopy',
-      'tree_oak_sm_trunk', 'tree_oak_sm_canopy',
-      ...FAB_CAMPUS_TEXTURES,
-    ];
+    // 5. Outdoor Campus 16x16 Tileset & Sprites (including pixel-converted green Fab oaks/shrubs)
     for (const cs of campusSprites) {
       loadImg(cs, `/assets/pixel-world/campus/${cs}.png`);
     }
@@ -421,14 +418,14 @@ export class OfficeScene extends Phaser.Scene {
     this.buildHelperBots();
     this.buildPlaques();
     this.buildLabels();
-    for (const r of ROOM_ZONES) {
+    for (const r of ROOM_ZONES_2D) {
       if (r.id === 'brain_chamber') continue;
       const cx = (r.minX + r.maxX) * 0.5;
       const cz = (r.minZ + r.maxZ) * 0.5;
       const w = r.maxX - r.minX;
       const h = r.maxZ - r.minZ;
       const rect = this.add.rectangle(cx, cz, w, h, 0xffe0a3, 1).setAlpha(0).setDepth(1.55);
-      this.roomLightZones.set(r.id, rect);
+      this.roomLightZones.set(r.id as RoomId, rect);
     }
     this.atmosphereOverlay = this.add.rectangle(0, 0, 260, 260, 0x121e36, 1).setAlpha(0).setDepth(6.3);
     this.plaqueLayer?.setVisible(this.state.labelsVisible && !this.plaquesForcedHidden);
@@ -765,7 +762,20 @@ export class OfficeScene extends Phaser.Scene {
       canvasEl.addEventListener('pointermove', onWakeHover, { passive: true });
       canvasEl.addEventListener('wheel', onWake, { passive: true });
     }
-    window.addEventListener('keydown', onWakeKey);
+    let keyListenerAttached = false;
+    this.attachGlobalWakeKey = () => {
+      if (keyListenerAttached) return;
+      window.addEventListener('keydown', onWakeKey);
+      keyListenerAttached = true;
+    };
+    this.detachGlobalWakeKey = () => {
+      if (!keyListenerAttached) return;
+      window.removeEventListener('keydown', onWakeKey);
+      keyListenerAttached = false;
+    };
+    if (!this.pausedByView) {
+      this.attachGlobalWakeKey();
+    }
     this.scale.on('resize', onResizeWake);
     this.detachWakeListeners = () => {
       if (canvasEl) {
@@ -773,10 +783,16 @@ export class OfficeScene extends Phaser.Scene {
         canvasEl.removeEventListener('pointermove', onWakeHover);
         canvasEl.removeEventListener('wheel', onWake);
       }
-      window.removeEventListener('keydown', onWakeKey);
+      this.detachGlobalWakeKey?.();
       this.scale.off('resize', onResizeWake);
     };
-    this.wakeLoop(24);
+    if (this.pausedByView) {
+      if (this.input?.keyboard) this.input.keyboard.enabled = false;
+      this.loopSleeping = true;
+      this.game?.loop?.sleep();
+    } else {
+      this.wakeLoop(24);
+    }
 
     if (import.meta.env.DEV) {
       (window as unknown as Record<string, unknown>).__office2d = this;
@@ -789,15 +805,6 @@ export class OfficeScene extends Phaser.Scene {
         key: 'ceo_brain_pulse',
         frames: this.anims.generateFrameNumbers('ceo_brain_pulse_sheet', { start: 0, end: 7 }),
         frameRate: 6,
-        repeat: -1,
-      });
-    }
-
-    if (this.textures.exists('monitor_telemetry_sheet') && !this.anims.exists('monitor_telemetry')) {
-      this.anims.create({
-        key: 'monitor_telemetry',
-        frames: this.anims.generateFrameNumbers('monitor_telemetry_sheet', { start: 0, end: 3 }),
-        frameRate: 4,
         repeat: -1,
       });
     }
@@ -892,6 +899,7 @@ export class OfficeScene extends Phaser.Scene {
   }
 
   public wakeLoop(frames = 14): void {
+    if (this.pausedByView) return;
     this.wakeFrames = Math.max(this.wakeFrames, frames);
     if (this.idleWakeTimer !== null) {
       window.clearTimeout(this.idleWakeTimer);
@@ -902,12 +910,58 @@ export class OfficeScene extends Phaser.Scene {
     this.game?.loop?.wake();
   }
 
+  /** Put Phaser game loop and global key listeners completely to sleep while 3D is active. */
+  public setPausedByView(paused: boolean): void {
+    this.pausedByView = paused;
+    if (paused) {
+      if (this.idleWakeTimer !== null) {
+        window.clearTimeout(this.idleWakeTimer);
+        this.idleWakeTimer = null;
+      }
+      this.detachGlobalWakeKey?.();
+      if (this.input?.keyboard) this.input.keyboard.enabled = false;
+      this.dragActive = false;
+      this.dragMoved = false;
+      this.draggingAgentId = null;
+      this.draggingBotId = null;
+      if (this.hoveredRoomId !== null) {
+        this.hoveredRoomId = null;
+        this.drawHoverHighlight();
+      }
+      this.loopSleeping = true;
+      this.game?.loop?.sleep();
+      return;
+    }
+
+    this.attachGlobalWakeKey?.();
+    if (this.input?.keyboard) this.input.keyboard.enabled = true;
+    if (this.created) {
+      for (const d of DOOR_DEFS_2D) {
+        const regOpen = doorRegistry.isOpen(d.id);
+        if (this.openDoorIds.has(d.id) !== regOpen) {
+          this.applyDoorState2D(d.id, regOpen, false);
+        }
+      }
+      const host = this.game?.canvas?.parentElement;
+      if (host && host.clientWidth > 0 && host.clientHeight > 0 && this.scale) {
+        if (host.clientWidth !== this.lastCamW || host.clientHeight !== this.lastCamH) {
+          this.scale.resize(host.clientWidth, host.clientHeight);
+        }
+      }
+    }
+    this.wakeLoop(14);
+  }
+
   public setAppState(next: Office2DAppState): void {
     this.state = next;
+    if (next.items !== this.lastSourceItemsRef) {
+      this.lastSourceItemsRef = next.items;
+      this.hitItems2D = projectItems3DTo2D(next.items);
+    }
     if (next.selectedId !== null) {
       this.selectedBotId = null;
     }
-    if (!this.created) return;
+    if (!this.created || this.pausedByView) return;
     this.drawZones();
     this.labelLayer?.setVisible(next.labelsVisible);
     this.plaqueLayer?.setVisible(next.labelsVisible && !this.plaquesForcedHidden);
@@ -1289,15 +1343,39 @@ export class OfficeScene extends Phaser.Scene {
   /** Idempotently release external subscriptions and child managers when Phaser shuts down, destroys, or unmounts. */
   public cleanupLifecycle(): void {
     this.created = false;
+    this.pausedByView = true;
     if (this.idleWakeTimer !== null) {
       window.clearTimeout(this.idleWakeTimer);
       this.idleWakeTimer = null;
     }
     this.detachWakeListeners?.();
     this.detachWakeListeners = null;
+    this.attachGlobalWakeKey = null;
+    this.detachGlobalWakeKey = null;
+    this.pendingLazyTextures.clear();
+    if (this.input) {
+      this.input.off('dragstart');
+      this.input.off('drag');
+      this.input.off('dragend');
+      this.input.off('pointerdown');
+      this.input.off('pointerup');
+      this.input.off('pointermove');
+      this.input.off('pointerout');
+      this.input.off('wheel');
+      this.input.keyboard?.removeAllKeys(true);
+    }
+    this.panKeys = undefined;
+    this.tweens?.killAll();
+    this.events?.off('shutdown');
+    this.events?.off('destroy');
     this.doorUnsub2D?.();
     this.doorUnsub2D = null;
     this.doorSprites.clear();
+    for (const sp of this.sprites.values()) sp.destroy();
+    this.sprites.clear();
+    for (const sp of this.furnitureSprites) sp.destroy();
+    this.furnitureSprites.length = 0;
+    this.roomLightZones.clear();
     this.petManager?.destroy();
     this.petManager = null;
     this.botManager?.destroy();
@@ -1544,16 +1622,34 @@ export class OfficeScene extends Phaser.Scene {
         }
       }
 
-      let texKey = item.assetId || (item as unknown as { asset?: string }).asset || '';
+      const rawKey = item.assetId || (item as unknown as { asset?: string }).asset || '';
+      const ALIAS_TO_CANONICAL: Record<string, string> = {
+        limezu_exec_desk: 'limezu_executive_mahogany_desk',
+        limezu_conf_table: 'limezu_conference_table_long',
+        limezu_espresso_bar: 'limezu_espresso_coffee_bar',
+        limezu_server_rack: 'limezu_server_rack_dual',
+        limezu_cyber_monitor: 'limezu_cyber_dual_monitor',
+        limezu_bookshelf_oak: 'limezu_bookshelf_oak_tall',
+        limezu_monstera_plant: 'limezu_potted_monstera_plant',
+        library_globe: 'library_globe_pedestal',
+        reception_medallion: 'reception_floor_medallion',
+      };
+      const texKey = ALIAS_TO_CANONICAL[rawKey] ?? rawKey;
+      if (!texKey) return;
       if (!this.textures.exists(texKey)) {
-        if (texKey === 'limezu_executive_mahogany_desk') texKey = 'limezu_exec_desk';
-        else if (texKey === 'limezu_conference_table_long') texKey = 'limezu_conf_table';
-        else if (texKey === 'limezu_espresso_coffee_bar') texKey = 'limezu_espresso_bar';
-        else if (texKey === 'limezu_server_rack_dual') texKey = 'limezu_server_rack';
-        else if (texKey === 'library_globe_pedestal') texKey = 'library_globe';
-        else if (texKey === 'reception_floor_medallion') texKey = 'reception_medallion';
+        const asset = getAssetDef(texKey);
+        if (asset && !asset.animated && !this.pendingLazyTextures.has(texKey)) {
+          this.pendingLazyTextures.add(texKey);
+          this.load.image(texKey, `/${asset.sourceFile}`);
+          this.load.once(`filecomplete-image-${texKey}`, () => {
+            if (!this.created || !this.textures.exists(texKey)) return;
+            addFurn(item, alpha);
+            this.wakeLoop(6);
+          });
+          if (!this.load.isLoading()) this.load.start();
+        }
+        return;
       }
-      if (!this.textures.exists(texKey)) return;
       const tex = this.textures.get(texKey);
       if (tex) tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
 
@@ -1814,6 +1910,7 @@ export class OfficeScene extends Phaser.Scene {
 
   // ── per-frame live layer ──────────────────────────────────────────────
   update(time: number, delta = 16): void {
+    if (this.pausedByView) return;
     this.fx.clear();
     const t = time / 1000;
     const cam = this.cameras.main;
@@ -2250,14 +2347,15 @@ export class OfficeScene extends Phaser.Scene {
     if (this.roomLightZones.size > 0) {
       const litRooms = new Set<RoomId>(['reception']);
       if (env2d.nightFactor > 0.25) {
-        for (const a of this.state.items) {
+        const itemsForLight = this.hitItems2D.length > 0 ? this.hitItems2D : this.state.items;
+        for (const a of itemsForLight) {
           if (!a.role) continue;
           const rt = this.runtimeAgents.get(a.id);
           const ax = rt ? rt.x : a.position.x;
           const az = rt ? rt.z : a.position.z;
           if (!isAgentOnDuty(a, sim.minutesOfDay)) continue;
-          const zRoom = ROOM_ZONES.find((r) => ax >= r.minX && ax <= r.maxX && az >= r.minZ && az <= r.maxZ);
-          if (zRoom) litRooms.add(zRoom.id);
+          const zRoom = ROOM_ZONES_2D.find((r) => ax >= r.minX && ax <= r.maxX && az >= r.minZ && az <= r.maxZ);
+          if (zRoom && this.roomLightZones.has(zRoom.id as RoomId)) litRooms.add(zRoom.id as RoomId);
         }
       }
       for (const [rid, rect] of this.roomLightZones.entries()) {
@@ -2744,8 +2842,8 @@ export class OfficeScene extends Phaser.Scene {
         seated: rt.seated,
         facing: rt.facing,
       }))
-      : this.deps.getAgents();
-    return { items: this.state.items, agents: liveAgents };
+      : projectAgents3DTo2D(this.deps.getAgents());
+    return { items: this.hitItems2D, agents: liveAgents };
   }
 
   private pointerWorld(p: Phaser.Input.Pointer): [number, number] {

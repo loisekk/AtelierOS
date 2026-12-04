@@ -72,6 +72,28 @@ export function getAssetTextureKeysForPreload(): Array<{ id: string; url: string
     .map(a => ({ id: a.id, url: `/${a.sourceFile}` }));
 }
 
+export function getLayoutAssetTexturesForPreload(
+  layout: { rooms?: Array<{ furniture?: Array<{ assetId?: string; asset?: string }> }> } | null | undefined,
+  alreadyHandledKeys?: ReadonlySet<string>,
+): Array<{ id: string; url: string }> {
+  const needed = new Set<string>();
+  for (const room of layout?.rooms ?? []) {
+    for (const item of room.furniture ?? []) {
+      const k = item.assetId || item.asset;
+      if (k) needed.add(k);
+    }
+  }
+  const out: Array<{ id: string; url: string }> = [];
+  for (const id of needed) {
+    if (alreadyHandledKeys?.has(id)) continue;
+    const asset = ASSET_BY_ID.get(id);
+    if (asset && !asset.animated) {
+      out.push({ id: asset.id, url: `/${asset.sourceFile}` });
+    }
+  }
+  return out;
+}
+
 export function getLicenseRegistrySummary(): Array<{ sourceId: string; count: number; license: string }> {
   const map = new Map<string, { count: number; license: string }>();
   for (const a of ATELIER_ASSET_TABLE) {

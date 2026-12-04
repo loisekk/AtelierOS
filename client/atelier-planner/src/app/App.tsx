@@ -105,6 +105,7 @@ function App() {
   // ViewMode NEVER touches app/engine state — it only swaps which renderer
   // displays the SAME live office. Nothing resets on switch, by construction.
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
+  const [hasOpened2D, setHasOpened2D] = useState(false);
   const [fullscreen2d, setFullscreen2d] = useState(false);
   const enteredNativeFsRef = useRef(false);
   const [cameraCmd, setCameraCmd] = useState<CameraCommand2D | null>(null);
@@ -549,6 +550,7 @@ function App() {
 
   const applyModeSwitch = useCallback((toMode: '2d' | '3d') => {
     if (toMode === '2d') {
+      setHasOpened2D(true);
       setViewMode('2d');
       engineRef.current?.setRenderingPaused(true); // sim keeps running; GPU skips the hidden canvas
       return;
@@ -907,8 +909,9 @@ function App() {
           </div>
         </div>
       )}
-      {viewMode === '2d' && (
+      {(viewMode === '2d' || hasOpened2D) && (
         <Office2DCanvas
+          active={viewMode === '2d'}
           engineRef={engineRef}
           items={placedItems}
           selectedId={selectedId}
