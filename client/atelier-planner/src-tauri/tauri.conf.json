@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "AtelierOS",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "identifier": "com.atelieros.desktop",
   "build": {
     "beforeDevCommand": "bun run dev",
@@ -14,14 +14,17 @@
     "windows": [
       {
         "label": "main",
-        "title": "AtelierOS — AI Company OS",
+        "title": "AtelierOS",
         "width": 1440,
         "height": 900,
         "minWidth": 1024,
         "minHeight": 680,
         "center": true,
         "resizable": true,
-        "maximized": false,
+        "maximized": true,
+        "decorations": false,
+        "fullscreen": false,
+        "visible": false,
         "devtools": false
       }
     ],
@@ -45,10 +48,21 @@
   "plugins": {
     "sql": {
       "preload": ["sqlite:atelieros.db"]
+    },
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM3MzNEMkQ3MDc4RjREMkEKUldRcVRZOEgxOUl6TjJJSDgwL0lZa1lHTU1GYkpaKzQzMk1QRTM5L2F3OGp0aEcvdXU1NWwwangK",
+      "endpoints": [
+        "https://github.com/loisekk/AtelierOS/releases/latest/download/latest.json",
+        "https://github.com/loisekk/AtelierOS/releases/download/beta/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": ["nsis", "msi"],
     "publisher": "OpenML Flow Contributors",
     "category": "DeveloperTool",

@@ -55,19 +55,17 @@ const VoiceWave: FC<{ isListening: boolean; getAudioData: () => Uint8Array | nul
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
-    let frame = 0;
-
-    const draw = () => {
-      frame++;
+    const drawWave = (animatedFrame: number | null) => {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       const data = isListening ? getAudioData() : null;
       const bars = 28;
       const bw = canvas.width / bars;
 
       for (let i = 0; i < bars; i++) {
-        // Ambient sine wave oscillation when idle; live frequency when listening
-        const wave = Math.sin(frame * 0.08 + i * 0.35) * 0.5 + 0.5;
-        const ambient = 0.08 + wave * 0.22;
+        const wave = animatedFrame !== null
+          ? Math.sin(animatedFrame * 0.08 + i * 0.35) * 0.5 + 0.5
+          : Math.sin(i * 0.35) * 0.5 + 0.5;
+        const ambient = 0.10 + wave * 0.18;
         const level = data ? Math.max((data[i * 2] ?? 0) / 255, 0.08) : ambient;
         const h = Math.max(3, level * (canvas.height - 4));
 
@@ -82,14 +80,34 @@ const VoiceWave: FC<{ isListening: boolean; getAudioData: () => Uint8Array | nul
         }
 
         ctx.fillStyle = grad;
-        ctx.globalAlpha = isListening ? 0.95 : 0.75;
+        ctx.globalAlpha = isListening ? 0.95 : 0.7;
         ctx.fillRect(i * bw + 1.5, (canvas.height - h) / 2, bw - 3, h);
       }
       ctx.globalAlpha = 1;
+    };
+
+    if (!isListening) {
+      drawWave(null);
+      return;
+    }
+
+    let frame = 0;
+    const draw = () => {
+      if (document.hidden) return;
+      frame++;
+      drawWave(frame);
       rafRef.current = requestAnimationFrame(draw);
     };
+    const onVisibility = () => {
+      cancelAnimationFrame(rafRef.current);
+      if (!document.hidden) rafRef.current = requestAnimationFrame(draw);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     draw();
-    return () => cancelAnimationFrame(rafRef.current);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      cancelAnimationFrame(rafRef.current);
+    };
   }, [isListening, getAudioData, color]);
 
   return (

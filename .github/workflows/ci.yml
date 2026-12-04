@@ -49,6 +49,7 @@ jobs:
         run: |
           bun run test:starter
           bun run test:voice
+          bun run test:updater
 
       - name: TypeScript & ESLint checks
         working-directory: client/atelier-planner

@@ -94,7 +94,7 @@ function displaceCanopyCluster(geo: THREE.BufferGeometry, seed: number): THREE.B
 export function setupCampus(
   scene: THREE.Scene,
   building: THREE.Object3D,
-  initialQuality: QualityTier = 'high',
+  initialQuality: QualityTier = 'balanced',
 ): CampusEnvironment {
   const localTextures: THREE.Texture[] = [];
   const localMaterials: THREE.Material[] = [];

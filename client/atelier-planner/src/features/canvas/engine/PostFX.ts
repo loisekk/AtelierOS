@@ -25,6 +25,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 export class PostFX {
   private composer: EffectComposer | null = null;
   private bloom: UnrealBloomPass | null = null;
+  private bloomEnabled = true;
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.Camera;
@@ -38,7 +39,10 @@ export class PostFX {
     this.renderer = renderer;
     this.scene = scene;
     this.camera = camera;
-    if (options?.disabled) return;
+    if (options?.disabled) {
+      this.bloomEnabled = false;
+      return;
+    }
 
     this.composer = new EffectComposer(renderer);
     this.composer.addPass(new RenderPass(scene, camera));
@@ -54,6 +58,11 @@ export class PostFX {
     this.composer.addPass(new OutputPass()); // tone mapping + color space (r150+ pattern)
   }
 
+  public setBloomEnabled(enabled: boolean): void {
+    this.bloomEnabled = enabled && this.composer !== null;
+    if (this.bloom) this.bloom.enabled = this.bloomEnabled;
+  }
+
   /** Adjust subtle bloom strength / threshold across day, dusk and night phases. */
   public setBloomParams(strength: number, threshold = 1.06): void {
     if (!this.bloom) return;
@@ -63,7 +72,7 @@ export class PostFX {
 
   /** Replace in animate(): composer.render() uses the internally bound camera. */
   public render(): void {
-    if (this.composer) {
+    if (this.composer && this.bloomEnabled) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);

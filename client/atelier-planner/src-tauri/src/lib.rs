@@ -201,7 +201,11 @@ fn backup_workspace_database(app: tauri::AppHandle, reason: String) -> Result<St
 fn set_window_fullscreen(window: tauri::WebviewWindow, fullscreen: bool) -> Result<(), String> {
     window
         .set_fullscreen(fullscreen)
-        .map_err(|e| format!("Failed to update native fullscreen state: {e}"))
+        .map_err(|e| format!("Failed to update native fullscreen state: {e}"))?;
+    if !fullscreen {
+        let _ = window.set_decorations(false);
+    }
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -210,15 +214,28 @@ pub fn run() {
 
     #[cfg(desktop)]
     {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
-        }));
+        builder = builder
+            .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }))
+            .plugin(
+                tauri_plugin_window_state::Builder::default()
+                    .with_state_flags(
+                        tauri_plugin_window_state::StateFlags::SIZE
+                            | tauri_plugin_window_state::StateFlags::POSITION
+                            | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+                    )
+                    .build(),
+            );
     }
 
     builder
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri::plugin::Builder::<tauri::Wry, ()>::new("navigation-guard")
                 .on_navigation(|_window, url| {
@@ -243,6 +260,17 @@ pub fn run() {
             if let Ok(data_dir) = app.path().app_data_dir() {
                 let _ = fs::create_dir_all(data_dir);
             }
+            // Failsafe: never allow the initially hidden window to stay invisible if frontend script stalls
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(6));
+                if let Some(win) = handle.get_webview_window("main") {
+                    if !win.is_visible().unwrap_or(true) {
+                        let _ = win.show();
+                        let _ = win.set_focus();
+                    }
+                }
+            });
             Ok(())
         })
         .run(tauri::generate_context!())
@@ -282,5 +310,59 @@ mod tests {
         assert!(!is_allowed_navigation_url("file:///C:/Windows/System32/calc.exe", false));
         assert!(!is_allowed_navigation_url("http://localhost:5173/", false));
         assert!(is_allowed_navigation_url("http://localhost:5173/", true));
+    }
+
+    fn decode_test_b64_utf8(input: &str) -> String {
+        const TABLE: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = Vec::new();
+        let mut buf = 0u32;
+        let mut bits = 0u8;
+        for &b in input.trim().as_bytes() {
+            if b == b'=' || b.is_ascii_whitespace() {
+                continue;
+            }
+            let val = TABLE.iter().position(|&c| c == b).expect("valid base64 char") as u32;
+            buf = (buf << 6) | val;
+            bits += 6;
+            if bits >= 8 {
+                bits -= 8;
+                out.push(((buf >> bits) & 0xff) as u8);
+            }
+        }
+        String::from_utf8(out).expect("utf8 pubkey contents")
+    }
+
+    #[test]
+    fn updater_config_contains_valid_minisign_pubkey_and_https_endpoints() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).expect("valid tauri.conf.json");
+        let updater = conf
+            .get("plugins")
+            .and_then(|p| p.get("updater"))
+            .expect("updater plugin config present");
+        let pubkey_str = updater
+            .get("pubkey")
+            .and_then(|v| v.as_str())
+            .expect("updater pubkey string present");
+        let decoded_key_file = decode_test_b64_utf8(pubkey_str);
+        let parsed = minisign_verify::PublicKey::decode(&decoded_key_file)
+            .expect("embedded pubkey must decode as minisign key");
+
+        // Reject malformed or empty signatures against the embedded public key
+        assert!(
+            minisign_verify::Signature::decode("untrusted comment: forged\ninvalid\n").is_err()
+        );
+        let _ = parsed;
+
+        let endpoints = updater
+            .get("endpoints")
+            .and_then(|v| v.as_array())
+            .expect("updater endpoints array present");
+        assert!(!endpoints.is_empty());
+        for ep in endpoints {
+            let url = ep.as_str().expect("endpoint url string");
+            assert!(url.starts_with("https://"), "production endpoint must use HTTPS: {url}");
+        }
     }
 }

@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { detectSoftwareWebGL } from './softwareRenderer';
-import { ITEM_CATALOG } from '../../furniture/catalog';
+import { ITEM_CATALOG, setCatalogBrandColor } from '../../furniture/catalog';
+import { StaticBatcher, resolvePlacedIdFromIntersection } from './StaticBatcher';
 import { isStaffEmployee, type PlacedItemMeta, type AgentStatus, type AgentConfig } from '../../ai-agents/types';
 import { addRoomLabels, updateBannerPlacement } from '../architecture/roomLabels';
 import { loadBuildingGLB } from '../architecture/BuildingLoader';
@@ -48,7 +49,7 @@ import { DAYTIME_ENVIRONMENT_PRESET, evaluateEnvironmentAtTime } from '../archit
 import { AtmosphericSky } from '../environment/AtmosphericSky';
 import { LightingZoneManager, type LightingZoneMetrics } from '../lighting/LightingZoneManager';
 import { simulationTime, type DayPhaseId, type SimulationTimeState } from '../../simulation/SimulationTimeService';
-import { loadSavedQualityTier, QUALITY_TIER_CONFIGS, saveQualityTier, type QualityTier } from '../../simulation/qualitySettings';
+import { loadSavedQualityTier, normalizeQualityTier, QUALITY_TIER_CONFIGS, saveQualityTier, type QualityTier } from '../../simulation/qualitySettings';
 import { AtelierWarmMaterials } from '../architecture/MaterialTheme';
 import { NeuralBrainCore } from '../brain/NeuralBrainCore';
 import {
@@ -115,6 +116,7 @@ interface EngineCallbacks {
   onContextLost?: () => void;
   onContextRestored?: () => void;
   onEngineError?: (message: string) => void;
+  onSceneReady?: () => void;
 }
 
 export interface WalkCommandEvent {
@@ -144,6 +146,7 @@ export class AtelierEngine {
   private softwareRenderDirty = true;
   private lastSoftwareRenderAt = 0;
   private postfx!: PostFX;
+  private staticBatcher = new StaticBatcher();
   private campus: CampusEnvironment | null = null;
   private controls: OrbitControls;
   private raycaster = new THREE.Raycaster();
@@ -153,8 +156,14 @@ export class AtelierEngine {
   private lastInteraction = performance.now();
 
   /** Phase 14 — 2D mode: skip GPU render while the 3D canvas is hidden.
-   *  Simulation (agents, walking, meeting timers) keeps running. */
+   *  Simulation (agents, walking, meeting timers) keeps running when active. */
   private renderingPaused = false;
+  private sceneReady = false;
+  private dirtyFramesRemaining = 6;
+  private orbitInteracting = false;
+  private tabHidden = typeof document !== 'undefined' ? document.hidden : false;
+  private idleHeartbeatTimer: number | null = null;
+  private onVisibilityChange!: () => void;
 
   private buildingRoot!: THREE.Group;
   private floor!: THREE.Mesh;
@@ -272,10 +281,12 @@ export class AtelierEngine {
     this.scene.fog = new THREE.Fog(envPreset.fogColor, envPreset.fogNear, envPreset.fogFar);
     this.atmosphericSky = new AtmosphericSky(this.scene);
 
-    this.camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 2500);
+    const initW = Math.max(1, container.clientWidth);
+    const initH = Math.max(1, container.clientHeight);
+    this.camera = new THREE.PerspectiveCamera(45, initW / initH, 0.1, 2500);
     this.camera.position.set(30, 24, 30);
 
-    const aspect = container.clientWidth / container.clientHeight;
+    const aspect = initW / initH;
     const frustumSize = 52;
     this.orthoCamera = new THREE.OrthographicCamera(-frustumSize * aspect / 2, frustumSize * aspect / 2, frustumSize / 2, -frustumSize / 2, 0.1, 1000);
     this.orthoCamera.position.set(0, 60, 0.01);
@@ -288,7 +299,7 @@ export class AtelierEngine {
     this.renderer.shadowMap.needsUpdate = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = envPreset.exposure;
-    this.renderer.transmissionResolutionScale = 0.45;
+    this.renderer.transmissionResolutionScale = 0.25;
     container.appendChild(this.renderer.domElement);
 
     this.onWebGLContextLost = (e: Event) => {
@@ -308,15 +319,19 @@ export class AtelierEngine {
 
     const glCtx = this.renderer.getContext();
     this.isSoftwareRenderer = detectSoftwareWebGL(glCtx);
-    if (this.isSoftwareRenderer) {
-      this.renderer.shadowMap.enabled = false;
-    }
+    const effectiveInitTier: QualityTier = this.isSoftwareRenderer ? 'eco' : normalizeQualityTier(this.qualityTier);
+    const initTierCfg = QUALITY_TIER_CONFIGS[effectiveInitTier];
+    this.renderer.shadowMap.enabled = !this.isSoftwareRenderer && initTierCfg.shadowsEnabled;
     glassLibrary.setSoftwareRenderer(this.isSoftwareRenderer);
-    this.renderer.setPixelRatio(this.effectivePixelRatio(this.qualityTier));
-    this.renderer.setSize(container.clientWidth, container.clientHeight);
+    this.renderer.setPixelRatio(this.effectivePixelRatio(effectiveInitTier));
+    this.renderer.setSize(initW, initH);
 
-    // Phase 13 H1 — cinematic post-processing (bloom + tone-mapped output); skip render target allocation on software WebGL.
-    this.postfx = new PostFX(this.renderer, this.scene, this.camera, { disabled: this.isSoftwareRenderer });
+    // Phase 13 H1 — cinematic post-processing (bloom + tone-mapped output); bypass on Eco or software WebGL.
+    this.postfx = new PostFX(this.renderer, this.scene, this.camera, {
+      disabled: this.isSoftwareRenderer,
+    });
+    this.postfx.setBloomEnabled(!this.isSoftwareRenderer && initTierCfg.bloomEnabled);
+    this.postfx.setBloomParams(initTierCfg.bloomStrength);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
@@ -331,16 +346,38 @@ export class AtelierEngine {
 
     // ── Turntable & tween cancellation: user gesture always wins immediately ──
     this.controls.addEventListener('start', () => {
+      this.orbitInteracting = true;
       this.lastInteraction = performance.now();
       this.controls.autoRotate = false;
       this.cancelCameraTween();
+      this.invalidateRender(4);
     });
     this.controls.addEventListener('end', () => {
+      this.orbitInteracting = false;
       this.lastInteraction = performance.now();
+      this.invalidateRender(6);
     });
     this.controls.addEventListener('change', () => {
-      this.markSoftwareRenderDirty();
+      this.invalidateRender(3);
     });
+
+    this.onVisibilityChange = () => {
+      this.tabHidden = document.hidden;
+      if (this.tabHidden) {
+        if (this.animFrameId) {
+          cancelAnimationFrame(this.animFrameId);
+          this.animFrameId = 0;
+        }
+        if (this.frameYieldTimer !== null) {
+          window.clearTimeout(this.frameYieldTimer);
+          this.frameYieldTimer = null;
+        }
+      } else {
+        this.lastFrameTime = performance.now();
+        this.invalidateRender(3);
+      }
+    };
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
 
     if (!this.isSoftwareRenderer) {
       const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
@@ -353,8 +390,9 @@ export class AtelierEngine {
     const sunLight = new THREE.DirectionalLight(envPreset.sunColor, envPreset.sunIntensity);
     sunLight.position.set(...envPreset.sunDirection);
     sunLight.target.position.set(0, 6, 0);
-    sunLight.castShadow = !this.isSoftwareRenderer;
-    const initShadowSize = this.effectiveShadowMapSize(this.qualityTier);
+    const effectiveShadowTier = this.isSoftwareRenderer ? 'eco' : normalizeQualityTier(this.qualityTier);
+    sunLight.castShadow = !this.isSoftwareRenderer && QUALITY_TIER_CONFIGS[effectiveShadowTier].shadowsEnabled;
+    const initShadowSize = this.effectiveShadowMapSize(effectiveShadowTier);
     sunLight.shadow.mapSize.set(initShadowSize, initShadowSize);
     sunLight.shadow.camera.near = 10;
     sunLight.shadow.camera.far = 175;
@@ -387,14 +425,16 @@ export class AtelierEngine {
 
     this.lightingZones = new LightingZoneManager(this.scene, WORLD.floorY);
 
-    // Compact foundation plinth tucked strictly under building footprint (no protruding brown slab)
+    // Keep plinth hidden until building + workspace finish loading so users never see an empty floor slab
     this.plinth = new THREE.Mesh(new THREE.BoxGeometry(45.5, 0.8, 33.5), AtelierWarmMaterials.wallDark);
     this.plinth.position.set(0, -0.4, 0);
     this.plinth.receiveShadow = true;
+    this.plinth.visible = false;
     this.scene.add(this.plinth);
 
     this.buildingRoot = new THREE.Group();
     this.scene.add(this.buildingRoot);
+    this.scene.add(this.staticBatcher.group);
 
     const floorGeo = new THREE.PlaneGeometry(200, 200);
     const floorMat = new THREE.MeshStandardMaterial({ visible: false });
@@ -412,8 +452,8 @@ export class AtelierEngine {
       // v4.3 — restored unconditionally: with the idle spin gone the world is
       // fully static, and the campus (grass, trees, walkway, path lights,
       // contact shadow) supplies the real depth the backdrop used to fake.
-      const effectiveSceneTier: QualityTier = this.isSoftwareRenderer ? 'medium' : this.qualityTier;
-    this.campus = setupCampus(this.scene, building, effectiveSceneTier);
+      const effectiveSceneTier: QualityTier = this.isSoftwareRenderer ? 'eco' : normalizeQualityTier(this.qualityTier);
+      this.campus = setupCampus(this.scene, building, effectiveSceneTier);
 
       WORLD.floorY = (building.userData.floorY as number) ?? 0;
       this.floor.position.y = WORLD.floorY;
@@ -431,7 +471,7 @@ export class AtelierEngine {
         WORLD.floorY,
         this.glassArchitecture.windowSpecs,
       );
-      glassLibrary.applyQualityTier(this.isSoftwareRenderer ? 'medium' : this.qualityTier);
+      glassLibrary.applyQualityTier(effectiveSceneTier);
       this.snapToOfficeOverview();
       console.log(`🏗️ Interior floor height synced: ${WORLD.floorY.toFixed(3)}`);
 
@@ -444,11 +484,12 @@ export class AtelierEngine {
       this.lightingZones?.attachWallLuminaires(wallSurfaceIndex, screenPositions);
       this.wallArtGallery = new WallArtGallery(building, WORLD.floorY, screenPositions, wallSurfaceIndex);
       this.scene.add(this.wallArtGallery.group);
-      this.markSoftwareRenderDirty();
+      this.plinth.visible = true;
+      if (this.screenManager.hudMesh) this.screenManager.hudMesh.visible = true;
       this.officePets = new OfficePets3D(this.scene, this.getWalkableFloorY);
       this.ceoEntity = new CEOPlayerEntity(this.scene, 20.1, WORLD.floorY, 2.35, -Math.PI * 0.68);
       this.ceoController = new CEOFirstPersonController(
-        this.container.clientWidth / Math.max(1, this.container.clientHeight),
+        Math.max(1, this.container.clientWidth) / Math.max(1, this.container.clientHeight),
         {
           domElement: this.renderer.domElement,
           entity: this.ceoEntity,
@@ -468,6 +509,10 @@ export class AtelierEngine {
       this.roomLabelsGroup = addRoomLabels(this.scene, WORLD.floorY);
       this.initBrain(this.detectBrainAnchor(building));
       this.markShadowsDirty();
+      this.rebuildStaticBatches();
+      this.sceneReady = true;
+      this.callbacks.onSceneReady?.();
+      this.invalidateRender(4);
     }).catch((err: unknown) => {
       console.error('Failed to load building GLB', err);
       const detail = err instanceof Error ? err.message : 'Unable to load 3D office building model';
@@ -476,6 +521,8 @@ export class AtelierEngine {
 
     this.screenManager = new ScreenManager();
     this.screenManager.initHUD(this.scene);
+    if (this.screenManager.hudMesh) this.screenManager.hudMesh.visible = false;
+    this.startIdleHeartbeat();
     this.agentController = new AgentController(
       this.scene,
       this.screenManager,
@@ -488,7 +535,7 @@ export class AtelierEngine {
 
     this.setupSelectionRing();
     this.setupEventListeners();
-    this.animate();
+    this.invalidateRender(1);
   }
 
   // ════════════════════════════════════════════════════════════════════
@@ -496,16 +543,28 @@ export class AtelierEngine {
   // ════════════════════════════════════════════════════════════════════
 
   private disposeObject(root: THREE.Object3D, disposeMaterials = false) {
+    const sharedMats = new Set<THREE.Material>(Object.values(AtelierWarmMaterials));
     root.traverse(c => {
       if (c instanceof THREE.Mesh || c instanceof THREE.Points) {
-        c.geometry?.dispose();
+        if (c.geometry && !c.geometry.userData?.sharedAsset) {
+          c.geometry.dispose();
+        }
         if (disposeMaterials) {
           const mat = c.material as THREE.Material | THREE.Material[];
           const mats = Array.isArray(mat) ? mat : [mat];
-          mats.forEach(m => m?.dispose());
+          mats.forEach(m => {
+            if (m && !m.userData?.sharedAsset && !sharedMats.has(m)) m.dispose();
+          });
         }
       }
     });
+  }
+
+  private rebuildStaticBatches(extraExcludedId?: string | null): void {
+    const excluded = new Set<string>();
+    if (this.draggingId) excluded.add(this.draggingId);
+    if (extraExcludedId) excluded.add(extraExcludedId);
+    this.staticBatcher.rebuild(this.placedItems, this.meshes, excluded.size > 0 ? excluded : undefined);
   }
 
   private clampX = (x: number) => Math.max(BOUNDS.minX, Math.min(BOUNDS.maxX, x));
@@ -1317,6 +1376,7 @@ export class AtelierEngine {
     this.roomBoards?.setLiveContext(ctx);
     this.roomBoards?.redraw(this.placedItems, this.meshes);
     this.refreshSystemHUD();
+    this.invalidateRender(2);
   }
 
   public updateDAG(steps: DagStep[]) {
@@ -1325,6 +1385,7 @@ export class AtelierEngine {
     this.roomBoards?.setLiveContext(this.liveDisplayContext);
     this.roomBoards?.redraw(this.placedItems, this.meshes);
     this.refreshSystemHUD();
+    this.invalidateRender(2);
   }
 
   private lastShadowUpdate = 0;
@@ -1337,11 +1398,67 @@ export class AtelierEngine {
   /** Phase 14 — pause/resume the composer render (2D mode hides the canvas). */
   public setRenderingPaused(paused: boolean) {
     this.renderingPaused = paused;
-    if (!paused) this.markSoftwareRenderDirty();
+    if (!paused) this.invalidateRender(3);
+  }
+
+  public isSceneReady(): boolean {
+    return this.sceneReady;
+  }
+
+  public getHardwareGraphicsStatus(): {
+    isSoftwareRenderer: boolean;
+    requestedTier: QualityTier;
+    effectiveTier: QualityTier;
+    renderer: string;
+    vendor: string;
+  } {
+    const gl = this.renderer.getContext();
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : String(gl.getParameter(gl.RENDERER));
+    const vendor = dbg ? String(gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL)) : String(gl.getParameter(gl.VENDOR));
+    const requestedTier = normalizeQualityTier(this.qualityTier);
+    return {
+      isSoftwareRenderer: this.isSoftwareRenderer,
+      requestedTier,
+      effectiveTier: this.isSoftwareRenderer ? 'eco' : requestedTier,
+      renderer,
+      vendor,
+    };
+  }
+
+  private scheduleAnimateFrame(): void {
+    if (this.disposed || this.tabHidden || this.animFrameId !== 0 || this.frameYieldTimer !== null) return;
+    this.lastFrameTime = performance.now();
+    this.animFrameId = requestAnimationFrame(this.animate);
+  }
+
+  public invalidateRender(frames = 2): void {
+    this.dirtyFramesRemaining = Math.max(this.dirtyFramesRemaining, frames);
+    this.softwareRenderDirty = true;
+    this.scheduleAnimateFrame();
   }
 
   private markSoftwareRenderDirty(): void {
-    this.softwareRenderDirty = true;
+    this.invalidateRender(2);
+  }
+
+  private startIdleHeartbeat(): void {
+    if (this.idleHeartbeatTimer !== null) window.clearInterval(this.idleHeartbeatTimer);
+    // Lightweight 1.5s simulation check only while window is visible and WebGL rAF is asleep
+    this.idleHeartbeatTimer = window.setInterval(() => {
+      if (this.disposed || this.tabHidden || this.animFrameId !== 0 || this.frameYieldTimer !== null) return;
+      const beforeMin = simulationTime.getState().minutesOfDay;
+      simulationTime.step(1.5);
+      const afterMin = simulationTime.getState().minutesOfDay;
+      if (Math.floor(afterMin) !== Math.floor(beforeMin)) {
+        const simState = simulationTime.getState();
+        this.applyEnvironmentState(evaluateEnvironmentAtTime(simState.minutesOfDay), simState.minutesOfDay, performance.now() * 0.001, true);
+        if (!this.renderingPaused) this.invalidateRender(1);
+      }
+      if (this.agentController.hasActiveAnimation()) {
+        this.invalidateRender(2);
+      }
+    }, 1500);
   }
 
   /** Renders a single frame synchronously (useful for headless visual verification snapshots). */
@@ -1442,23 +1559,30 @@ export class AtelierEngine {
   }
 
   public setQualityTier(tier: QualityTier): void {
-    this.qualityTier = tier;
-    saveQualityTier(tier);
-    const effectiveTier: QualityTier = this.isSoftwareRenderer ? 'medium' : tier;
+    const normalized = normalizeQualityTier(tier);
+    this.qualityTier = normalized;
+    saveQualityTier(normalized);
+    const effectiveTier: QualityTier = this.isSoftwareRenderer ? 'eco' : normalized;
     const cfg = QUALITY_TIER_CONFIGS[effectiveTier];
-    const targetShadowSize = this.effectiveShadowMapSize(tier);
-    this.renderer.setPixelRatio(this.effectivePixelRatio(tier));
-    this.renderer.setSize(this.container.clientWidth, this.container.clientHeight);
-    if (this.sunLight && this.sunLight.shadow.mapSize.x !== targetShadowSize) {
-      this.sunLight.shadow.mapSize.set(targetShadowSize, targetShadowSize);
-      this.sunLight.shadow.map?.dispose();
-      this.sunLight.shadow.map = null;
+    const targetShadowSize = this.effectiveShadowMapSize(effectiveTier);
+    this.renderer.setPixelRatio(this.effectivePixelRatio(effectiveTier));
+    this.renderer.setSize(Math.max(1, this.container.clientWidth), Math.max(1, this.container.clientHeight));
+    this.renderer.shadowMap.enabled = !this.isSoftwareRenderer && cfg.shadowsEnabled;
+    if (this.sunLight) {
+      this.sunLight.castShadow = !this.isSoftwareRenderer && cfg.shadowsEnabled;
+      if (this.sunLight.shadow.mapSize.x !== targetShadowSize) {
+        this.sunLight.shadow.mapSize.set(targetShadowSize, targetShadowSize);
+        this.sunLight.shadow.map?.dispose();
+        this.sunLight.shadow.map = null;
+      }
       this.renderer.shadowMap.needsUpdate = true;
     }
+    this.postfx.setBloomEnabled(!this.isSoftwareRenderer && cfg.bloomEnabled);
+    this.postfx.setBloomParams(cfg.bloomStrength);
     this.atmosphericSky?.setCloudsEnabled(cfg.cloudsEnabled);
     this.campus?.setQualityTier(effectiveTier);
     glassLibrary.applyQualityTier(effectiveTier);
-    this.markSoftwareRenderDirty();
+    this.invalidateRender(3);
   }
 
   public getGlassMetrics(): GlassMetrics {
@@ -1571,24 +1695,31 @@ export class AtelierEngine {
   public startMeeting(agentIds: string[]) {
     this.agentController.startMeeting(agentIds);
     agentIds.forEach(id => this.emitWalkCommand(id, 'meeting_table'));
+    this.invalidateRender(4);
   }
   public walkAgentTo(agentId: string, dest: string) {
     this.agentController.walkAgentTo(agentId, dest, this.callbacks);
     this.emitWalkCommand(agentId, dest);
+    this.invalidateRender(4);
   }
   public walkAgentToPoint(agentId: string, x: number, z: number, opts?: { autoOpenDoors?: boolean }) {
     const res = this.agentController.walkAgentToPoint(agentId, x, z, this.callbacks, opts);
     this.emitWalkCommand(agentId, 'point');
+    this.invalidateRender(4);
     return res;
   }
   public toggleDoor(doorId: string): boolean {
     const next = doorRegistry.toggle(doorId);
     this.agentController.replanInterruptedAgents(this.callbacks);
+    this.invalidateRender(30);
     return next;
   }
   public setDoorOpen(doorId: string, open: boolean, opts?: { instant?: boolean }): boolean {
     const changed = doorRegistry.setOpen(doorId, open, { instant: opts?.instant ?? true, userAction: true });
-    if (changed) this.agentController.replanInterruptedAgents(this.callbacks);
+    if (changed) {
+      this.agentController.replanInterruptedAgents(this.callbacks);
+      this.invalidateRender(opts?.instant ? 3 : 30);
+    }
     return changed;
   }
   public getDoorStates() {
@@ -1835,11 +1966,13 @@ export class AtelierEngine {
     this.agentController.updateAgentStatus(id, status, this.callbacks);
     if (this.selectedId === id) this.setSelected(id);
     this.roomBoards?.redraw(this.placedItems, this.meshes);
+    this.invalidateRender(3);
   }
 
   public setCustomizing(mode: boolean) {
     this.customizing = mode;
     if (!mode) this.setSelected(null);
+    this.invalidateRender(2);
   }
 
   private setupSelectionRing() {
@@ -1852,12 +1985,14 @@ export class AtelierEngine {
 
   public setBrandColor(color: string) {
     this.brandColor = color;
+    setCatalogBrandColor(color);
     (this.selectionRing.material as THREE.MeshBasicMaterial).color.set(color);
     this.placedItems.forEach(item => {
       this.meshes.get(item.id)?.traverse(c => {
         if (c instanceof THREE.Mesh && c.userData.brand) (c.material as THREE.MeshStandardMaterial).color.set(color);
       });
     });
+    this.invalidateRender(2);
   }
 
   /** Toggle room banner sprites (Labels button). Returns the new state. */
@@ -1916,6 +2051,8 @@ export class AtelierEngine {
     this.agentController.replanInterruptedAgents(this.callbacks);
     this.history.push({ type: 'rotate', id: item.id, before, after });
     this.persistWorkspace();
+    this.rebuildStaticBatches();
+    this.invalidateRender(2);
     this.callbacks.onStatsUpdate(this.placedItems); // clone-quirk: triggers React re-render
     return true;
   }
@@ -1999,35 +2136,34 @@ export class AtelierEngine {
         return;
       }
 
-      const hits = this.raycaster.intersectObjects(Array.from(this.meshes.values()), true);
+      const hits = this.raycaster.intersectObjects(
+        [...this.meshes.values(), ...this.staticBatcher.group.children],
+        true,
+      );
       if (hits.length > 0) {
-        let n: THREE.Object3D | null = hits[0].object;
-        while (n) {
-          if (n.userData.placedId) {
-            const pid: string = n.userData.placedId;
-            const item = this.placedItems.find(i => i.id === pid);
-            if (item && isStaffEmployee(item)) {
-              // v4.2 — AGENTS ARE ALWAYS CLICKABLE (select/configure), even
-              // with furniture frozen outside Customize Mode. Never draggable.
-              if (this.selectedId === item.id) this.setSelected(null);
-              else this.setSelected(item.id);
-            } else if (this.customizing && item && !item.role) {
-              // v4.0: furniture is FROZEN outside Customize Mode — clicking it can
-              // never select or start a drag; camera orbit/pan/zoom stay fully alive.
-              if (this.selectedId === n.userData.placedId) this.setSelected(null);
-              else { this.setSelected(n.userData.placedId); this.draggingId = n.userData.placedId; }
-            } else {
-              this.setSelected(null);
+        const pid = resolvePlacedIdFromIntersection(hits[0]);
+        if (pid) {
+          const item = this.placedItems.find(i => i.id === pid);
+          if (item && isStaffEmployee(item)) {
+            if (this.selectedId === item.id) this.setSelected(null);
+            else this.setSelected(item.id);
+          } else if (this.customizing && item && !item.role) {
+            if (this.selectedId === pid) this.setSelected(null);
+            else {
+              this.setSelected(pid);
+              this.draggingId = pid;
+              this.rebuildStaticBatches(pid);
             }
-            break;
+          } else {
+            this.setSelected(null);
           }
-          n = n.parent;
         }
         if (this.draggingId) {
           this.controls.enabled = false;
           const hit = this.raycaster.intersectObject(this.floor)[0];
           const item = this.placedItems.find(i => i.id === this.draggingId);
           if (hit && item) this.dragOffset.set(hit.point.x - item.position.x, 0, hit.point.z - item.position.z);
+          this.invalidateRender(4);
         }
       } else {
         this.setSelected(null);
@@ -2051,6 +2187,7 @@ export class AtelierEngine {
             item.position.x = this.clampX(hit.point.x - this.dragOffset.x);
             item.position.z = this.clampZ(hit.point.z - this.dragOffset.z);
             mesh.position.set(item.position.x, WORLD.floorY, item.position.z);
+            this.invalidateRender(2);
           }
         }
         return;
@@ -2064,6 +2201,7 @@ export class AtelierEngine {
           this.ghostItem.traverse(c => {
             if (c instanceof THREE.Mesh) {
               const m = c.material.clone() as THREE.MeshStandardMaterial;
+              m.userData = { ...m.userData, sharedAsset: false };
               m.transparent = true; m.opacity = 0.45;
               c.material = m; c.castShadow = false;
             }
@@ -2072,6 +2210,7 @@ export class AtelierEngine {
         }
         this.ghostItem.position.set(this.clampX(hit.point.x), WORLD.floorY, this.clampZ(hit.point.z));
         this.ghostItem.rotation.y = this.ghostRotY;
+        this.invalidateRender(2);
       }
     };
 
@@ -2099,7 +2238,10 @@ export class AtelierEngine {
           this.persistWorkspace();
           this.callbacks.onStatsUpdate(this.placedItems);
         }
-        this.draggingId = null; pointerDownPos = null; return;
+        this.draggingId = null; pointerDownPos = null;
+        this.rebuildStaticBatches();
+        this.invalidateRender(3);
+        return;
       }
       if (this.selectedItemType && !pointerMoved && pointerDownPos) {
         const hit = this.getMouseIntersection(e);
@@ -2320,6 +2462,8 @@ export class AtelierEngine {
         this.agentController.replanInterruptedAgents(this.callbacks);
       }
       this.persistWorkspace();
+      this.rebuildStaticBatches();
+      this.invalidateRender(3);
     }
     this.callbacks.onStatsUpdate(this.placedItems);
 
@@ -2349,6 +2493,7 @@ export class AtelierEngine {
       }
     }
     this.callbacks.onSelect(id);
+    this.invalidateRender(2);
   }
 
   public updateAgentConfig(id: string, config: AgentConfig) {
@@ -2495,6 +2640,8 @@ export class AtelierEngine {
     this.agentController.replanInterruptedAgents(this.callbacks);
     this.setSelected(null);
     this.persistWorkspace();
+    this.rebuildStaticBatches();
+    this.invalidateRender(3);
     this.callbacks.onStatsUpdate(this.placedItems);
   }
 
@@ -2502,6 +2649,7 @@ export class AtelierEngine {
     // Geometry-only disposal: catalog materials are shared module-level — never dispose them.
     this.agentController.clearAll();
     this.screenManager.clearSmartScreens();
+    this.staticBatcher.clearBatches();
     this.meshes.forEach(m => { this.restoreHiddenChair(m); this.disposeObject(m); this.scene.remove(m); });
     this.meshes.clear(); this.avatars.clear();
     this.placedItems = []; this.history = [];
@@ -2509,7 +2657,9 @@ export class AtelierEngine {
     unifiedNav3D.clearObstaclesByKind('vegetation');
     this.roomBoards?.clear();
     if (persist) this.persistWorkspace();
-    this.setSelected(null); this.callbacks.onStatsUpdate(this.placedItems);
+    this.setSelected(null);
+    this.invalidateRender(2);
+    this.callbacks.onStatsUpdate(this.placedItems);
   }
 
   public undo() {
@@ -2551,6 +2701,8 @@ export class AtelierEngine {
     this.rebuildDynamicNavObstacles();
     this.agentController.replanInterruptedAgents(this.callbacks);
     this.persistWorkspace();
+    this.rebuildStaticBatches();
+    this.invalidateRender(3);
     this.callbacks.onStatsUpdate(this.placedItems);
   }
 
@@ -2642,12 +2794,15 @@ export class AtelierEngine {
       this.camera.fov = start.fov + (fov - start.fov) * eased;
       this.camera.updateProjectionMatrix();
       this.controls.update();
+      this.invalidateRender(2);
       if (t < 1) {
         this.activeCameraTween = requestAnimationFrame(step);
       } else {
         this.activeCameraTween = null;
+        this.invalidateRender(4);
       }
     };
+    this.invalidateRender(3);
     this.activeCameraTween = requestAnimationFrame(step);
   }
 
@@ -2731,6 +2886,7 @@ export class AtelierEngine {
       this.orthoCamera.zoom = THREE.MathUtils.clamp(this.orthoCamera.zoom / factor, 0.55, 3.0);
       this.orthoCamera.updateProjectionMatrix();
       this.controls.update();
+      this.invalidateRender(3);
       return;
     }
 
@@ -2741,12 +2897,14 @@ export class AtelierEngine {
       offset.multiplyScalar(clampedLen / len);
       this.camera.position.copy(this.controls.target).add(offset);
       this.controls.update();
+      this.invalidateRender(3);
     }
   }
   fromView(view: 'office' | 'ceo' | 'command' | 'knowledge' | 'top'): boolean {
     return this.view === view;
   }
   public toggleFireEgress(show: boolean) {
+    this.invalidateRender(3);
     if (show) {
       if (this.egressGroup) return;
       this.egressGroup = new THREE.Group(); this.egressArrows = [];
@@ -2826,12 +2984,33 @@ export class AtelierEngine {
   }
 
   private animate = () => {
-    if (this.disposed) return;
+    this.animFrameId = 0;
+    if (this.disposed || this.tabHidden) return;
     const frameStart = performance.now();
     const now = frameStart;
     const dt = Math.min(Math.max((now - this.lastFrameTime) * 0.001, 0.001), 0.10);
     this.lastFrameTime = now;
     const t = now * 0.001;
+
+    if (this.dirtyFramesRemaining > 0) this.dirtyFramesRemaining--;
+
+    const agentsMoving = this.agentController.hasActiveAnimation();
+    const cameraMoving =
+      this.orbitInteracting || this.activeCameraTween !== null || this.isCeoFirstPerson;
+
+    if (this.renderingPaused) {
+      if (agentsMoving) {
+        const simState = simulationTime.step(dt);
+        const envState = evaluateEnvironmentAtTime(simState.minutesOfDay);
+        this.applyEnvironmentState(envState, simState.minutesOfDay, t);
+        doorRegistry.step(dt);
+        this.agentController.update(dt, t, this.callbacks);
+        if (!this.disposed && !this.tabHidden) {
+          this.animFrameId = requestAnimationFrame(this.animate);
+        }
+      }
+      return;
+    }
 
     const simState = simulationTime.step(dt);
     const envState = evaluateEnvironmentAtTime(simState.minutesOfDay);
@@ -2845,7 +3024,9 @@ export class AtelierEngine {
       this.workstationRegistry?.getAllWorkstations() ?? [],
     );
 
-    this.campus?.update?.(t, dt);
+    if (agentsMoving || this.dirtyFramesRemaining > 0) {
+      this.campus?.update?.(t, dt);
+    }
     doorRegistry.step(dt);
     this.doorManager?.update(dt);
 
@@ -2863,7 +3044,7 @@ export class AtelierEngine {
     }
 
     if (this.selectionRing.visible) {
-      const s = 1 + Math.sin(now * 0.006) * 0.06;
+      const s = 1 + Math.sin(now * 0.006) * 0.04;
       this.selectionRing.scale.set(s, s, 1);
     }
 
@@ -2873,7 +3054,7 @@ export class AtelierEngine {
     }
 
     this.agentController.update(dt, t, this.callbacks);
-    if (!this.renderingPaused) {
+    if (agentsMoving || cameraMoving || this.dirtyFramesRemaining > 0) {
       this.officePets?.update(dt, t);
     }
     this.ceoController?.update(dt);
@@ -2897,13 +3078,12 @@ export class AtelierEngine {
     }
 
     if (!this.isCeoFirstPerson) {
-      this.updateTurntable(); // turntable B+ — idle drift along the office rail (must precede update)
+      this.updateTurntable();
       this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, -46, 46);
       this.controls.target.z = THREE.MathUtils.clamp(this.controls.target.z, -42, 42);
       this.controls.target.y = THREE.MathUtils.clamp(this.controls.target.y, 0.2, WORLD.floorY + 6.0);
       this.controls.update();
     }
-    // Per-frame camera safety net: keep perspective camera safely above interior slab / exterior terrain
     if (this.camera === this.activeCamera) {
       const overBuilding =
         this.camera.position.x >= -24 && this.camera.position.x <= 24 &&
@@ -2913,49 +3093,56 @@ export class AtelierEngine {
         this.camera.position.y = minY;
       }
     }
-    // v4.2.4 — banners re-anchor every frame so they stay pinned to their
-    // room's top edge under ANY camera (parallax-compensated ground targets).
     if (this.roomLabelsGroup) updateBannerPlacement(this.roomLabelsGroup, this.activeCamera, WORLD.floorY);
+
     let softwareDidRender = false;
-    if (!this.renderingPaused && !this.contextLost) {
-      const cameraMoving = this.activeCameraTween !== null || this.isCeoFirstPerson;
+    if (!this.contextLost) {
       const shouldRender =
         !this.isSoftwareRenderer ||
         this.softwareRenderDirty ||
         cameraMoving ||
+        agentsMoving ||
         now - this.lastSoftwareRenderAt >= 5000;
       if (shouldRender) {
         this.updateSmartDisplays(false);
-        // On CPU software WebGL (SwiftShader / llvmpipe), bypass multi-pass EffectComposer bloom
-        // and demand-throttle renders so browser UI events & DOM interactions never starve.
         if (this.isSoftwareRenderer) {
           this.renderer.render(this.scene, this.activeCamera);
           this.softwareRenderDirty = false;
           this.lastSoftwareRenderAt = performance.now();
           softwareDidRender = true;
         } else {
-          if (now - this.lastShadowUpdate > 240 && this.placedItems.some(i => i.status === 'walking' || i.status === 'celebrate')) {
+          if (now - this.lastShadowUpdate > 240 && agentsMoving) {
             this.renderer.shadowMap.needsUpdate = true;
             this.lastShadowUpdate = now;
           }
-          this.postfx.render(); // 13 H1 + 14: skip GPU work while hidden in 2D mode
+          this.postfx.render();
         }
       }
     }
-    if (!this.disposed) {
+
+    // Re-check whether continuous rendering is still needed; otherwise sleep completely (0% idle GPU)
+    const continueLoop =
+      this.dirtyFramesRemaining > 0 ||
+      this.orbitInteracting ||
+      this.activeCameraTween !== null ||
+      this.isCeoFirstPerson ||
+      this.draggingId !== null ||
+      this.selectedItemType !== null ||
+      this.egressArrows.length > 0 ||
+      this.agentController.hasActiveAnimation() ||
+      Boolean(this.simAudioOverride) ||
+      Boolean(this.idleSpinEnabled && this.controls.autoRotate);
+
+    if (!this.disposed && !this.tabHidden && continueLoop) {
       const elapsedMs = performance.now() - frameStart;
       if (this.isSoftwareRenderer && softwareDidRender) {
-        // Measure post-commit idle time AFTER Chromium presents the software WebGL frame;
-        // starting setTimeout earlier lets the timeout expire while SwiftShader is still rasterizing.
         this.animFrameId = requestAnimationFrame(() => {
           this.lastSoftwareRenderAt = performance.now();
-          if (this.disposed) return;
-          const breatherMs = this.softwareRenderDirty || this.activeCameraTween !== null || this.isCeoFirstPerson
-            ? 320
-            : 450;
+          if (this.disposed || this.tabHidden) { this.animFrameId = 0; return; }
+          const breatherMs = this.softwareRenderDirty || cameraMoving ? 320 : 450;
           this.frameYieldTimer = window.setTimeout(() => {
             this.frameYieldTimer = null;
-            if (!this.disposed) this.animFrameId = requestAnimationFrame(this.animate);
+            this.scheduleAnimateFrame();
           }, breatherMs);
         });
       } else if (this.isSoftwareRenderer || elapsedMs > 50) {
@@ -2964,7 +3151,7 @@ export class AtelierEngine {
           : Math.max(32, Math.min(250, Math.round(elapsedMs * 0.6)));
         this.frameYieldTimer = window.setTimeout(() => {
           this.frameYieldTimer = null;
-          if (!this.disposed) this.animFrameId = requestAnimationFrame(this.animate);
+          this.scheduleAnimateFrame();
         }, yieldMs);
       } else {
         this.animFrameId = requestAnimationFrame(this.animate);
@@ -2991,10 +3178,17 @@ export class AtelierEngine {
     this.disposed = true;
     this.cancelCameraTween();
     cancelAnimationFrame(this.animFrameId);
+    this.animFrameId = 0;
+    if (this.idleHeartbeatTimer !== null) {
+      window.clearInterval(this.idleHeartbeatTimer);
+      this.idleHeartbeatTimer = null;
+    }
     if (this.frameYieldTimer !== null) {
       window.clearTimeout(this.frameYieldTimer);
       this.frameYieldTimer = null;
     }
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    this.staticBatcher.dispose();
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
     this.renderer.domElement.removeEventListener('pointermove', this.onPointerMove);
     this.renderer.domElement.removeEventListener('wheel', this.onWheel);
@@ -3033,11 +3227,11 @@ export class AtelierEngine {
     const sharedMats = new Set<THREE.Material>(Object.values(AtelierWarmMaterials));
     this.scene.traverse(obj => {
       if (obj instanceof THREE.Mesh || obj instanceof THREE.Points || obj instanceof THREE.Sprite) {
-        obj.geometry?.dispose();
+        if (obj.geometry && !obj.geometry.userData?.sharedAsset) obj.geometry.dispose();
         const mat = obj.material as THREE.Material | THREE.Material[];
         const mats = Array.isArray(mat) ? mat : [mat];
         mats.forEach(m => {
-          if (!m || sharedMats.has(m)) return;
+          if (!m || sharedMats.has(m) || m.userData?.sharedAsset) return;
           Object.values(m).forEach(v => {
             if (v && (v as THREE.Texture).isTexture) {
               const tex = v as THREE.Texture;

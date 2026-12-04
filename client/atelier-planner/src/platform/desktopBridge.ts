@@ -1,4 +1,6 @@
+import { getVersion } from '@tauri-apps/api/app';
 import { invoke } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import Database from '@tauri-apps/plugin-sql';
 import {
   ACTIVE_WORKSPACE_KEY,
@@ -113,11 +115,17 @@ async function ensureSchemaMeta(db: Database): Promise<void> {
      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
     ['app_schema_version', String(DESKTOP_SCHEMA_VERSION), now],
   );
+  let appVersion = '1.1.0';
+  try {
+    appVersion = await getVersion();
+  } catch {
+    // Fallback when running outside desktop bundle context
+  }
   await db.execute(
     `INSERT INTO schema_meta (key, value, updated_at)
      VALUES ($1, $2, $3)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-    ['app_version', '1.0.0', now],
+    ['app_version', appVersion, now],
   );
 }
 
@@ -406,6 +414,103 @@ export async function setNativeDesktopFullscreen(fullscreen: boolean): Promise<b
   } catch {
     return false;
   }
+}
+
+let desktopWindowRevealed = false;
+
+/** Show the hidden main window on first painted UI frame without white/black flash. */
+export async function revealDesktopWindow(): Promise<void> {
+  if (!isTauriDesktop() || desktopWindowRevealed) return;
+  desktopWindowRevealed = true;
+  try {
+    const win = getCurrentWindow();
+    const visible = await win.isVisible();
+    if (!visible) {
+      await win.show();
+    }
+    await win.setFocus();
+  } catch {
+    // Rust setup failsafe handles fallback visibility if frontend invoke fails
+  }
+}
+
+export async function minimizeDesktopWindow(): Promise<void> {
+  if (!isTauriDesktop()) return;
+  try {
+    await getCurrentWindow().minimize();
+  } catch {
+    // Ignore when window handle is closing
+  }
+}
+
+export async function toggleMaximizeDesktopWindow(): Promise<boolean | null> {
+  if (!isTauriDesktop()) return null;
+  try {
+    const win = getCurrentWindow();
+    await win.toggleMaximize();
+    return await win.isMaximized();
+  } catch {
+    return null;
+  }
+}
+
+export async function closeDesktopWindow(): Promise<void> {
+  if (!isTauriDesktop()) return;
+  try {
+    await getCurrentWindow().close();
+  } catch {
+    // Ignore close errors during shutdown
+  }
+}
+
+export async function startDesktopWindowDragging(): Promise<void> {
+  if (!isTauriDesktop()) return;
+  try {
+    await getCurrentWindow().startDragging();
+  } catch {
+    // Ignore unsupported drag calls
+  }
+}
+
+export async function isDesktopWindowMaximized(): Promise<boolean> {
+  if (!isTauriDesktop()) return true;
+  try {
+    return await getCurrentWindow().isMaximized();
+  } catch {
+    return false;
+  }
+}
+
+export function subscribeDesktopWindowMaximized(
+  onChange: (maximized: boolean) => void,
+): () => void {
+  if (!isTauriDesktop()) return () => { };
+  let active = true;
+  let unlisten: (() => void) | null = null;
+  const win = getCurrentWindow();
+
+  const sync = () => {
+    void win.isMaximized().then((maximized) => {
+      if (active) onChange(maximized);
+    }).catch(() => { });
+  };
+  sync();
+
+  void win.onResized(() => {
+    sync();
+  }).then((fn) => {
+    if (!active) {
+      fn();
+    } else {
+      unlisten = fn;
+    }
+  }).catch(() => { });
+
+  return () => {
+    active = false;
+    unlisten?.();
+    unlisten = null;
+  };
 }
 
 export function hasDesktopStorageKey(key: string): boolean {

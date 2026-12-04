@@ -1102,4 +1102,13 @@ export class AgentController {
       }
     });
   }
+
+  /** Returns true while any agent is actively walking, turning, aligning, celebrating, or gathering in a meeting. */
+  public hasActiveAnimation(): boolean {
+    if (this.meetingTimer !== null || this.meetingAgents.length > 0) return true;
+    for (const phase of this.sitStates.values()) {
+      if (phase !== 'seated_idle' && phase !== 'seated_work') return true;
+    }
+    return this.placedItems.some((i) => Boolean(i.role) && (i.status === 'walking' || i.status === 'celebrate'));
+  }
 }

@@ -44,7 +44,7 @@ function closeWebSocketSafely(socket: WebSocket | null): void {
   socket.onmessage = null;
   if (socket.readyState === WebSocket.CONNECTING) {
     // Closing synchronously while CONNECTING emits Chromium's "WebSocket is closed before the connection is established" warning.
-    socket.onerror = () => {};
+    socket.onerror = () => { };
     socket.addEventListener('open', () => socket.close(), { once: true });
     return;
   }

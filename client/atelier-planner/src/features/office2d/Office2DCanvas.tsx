@@ -267,16 +267,28 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
           parent,
           backgroundColor: '#201F2B',
           scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
-          render: { antialias: false, pixelArt: true, roundPixels: true },
-          ...(softwareRenderer ? { fps: { target: 10, limit: 10, forceSetTimeOut: true } } : {}),
+          render: { antialias: false, pixelArt: true, roundPixels: true, preserveDrawingBuffer: true },
+          fps: softwareRenderer
+            ? { target: 10, limit: 10, forceSetTimeOut: true }
+            : { target: 30, limit: 30 },
           scene: [scene],
         });
         sceneRef.current = scene;
         setMode('phaser');
       })
       .catch(() => { if (!disposed) setMode('fallback'); });
+    const onVisibilityChange = () => {
+      if (!game) return;
+      if (document.hidden) {
+        game.loop?.sleep();
+      } else {
+        sceneRef.current?.wakeLoop(10);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       disposed = true;
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       sceneRef.current?.cleanupLifecycle();
       sceneRef.current = null;
       game?.destroy(true);

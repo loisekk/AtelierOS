@@ -4,15 +4,29 @@ import { ITEM_CATALOG } from '../features/furniture/catalog';
 import { useAtelier } from '../features/workspace/hooks/useAtelier';
 import { getGatewayConfig, setGatewayConfig, useGateway } from '../features/workspace/hooks/useGateway';
 import type { GatewayMessage } from '../features/workspace/hooks/useGateway';
+import type { Update } from '@tauri-apps/plugin-updater';
 import {
   clearDesktopRecoveryNotice,
   createManualDatabaseBackup,
+  flushDesktopPersistence,
   getDesktopRecoveryNotice,
   getDesktopRuntimeInfo,
   isTauriDesktop,
+  revealDesktopWindow,
   setNativeDesktopFullscreen,
   type DesktopRuntimeInfo,
 } from '../platform/desktopBridge';
+import {
+  checkForDesktopUpdate,
+  classifyUpdaterError,
+  formatUpdaterTimestamp,
+  installDesktopUpdate,
+  setDismissedUpdateVersion,
+  type UpdateDownloadProgress,
+  type UpdateLogEntry,
+  type UpdateMetadata,
+  type UpdaterStatus,
+} from '../platform/updaterService';
 import { useVoice } from '../features/workspace/hooks/useVoice';
 import { useAgentSpeech } from '../features/workspace/hooks/useAgentSpeech';
 import { routeVoiceCommand } from '../features/workspace/voice/voiceCommands';
@@ -26,6 +40,8 @@ import { RotationHud } from '../features/workspace/components/RotationHud';
 import { CeoHudOverlay } from '../features/workspace/components/CeoHudOverlay';
 import { PixelTransitionOverlay } from '../features/workspace/components/PixelTransitionOverlay';
 import type { PixelTransitionTrigger } from '../features/workspace/components/PixelTransitionOverlay';
+import { UpdatePromptCard } from '../features/workspace/components/UpdatePromptCard';
+import { UpdatingScreen } from '../features/workspace/components/UpdatingScreen';
 import { Office2DCanvas } from '../features/office2d';
 import type {
   AgentRuntimeState2D,
@@ -77,7 +93,7 @@ interface DagStep {
 
 function App() {
   const containerRef = useRef<HTMLDivElement>(null);
-  const { engineRef, placedItems, selectedId, ghostDegrees, webglContextLost, engineError } = useAtelier(containerRef);
+  const { engineRef, placedItems, selectedId, ghostDegrees, webglContextLost, engineError, sceneReady } = useAtelier(containerRef);
   const toastTimer = useRef<number | null>(null);
   const dagStepsRef = useRef<DagStep[]>([]);
   const [desktopInfo, setDesktopInfo] = useState<DesktopRuntimeInfo | null>(null);
@@ -148,6 +164,7 @@ function App() {
   const [exportOpen, setExportOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [hardwareGraphics, setHardwareGraphics] = useState<{ renderer: string; isSoftwareRenderer: boolean } | null>(null);
   const [selectedType, setSelectedType] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [isCustomizing, setIsCustomizing] = useState(false);
@@ -170,12 +187,106 @@ function App() {
   const [brainResponses, setBrainResponses] = useState<string[]>([]); // AI Brain Response card (img 4) — newest first, capped at 8
 
   const [approvalData, setApprovalData] = useState<{ taskId: string; command: string; subTaskId: string } | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<UpdaterStatus>('idle');
+  const [updateMetadata, setUpdateMetadata] = useState<UpdateMetadata | null>(null);
+  const [showUpdatePrompt, setShowUpdatePrompt] = useState(false);
+  const [updatingScreenActive, setUpdatingScreenActive] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdateDownloadProgress>({ downloadedBytes: 0, totalBytes: null, percent: 0 });
+  const [updateLogs, setUpdateLogs] = useState<UpdateLogEntry[]>([]);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const updateHandleRef = useRef<Update | null>(null);
+  const updateCheckingRef = useRef(false);
+  const updateLogSeqRef = useRef(1);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 6000);
   }, []);
+
+  const appendUpdateLog = useCallback((message: string, level: 'info' | 'success' | 'error' = 'info') => {
+    const id = updateLogSeqRef.current++;
+    setUpdateLogs((prev) => [...prev, { id, timestamp: formatUpdaterTimestamp(), message, level }]);
+  }, []);
+
+  const runUpdateCheck = useCallback(async (manual: boolean) => {
+    if (!isTauriDesktop() || updateCheckingRef.current || updatingScreenActive) return;
+    updateCheckingRef.current = true;
+    setUpdateStatus('checking');
+    try {
+      const outcome = await checkForDesktopUpdate({ ignoreDismissed: manual });
+      if (outcome.kind === 'available') {
+        updateHandleRef.current = outcome.handle;
+        setUpdateMetadata(outcome.metadata);
+        setUpdateStatus('available');
+        setShowUpdatePrompt(true);
+      } else if (outcome.kind === 'dismissed') {
+        updateHandleRef.current = outcome.handle;
+        setUpdateMetadata(outcome.metadata);
+        setUpdateStatus('available');
+      } else if (outcome.kind === 'up-to-date') {
+        updateHandleRef.current = null;
+        setUpdateMetadata(null);
+        setUpdateStatus('up-to-date');
+        if (manual) {
+          showToast(`AtelierOS v${desktopInfo?.appVersion ?? '1.1.0'} is up to date.`);
+        }
+      } else if (outcome.kind === 'error') {
+        setUpdateStatus('idle');
+        if (manual) showToast(outcome.message);
+      } else {
+        setUpdateStatus('idle');
+      }
+    } finally {
+      updateCheckingRef.current = false;
+    }
+  }, [desktopInfo?.appVersion, showToast, updatingScreenActive]);
+
+  const startInstallUpdate = useCallback(async () => {
+    const handle = updateHandleRef.current;
+    if (!handle) {
+      showToast('Update package metadata expired; checking again...');
+      await runUpdateCheck(true);
+      return;
+    }
+    setDismissedUpdateVersion(null);
+    setShowUpdatePrompt(false);
+    setSettingsOpen(false);
+    setUpdateError(null);
+    setUpdateLogs([]);
+    setUpdateProgress({ downloadedBytes: 0, totalBytes: null, percent: 0 });
+    setUpdatingScreenActive(true);
+    try {
+      await installDesktopUpdate(handle, {
+        onStatus: setUpdateStatus,
+        onProgress: setUpdateProgress,
+        onLog: appendUpdateLog,
+        onBeforeInstall: async () => {
+          await flushDesktopPersistence();
+          return createManualDatabaseBackup(`pre-update-v${handle.version}`);
+        },
+      });
+    } catch (err) {
+      const classified = classifyUpdaterError(err);
+      setUpdateStatus('error');
+      setUpdateError(classified.message);
+      appendUpdateLog(classified.message, 'error');
+    }
+  }, [appendUpdateLog, runUpdateCheck, showToast]);
+
+  useEffect(() => {
+    if (!isTauriDesktop()) return;
+    const initialTimer = window.setTimeout(() => {
+      void runUpdateCheck(false);
+    }, 4500);
+    const intervalId = window.setInterval(() => {
+      void runUpdateCheck(false);
+    }, 6 * 60 * 60 * 1000);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(intervalId);
+    };
+  }, [runUpdateCheck]);
 
   useEffect(() => {
     const notice = getDesktopRecoveryNotice();
@@ -189,6 +300,35 @@ function App() {
       });
     }
   }, [showToast]);
+
+  useEffect(() => {
+    if (!isTauriDesktop()) return;
+    let cancelled = false;
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        if (cancelled) return;
+        void revealDesktopWindow().then(() => {
+          if (cancelled) return;
+          engineRef.current?.resize();
+          window.dispatchEvent(new Event('resize'));
+        });
+      });
+    });
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+    };
+  }, [engineRef]);
+
+  useEffect(() => {
+    if (!settingsOpen && !sceneReady) return;
+    const gfx = engineRef.current?.getHardwareGraphicsStatus() ?? null;
+    if (gfx) {
+      queueMicrotask(() => setHardwareGraphics(gfx));
+    }
+  }, [settingsOpen, sceneReady, engineRef]);
 
   const [ceoViewActive, setCeoViewActive] = useState(false);
 
@@ -719,6 +859,28 @@ function App() {
       {/* 3D stage: NEVER unmounted — display:none only (unmount = engine
           dispose = state reset). Engine + simulation keep running in 2D mode. */}
       <div ref={containerRef} className={`blueprint-grid stage-full ${viewMode === '2d' ? 'stage-hidden' : ''}`} />
+      {!sceneReady && !webglContextLost && !engineError && viewMode === '3d' && (
+        <div
+          role="status"
+          data-testid="scene-loading-overlay"
+          className="absolute inset-0 z-[40] flex items-center justify-center p-6 pointer-events-none"
+        >
+          <div
+            className="px-5 py-3.5 rounded-xl border flex items-center gap-3 pointer-events-auto"
+            style={{ background: 'rgba(28, 23, 21, 0.92)', borderColor: 'var(--glass-border)', backdropFilter: 'blur(10px)' }}
+          >
+            <i className="fa-solid fa-circle-notch fa-spin text-[14px]" style={{ color: 'var(--accent)' }} />
+            <div>
+              <div className="text-[12px] font-semibold" style={{ color: 'var(--charcoal)' }}>
+                Preparing 3D Office Workspace…
+              </div>
+              <div className="text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>
+                {placedItems.length} objects · {placedItems.filter(i => Boolean(i.role)).length} staff ready
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
       {(webglContextLost || engineError) && viewMode === '3d' && (
         <div
           role="status"
@@ -1145,18 +1307,30 @@ function App() {
                     </div>
                   </div>
                   {isTauriDesktop() && (
-                    <button
-                      type="button"
-                      data-testid="desktop-backup-btn"
-                      className="btn shrink-0"
-                      onClick={() => {
-                        void createManualDatabaseBackup('manual')
-                          .then((path) => showToast(path ? 'SQLite database backup saved' : 'Database not initialized yet'))
-                          .catch(() => showToast('Failed to create database backup'));
-                      }}
-                    >
-                      <i className="fa-solid fa-shield-halved text-[11px]" /> Backup DB
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        data-testid="check-updates-btn"
+                        className="btn shrink-0"
+                        disabled={updateStatus === 'checking'}
+                        onClick={() => void runUpdateCheck(true)}
+                      >
+                        <i className={`fa-solid ${updateStatus === 'checking' ? 'fa-circle-notch fa-spin' : 'fa-arrows-rotate'} text-[11px]`} />
+                        {updateStatus === 'checking' ? 'Checking...' : 'Updates'}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="desktop-backup-btn"
+                        className="btn shrink-0"
+                        onClick={() => {
+                          void createManualDatabaseBackup('manual')
+                            .then((path) => showToast(path ? 'SQLite database backup saved' : 'Database not initialized yet'))
+                            .catch(() => showToast('Failed to create database backup'));
+                        }}
+                      >
+                        <i className="fa-solid fa-shield-halved text-[11px]" /> Backup DB
+                      </button>
+                    </div>
                   )}
                 </div>
 
@@ -1298,7 +1472,7 @@ function App() {
 
             <div>
               <h4 className="text-[12px] font-semibold mb-2" style={{ color: 'var(--charcoal)' }}>Graphics & Environment Quality</h4>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 {QUALITY_TIER_LIST.map(q => {
                   const selected = qualityTier === q.id;
                   return (
@@ -1318,12 +1492,25 @@ function App() {
                         background: selected ? 'rgba(212, 98, 43, 0.14)' : 'var(--surface-2)',
                       }}
                     >
-                      <div className="text-[11px] font-semibold" style={{ color: 'var(--charcoal)' }}>{q.label}</div>
-                      <div className="text-[9.5px] leading-tight mt-0.5" style={{ color: 'var(--charcoal-3)' }}>{q.description}</div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] font-semibold" style={{ color: 'var(--charcoal)' }}>{q.label}</span>
+                        {q.badge && (
+                          <span className="text-[9px] px-1.5 py-0.5 rounded font-mono" style={{ background: selected ? 'var(--accent)' : 'var(--surface)', color: selected ? '#fff' : 'var(--charcoal-3)' }}>
+                            {q.badge}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[9.5px] leading-tight mt-1" style={{ color: 'var(--charcoal-3)' }}>{q.description}</div>
                     </button>
                   );
                 })}
               </div>
+              {hardwareGraphics && (
+                <div className="mt-2 text-[10px] font-mono px-2.5 py-1.5 rounded border" style={{ borderColor: 'var(--line-soft)', background: 'var(--surface-2)', color: 'var(--charcoal-3)' }}>
+                  {hardwareGraphics.isSoftwareRenderer ? 'Software WebGL Fallback -> Conservative Eco Profile · ' : 'GPU Hardware WebGL · '}
+                  {hardwareGraphics.renderer}
+                </div>
+              )}
             </div>
 
             <div>
@@ -1370,6 +1557,32 @@ function App() {
           </div>
         </div>
       </div>
+
+      {showUpdatePrompt && updateMetadata && !updatingScreenActive && (
+        <UpdatePromptCard
+          update={updateMetadata}
+          onUpdateNow={() => void startInstallUpdate()}
+          onRemindLater={() => {
+            setDismissedUpdateVersion(updateMetadata.version);
+            setShowUpdatePrompt(false);
+          }}
+        />
+      )}
+
+      {updatingScreenActive && updateMetadata && (
+        <UpdatingScreen
+          status={updateStatus}
+          update={updateMetadata}
+          progress={updateProgress}
+          logs={updateLogs}
+          errorMessage={updateError}
+          onRetry={() => void startInstallUpdate()}
+          onCancelToWorkspace={() => {
+            setUpdatingScreenActive(false);
+            setUpdateStatus(updateHandleRef.current ? 'available' : 'idle');
+          }}
+        />
+      )}
 
       <div className={`toast ${toast ? 'show' : ''}`} data-testid="workspace-toast" role="status" aria-live="polite"><i className="fa-solid fa-circle-check"></i>{toast}</div>
     </div>

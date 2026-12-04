@@ -296,13 +296,16 @@ export class OfficeScene extends Phaser.Scene {
   private dragPreviewGoal: WorldPoint2D | null = null;
   private dragPreviewPath: PathResult2D | null = null;
   private lastPreviewCalcAt = 0;
-  private lastRuntimeEmitAt = 0;
-  private lastBotEmitAt = 0;
+  private loopSleeping = false;
   private labelLayer!: Phaser.GameObjects.Container;
   private labelSyncAt = 0;
   private lastPersist = 0;
   private lastCamW = 0;
   private lastCamH = 0;
+  private wakeFrames = 24;
+  private lastExtTint = -1;
+  private idleWakeTimer: number | null = null;
+  private detachWakeListeners: (() => void) | null = null;
 
   constructor(deps: OfficeSceneDeps) {
     super('office');
@@ -736,6 +739,45 @@ export class OfficeScene extends Phaser.Scene {
     this.events.once('destroy', onTeardown);
     this.drawZones();
 
+    const canvasEl = this.game?.canvas;
+    const onWake = () => this.wakeLoop(18);
+    let lastHoverWake = 0;
+    const onWakeHover = (ev: PointerEvent) => {
+      if (ev.buttons !== 0) {
+        this.wakeLoop(12);
+        return;
+      }
+      const nowMs = performance.now();
+      if (nowMs - lastHoverWake > 140) {
+        lastHoverWake = nowMs;
+        this.wakeLoop(4);
+      }
+    };
+    const onWakeKey = (ev: KeyboardEvent) => {
+      const k = ev.key.toLowerCase();
+      if (k === 'w' || k === 'a' || k === 's' || k === 'd' || k.startsWith('arrow') || k === 'r' || k === 'f' || k === '0') {
+        this.wakeLoop(18);
+      }
+    };
+    const onResizeWake = () => this.wakeLoop(10);
+    if (canvasEl) {
+      canvasEl.addEventListener('pointerdown', onWake, { passive: true });
+      canvasEl.addEventListener('pointermove', onWakeHover, { passive: true });
+      canvasEl.addEventListener('wheel', onWake, { passive: true });
+    }
+    window.addEventListener('keydown', onWakeKey);
+    this.scale.on('resize', onResizeWake);
+    this.detachWakeListeners = () => {
+      if (canvasEl) {
+        canvasEl.removeEventListener('pointerdown', onWake);
+        canvasEl.removeEventListener('pointermove', onWakeHover);
+        canvasEl.removeEventListener('wheel', onWake);
+      }
+      window.removeEventListener('keydown', onWakeKey);
+      this.scale.off('resize', onResizeWake);
+    };
+    this.wakeLoop(24);
+
     if (import.meta.env.DEV) {
       (window as unknown as Record<string, unknown>).__office2d = this;
     }
@@ -849,6 +891,17 @@ export class OfficeScene extends Phaser.Scene {
     PetManager.registerAnimations(this);
   }
 
+  public wakeLoop(frames = 14): void {
+    this.wakeFrames = Math.max(this.wakeFrames, frames);
+    if (this.idleWakeTimer !== null) {
+      window.clearTimeout(this.idleWakeTimer);
+      this.idleWakeTimer = null;
+    }
+    if (typeof document !== 'undefined' && document.hidden) return;
+    this.loopSleeping = false;
+    this.game?.loop?.wake();
+  }
+
   public setAppState(next: Office2DAppState): void {
     this.state = next;
     if (next.selectedId !== null) {
@@ -862,6 +915,7 @@ export class OfficeScene extends Phaser.Scene {
       this.hoveredRoomId = null;
       this.drawHoverHighlight();
     }
+    this.wakeLoop(10);
   }
 
   public setPlaquesVisible(visible: boolean): void {
@@ -1135,6 +1189,7 @@ export class OfficeScene extends Phaser.Scene {
       this.cameras.main.zoom = this.camTargetZoom;
       this.applyCameraCenter(this.cameras.main);
     }
+    this.wakeLoop(8);
   }
 
   public focusRoom(roomId: string): boolean {
@@ -1153,6 +1208,7 @@ export class OfficeScene extends Phaser.Scene {
     this.camTargetFocusX = (room.minX + room.maxX) / 2;
     this.camTargetFocusZ = (room.minZ + room.maxZ) / 2;
     this.clampCameraTargets();
+    this.wakeLoop(24);
     return true;
   }
 
@@ -1179,6 +1235,7 @@ export class OfficeScene extends Phaser.Scene {
     this.camTargetFocusX = target.x;
     this.camTargetFocusZ = target.z;
     this.clampCameraTargets();
+    this.wakeLoop(24);
     return true;
   }
 
@@ -1189,12 +1246,14 @@ export class OfficeScene extends Phaser.Scene {
     this.camTargetFocusX = CAMPUS_CENTER_X;
     this.camTargetFocusZ = CAMPUS_CENTER_Z;
     this.clampCameraTargets();
+    this.wakeLoop(24);
   }
 
   public zoomByStep(factor: number): void {
     if (!this.created || this.camMode === 'full_campus') return;
     this.camTargetZoom = Phaser.Math.Clamp(this.camTargetZoom * factor, this.camMinZoom, ZOOM_MAX);
     this.clampCameraTargets();
+    this.wakeLoop(24);
   }
 
   public getCameraState(): {
@@ -1230,6 +1289,12 @@ export class OfficeScene extends Phaser.Scene {
   /** Idempotently release external subscriptions and child managers when Phaser shuts down, destroys, or unmounts. */
   public cleanupLifecycle(): void {
     this.created = false;
+    if (this.idleWakeTimer !== null) {
+      window.clearTimeout(this.idleWakeTimer);
+      this.idleWakeTimer = null;
+    }
+    this.detachWakeListeners?.();
+    this.detachWakeListeners = null;
     this.doorUnsub2D?.();
     this.doorUnsub2D = null;
     this.doorSprites.clear();
@@ -1248,6 +1313,7 @@ export class OfficeScene extends Phaser.Scene {
     const def = DOOR_DEFS_2D.find(d => d.id === id);
     if (!def) return null;
     const nowOpen = !this.openDoorIds.has(id);
+    this.wakeLoop(10);
     return this.applyDoorState2D(id, nowOpen, true);
   }
 
@@ -1818,10 +1884,10 @@ export class OfficeScene extends Phaser.Scene {
       const candidates = [
         ...(primary
           ? [{
-              x: primary.x,
-              z: primary.z,
-              facing: (this.deriveSeatFacingAt(primary.x, primary.z) ?? primary.facing ?? 'down') as Agent2D['facing'],
-            }]
+            x: primary.x,
+            z: primary.z,
+            facing: (this.deriveSeatFacingAt(primary.x, primary.z) ?? primary.facing ?? 'down') as Agent2D['facing'],
+          }]
           : []),
         ...(ROLE_EXTRA_SLOTS[roleKey] ?? []).map(s => ({
           x: s.x,
@@ -1837,10 +1903,10 @@ export class OfficeScene extends Phaser.Scene {
       }
       return primary
         ? {
-            x: primary.x,
-            z: primary.z,
-            facing: (this.deriveSeatFacingAt(primary.x, primary.z) ?? primary.facing ?? 'down') as Agent2D['facing'],
-          }
+          x: primary.x,
+          z: primary.z,
+          facing: (this.deriveSeatFacingAt(primary.x, primary.z) ?? primary.facing ?? 'down') as Agent2D['facing'],
+        }
         : { x: 15.0, z: -5.05, facing: 'down' };
     };
 
@@ -2147,8 +2213,7 @@ export class OfficeScene extends Phaser.Scene {
       }
     }
 
-    if (runtimeChanged || time - this.lastRuntimeEmitAt > 200) {
-      this.lastRuntimeEmitAt = time;
+    if (runtimeChanged) {
       this.deps.onAgentRuntimeUpdate?.(this.getAgentStatesSnapshot());
     }
 
@@ -2163,8 +2228,7 @@ export class OfficeScene extends Phaser.Scene {
       this.fx,
       zoom,
     ) ?? false;
-    if (botsChanged || time - this.lastBotEmitAt > 200) {
-      this.lastBotEmitAt = time;
+    if (botsChanged) {
       this.deps.onHelperBotsUpdate?.(this.getHelperBotsSnapshot());
     }
 
@@ -2224,7 +2288,8 @@ export class OfficeScene extends Phaser.Scene {
       );
       extTint = Phaser.Display.Color.GetColor(Math.round(c.r), Math.round(c.g), Math.round(c.b));
     }
-    if (!this.deps.softwareRenderer) {
+    if (!this.deps.softwareRenderer && extTint !== this.lastExtTint) {
+      this.lastExtTint = extTint;
       this.outdoorTileLayer?.setTint(extTint);
       this.exteriorImage?.setTint(extTint);
     }
@@ -2370,6 +2435,51 @@ export class OfficeScene extends Phaser.Scene {
     }
 
     if (time - this.lastPersist > 500) this.persistCamera();
+
+    // Sleep Phaser loop completely once interactive camera, drags, agents, bots, and wakeup settle
+    if (this.wakeFrames > 0) this.wakeFrames--;
+    const camMoving =
+      this.dragActive ||
+      Boolean(this.draggingAgentId) ||
+      Boolean(this.draggingBotId) ||
+      Math.abs(this.camTargetZoom - cam.zoom) >= 0.002 ||
+      Math.abs(this.camTargetFocusX - this.camFocusX) >= 0.002 ||
+      Math.abs(this.camTargetFocusZ - this.camFocusZ) >= 0.002;
+    const anyPanKey = Boolean(
+      this.panKeys && (
+        this.panKeys.w.isDown || this.panKeys.a.isDown || this.panKeys.s.isDown || this.panKeys.d.isDown ||
+        this.panKeys.up.isDown || this.panKeys.down.isDown || this.panKeys.left.isDown || this.panKeys.right.isDown
+      ),
+    );
+    const anyAgentMoving = Array.from(this.runtimeAgents.values()).some((rt) => rt.path.length > 0);
+    const anyBotOrPetTaskActive = Boolean(this.state.brainActive) && (
+      this.getHelperBotsSnapshot().some((b) => b.state !== 'idle') ||
+      (this.petManager?.getPetsSnapshot().some((p) => p.state === 'walking' || p.state === 'following' || p.state === 'playing') ?? false)
+    );
+    const hasMotion =
+      this.wakeFrames > 0 ||
+      camMoving ||
+      anyPanKey ||
+      runtimeChanged ||
+      botsChanged ||
+      anyAgentMoving ||
+      anyBotOrPetTaskActive ||
+      Boolean(this.state.brainActive);
+
+    if (!hasMotion && this.game?.loop && !this.loopSleeping) {
+      this.loopSleeping = true;
+      this.game.loop.sleep();
+      if (!document.hidden && this.idleWakeTimer === null) {
+        this.idleWakeTimer = window.setTimeout(() => {
+          this.idleWakeTimer = null;
+          if (!this.created || document.hidden) return;
+          const anyPathPending = Array.from(this.runtimeAgents.values()).some((rt) => rt.path.length > 0);
+          if (anyPathPending || this.state.brainActive) {
+            this.wakeLoop(12);
+          }
+        }, 1500);
+      }
+    }
   }
 
   private updateDragPreview(agentId: string, wx: number, wz: number, force: boolean): void {
@@ -2440,6 +2550,7 @@ export class OfficeScene extends Phaser.Scene {
     rt.lastProgressZ = rt.z;
     rt.motionState = rt.targetKind === 'workstation' ? 'approaching_workstation' : 'walking';
     this.deps.onAgentRuntimeUpdate?.(this.getAgentStatesSnapshot());
+    this.wakeLoop(24);
     return { ok: true, blockedReason: null, blockingDoorId: null };
   }
 
@@ -2513,23 +2624,23 @@ export class OfficeScene extends Phaser.Scene {
     const targetEmp = targetAgentId
       ? this.runtimeAgents.get(targetAgentId)
       : (() => {
-          const snap = this.botManager?.getSnapshotById(botId);
-          return snap?.assignedEmployeeId ? this.runtimeAgents.get(snap.assignedEmployeeId) : undefined;
-        })();
+        const snap = this.botManager?.getSnapshotById(botId);
+        return snap?.assignedEmployeeId ? this.runtimeAgents.get(snap.assignedEmployeeId) : undefined;
+      })();
 
     const targetPoint = capability === 'move_between_workstations' && !targetEmp
       ? (() => {
-          const pods = [
-            { x: -11.5, z: -4.65, label: 'NE AI Pod' },
-            { x: -9.4, z: -1.6, label: 'East Mid Pod' },
-            { x: -19.25, z: 1.15, label: 'SW Design Pod' },
-            { x: -11.95, z: 1.15, label: 'QA Pair Station' },
-            { x: 11.4, z: -1.25, label: 'Office Floor SW' },
-          ];
-          const snap = this.botManager?.getSnapshotById(botId);
-          const idx = pods.findIndex(p => snap && Math.hypot(p.x - snap.x, p.z - snap.z) < 2.2);
-          return pods[(idx + 1) % pods.length];
-        })()
+        const pods = [
+          { x: -11.5, z: -4.65, label: 'NE AI Pod' },
+          { x: -9.4, z: -1.6, label: 'East Mid Pod' },
+          { x: -19.25, z: 1.15, label: 'SW Design Pod' },
+          { x: -11.95, z: 1.15, label: 'QA Pair Station' },
+          { x: 11.4, z: -1.25, label: 'Office Floor SW' },
+        ];
+        const snap = this.botManager?.getSnapshotById(botId);
+        const idx = pods.findIndex(p => snap && Math.hypot(p.x - snap.x, p.z - snap.z) < 2.2);
+        return pods[(idx + 1) % pods.length];
+      })()
       : capability === 'deliver_object' && !targetEmp
         ? PRESET_DESTINATIONS_2D.ceo_center
         : capability === 'assist_research' && !targetEmp
@@ -2623,16 +2734,16 @@ export class OfficeScene extends Phaser.Scene {
   private frameForHit(): { items: PlacedItemMeta[]; agents: Agent2D[] } {
     const liveAgents: Agent2D[] = this.runtimeAgents.size > 0
       ? Array.from(this.runtimeAgents.values()).map(rt => ({
-          id: rt.id,
-          name: rt.name,
-          role: rt.role,
-          status: rt.engineStatus,
-          motionState: rt.motionState,
-          x: rt.x,
-          z: rt.z,
-          seated: rt.seated,
-          facing: rt.facing,
-        }))
+        id: rt.id,
+        name: rt.name,
+        role: rt.role,
+        status: rt.engineStatus,
+        motionState: rt.motionState,
+        x: rt.x,
+        z: rt.z,
+        seated: rt.seated,
+        facing: rt.facing,
+      }))
       : this.deps.getAgents();
     return { items: this.state.items, agents: liveAgents };
   }

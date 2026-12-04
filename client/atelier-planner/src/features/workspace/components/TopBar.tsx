@@ -1,5 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { DAY_PHASE_PRESETS, type DayPhaseId, type SimulationTimeState } from '../../simulation/SimulationTimeService';
+import {
+  closeDesktopWindow,
+  isTauriDesktop,
+  minimizeDesktopWindow,
+  startDesktopWindowDragging,
+  subscribeDesktopWindowMaximized,
+  toggleMaximizeDesktopWindow,
+} from '../../../platform/desktopBridge';
 
 export type ViewKey = 'office' | 'ceo' | 'command' | 'knowledge' | 'top' | '2d';
 export type ViewMode = '3d' | '2d';
@@ -25,7 +33,25 @@ export const TopBar: React.FC<{
   onToggleCeoView?: () => void;
 }> = ({ view, viewMode, setView, brandColor, setBrandColor, toggleFire, fireActive, openExport, openHelp, openSettings, openDispatch, isListening, toggleListening, labelsVisible, toggleLabels, fullscreen2d = false, toggleFullscreen2d, simTime, onToggleTimePause, onSetTimeMinutes, onSetDayPhase, ceoViewActive = false, onToggleCeoView }) => {
   const [timeMenuOpen, setTimeMenuOpen] = useState(false);
+  const [windowMaximized, setWindowMaximized] = useState(true);
+  const desktopMode = isTauriDesktop();
   const timePopoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!desktopMode) return;
+    return subscribeDesktopWindowMaximized(setWindowMaximized);
+  }, [desktopMode]);
+
+  const handleHeaderMouseDown = (e: React.MouseEvent<HTMLElement>) => {
+    if (!desktopMode || e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, textarea, [data-no-drag="true"]')) return;
+    if (e.detail === 2) {
+      void toggleMaximizeDesktopWindow();
+      return;
+    }
+    void startDesktopWindowDragging();
+  };
 
   useEffect(() => {
     if (!timeMenuOpen) return;
@@ -55,26 +81,31 @@ export const TopBar: React.FC<{
   // returns to 3D at that rig). 'top' (ortho dollhouse) remains a valid rig —
   // reachable via the HUD Fly button / LeftPanel — but the chip now means 2D.
   return (
-    // Phase 13 G — fully transparent top bar: floating glass chips, no bar background.
-    // The 3D office canvas runs behind it (full-bleed stage).
-    <header className="topbar-glass">
-      <div className="glass-chip">
+    <header className="topbar-glass" data-tauri-drag-region onMouseDown={handleHeaderMouseDown}>
+      <div className="glass-chip shrink-0" data-tauri-drag-region>
         <div
-          className="w-9 h-9 rounded-lg flex items-center justify-center"
+          className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+          data-tauri-drag-region
           style={{
             background: 'linear-gradient(135deg, var(--accent), #7c3aed)',
             boxShadow: '0 4px 12px rgba(212, 98, 43, 0.35)',
           }}
         >
-          <i className="fa-solid fa-brain text-white text-lg"></i>
+          <i className="fa-solid fa-brain text-white text-sm" data-tauri-drag-region></i>
         </div>
-        <div>
-          <div className="font-display font-bold text-[15px] leading-none whitespace-nowrap" style={{ color: 'var(--charcoal)' }}>AtelierOS</div>
-          <div className="text-[9px] tracking-[0.16em] uppercase mt-0.5 whitespace-nowrap" style={{ color: 'var(--charcoal-3)' }}>AI Company OS</div>
+        <div className="flex items-center gap-2" data-tauri-drag-region>
+          <span className="font-display font-bold text-[15px] leading-none whitespace-nowrap" data-tauri-drag-region style={{ color: 'var(--charcoal)' }}>
+            AtelierOS
+          </span>
+          <span className="topbar-beta-pill" data-testid="beta-badge" data-tauri-drag-region>
+            BETA
+          </span>
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex-1 min-w-[16px] h-full" data-tauri-drag-region />
+
+      <div className="topbar-scroll" data-no-drag="true">
         <button className="btn btn-accent whitespace-nowrap" onClick={openDispatch}>
           <i className="fa-solid fa-paper-plane text-[11px]"></i>
           <span>Dispatch Task</span>
@@ -283,6 +314,54 @@ export const TopBar: React.FC<{
           <button className="btn btn-icon" onClick={openSettings} title="Settings"><i className="fa-solid fa-gear text-[11px]"></i></button>
         </div>
       </div>
+
+      {desktopMode && (
+        <div className="glass-chip window-controls-group" data-no-drag="true">
+          <button
+            type="button"
+            data-testid="win-minimize-btn"
+            aria-label="Minimize window"
+            title="Minimize"
+            className="win-ctrl-btn"
+            onClick={() => void minimizeDesktopWindow()}
+          >
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+              <path d="M1.5 5.25H8.5" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            data-testid="win-maximize-btn"
+            aria-label={windowMaximized ? 'Restore window' : 'Maximize window'}
+            title={windowMaximized ? 'Restore' : 'Maximize'}
+            className="win-ctrl-btn"
+            onClick={() => void toggleMaximizeDesktopWindow()}
+          >
+            {windowMaximized ? (
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+                <rect x="2.75" y="1.25" width="6" height="6" rx="0.8" stroke="currentColor" strokeWidth="1.15" />
+                <path d="M1.25 3.25V8.15C1.25 8.48 1.52 8.75 1.85 8.75H6.75" stroke="currentColor" strokeWidth="1.15" strokeLinecap="round" />
+              </svg>
+            ) : (
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+                <rect x="1.5" y="1.5" width="7" height="7" rx="0.8" stroke="currentColor" strokeWidth="1.2" />
+              </svg>
+            )}
+          </button>
+          <button
+            type="button"
+            data-testid="win-close-btn"
+            aria-label="Close window"
+            title="Close"
+            className="win-ctrl-btn win-ctrl-btn-close"
+            onClick={() => void closeDesktopWindow()}
+          >
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+              <path d="M2 2L8 8M8 2L2 8" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+      )}
     </header>
   );
 };
