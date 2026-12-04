@@ -1012,25 +1012,37 @@ async def run_pass2_async(exe_path: Path, port: int, screenshots_dir: Path) -> d
                     f"""new Promise(resolve => {{
                       const times = [];
                       const t0 = performance.now();
+                      const eng = window.atelierEngine;
+                      const startGlFrame = eng && eng.renderer && eng.renderer.info ? eng.renderer.info.render.frame : null;
                       function tick(now) {{
                         times.push(now);
                         if (now - t0 >= {int(seconds * 1000)}) {{
+                          const endGlFrame = eng && eng.renderer && eng.renderer.info ? eng.renderer.info.render.frame : null;
                           const deltas = [];
                           for (let i = 1; i < times.length; i++) deltas.push(times[i] - times[i - 1]);
                           deltas.sort((a, b) => a - b);
                           const p50 = deltas.length ? deltas[Math.floor(deltas.length * 0.5)] : 0;
-                          const p95 = deltas.length ? deltas[Math.floor(deltas.length * 0.95)] : 0;
+                          const p95 = deltas.length ? deltas[Math.min(deltas.length - 1, Math.floor(deltas.length * 0.95))] : 0;
+                          const p99 = deltas.length ? deltas[Math.min(deltas.length - 1, Math.floor(deltas.length * 0.99))] : 0;
                           const mx = deltas.length ? deltas[deltas.length - 1] : 0;
+                          const slowCount = Math.max(1, Math.ceil(deltas.length * 0.01));
+                          const slowSlice = deltas.slice(Math.max(0, deltas.length - slowCount));
+                          const slowMean = slowSlice.length ? slowSlice.reduce((a, b) => a + b, 0) / slowSlice.length : 0;
+                          const fps1Low = slowMean > 0 ? 1000.0 / slowMean : 0;
                           const totalS = (times[times.length - 1] - times[0]) / 1000;
                           const fps = totalS > 0 ? (times.length - 1) / totalS : 0;
                           resolve({{
                             frames: times.length - 1,
                             elapsed_s: Number(totalS.toFixed(2)),
                             fps: Number(fps.toFixed(2)),
+                            fps_1pct_low: Number(fps1Low.toFixed(2)),
                             frame_p50_ms: Number(p50.toFixed(2)),
                             frame_p95_ms: Number(p95.toFixed(2)),
+                            frame_p99_ms: Number(p99.toFixed(2)),
                             frame_max_ms: Number(mx.toFixed(2)),
-                            jank_gt_33ms: deltas.filter(d => d > 33.4).length
+                            jank_gt_16ms: deltas.filter(d => d > 16.7).length,
+                            jank_gt_33ms: deltas.filter(d => d > 33.4).length,
+                            webgl_frames_rendered: (startGlFrame !== null && endGlFrame !== null) ? (endGlFrame - startGlFrame) : null
                           }});
                           return;
                         }}
@@ -1050,6 +1062,14 @@ async def run_pass2_async(exe_path: Path, port: int, screenshots_dir: Path) -> d
 
             fps_3d_drag, _ = await asyncio.gather(measure_raf_window(4.0), _drag_bg())
 
+            # Active agents walking / door animations (Start Standup)
+            meeting_btn = (telemetry_3d or {}).get("buttons", {}).get("meeting")
+            fps_3d_active_agents: Any = None
+            if meeting_btn:
+                await _cdp_eval(ws, next_id(), "document.querySelector('button[title=\"Gather Team for Meeting\"]')?.click()")
+                await asyncio.sleep(0.25)
+                fps_3d_active_agents = await measure_raf_window(4.0)
+
             # Minimized FPS (checks whether rAF pauses when minimized)
             user32.ShowWindow(hwnd, SW_MINIMIZE)
             await asyncio.sleep(1.0)
@@ -1061,6 +1081,8 @@ async def run_pass2_async(exe_path: Path, port: int, screenshots_dir: Path) -> d
             mode2d_btn = (telemetry_3d or {}).get("buttons", {}).get("mode2d")
             fps_2d_idle: Any = None
             perf_metrics_2d: dict[str, Any] = {}
+            switch_stress_10x: list[dict[str, Any]] = []
+            switch_stress_post_gc: dict[str, Any] = {}
             if mode2d_btn:
                 await _cdp_eval(ws, next_id(), "document.querySelector('[data-testid=\"mode-2d-btn\"]').click()")
                 await asyncio.sleep(2.5)
@@ -1070,18 +1092,90 @@ async def run_pass2_async(exe_path: Path, port: int, screenshots_dir: Path) -> d
                 perf_2d_raw = await _cdp_rpc(ws, next_id(), "Performance.getMetrics")
                 perf_metrics_2d = {m["name"]: m["value"] for m in perf_2d_raw.get("metrics", [])}
 
+                # Return to 3D then stress-test 10 consecutive 2D <-> 3D switches
+                await _cdp_eval(ws, next_id(), "document.querySelector('[data-testid=\"mode-3d-btn\"]')?.click()")
+                await asyncio.sleep(1.2)
+                for sw_idx in range(1, 11):
+                    target_mode = "2d" if sw_idx % 2 == 1 else "3d"
+                    btn_sel = '[data-testid="mode-2d-btn"]' if target_mode == "2d" else '[data-testid="mode-3d-btn"]'
+                    t_sw0 = time.perf_counter()
+                    await _cdp_eval(ws, next_id(), f"document.querySelector('{btn_sel}')?.click()")
+                    # Wait for PixelTransitionOverlay midpoint + scene mount/resume
+                    for _ in range(40):
+                        await asyncio.sleep(0.1)
+                        ready_state = await _cdp_eval(
+                            ws,
+                            next_id(),
+                            f"""(() => {{
+                              const canvases = document.querySelectorAll('canvas').length;
+                              const overlay = document.querySelector('.pixel-transition-overlay');
+                              if ('{target_mode}' === '2d') {{
+                                const host = document.querySelector('.office2d-root canvas');
+                                return {{ ok: Boolean(host && !overlay), canvases }};
+                              }}
+                              return {{ ok: Boolean(!overlay), canvases }};
+                            }})()""",
+                        )
+                        if isinstance(ready_state, dict) and ready_state.get("ok"):
+                            break
+                    sw_ms = round((time.perf_counter() - t_sw0) * 1000.0, 1)
+                    m_raw = await _cdp_rpc(ws, next_id(), "Performance.getMetrics")
+                    m_map = {m["name"]: m["value"] for m in m_raw.get("metrics", [])}
+                    dom_info = await _cdp_eval(
+                        ws,
+                        next_id(),
+                        "({ canvases: document.querySelectorAll('canvas').length, resources: performance.getEntriesByType('resource').length })",
+                    )
+                    switch_stress_10x.append({
+                        "switch_index": sw_idx,
+                        "target_mode": target_mode,
+                        "transition_ms": sw_ms,
+                        "nodes": int(m_map.get("Nodes", 0)),
+                        "js_event_listeners": int(m_map.get("JSEventListeners", 0)),
+                        "js_heap_used_mb": round(m_map.get("JSHeapUsedSize", 0) / (1024 * 1024), 2),
+                        "js_heap_total_mb": round(m_map.get("JSHeapTotalSize", 0) / (1024 * 1024), 2),
+                        "canvases": (dom_info or {}).get("canvases"),
+                        "resources": (dom_info or {}).get("resources"),
+                    })
+
+                await _cdp_rpc(ws, next_id(), "HeapProfiler.enable")
+                await _cdp_rpc(ws, next_id(), "HeapProfiler.collectGarbage")
+                await asyncio.sleep(0.4)
+                gc_raw = await _cdp_rpc(ws, next_id(), "Performance.getMetrics")
+                gc_map = {m["name"]: m["value"] for m in gc_raw.get("metrics", [])}
+                switch_stress_post_gc = {
+                    "nodes": int(gc_map.get("Nodes", 0)),
+                    "js_event_listeners": int(gc_map.get("JSEventListeners", 0)),
+                    "js_heap_used_mb": round(gc_map.get("JSHeapUsedSize", 0) / (1024 * 1024), 2),
+                    "js_heap_total_mb": round(gc_map.get("JSHeapTotalSize", 0) / (1024 * 1024), 2),
+                }
+
+            perf_stages = await _cdp_eval(
+                ws,
+                next_id(),
+                """(() => ({
+                  atelierPerf: window.__atelierPerf || null,
+                  marks: performance.getEntriesByType('mark').map(m => ({ name: m.name, startTime: Number(m.startTime.toFixed(1)) })),
+                  measures: performance.getEntriesByType('measure').map(m => ({ name: m.name, duration: Number(m.duration.toFixed(1)) }))
+                }))()""",
+            )
+
         return {
             "t_window_visible_ms": t_vis_ms,
             "hydration_timeline_first": hydration_timeline[0] if hydration_timeline else None,
             "hydration_first_nonempty": next((x for x in hydration_timeline if (x.get("placedCount") or 0) > 0), None),
             "hydration_final": hydration_timeline[-1] if hydration_timeline else None,
+            "perf_stages": perf_stages,
             "perf_metrics_3d": perf_metrics,
             "perf_metrics_2d": perf_metrics_2d,
             "telemetry_3d": telemetry_3d,
             "fps_3d_idle": fps_3d_idle,
             "fps_3d_drag": fps_3d_drag,
+            "fps_3d_active_agents": fps_3d_active_agents,
             "fps_3d_minimized": fps_3d_minimized,
             "fps_2d_idle": fps_2d_idle,
+            "switch_stress_10x": switch_stress_10x,
+            "switch_stress_post_gc": switch_stress_post_gc,
         }
     finally:
         if proc is not None:
@@ -1164,6 +1258,7 @@ def main() -> int:
     parser.add_argument("--exe", type=Path, default=DEFAULT_EXE, help="Path to atelier-os.exe")
     parser.add_argument("--db", type=Path, default=DEFAULT_DB, help="Path to user SQLite DB (read-only guard)")
     parser.add_argument("--runs", type=int, default=3, help="Number of runs per DevTools-closed scenario")
+    parser.add_argument("--pass2-only", action="store_true", help="Run only Pass 2 headless CDP telemetry")
     parser.add_argument("--cdp-port", type=int, default=9229, help="CDP port for Pass 2 headless telemetry")
     parser.add_argument("--out-json", type=Path, required=True, help="Output JSON report path")
     parser.add_argument("--out-screenshots", type=Path, required=True, help="Directory for captured screenshots")
@@ -1184,15 +1279,17 @@ def main() -> int:
         "db_before": db_before,
     }
     try:
-        print("[1/3] Running Pass 1A (DevTools CLOSED: cold/warm start, 3D idle, camera orbit, minimize)...")
-        report["pass1a"] = run_pass1a(args.exe, args.runs, adapters, args.out_screenshots)
+        if not args.pass2_only:
+            print("[1/3] Running Pass 1A (DevTools CLOSED: cold/warm start, 3D idle, camera orbit, minimize)...")
+            report["pass1a"] = run_pass1a(args.exe, args.runs, adapters, args.out_screenshots)
 
         print("[2/3] Running Pass 2 (Headless CDP WebSocket, DevTools UI closed: WebGL/Three/DOM/hydration)...")
         report["pass2"] = asyncio.run(run_pass2_async(args.exe, args.cdp_port, args.out_screenshots))
 
-        buttons = (report["pass2"].get("telemetry_3d") or {}).get("buttons") or {}
-        print("[3/3] Running Pass 1B (DevTools CLOSED: 3D<->2D switch, 2D idle, meeting walk)...")
-        report["pass1b"] = run_pass1b(args.exe, args.runs, buttons, adapters, args.out_screenshots)
+        if not args.pass2_only:
+            buttons = (report["pass2"].get("telemetry_3d") or {}).get("buttons") or {}
+            print("[3/3] Running Pass 1B (DevTools CLOSED: 3D<->2D switch, 2D idle, meeting walk)...")
+            report["pass1b"] = run_pass1b(args.exe, args.runs, buttons, adapters, args.out_screenshots)
     finally:
         kill_existing_atelier()
 

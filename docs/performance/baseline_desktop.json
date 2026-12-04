@@ -1,0 +1,3268 @@
+{
+  "exe": "C:\\Users\\yashb\\DESKTOP\\open-agents\\client\\atelier-planner\\src-tauri\\target\\release\\atelier-os.exe",
+  "exe_size_bytes": 23606272,
+  "runs": 3,
+  "dxgi_adapters": {
+    "0x00000000_0x00010213": {
+      "description": "Intel(R) UHD Graphics",
+      "vendor_id": "0x8086",
+      "device_id": "0x468b",
+      "vram_mb": 128.0,
+      "is_software": false
+    },
+    "0x00000000_0x000113d9": {
+      "description": "NVIDIA GeForce RTX 3050 6GB Laptop GPU",
+      "vendor_id": "0x10de",
+      "device_id": "0x25ec",
+      "vram_mb": 6002.0,
+      "is_software": false
+    },
+    "0x00000000_0x0001139e": {
+      "description": "Microsoft Basic Render Driver",
+      "vendor_id": "0x1414",
+      "device_id": "0x8c",
+      "vram_mb": 0.0,
+      "is_software": true
+    }
+  },
+  "db_before": {
+    "exists": true,
+    "size_bytes": 77824,
+    "tables": [
+      "_sqlx_migrations",
+      "app_settings",
+      "schema_meta",
+      "sqlite_sequence",
+      "workspace_backups",
+      "workspaces"
+    ],
+    "workspaces": [
+      {
+        "workspace_id": "default",
+        "starter_preset_id": "atelier-starter-v1",
+        "items_count": 291
+      }
+    ],
+    "workspace_items_count": 291,
+    "employees_count": 7,
+    "seats_sum": 0
+  },
+  "pass1a": {
+    "cold_startup": [
+      {
+        "run": 1,
+        "t_window_visible_ms": 2338.1,
+        "initial_window": {
+          "title": "AtelierOS",
+          "is_maximized": true,
+          "is_minimized": false,
+          "outer_rect": {
+            "l": -8,
+            "t": -8,
+            "r": 1928,
+            "b": 1088,
+            "w": 1936,
+            "h": 1096
+          },
+          "dwm_rect": {
+            "l": 0,
+            "t": 0,
+            "r": 1920,
+            "b": 1080,
+            "w": 1920,
+            "h": 1080
+          },
+          "client_rect_screen": {
+            "l": 0,
+            "t": 0,
+            "w": 1920,
+            "h": 1080
+          },
+          "screen": {
+            "w": 1920,
+            "h": 1080
+          },
+          "work_area": {
+            "l": 0,
+            "t": 0,
+            "r": 1920,
+            "b": 1080,
+            "w": 1920,
+            "h": 1080
+          }
+        },
+        "settled_window": {
+          "title": "AtelierOS",
+          "is_maximized": true,
+          "is_minimized": false,
+          "outer_rect": {
+            "l": -8,
+            "t": -8,
+            "r": 1928,
+            "b": 1088,
+            "w": 1936,
+            "h": 1096
+          },
+          "dwm_rect": {
+            "l": 0,
+            "t": 0,
+            "r": 1920,
+            "b": 1080,
+            "w": 1920,
+            "h": 1080
+          },
+          "client_rect_screen": {
+            "l": 0,
+            "t": 0,
+            "w": 1920,
+            "h": 1080
+          },
+          "screen": {
+            "w": 1920,
+            "h": 1080
+          },
+          "work_area": {
+            "l": 0,
+            "t": 0,
+            "r": 1920,
+            "b": 1080,
+            "w": 1920,
+            "h": 1080
+          }
+        },
+        "boot_10s": {
+          "duration_s": 10.17,
+          "samples": 20,
+          "cpu_machine_pct_median": 8.6,
+          "cpu_machine_pct_p95": 10.53,
+          "cpu_machine_pct_max": 13.63,
+          "cpu_1core_pct_median": 103.15,
+          "ram_ws_mb_median": 1789.8,
+          "ram_ws_mb_max": 1931.1,
+          "ram_private_mb_median": 1512.3,
+          "process_count_median": 7,
+          "role_breakdown_median": {
+            "main_rust": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 41.6
+            },
+            "webview_browser": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 113.4
+            },
+            "webview_crashpad": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 10.6
+            },
+            "webview_gpu": {
+              "cpu_machine_pct_median": 8.21,
+              "ram_ws_mb_median": 1054.2
+            },
+            "webview_renderer": {
+              "cpu_machine_pct_median": 0.26,
+              "ram_ws_mb_median": 502.0
+            },
+            "webview_utility": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 63.2
+            }
+          },
+          "gpu": {
+            "sample_count": 10,
+            "adapters": {
+              "Intel(R) UHD Graphics": {
+                "max_engine_pct_median": 3.02,
+                "max_engine_pct_peak": 8.02,
+                "eng_3d_pct_median": 3.02,
+                "eng_3d_pct_peak": 8.02
+              },
+              "Microsoft Basic Render Driver": {
+                "max_engine_pct_median": 0.0,
+                "max_engine_pct_peak": 0.0,
+                "eng_3d_pct_median": 0.0,
+                "eng_3d_pct_peak": 0.0
+              }
+            }
+          }
+        }
+      },
+      {
+        "run": 2,
+        "t_window_visible_ms": 2316.1,
+        "initial_window": {
+          "title": "AtelierOS",
+          "is_maximized": true,
+          "is_minimized": false,
+          "outer_rect": {
+            "l": -8,
+            "t": -8,
+            "r": 1928,
+            "b": 1088,
+            "w": 1936,
+            "h": 1096
+          },
+          "dwm_rect": {
+            "l": 0,
+            "t": 0,
+            "r": 1920,
+            "b": 1080,
+            "w": 1920,
+            "h": 1080
+          },
+          "client_rect_screen": {
+            "l": 0,
+            "t": 0,
+            "w": 1920,
+            "h": 1080
+          },
+          "screen": {
+            "w": 1920,
+            "h": 1080
+          },
+          "work_area": {
+            "l": 0,
+            "t": 0,
+            "r": 1920,
+            "b": 1080,
+            "w": 1920,
+            "h": 1080
+          }
+        },
+        "settled_window": {
+          "title": "AtelierOS",
+          "is_maximized": true,
+          "is_minimized": false,
+          "outer_rect": {
+            "l": -8,
+            "t": -8,
+            "r": 1928,
+            "b": 1088,
+            "w": 1936,
+            "h": 1096
+          },
+          "dwm_rect": {
+            "l": 0,
+            "t": 0,
+            "r": 1920,
+            "b": 1080,
+            "w": 1920,
+            "h": 1080
+          },
+          "client_rect_screen": {
+            "l": 0,
+            "t": 0,
+            "w": 1920,
+            "h": 1080
+          },
+          "screen": {
+            "w": 1920,
+            "h": 1080
+          },
+          "work_area": {
+            "l": 0,
+            "t": 0,
+            "r": 1920,
+            "b": 1080,
+            "w": 1920,
+            "h": 1080
+          }
+        },
+        "boot_10s": {
+          "duration_s": 10.14,
+          "samples": 20,
+          "cpu_machine_pct_median": 8.46,
+          "cpu_machine_pct_p95": 10.77,
+          "cpu_machine_pct_max": 13.37,
+          "cpu_1core_pct_median": 101.5,
+          "ram_ws_mb_median": 1792.7,
+          "ram_ws_mb_max": 1958.3,
+          "ram_private_mb_median": 1519.8,
+          "process_count_median": 7,
+          "role_breakdown_median": {
+            "main_rust": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 39.0
+            },
+            "webview_browser": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 113.4
+            },
+            "webview_crashpad": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 10.6
+            },
+            "webview_gpu": {
+              "cpu_machine_pct_median": 8.21,
+              "ram_ws_mb_median": 1068.4
+            },
+            "webview_renderer": {
+              "cpu_machine_pct_median": 0.26,
+              "ram_ws_mb_median": 498.2
+            },
+            "webview_utility": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 63.1
+            }
+          },
+          "gpu": {
+            "sample_count": 10,
+            "adapters": {
+              "Intel(R) UHD Graphics": {
+                "max_engine_pct_median": 2.32,
+                "max_engine_pct_peak": 36.44,
+                "eng_3d_pct_median": 2.32,
+                "eng_3d_pct_peak": 36.44
+              },
+              "Microsoft Basic Render Driver": {
+                "max_engine_pct_median": 0.0,
+                "max_engine_pct_peak": 0.0,
+                "eng_3d_pct_median": 0.0,
+                "eng_3d_pct_peak": 0.0
+              }
+            }
+          }
+        }
+      },
+      {
+        "run": 3,
+        "t_window_visible_ms": 2420.4,
+        "initial_window": {
+          "title": "AtelierOS",
+          "is_maximized": true,
+          "is_minimized": false,
+          "outer_rect": {
+            "l": -8,
+            "t": -8,
+            "r": 1928,
+            "b": 1088,
+            "w": 1936,
+            "h": 1096
+          },
+          "dwm_rect": {
+            "l": 0,
+            "t": 0,
+            "r": 1920,
+            "b": 1080,
+            "w": 1920,
+            "h": 1080
+          },
+          "client_rect_screen": {
+            "l": 0,
+            "t": 0,
+            "w": 1920,
+            "h": 1080
+          },
+          "screen": {
+            "w": 1920,
+            "h": 1080
+          },
+          "work_area": {
+            "l": 0,
+            "t": 0,
+            "r": 1920,
+            "b": 1080,
+            "w": 1920,
+            "h": 1080
+          }
+        },
+        "settled_window": {
+          "title": "AtelierOS",
+          "is_maximized": true,
+          "is_minimized": false,
+          "outer_rect": {
+            "l": -8,
+            "t": -8,
+            "r": 1928,
+            "b": 1088,
+            "w": 1936,
+            "h": 1096
+          },
+          "dwm_rect": {
+            "l": 0,
+            "t": 0,
+            "r": 1920,
+            "b": 1080,
+            "w": 1920,
+            "h": 1080
+          },
+          "client_rect_screen": {
+            "l": 0,
+            "t": 0,
+            "w": 1920,
+            "h": 1080
+          },
+          "screen": {
+            "w": 1920,
+            "h": 1080
+          },
+          "work_area": {
+            "l": 0,
+            "t": 0,
+            "r": 1920,
+            "b": 1080,
+            "w": 1920,
+            "h": 1080
+          }
+        },
+        "boot_10s": {
+          "duration_s": 10.33,
+          "samples": 20,
+          "cpu_machine_pct_median": 8.11,
+          "cpu_machine_pct_p95": 11.93,
+          "cpu_machine_pct_max": 12.73,
+          "cpu_1core_pct_median": 97.3,
+          "ram_ws_mb_median": 1799.4,
+          "ram_ws_mb_max": 1954.8,
+          "ram_private_mb_median": 1528.7,
+          "process_count_median": 7,
+          "role_breakdown_median": {
+            "main_rust": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 39.0
+            },
+            "webview_browser": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 113.3
+            },
+            "webview_crashpad": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 10.6
+            },
+            "webview_gpu": {
+              "cpu_machine_pct_median": 7.55,
+              "ram_ws_mb_median": 1070.6
+            },
+            "webview_renderer": {
+              "cpu_machine_pct_median": 0.25,
+              "ram_ws_mb_median": 502.4
+            },
+            "webview_utility": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 63.2
+            }
+          },
+          "gpu": {
+            "sample_count": 10,
+            "adapters": {
+              "Intel(R) UHD Graphics": {
+                "max_engine_pct_median": 2.57,
+                "max_engine_pct_peak": 41.31,
+                "eng_3d_pct_median": 2.57,
+                "eng_3d_pct_peak": 41.31
+              },
+              "Microsoft Basic Render Driver": {
+                "max_engine_pct_median": 0.0,
+                "max_engine_pct_peak": 0.0,
+                "eng_3d_pct_median": 0.0,
+                "eng_3d_pct_peak": 0.0
+              }
+            }
+          }
+        }
+      }
+    ],
+    "warm_startup": [
+      {
+        "run": 1,
+        "t_window_visible_ms": 1410.7,
+        "initial_window": {
+          "title": "AtelierOS",
+          "is_maximized": true,
+          "is_minimized": false,
+          "outer_rect": {
+            "l": -8,
+            "t": -8,
+            "r": 1928,
+            "b": 1088,
+            "w": 1936,
+            "h": 1096
+          },
+          "dwm_rect": {
+            "l": 0,
+            "t": 0,
+            "r": 1920,
+            "b": 1080,
+            "w": 1920,
+            "h": 1080
+          },
+          "client_rect_screen": {
+            "l": 0,
+            "t": 0,
+            "w": 1920,
+            "h": 1080
+          },
+          "screen": {
+            "w": 1920,
+            "h": 1080
+          },
+          "work_area": {
+            "l": 0,
+            "t": 0,
+            "r": 1920,
+            "b": 1080,
+            "w": 1920,
+            "h": 1080
+          }
+        },
+        "boot_10s": {
+          "duration_s": 10.14,
+          "samples": 20,
+          "cpu_machine_pct_median": 1.15,
+          "cpu_machine_pct_p95": 14.38,
+          "cpu_machine_pct_max": 16.43,
+          "cpu_1core_pct_median": 13.85,
+          "ram_ws_mb_median": 1959.9,
+          "ram_ws_mb_max": 1985.6,
+          "ram_private_mb_median": 1691.5,
+          "process_count_median": 7,
+          "role_breakdown_median": {
+            "main_rust": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 43.2
+            },
+            "webview_browser": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 116.6
+            },
+            "webview_crashpad": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 10.6
+            },
+            "webview_gpu": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 1208.4
+            },
+            "webview_renderer": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 517.1
+            },
+            "webview_utility": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 57.8
+            }
+          },
+          "gpu": {
+            "sample_count": 10,
+            "adapters": {
+              "Intel(R) UHD Graphics": {
+                "max_engine_pct_median": 0.0,
+                "max_engine_pct_peak": 38.08,
+                "eng_3d_pct_median": 0.0,
+                "eng_3d_pct_peak": 38.08
+              },
+              "Microsoft Basic Render Driver": {
+                "max_engine_pct_median": 0.0,
+                "max_engine_pct_peak": 0.0,
+                "eng_3d_pct_median": 0.0,
+                "eng_3d_pct_peak": 0.0
+              }
+            }
+          }
+        }
+      },
+      {
+        "run": 2,
+        "t_window_visible_ms": 1414.2,
+        "initial_window": {
+          "title": "AtelierOS",
+          "is_maximized": true,
+          "is_minimized": false,
+          "outer_rect": {
+            "l": -8,
+            "t": -8,
+            "r": 1928,
+            "b": 1088,
+            "w": 1936,
+            "h": 1096
+          },
+          "dwm_rect": {
+            "l": 0,
+            "t": 0,
+            "r": 1920,
+            "b": 1080,
+            "w": 1920,
+            "h": 1080
+          },
+          "client_rect_screen": {
+            "l": 0,
+            "t": 0,
+            "w": 1920,
+            "h": 1080
+          },
+          "screen": {
+            "w": 1920,
+            "h": 1080
+          },
+          "work_area": {
+            "l": 0,
+            "t": 0,
+            "r": 1920,
+            "b": 1080,
+            "w": 1920,
+            "h": 1080
+          }
+        },
+        "boot_10s": {
+          "duration_s": 10.34,
+          "samples": 20,
+          "cpu_machine_pct_median": 0.5,
+          "cpu_machine_pct_p95": 12.63,
+          "cpu_machine_pct_max": 12.73,
+          "cpu_1core_pct_median": 6.0,
+          "ram_ws_mb_median": 1972.6,
+          "ram_ws_mb_max": 1992.5,
+          "ram_private_mb_median": 1700.1,
+          "process_count_median": 7,
+          "role_breakdown_median": {
+            "main_rust": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 43.4
+            },
+            "webview_browser": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 126.4
+            },
+            "webview_crashpad": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 10.6
+            },
+            "webview_gpu": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 1213.3
+            },
+            "webview_renderer": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 523.0
+            },
+            "webview_utility": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 57.5
+            }
+          },
+          "gpu": {
+            "sample_count": 10,
+            "adapters": {
+              "Intel(R) UHD Graphics": {
+                "max_engine_pct_median": 0.0,
+                "max_engine_pct_peak": 37.28,
+                "eng_3d_pct_median": 0.0,
+                "eng_3d_pct_peak": 37.28
+              },
+              "Microsoft Basic Render Driver": {
+                "max_engine_pct_median": 0.0,
+                "max_engine_pct_peak": 0.0,
+                "eng_3d_pct_median": 0.0,
+                "eng_3d_pct_peak": 0.0
+              }
+            }
+          }
+        }
+      },
+      {
+        "run": 3,
+        "t_window_visible_ms": 1273.7,
+        "initial_window": {
+          "title": "AtelierOS",
+          "is_maximized": true,
+          "is_minimized": false,
+          "outer_rect": {
+            "l": -8,
+            "t": -8,
+            "r": 1928,
+            "b": 1088,
+            "w": 1936,
+            "h": 1096
+          },
+          "dwm_rect": {
+            "l": 0,
+            "t": 0,
+            "r": 1920,
+            "b": 1080,
+            "w": 1920,
+            "h": 1080
+          },
+          "client_rect_screen": {
+            "l": 0,
+            "t": 0,
+            "w": 1920,
+            "h": 1080
+          },
+          "screen": {
+            "w": 1920,
+            "h": 1080
+          },
+          "work_area": {
+            "l": 0,
+            "t": 0,
+            "r": 1920,
+            "b": 1080,
+            "w": 1920,
+            "h": 1080
+          }
+        },
+        "boot_10s": {
+          "duration_s": 10.31,
+          "samples": 20,
+          "cpu_machine_pct_median": 0.88,
+          "cpu_machine_pct_p95": 11.98,
+          "cpu_machine_pct_max": 13.92,
+          "cpu_1core_pct_median": 10.6,
+          "ram_ws_mb_median": 1977.5,
+          "ram_ws_mb_max": 2000.3,
+          "ram_private_mb_median": 1712.2,
+          "process_count_median": 7,
+          "role_breakdown_median": {
+            "main_rust": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 43.5
+            },
+            "webview_browser": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 126.2
+            },
+            "webview_crashpad": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 10.6
+            },
+            "webview_gpu": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 1221.8
+            },
+            "webview_renderer": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 519.8
+            },
+            "webview_utility": {
+              "cpu_machine_pct_median": 0.0,
+              "ram_ws_mb_median": 57.9
+            }
+          },
+          "gpu": {
+            "sample_count": 10,
+            "adapters": {
+              "Intel(R) UHD Graphics": {
+                "max_engine_pct_median": 0.0,
+                "max_engine_pct_peak": 40.83,
+                "eng_3d_pct_median": 0.0,
+                "eng_3d_pct_peak": 40.83
+              },
+              "Microsoft Basic Render Driver": {
+                "max_engine_pct_median": 0.0,
+                "max_engine_pct_peak": 0.0,
+                "eng_3d_pct_median": 0.0,
+                "eng_3d_pct_peak": 0.0
+              }
+            }
+          }
+        }
+      }
+    ],
+    "static_3d_idle": [
+      {
+        "run": 1,
+        "duration_s": 10.15,
+        "samples": 20,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 2.07,
+        "cpu_machine_pct_max": 4.62,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1979.3,
+        "ram_ws_mb_max": 1980.5,
+        "ram_private_mb_median": 1696.7,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 45.4
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 130.9
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 10.6
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1213.2
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 516.0
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 63.2
+          }
+        },
+        "gpu": {
+          "sample_count": 10,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 1.15,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 1.15
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      },
+      {
+        "run": 2,
+        "duration_s": 10.15,
+        "samples": 20,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 0.52,
+        "cpu_machine_pct_max": 3.59,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1972.1,
+        "ram_ws_mb_max": 1974.1,
+        "ram_private_mb_median": 1689.7,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 43.3
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 130.8
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 10.6
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1207.8
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 516.7
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 63.1
+          }
+        },
+        "gpu": {
+          "sample_count": 10,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      },
+      {
+        "run": 3,
+        "duration_s": 10.31,
+        "samples": 20,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 0.25,
+        "cpu_machine_pct_max": 0.77,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1950.6,
+        "ram_ws_mb_max": 1971.0,
+        "ram_private_mb_median": 1667.9,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 43.3
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 130.9
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 10.6
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1186.1
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 516.4
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 63.2
+          }
+        },
+        "gpu": {
+          "sample_count": 10,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 14.31,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 14.31
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      }
+    ],
+    "camera_pan_zoom_3d": [
+      {
+        "run": 1,
+        "duration_s": 6.08,
+        "samples": 12,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 7.71,
+        "cpu_machine_pct_max": 9.77,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1960.3,
+        "ram_ws_mb_max": 1977.8,
+        "ram_private_mb_median": 1673.8,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 45.4
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 132.2
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 19.2
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1199.7
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 516.0
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 63.2
+          }
+        },
+        "gpu": {
+          "sample_count": 6,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 15.31,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 15.31
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      },
+      {
+        "run": 2,
+        "duration_s": 6.08,
+        "samples": 12,
+        "cpu_machine_pct_median": 0.07,
+        "cpu_machine_pct_p95": 8.22,
+        "cpu_machine_pct_max": 9.49,
+        "cpu_1core_pct_median": 0.8,
+        "ram_ws_mb_median": 1954.5,
+        "ram_ws_mb_max": 1956.0,
+        "ram_private_mb_median": 1668.4,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 43.3
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 130.8
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 10.6
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1197.3
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 510.3
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 63.1
+          }
+        },
+        "gpu": {
+          "sample_count": 6,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 10.95,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 10.95
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      },
+      {
+        "run": 3,
+        "duration_s": 6.18,
+        "samples": 12,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 5.58,
+        "cpu_machine_pct_max": 5.83,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1902.0,
+        "ram_ws_mb_max": 1960.6,
+        "ram_private_mb_median": 1604.2,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 43.3
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 131.3
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 19.2
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1194.4
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 450.6
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 63.2
+          }
+        },
+        "gpu": {
+          "sample_count": 6,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      }
+    ],
+    "minimized": [
+      {
+        "run": 1,
+        "duration_s": 8.11,
+        "samples": 16,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 0.52,
+        "cpu_machine_pct_max": 1.03,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1900.3,
+        "ram_ws_mb_max": 1908.8,
+        "ram_private_mb_median": 1600.4,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 45.4
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 133.1
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 19.2
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1189.6
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 450.4
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 63.2
+          }
+        },
+        "gpu": {
+          "sample_count": 8,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 7.66,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 7.66
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      },
+      {
+        "run": 2,
+        "duration_s": 8.12,
+        "samples": 16,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 0.78,
+        "cpu_machine_pct_max": 2.83,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1904.5,
+        "ram_ws_mb_max": 1907.6,
+        "ram_private_mb_median": 1606.5,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 43.2
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 132.9
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 19.2
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1194.7
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 451.1
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 63.2
+          }
+        },
+        "gpu": {
+          "sample_count": 8,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 12.85,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 12.85
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      },
+      {
+        "run": 3,
+        "duration_s": 8.23,
+        "samples": 16,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 0.26,
+        "cpu_machine_pct_max": 3.24,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1901.6,
+        "ram_ws_mb_max": 1906.2,
+        "ram_private_mb_median": 1604.7,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 43.3
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 132.0
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 19.2
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1191.6
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 452.3
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 63.2
+          }
+        },
+        "gpu": {
+          "sample_count": 8,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 13.65,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 13.65
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      }
+    ],
+    "restored_idle": [
+      {
+        "run": 1,
+        "duration_s": 6.08,
+        "samples": 12,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 0.0,
+        "cpu_machine_pct_max": 0.0,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1904.1,
+        "ram_ws_mb_max": 1904.2,
+        "ram_private_mb_median": 1605.1,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 45.4
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 133.3
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 19.2
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1190.0
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 453.0
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 63.2
+          }
+        },
+        "gpu": {
+          "sample_count": 6,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      },
+      {
+        "run": 2,
+        "duration_s": 6.17,
+        "samples": 12,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 0.26,
+        "cpu_machine_pct_max": 0.26,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1907.1,
+        "ram_ws_mb_max": 1907.2,
+        "ram_private_mb_median": 1610.2,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 43.2
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 133.0
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 19.2
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1194.2
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 454.3
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 63.2
+          }
+        },
+        "gpu": {
+          "sample_count": 6,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      },
+      {
+        "run": 3,
+        "duration_s": 6.21,
+        "samples": 12,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 0.26,
+        "cpu_machine_pct_max": 0.5,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1900.1,
+        "ram_ws_mb_max": 1903.4,
+        "ram_private_mb_median": 1602.7,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 43.3
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 132.2
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 19.2
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1188.2
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 454.0
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 63.3
+          }
+        },
+        "gpu": {
+          "sample_count": 6,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      }
+    ]
+  },
+  "pass2": {
+    "t_window_visible_ms": 1957.4,
+    "hydration_timeline_first": {
+      "t_since_cdp_ms": 4.5,
+      "readyState": "complete",
+      "hasEngine": true,
+      "buildingLoaded": true,
+      "placedCount": 291,
+      "seatCount": 139,
+      "employeesCount": 7,
+      "innerW": 1920,
+      "innerH": 1080,
+      "dpr": 1,
+      "canvases": [
+        {
+          "id": "",
+          "w": 1920,
+          "h": 1080,
+          "pw": 1920,
+          "ph": 1080
+        },
+        {
+          "id": "",
+          "w": 254,
+          "h": 40,
+          "pw": 268,
+          "ph": 42
+        }
+      ]
+    },
+    "hydration_first_nonempty": {
+      "t_since_cdp_ms": 4.5,
+      "readyState": "complete",
+      "hasEngine": true,
+      "buildingLoaded": true,
+      "placedCount": 291,
+      "seatCount": 139,
+      "employeesCount": 7,
+      "innerW": 1920,
+      "innerH": 1080,
+      "dpr": 1,
+      "canvases": [
+        {
+          "id": "",
+          "w": 1920,
+          "h": 1080,
+          "pw": 1920,
+          "ph": 1080
+        },
+        {
+          "id": "",
+          "w": 254,
+          "h": 40,
+          "pw": 268,
+          "ph": 42
+        }
+      ]
+    },
+    "hydration_final": {
+      "t_since_cdp_ms": 15805.3,
+      "readyState": "complete",
+      "hasEngine": true,
+      "buildingLoaded": true,
+      "placedCount": 291,
+      "seatCount": 139,
+      "employeesCount": 7,
+      "innerW": 1920,
+      "innerH": 1080,
+      "dpr": 1,
+      "canvases": [
+        {
+          "id": "",
+          "w": 1920,
+          "h": 1080,
+          "pw": 1920,
+          "ph": 1080
+        },
+        {
+          "id": "",
+          "w": 254,
+          "h": 40,
+          "pw": 268,
+          "ph": 42
+        }
+      ]
+    },
+    "perf_stages": {
+      "atelierPerf": null,
+      "marks": [],
+      "measures": []
+    },
+    "perf_metrics_3d": {
+      "Timestamp": 6618.867315,
+      "AudioHandlers": 0,
+      "AudioWorkletProcessors": 0,
+      "Documents": 2,
+      "Frames": 1,
+      "JSEventListeners": 555,
+      "LayoutObjects": 431,
+      "MediaKeySessions": 0,
+      "MediaKeys": 0,
+      "Nodes": 1171,
+      "Resources": 146,
+      "ContextLifecycleStateObservers": 5,
+      "V8PerContextDatas": 1,
+      "WorkerGlobalScopes": 0,
+      "UACSSResources": 0,
+      "RTCPeerConnections": 0,
+      "ResourceFetchers": 2,
+      "AdSubframes": 0,
+      "DetachedScriptStates": 0,
+      "ArrayBufferContents": 6311,
+      "LayoutCount": 2,
+      "RecalcStyleCount": 2,
+      "LayoutDuration": 0.000237,
+      "RecalcStyleDuration": 0.000135,
+      "DevToolsCommandDuration": 0.012828,
+      "ScriptDuration": 0.303433,
+      "V8CompileDuration": 0,
+      "TaskDuration": 0.333004,
+      "TaskOtherDuration": 0.016371,
+      "ThreadTime": 0.274353,
+      "ProcessTime": 5.508551,
+      "JSHeapUsedSize": 167664112,
+      "JSHeapTotalSize": 209121280,
+      "FirstMeaningfulPaint": 6591.050152,
+      "DomContentLoaded": 6589.750714,
+      "NavigationStart": 6589.302045
+    },
+    "perf_metrics_2d": {
+      "Timestamp": 6650.865614,
+      "AudioHandlers": 3,
+      "AudioWorkletProcessors": 0,
+      "Documents": 2,
+      "Frames": 1,
+      "JSEventListeners": 1834,
+      "LayoutObjects": 415,
+      "MediaKeySessions": 0,
+      "MediaKeys": 0,
+      "Nodes": 1715,
+      "Resources": 518,
+      "ContextLifecycleStateObservers": 6,
+      "V8PerContextDatas": 1,
+      "WorkerGlobalScopes": 0,
+      "UACSSResources": 0,
+      "RTCPeerConnections": 0,
+      "ResourceFetchers": 2,
+      "AdSubframes": 0,
+      "DetachedScriptStates": 0,
+      "ArrayBufferContents": 6380,
+      "LayoutCount": 17,
+      "RecalcStyleCount": 26,
+      "LayoutDuration": 0.007808,
+      "RecalcStyleDuration": 0.006752,
+      "DevToolsCommandDuration": 6.533334,
+      "ScriptDuration": 6.668961,
+      "V8CompileDuration": 0,
+      "TaskDuration": 14.039592,
+      "TaskOtherDuration": 0.822737,
+      "ThreadTime": 5.616373,
+      "ProcessTime": 13.731164,
+      "JSHeapUsedSize": 158605760,
+      "JSHeapTotalSize": 186400768,
+      "FirstMeaningfulPaint": 6591.050152,
+      "DomContentLoaded": 6589.750714,
+      "NavigationStart": 6589.302045
+    },
+    "telemetry_3d": {
+      "isSoftwareRenderer": false,
+      "qualityTier": "balanced",
+      "pixelRatio": 1,
+      "unmaskedVendor": "Google Inc. (Intel)",
+      "unmaskedRenderer": "ANGLE (Intel, Intel(R) UHD Graphics (0x0000468B) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "rendererInfo": {
+        "mainSceneRenderPass": {
+          "frame": 170,
+          "calls": 1686,
+          "triangles": 2006291,
+          "points": 1700,
+          "lines": 4580
+        },
+        "composerFinalPass": {
+          "frame": 170,
+          "calls": 1686,
+          "triangles": 2006291,
+          "points": 1700,
+          "lines": 4580
+        },
+        "memory": {
+          "geometries": 1521,
+          "textures": 127
+        },
+        "programs": 80
+      },
+      "sceneCounts": {
+        "pointLights": 12,
+        "dirLights": 1,
+        "spotLights": 0,
+        "hemiLights": 1,
+        "meshes": 4048,
+        "instancedMeshes": 90
+      },
+      "placedItemsCount": 291,
+      "seatSum": 139,
+      "employeeCount": 7,
+      "layoutBounds": {
+        "inner": {
+          "w": 1920,
+          "h": 1080
+        },
+        "body": {
+          "x": 0,
+          "y": 0,
+          "w": 1920,
+          "h": 1080
+        },
+        "root": {
+          "x": 0,
+          "y": 0,
+          "w": 1920,
+          "h": 1080
+        },
+        "workspace": {
+          "x": 0,
+          "y": 0,
+          "w": 1920,
+          "h": 1080
+        }
+      },
+      "resourceEntriesCount": 39,
+      "buttons": {
+        "mode2d": {
+          "cx": 1042,
+          "cy": 27,
+          "w": 47,
+          "h": 27,
+          "text": "2D"
+        },
+        "mode3d": {
+          "cx": 1097,
+          "cy": 27,
+          "w": 47,
+          "h": 27,
+          "text": "3D"
+        },
+        "meeting": {
+          "cx": 1026,
+          "cy": 1038,
+          "w": 126,
+          "h": 34,
+          "text": "Start Standup"
+        },
+        "fullscreen": {
+          "cx": 1438,
+          "cy": 27,
+          "w": 34,
+          "h": 34,
+          "text": ""
+        },
+        "labels": {
+          "cx": 1372,
+          "cy": 27,
+          "w": 82,
+          "h": 32,
+          "text": "Labels"
+        }
+      },
+      "statTexts": []
+    },
+    "fps_3d_idle": {
+      "frames": 576,
+      "elapsed_s": 4,
+      "fps": 144.01,
+      "fps_1pct_low": 132.74,
+      "frame_p50_ms": 6.9,
+      "frame_p95_ms": 7.1,
+      "frame_p99_ms": 7.4,
+      "frame_max_ms": 7.7,
+      "jank_gt_16ms": 0,
+      "jank_gt_33ms": 0,
+      "webgl_frames_rendered": 0
+    },
+    "fps_3d_drag": {
+      "frames": 577,
+      "elapsed_s": 4.01,
+      "fps": 144.02,
+      "fps_1pct_low": 133.33,
+      "frame_p50_ms": 6.9,
+      "frame_p95_ms": 7.2,
+      "frame_p99_ms": 7.4,
+      "frame_max_ms": 7.6,
+      "jank_gt_16ms": 0,
+      "jank_gt_33ms": 0,
+      "webgl_frames_rendered": 0
+    },
+    "fps_3d_active_agents": {
+      "frames": 53,
+      "elapsed_s": 4.08,
+      "fps": 12.98,
+      "fps_1pct_low": 2.4,
+      "frame_p50_ms": 62.6,
+      "frame_p95_ms": 118.1,
+      "frame_p99_ms": 416.5,
+      "frame_max_ms": 416.5,
+      "jank_gt_16ms": 37,
+      "jank_gt_33ms": 37,
+      "webgl_frames_rendered": 555
+    },
+    "fps_3d_minimized": {
+      "frames": 43,
+      "elapsed_s": 3.16,
+      "fps": 13.61,
+      "fps_1pct_low": 3,
+      "frame_p50_ms": 62.5,
+      "frame_p95_ms": 111.5,
+      "frame_p99_ms": 332.9,
+      "frame_max_ms": 332.9,
+      "jank_gt_16ms": 29,
+      "jank_gt_33ms": 29,
+      "webgl_frames_rendered": 420
+    },
+    "fps_2d_idle": {
+      "frames": 563,
+      "elapsed_s": 4,
+      "fps": 140.77,
+      "fps_1pct_low": 44.58,
+      "frame_p50_ms": 6.9,
+      "frame_p95_ms": 7.1,
+      "frame_p99_ms": 7.5,
+      "frame_max_ms": 69.5,
+      "jank_gt_16ms": 2,
+      "jank_gt_33ms": 2,
+      "webgl_frames_rendered": 0
+    },
+    "switch_stress_10x": [
+      {
+        "switch_index": 1,
+        "target_mode": "2d",
+        "transition_ms": 628.3,
+        "nodes": 1975,
+        "js_event_listeners": 2248,
+        "js_heap_used_mb": 151.13,
+        "js_heap_total_mb": 181.13,
+        "canvases": 3,
+        "resources": 250
+      },
+      {
+        "switch_index": 2,
+        "target_mode": "3d",
+        "transition_ms": 132.1,
+        "nodes": 2046,
+        "js_event_listeners": 2939,
+        "js_heap_used_mb": 153.36,
+        "js_heap_total_mb": 181.38,
+        "canvases": 4,
+        "resources": 250
+      },
+      {
+        "switch_index": 3,
+        "target_mode": "2d",
+        "transition_ms": 124.2,
+        "nodes": 2145,
+        "js_event_listeners": 3481,
+        "js_heap_used_mb": 154.17,
+        "js_heap_total_mb": 181.38,
+        "canvases": 4,
+        "resources": 250
+      },
+      {
+        "switch_index": 4,
+        "target_mode": "3d",
+        "transition_ms": 110.4,
+        "nodes": 2210,
+        "js_event_listeners": 4039,
+        "js_heap_used_mb": 155.45,
+        "js_heap_total_mb": 181.38,
+        "canvases": 4,
+        "resources": 250
+      },
+      {
+        "switch_index": 5,
+        "target_mode": "2d",
+        "transition_ms": 117.8,
+        "nodes": 2286,
+        "js_event_listeners": 4647,
+        "js_heap_used_mb": 156.21,
+        "js_heap_total_mb": 181.38,
+        "canvases": 4,
+        "resources": 250
+      },
+      {
+        "switch_index": 6,
+        "target_mode": "3d",
+        "transition_ms": 747.3,
+        "nodes": 2355,
+        "js_event_listeners": 5045,
+        "js_heap_used_mb": 157.22,
+        "js_heap_total_mb": 181.52,
+        "canvases": 4,
+        "resources": 250
+      },
+      {
+        "switch_index": 7,
+        "target_mode": "2d",
+        "transition_ms": 495.3,
+        "nodes": 2360,
+        "js_event_listeners": 2902,
+        "js_heap_used_mb": 158.32,
+        "js_heap_total_mb": 184.39,
+        "canvases": 4,
+        "resources": 250
+      },
+      {
+        "switch_index": 8,
+        "target_mode": "3d",
+        "transition_ms": 121.8,
+        "nodes": 2434,
+        "js_event_listeners": 3513,
+        "js_heap_used_mb": 160.24,
+        "js_heap_total_mb": 184.39,
+        "canvases": 4,
+        "resources": 250
+      },
+      {
+        "switch_index": 9,
+        "target_mode": "2d",
+        "transition_ms": 136.2,
+        "nodes": 2552,
+        "js_event_listeners": 4329,
+        "js_heap_used_mb": 161.21,
+        "js_heap_total_mb": 184.39,
+        "canvases": 4,
+        "resources": 250
+      },
+      {
+        "switch_index": 10,
+        "target_mode": "3d",
+        "transition_ms": 135.1,
+        "nodes": 2663,
+        "js_event_listeners": 5035,
+        "js_heap_used_mb": 162.02,
+        "js_heap_total_mb": 184.39,
+        "canvases": 4,
+        "resources": 250
+      }
+    ],
+    "switch_stress_post_gc": {
+      "nodes": 2215,
+      "js_event_listeners": 2779,
+      "js_heap_used_mb": 147.63,
+      "js_heap_total_mb": 151.4
+    }
+  },
+  "pass1b": {
+    "switch_3d_to_2d": [
+      {
+        "run": 1,
+        "duration_s": 4.17,
+        "samples": 8,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 0.74,
+        "cpu_machine_pct_max": 1.93,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1987.0,
+        "ram_ws_mb_max": 1988.0,
+        "ram_private_mb_median": 1705.6,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 43.4
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 131.6
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 10.6
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1218.9
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 522.0
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 61.4
+          }
+        },
+        "gpu": {
+          "sample_count": 4,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      },
+      {
+        "run": 2,
+        "duration_s": 4.17,
+        "samples": 8,
+        "cpu_machine_pct_median": 0.06,
+        "cpu_machine_pct_p95": 0.25,
+        "cpu_machine_pct_max": 0.25,
+        "cpu_1core_pct_median": 0.75,
+        "ram_ws_mb_median": 1971.8,
+        "ram_ws_mb_max": 1971.8,
+        "ram_private_mb_median": 1685.8,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 43.4
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 143.4
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 10.6
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1202.4
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 514.0
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 58.0
+          }
+        },
+        "gpu": {
+          "sample_count": 4,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 12.86,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 12.86
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      },
+      {
+        "run": 3,
+        "duration_s": 4.14,
+        "samples": 8,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 0.0,
+        "cpu_machine_pct_max": 3.53,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1959.6,
+        "ram_ws_mb_max": 1970.3,
+        "ram_private_mb_median": 1673.0,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 43.1
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 140.6
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 10.6
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1192.8
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 514.5
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 58.0
+          }
+        },
+        "gpu": {
+          "sample_count": 4,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 14.39,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 14.39
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      }
+    ],
+    "static_2d_idle": [
+      {
+        "run": 1,
+        "duration_s": 10.47,
+        "samples": 20,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 1.73,
+        "cpu_machine_pct_max": 5.83,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1977.9,
+        "ram_ws_mb_max": 1987.6,
+        "ram_private_mb_median": 1693.8,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 43.4
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 131.8
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 10.6
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1207.1
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 523.6
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 61.4
+          }
+        },
+        "gpu": {
+          "sample_count": 10,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 12.84,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 12.84
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      },
+      {
+        "run": 2,
+        "duration_s": 10.49,
+        "samples": 20,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 0.25,
+        "cpu_machine_pct_max": 0.49,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1974.6,
+        "ram_ws_mb_max": 1981.1,
+        "ram_private_mb_median": 1683.4,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 43.4
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 143.6
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 10.6
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1208.0
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 511.0
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 58.0
+          }
+        },
+        "gpu": {
+          "sample_count": 10,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 11.11,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 11.11
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      },
+      {
+        "run": 3,
+        "duration_s": 10.46,
+        "samples": 20,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 0.25,
+        "cpu_machine_pct_max": 0.25,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1943.1,
+        "ram_ws_mb_max": 1969.6,
+        "ram_private_mb_median": 1655.4,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 43.1
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 140.8
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 10.6
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1173.3
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 516.7
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 58.0
+          }
+        },
+        "gpu": {
+          "sample_count": 10,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 13.47,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 13.47
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      }
+    ],
+    "switch_2d_to_3d": [
+      {
+        "run": 1,
+        "duration_s": 4.16,
+        "samples": 8,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 0.26,
+        "cpu_machine_pct_max": 0.38,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1896.9,
+        "ram_ws_mb_max": 1897.0,
+        "ram_private_mb_median": 1599.1,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 43.3
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 133.1
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 19.2
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1188.9
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 451.0
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 61.3
+          }
+        },
+        "gpu": {
+          "sample_count": 4,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 13.52,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 13.52
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      },
+      {
+        "run": 2,
+        "duration_s": 4.16,
+        "samples": 8,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 0.0,
+        "cpu_machine_pct_max": 0.0,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1925.5,
+        "ram_ws_mb_max": 1925.9,
+        "ram_private_mb_median": 1626.3,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 43.3
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 144.5
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 19.2
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1206.2
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 454.4
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 57.9
+          }
+        },
+        "gpu": {
+          "sample_count": 4,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      },
+      {
+        "run": 3,
+        "duration_s": 4.17,
+        "samples": 8,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 0.0,
+        "cpu_machine_pct_max": 0.0,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1903.8,
+        "ram_ws_mb_max": 1904.1,
+        "ram_private_mb_median": 1606.6,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 43.1
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 141.5
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 19.2
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1189.2
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 452.9
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 57.9
+          }
+        },
+        "gpu": {
+          "sample_count": 4,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      }
+    ],
+    "employee_meeting_3d": [
+      {
+        "run": 1,
+        "duration_s": 10.42,
+        "samples": 20,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 0.0,
+        "cpu_machine_pct_max": 7.48,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1913.5,
+        "ram_ws_mb_max": 1914.5,
+        "ram_private_mb_median": 1617.7,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 43.3
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 133.1
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 19.2
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1203.4
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 453.1
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 61.3
+          }
+        },
+        "gpu": {
+          "sample_count": 10,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      },
+      {
+        "run": 2,
+        "duration_s": 10.44,
+        "samples": 20,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 0.25,
+        "cpu_machine_pct_max": 3.27,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1910.3,
+        "ram_ws_mb_max": 1928.6,
+        "ram_private_mb_median": 1610.1,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 43.3
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 144.4
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 19.2
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1191.0
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 454.5
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 57.9
+          }
+        },
+        "gpu": {
+          "sample_count": 10,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 12.98,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 12.98
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      },
+      {
+        "run": 3,
+        "duration_s": 10.46,
+        "samples": 20,
+        "cpu_machine_pct_median": 0.0,
+        "cpu_machine_pct_p95": 0.99,
+        "cpu_machine_pct_max": 1.76,
+        "cpu_1core_pct_median": 0.0,
+        "ram_ws_mb_median": 1887.7,
+        "ram_ws_mb_max": 1903.0,
+        "ram_private_mb_median": 1588.1,
+        "process_count_median": 7,
+        "role_breakdown_median": {
+          "main_rust": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 43.1
+          },
+          "webview_browser": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 141.4
+          },
+          "webview_crashpad": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 19.2
+          },
+          "webview_gpu": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 1176.0
+          },
+          "webview_renderer": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 450.0
+          },
+          "webview_utility": {
+            "cpu_machine_pct_median": 0.0,
+            "ram_ws_mb_median": 57.9
+          }
+        },
+        "gpu": {
+          "sample_count": 10,
+          "adapters": {
+            "Intel(R) UHD Graphics": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 12.49,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 12.49
+            },
+            "Microsoft Basic Render Driver": {
+              "max_engine_pct_median": 0.0,
+              "max_engine_pct_peak": 0.0,
+              "eng_3d_pct_median": 0.0,
+              "eng_3d_pct_peak": 0.0
+            }
+          }
+        }
+      }
+    ]
+  },
+  "db_after": {
+    "exists": true,
+    "size_bytes": 77824,
+    "tables": [
+      "_sqlx_migrations",
+      "app_settings",
+      "schema_meta",
+      "sqlite_sequence",
+      "workspace_backups",
+      "workspaces"
+    ],
+    "workspaces": [
+      {
+        "workspace_id": "default",
+        "starter_preset_id": "atelier-starter-v1",
+        "items_count": 291
+      }
+    ],
+    "workspace_items_count": 291,
+    "employees_count": 7,
+    "seats_sum": 0
+  },
+  "summary": {
+    "cold_startup": {
+      "t_window_visible_ms": {
+        "median": 2338.1,
+        "worst_case": 2420.4,
+        "min": 2316.1
+      },
+      "cpu_machine_pct": {
+        "median": 8.46,
+        "worst_case": 8.6,
+        "min": 8.11
+      },
+      "cpu_1core_pct": {
+        "median": 101.5,
+        "worst_case": 103.15,
+        "min": 97.3
+      },
+      "ram_ws_mb": {
+        "median": 1954.8,
+        "worst_case": 1958.3,
+        "min": 1931.1
+      },
+      "ram_private_mb": {
+        "median": 1519.8,
+        "worst_case": 1528.7,
+        "min": 1512.3
+      },
+      "process_count": {
+        "median": 7,
+        "worst_case": 7,
+        "min": 7
+      },
+      "gpu_adapters": {
+        "Intel(R) UHD Graphics": {
+          "eng_3d_pct_median": 2.57,
+          "eng_3d_pct_worst": 3.02,
+          "max_engine_pct_median": 2.57
+        },
+        "Microsoft Basic Render Driver": {
+          "eng_3d_pct_median": 0.0,
+          "eng_3d_pct_worst": 0.0,
+          "max_engine_pct_median": 0.0
+        }
+      },
+      "roles": {
+        "main_rust": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 39.0
+        },
+        "webview_browser": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 113.4
+        },
+        "webview_crashpad": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 10.6
+        },
+        "webview_gpu": {
+          "cpu_machine_pct_median": 8.21,
+          "ram_ws_mb_median": 1068.4
+        },
+        "webview_renderer": {
+          "cpu_machine_pct_median": 0.26,
+          "ram_ws_mb_median": 502.0
+        },
+        "webview_utility": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 63.2
+        }
+      }
+    },
+    "warm_startup": {
+      "t_window_visible_ms": {
+        "median": 1410.7,
+        "worst_case": 1414.2,
+        "min": 1273.7
+      },
+      "cpu_machine_pct": {
+        "median": 0.88,
+        "worst_case": 1.15,
+        "min": 0.5
+      },
+      "cpu_1core_pct": {
+        "median": 10.6,
+        "worst_case": 13.85,
+        "min": 6.0
+      },
+      "ram_ws_mb": {
+        "median": 1992.5,
+        "worst_case": 2000.3,
+        "min": 1985.6
+      },
+      "ram_private_mb": {
+        "median": 1700.1,
+        "worst_case": 1712.2,
+        "min": 1691.5
+      },
+      "process_count": {
+        "median": 7,
+        "worst_case": 7,
+        "min": 7
+      },
+      "gpu_adapters": {
+        "Intel(R) UHD Graphics": {
+          "eng_3d_pct_median": 0.0,
+          "eng_3d_pct_worst": 0.0,
+          "max_engine_pct_median": 0.0
+        },
+        "Microsoft Basic Render Driver": {
+          "eng_3d_pct_median": 0.0,
+          "eng_3d_pct_worst": 0.0,
+          "max_engine_pct_median": 0.0
+        }
+      },
+      "roles": {
+        "main_rust": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 43.4
+        },
+        "webview_browser": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 126.2
+        },
+        "webview_crashpad": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 10.6
+        },
+        "webview_gpu": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 1213.3
+        },
+        "webview_renderer": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 519.8
+        },
+        "webview_utility": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 57.8
+        }
+      }
+    },
+    "static_3d_idle": {
+      "t_window_visible_ms": null,
+      "cpu_machine_pct": {
+        "median": 0.0,
+        "worst_case": 0.0,
+        "min": 0.0
+      },
+      "cpu_1core_pct": {
+        "median": 0.0,
+        "worst_case": 0.0,
+        "min": 0.0
+      },
+      "ram_ws_mb": {
+        "median": 1974.1,
+        "worst_case": 1980.5,
+        "min": 1971.0
+      },
+      "ram_private_mb": {
+        "median": 1689.7,
+        "worst_case": 1696.7,
+        "min": 1667.9
+      },
+      "process_count": {
+        "median": 7,
+        "worst_case": 7,
+        "min": 7
+      },
+      "gpu_adapters": {
+        "Intel(R) UHD Graphics": {
+          "eng_3d_pct_median": 0.0,
+          "eng_3d_pct_worst": 0.0,
+          "max_engine_pct_median": 0.0
+        },
+        "Microsoft Basic Render Driver": {
+          "eng_3d_pct_median": 0.0,
+          "eng_3d_pct_worst": 0.0,
+          "max_engine_pct_median": 0.0
+        }
+      },
+      "roles": {
+        "main_rust": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 43.3
+        },
+        "webview_browser": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 130.9
+        },
+        "webview_crashpad": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 10.6
+        },
+        "webview_gpu": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 1207.8
+        },
+        "webview_renderer": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 516.4
+        },
+        "webview_utility": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 63.2
+        }
+      }
+    },
+    "camera_pan_zoom_3d": {
+      "t_window_visible_ms": null,
+      "cpu_machine_pct": {
+        "median": 0.0,
+        "worst_case": 0.07,
+        "min": 0.0
+      },
+      "cpu_1core_pct": {
+        "median": 0.0,
+        "worst_case": 0.8,
+        "min": 0.0
+      },
+      "ram_ws_mb": {
+        "median": 1960.6,
+        "worst_case": 1977.8,
+        "min": 1956.0
+      },
+      "ram_private_mb": {
+        "median": 1668.4,
+        "worst_case": 1673.8,
+        "min": 1604.2
+      },
+      "process_count": {
+        "median": 7,
+        "worst_case": 7,
+        "min": 7
+      },
+      "gpu_adapters": {
+        "Intel(R) UHD Graphics": {
+          "eng_3d_pct_median": 0.0,
+          "eng_3d_pct_worst": 0.0,
+          "max_engine_pct_median": 0.0
+        },
+        "Microsoft Basic Render Driver": {
+          "eng_3d_pct_median": 0.0,
+          "eng_3d_pct_worst": 0.0,
+          "max_engine_pct_median": 0.0
+        }
+      },
+      "roles": {
+        "main_rust": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 43.3
+        },
+        "webview_browser": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 131.3
+        },
+        "webview_crashpad": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 19.2
+        },
+        "webview_gpu": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 1197.3
+        },
+        "webview_renderer": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 510.3
+        },
+        "webview_utility": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 63.2
+        }
+      }
+    },
+    "minimized": {
+      "t_window_visible_ms": null,
+      "cpu_machine_pct": {
+        "median": 0.0,
+        "worst_case": 0.0,
+        "min": 0.0
+      },
+      "cpu_1core_pct": {
+        "median": 0.0,
+        "worst_case": 0.0,
+        "min": 0.0
+      },
+      "ram_ws_mb": {
+        "median": 1907.6,
+        "worst_case": 1908.8,
+        "min": 1906.2
+      },
+      "ram_private_mb": {
+        "median": 1604.7,
+        "worst_case": 1606.5,
+        "min": 1600.4
+      },
+      "process_count": {
+        "median": 7,
+        "worst_case": 7,
+        "min": 7
+      },
+      "gpu_adapters": {
+        "Intel(R) UHD Graphics": {
+          "eng_3d_pct_median": 0.0,
+          "eng_3d_pct_worst": 0.0,
+          "max_engine_pct_median": 0.0
+        },
+        "Microsoft Basic Render Driver": {
+          "eng_3d_pct_median": 0.0,
+          "eng_3d_pct_worst": 0.0,
+          "max_engine_pct_median": 0.0
+        }
+      },
+      "roles": {
+        "main_rust": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 43.3
+        },
+        "webview_browser": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 132.9
+        },
+        "webview_crashpad": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 19.2
+        },
+        "webview_gpu": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 1191.6
+        },
+        "webview_renderer": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 451.1
+        },
+        "webview_utility": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 63.2
+        }
+      }
+    },
+    "restored_idle": {
+      "t_window_visible_ms": null,
+      "cpu_machine_pct": {
+        "median": 0.0,
+        "worst_case": 0.0,
+        "min": 0.0
+      },
+      "cpu_1core_pct": {
+        "median": 0.0,
+        "worst_case": 0.0,
+        "min": 0.0
+      },
+      "ram_ws_mb": {
+        "median": 1904.2,
+        "worst_case": 1907.2,
+        "min": 1903.4
+      },
+      "ram_private_mb": {
+        "median": 1605.1,
+        "worst_case": 1610.2,
+        "min": 1602.7
+      },
+      "process_count": {
+        "median": 7,
+        "worst_case": 7,
+        "min": 7
+      },
+      "gpu_adapters": {
+        "Intel(R) UHD Graphics": {
+          "eng_3d_pct_median": 0.0,
+          "eng_3d_pct_worst": 0.0,
+          "max_engine_pct_median": 0.0
+        },
+        "Microsoft Basic Render Driver": {
+          "eng_3d_pct_median": 0.0,
+          "eng_3d_pct_worst": 0.0,
+          "max_engine_pct_median": 0.0
+        }
+      },
+      "roles": {
+        "main_rust": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 43.3
+        },
+        "webview_browser": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 133.0
+        },
+        "webview_crashpad": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 19.2
+        },
+        "webview_gpu": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 1190.0
+        },
+        "webview_renderer": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 454.0
+        },
+        "webview_utility": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 63.2
+        }
+      }
+    },
+    "switch_3d_to_2d": {
+      "t_window_visible_ms": null,
+      "cpu_machine_pct": {
+        "median": 0.0,
+        "worst_case": 0.06,
+        "min": 0.0
+      },
+      "cpu_1core_pct": {
+        "median": 0.0,
+        "worst_case": 0.75,
+        "min": 0.0
+      },
+      "ram_ws_mb": {
+        "median": 1971.8,
+        "worst_case": 1988.0,
+        "min": 1970.3
+      },
+      "ram_private_mb": {
+        "median": 1685.8,
+        "worst_case": 1705.6,
+        "min": 1673.0
+      },
+      "process_count": {
+        "median": 7,
+        "worst_case": 7,
+        "min": 7
+      },
+      "gpu_adapters": {
+        "Intel(R) UHD Graphics": {
+          "eng_3d_pct_median": 0.0,
+          "eng_3d_pct_worst": 0.0,
+          "max_engine_pct_median": 0.0
+        },
+        "Microsoft Basic Render Driver": {
+          "eng_3d_pct_median": 0.0,
+          "eng_3d_pct_worst": 0.0,
+          "max_engine_pct_median": 0.0
+        }
+      },
+      "roles": {
+        "main_rust": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 43.4
+        },
+        "webview_browser": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 140.6
+        },
+        "webview_crashpad": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 10.6
+        },
+        "webview_gpu": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 1202.4
+        },
+        "webview_renderer": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 514.5
+        },
+        "webview_utility": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 58.0
+        }
+      }
+    },
+    "static_2d_idle": {
+      "t_window_visible_ms": null,
+      "cpu_machine_pct": {
+        "median": 0.0,
+        "worst_case": 0.0,
+        "min": 0.0
+      },
+      "cpu_1core_pct": {
+        "median": 0.0,
+        "worst_case": 0.0,
+        "min": 0.0
+      },
+      "ram_ws_mb": {
+        "median": 1981.1,
+        "worst_case": 1987.6,
+        "min": 1969.6
+      },
+      "ram_private_mb": {
+        "median": 1683.4,
+        "worst_case": 1693.8,
+        "min": 1655.4
+      },
+      "process_count": {
+        "median": 7,
+        "worst_case": 7,
+        "min": 7
+      },
+      "gpu_adapters": {
+        "Intel(R) UHD Graphics": {
+          "eng_3d_pct_median": 0.0,
+          "eng_3d_pct_worst": 0.0,
+          "max_engine_pct_median": 0.0
+        },
+        "Microsoft Basic Render Driver": {
+          "eng_3d_pct_median": 0.0,
+          "eng_3d_pct_worst": 0.0,
+          "max_engine_pct_median": 0.0
+        }
+      },
+      "roles": {
+        "main_rust": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 43.4
+        },
+        "webview_browser": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 140.8
+        },
+        "webview_crashpad": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 10.6
+        },
+        "webview_gpu": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 1207.1
+        },
+        "webview_renderer": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 516.7
+        },
+        "webview_utility": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 58.0
+        }
+      }
+    },
+    "switch_2d_to_3d": {
+      "t_window_visible_ms": null,
+      "cpu_machine_pct": {
+        "median": 0.0,
+        "worst_case": 0.0,
+        "min": 0.0
+      },
+      "cpu_1core_pct": {
+        "median": 0.0,
+        "worst_case": 0.0,
+        "min": 0.0
+      },
+      "ram_ws_mb": {
+        "median": 1904.1,
+        "worst_case": 1925.9,
+        "min": 1897.0
+      },
+      "ram_private_mb": {
+        "median": 1606.6,
+        "worst_case": 1626.3,
+        "min": 1599.1
+      },
+      "process_count": {
+        "median": 7,
+        "worst_case": 7,
+        "min": 7
+      },
+      "gpu_adapters": {
+        "Intel(R) UHD Graphics": {
+          "eng_3d_pct_median": 0.0,
+          "eng_3d_pct_worst": 0.0,
+          "max_engine_pct_median": 0.0
+        },
+        "Microsoft Basic Render Driver": {
+          "eng_3d_pct_median": 0.0,
+          "eng_3d_pct_worst": 0.0,
+          "max_engine_pct_median": 0.0
+        }
+      },
+      "roles": {
+        "main_rust": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 43.3
+        },
+        "webview_browser": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 141.5
+        },
+        "webview_crashpad": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 19.2
+        },
+        "webview_gpu": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 1189.2
+        },
+        "webview_renderer": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 452.9
+        },
+        "webview_utility": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 57.9
+        }
+      }
+    },
+    "employee_meeting_3d": {
+      "t_window_visible_ms": null,
+      "cpu_machine_pct": {
+        "median": 0.0,
+        "worst_case": 0.0,
+        "min": 0.0
+      },
+      "cpu_1core_pct": {
+        "median": 0.0,
+        "worst_case": 0.0,
+        "min": 0.0
+      },
+      "ram_ws_mb": {
+        "median": 1914.5,
+        "worst_case": 1928.6,
+        "min": 1903.0
+      },
+      "ram_private_mb": {
+        "median": 1610.1,
+        "worst_case": 1617.7,
+        "min": 1588.1
+      },
+      "process_count": {
+        "median": 7,
+        "worst_case": 7,
+        "min": 7
+      },
+      "gpu_adapters": {
+        "Intel(R) UHD Graphics": {
+          "eng_3d_pct_median": 0.0,
+          "eng_3d_pct_worst": 0.0,
+          "max_engine_pct_median": 0.0
+        },
+        "Microsoft Basic Render Driver": {
+          "eng_3d_pct_median": 0.0,
+          "eng_3d_pct_worst": 0.0,
+          "max_engine_pct_median": 0.0
+        }
+      },
+      "roles": {
+        "main_rust": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 43.3
+        },
+        "webview_browser": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 141.4
+        },
+        "webview_crashpad": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 19.2
+        },
+        "webview_gpu": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 1191.0
+        },
+        "webview_renderer": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 453.1
+        },
+        "webview_utility": {
+          "cpu_machine_pct_median": 0.0,
+          "ram_ws_mb_median": 57.9
+        }
+      }
+    }
+  }
+}
