@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { detectSoftwareWebGL } from './softwareRenderer';
 import { ITEM_CATALOG, setCatalogBrandColor } from '../../furniture/catalog';
-import { StaticBatcher, resolvePlacedIdFromIntersection } from './StaticBatcher';
+import { StaticBatcher, mergeStaticGroupByMaterial, resolvePlacedIdFromIntersection } from './StaticBatcher';
 import { isStaffEmployee, type PlacedItemMeta, type AgentStatus, type AgentConfig } from '../../ai-agents/types';
 import { addRoomLabels, updateBannerPlacement } from '../architecture/roomLabels';
 import { loadBuildingGLB } from '../architecture/BuildingLoader';
@@ -15,7 +15,7 @@ import {
 import { WallArtGallery, type WallArtMetrics } from '../architecture/WallArtGallery';
 import { WallSurfaceIndex } from '../architecture/WallSurfaceIndex';
 import type { DisplayVisibilityMetrics } from './ScreenManager';
-import { glassLibrary, type GlassMetrics } from '../materials/GlassPresets';
+import { glassLibrary, type GlassMetrics, type GlassPresetKind } from '../materials/GlassPresets';
 import { OfficePets3D, type PetSnapshot3D } from '../simulation/OfficePets3D';
 import type { IdleBehaviorAgentSnapshot } from '../simulation/IdleWalkManager';
 import {
@@ -247,6 +247,16 @@ export class AtelierEngine {
     brainResponses: [],
     dagNodes: [],
   };
+  private lastSimEnvUpdateAt = 0;
+  private lastSmartDisplayAt = 0;
+  private cachedActiveTasksCount = 0;
+  private cachedWorkingNodesCount = 0;
+  private cachedCompletedTasksCount = 0;
+  private cachedWorkingAgentsCount = 0;
+  private lastBannerCamPos = new THREE.Vector3(Infinity, Infinity, Infinity);
+  private lastBannerCamQuat = new THREE.Quaternion(0, 0, 0, 0);
+  private lastBannerCamId: number | null = null;
+  private resolveRoomZoneCached = (x: number, z: number) => this.resolveRoomZoneAt(x, z);
   private roomLabelsGroup: THREE.Group | null = null;
   private workstationRegistry: WorkstationRegistry | null = null;
 
@@ -257,6 +267,7 @@ export class AtelierEngine {
 
   private animFrameId = 0;
   private frameYieldTimer: number | null = null;
+  private gpuFences: WebGLSync[] = [];
   private disposed = false;
   private contextLost = false;
   private activeCameraTween: number | null = null;
@@ -307,6 +318,7 @@ export class AtelierEngine {
     this.onWebGLContextLost = (e: Event) => {
       e.preventDefault();
       this.contextLost = true;
+      this.gpuFences.length = 0;
       this.callbacks.onContextLost?.();
       console.warn('⚠️ WebGL context lost — pausing 3D frame render until restored');
     };
@@ -352,8 +364,6 @@ export class AtelierEngine {
       this.lastInteraction = performance.now();
       this.controls.autoRotate = false;
       this.cancelCameraTween();
-    this.unsubPbrLoaded?.();
-    this.unsubPbrLoaded = null;
       this.invalidateRender(4);
     });
     this.controls.addEventListener('end', () => {
@@ -487,6 +497,17 @@ export class AtelierEngine {
         this.glassArchitecture.windowSpecs,
       );
       glassLibrary.applyQualityTier(effectiveSceneTier);
+      const onMergedGlass = (mergedMesh: THREE.Mesh, sources: THREE.Mesh[]) => {
+        const preset = mergedMesh.userData.glassPreset as GlassPresetKind | undefined;
+        if (preset) glassLibrary.replaceGlassMeshes(sources, mergedMesh, preset);
+      };
+      mergeStaticGroupByMaterial(this.doorManager.group, {
+        shouldSkipObject: (obj) => Boolean(obj.userData.isDoorLeaf || obj.userData.isDoorHitBox),
+        onMergedBucket: onMergedGlass,
+      });
+      mergeStaticGroupByMaterial(this.glassArchitecture.group, {
+        onMergedBucket: onMergedGlass,
+      });
       this.snapToOfficeOverview();
       console.log(`🏗️ Interior floor height synced: ${WORLD.floorY.toFixed(3)}`);
 
@@ -1384,13 +1405,35 @@ export class AtelierEngine {
     };
   }
 
+  private syncLiveDisplayCounts(): void {
+    let activeTasks = 0;
+    let completedTasks = 0;
+    for (const t of this.liveDisplayContext.tasks) {
+      if (t.status === 'running') activeTasks++;
+      else if (t.status === 'completed') completedTasks++;
+    }
+    let workingNodes = 0;
+    for (const n of this.liveDisplayContext.dagNodes) {
+      if (n.status === 'working') workingNodes++;
+    }
+    this.cachedActiveTasksCount = activeTasks;
+    this.cachedCompletedTasksCount = completedTasks;
+    this.cachedWorkingNodesCount = workingNodes;
+  }
+
+  private countWorkingAgents(): number {
+    let working = 0;
+    for (const item of this.placedItems) {
+      if (item.status === 'working' || item.status === 'celebrate') working++;
+    }
+    return working;
+  }
+
   private refreshSystemHUD() {
-    const workingNodes = this.liveDisplayContext.dagNodes.filter(n => n.status === 'working').length;
-    const completedTasks = this.liveDisplayContext.tasks.filter(t => t.status === 'completed').length;
     const totalAgents = this.placedItems.filter(i => i.role).length;
     this.screenManager.drawSystemHUD(
-      workingNodes,
-      completedTasks,
+      this.cachedWorkingNodesCount,
+      this.cachedCompletedTasksCount,
       totalAgents,
       this.liveDisplayContext.isConnected,
     );
@@ -1398,6 +1441,7 @@ export class AtelierEngine {
 
   public setLiveDisplayContext(ctx: RoomLiveContext) {
     this.liveDisplayContext = ctx;
+    this.syncLiveDisplayCounts();
     this.roomBoards?.setLiveContext(ctx);
     this.roomBoards?.redraw(this.placedItems, this.meshes);
     this.refreshSystemHUD();
@@ -1406,6 +1450,7 @@ export class AtelierEngine {
 
   public updateDAG(steps: DagStep[]) {
     this.liveDisplayContext = { ...this.liveDisplayContext, dagNodes: steps };
+    this.syncLiveDisplayCounts();
     this.screenManager.updateDAG(this.scene, steps);
     this.roomBoards?.setLiveContext(this.liveDisplayContext);
     this.roomBoards?.redraw(this.placedItems, this.meshes);
@@ -1507,6 +1552,7 @@ export class AtelierEngine {
   }
 
   private updateSmartDisplays(force = false): DisplayVisibilityMetrics {
+    this.lastSmartDisplayAt = performance.now();
     const simState = simulationTime.getState();
     return this.screenManager.updateSmartDisplays({
       camera: this.activeCamera,
@@ -1519,6 +1565,75 @@ export class AtelierEngine {
       isConnected: this.liveDisplayContext.isConnected,
       force,
     });
+  }
+
+  private isGpuBackpressured(): boolean {
+    if (this.isSoftwareRenderer) return false;
+    const gl = this.renderer.getContext() as Partial<WebGL2RenderingContext>;
+    if (typeof gl.getSyncParameter !== 'function' || typeof gl.deleteSync !== 'function') return false;
+    const syncStatusEnum = gl.SYNC_STATUS ?? 0x9114;
+    const signaledEnum = gl.SIGNALED ?? 0x9119;
+    while (this.gpuFences.length > 0) {
+      const status = gl.getSyncParameter(this.gpuFences[0], syncStatusEnum);
+      if (status === signaledEnum || status === null) {
+        gl.deleteSync(this.gpuFences.shift()!);
+      } else {
+        break;
+      }
+    }
+    return this.gpuFences.length >= 2;
+  }
+
+  private recordGpuFence(): void {
+    if (this.isSoftwareRenderer) return;
+    const gl = this.renderer.getContext() as Partial<WebGL2RenderingContext>;
+    if (typeof gl.fenceSync !== 'function' || typeof gl.flush !== 'function') return;
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE ?? 0x9117, 0);
+    if (sync) {
+      gl.flush();
+      this.gpuFences.push(sync);
+    }
+  }
+
+  private clearGpuFences(): void {
+    const gl = this.renderer.getContext() as Partial<WebGL2RenderingContext>;
+    if (typeof gl.deleteSync === 'function') {
+      for (const sync of this.gpuFences) {
+        gl.deleteSync(sync);
+      }
+    }
+    this.gpuFences.length = 0;
+  }
+
+  private stepEnvironmentAndLighting(
+    now: number,
+    simDt: number,
+    t: number,
+    updateLighting: boolean,
+    force = false,
+  ): void {
+    if (!force && this.lastSimEnvUpdateAt !== 0 && now - this.lastSimEnvUpdateAt < 250) {
+      return;
+    }
+    const stepDt = force
+      ? Math.max(0.001, simDt)
+      : this.lastSimEnvUpdateAt === 0
+        ? simDt
+        : Math.min((now - this.lastSimEnvUpdateAt) * 0.001, 0.25);
+    this.lastSimEnvUpdateAt = now;
+    const simState = simulationTime.step(stepDt);
+    this.cachedWorkingAgentsCount = this.countWorkingAgents();
+    if (!updateLighting) return;
+    const envState = evaluateEnvironmentAtTime(simState.minutesOfDay);
+    this.applyEnvironmentState(envState, simState.minutesOfDay, t);
+    this.lightingZones?.update(
+      stepDt,
+      envState.nightFactor,
+      simState.minutesOfDay,
+      this.placedItems,
+      this.resolveRoomZoneCached,
+      this.workstationRegistry?.getAllWorkstations() ?? [],
+    );
   }
 
   public getDisplayVisibilityMetrics(): DisplayVisibilityMetrics {
@@ -1686,7 +1801,7 @@ export class AtelierEngine {
         env.nightFactor,
         minutesOfDay,
         this.placedItems,
-        (x, z) => this.resolveRoomZoneAt(x, z),
+        this.resolveRoomZoneCached,
         this.workstationRegistry?.getAllWorkstations() ?? [],
       );
     }
@@ -3033,9 +3148,7 @@ export class AtelierEngine {
 
     if (this.renderingPaused) {
       if (agentsMoving) {
-        const simState = simulationTime.step(dt);
-        const envState = evaluateEnvironmentAtTime(simState.minutesOfDay);
-        this.applyEnvironmentState(envState, simState.minutesOfDay, t);
+        this.stepEnvironmentAndLighting(now, dt, t, false);
         doorRegistry.step(dt);
         this.agentController.update(dt, t, this.callbacks);
         if (!this.disposed && !this.tabHidden) {
@@ -3045,17 +3158,7 @@ export class AtelierEngine {
       return;
     }
 
-    const simState = simulationTime.step(dt);
-    const envState = evaluateEnvironmentAtTime(simState.minutesOfDay);
-    this.applyEnvironmentState(envState, simState.minutesOfDay, t);
-    this.lightingZones?.update(
-      dt,
-      envState.nightFactor,
-      simState.minutesOfDay,
-      this.placedItems,
-      (x, z) => this.resolveRoomZoneAt(x, z),
-      this.workstationRegistry?.getAllWorkstations() ?? [],
-    );
+    this.stepEnvironmentAndLighting(now, dt, t, true);
 
     if (agentsMoving || this.dirtyFramesRemaining > 0) {
       this.campus?.update?.(t, dt);
@@ -3081,11 +3184,6 @@ export class AtelierEngine {
       this.selectionRing.scale.set(s, s, 1);
     }
 
-    if (this.screenManager.hudMesh) {
-      this.screenManager.hudMesh.lookAt(this.activeCamera.position);
-      this.screenManager.hudMesh.position.y = this.screenManager.hudBaseY + Math.sin(t * 1.5) * 0.1;
-    }
-
     this.agentController.update(dt, t, this.callbacks);
     if (agentsMoving || cameraMoving || this.dirtyFramesRemaining > 0) {
       this.officePets?.update(dt, t);
@@ -3097,9 +3195,7 @@ export class AtelierEngine {
     }
 
     const audioBytes = this.simAudioOverride ?? this.voiceAudioProvider?.() ?? null;
-    const activeTasks = this.liveDisplayContext.tasks.filter(tsk => tsk.status === 'running').length;
-    const workingAgents = this.placedItems.filter(i => i.status === 'working' || i.status === 'celebrate').length;
-    const activityLevel = Math.min(1, activeTasks * 0.55 + workingAgents * 0.2);
+    const activityLevel = Math.min(1, this.cachedActiveTasksCount * 0.55 + this.cachedWorkingAgentsCount * 0.2);
 
     if (this.neuralBrain) {
       const env = this.neuralBrain.update(t, dt, audioBytes, activityLevel);
@@ -3126,7 +3222,23 @@ export class AtelierEngine {
         this.camera.position.y = minY;
       }
     }
-    if (this.roomLabelsGroup) updateBannerPlacement(this.roomLabelsGroup, this.activeCamera, WORLD.floorY);
+
+    const camMoved =
+      this.activeCamera.id !== this.lastBannerCamId ||
+      this.activeCamera.position.distanceToSquared(this.lastBannerCamPos) > 1e-4 ||
+      Math.abs(this.activeCamera.quaternion.dot(this.lastBannerCamQuat)) < 0.999999;
+    if (this.screenManager.hudMesh) {
+      if (camMoved) this.screenManager.hudMesh.lookAt(this.activeCamera.position);
+      if (agentsMoving || cameraMoving || this.dirtyFramesRemaining > 0) {
+        this.screenManager.hudMesh.position.y = this.screenManager.hudBaseY + Math.sin(t * 1.5) * 0.1;
+      }
+    }
+    if (camMoved) {
+      if (this.roomLabelsGroup) updateBannerPlacement(this.roomLabelsGroup, this.activeCamera, WORLD.floorY);
+      this.lastBannerCamId = this.activeCamera.id;
+      this.lastBannerCamPos.copy(this.activeCamera.position);
+      this.lastBannerCamQuat.copy(this.activeCamera.quaternion);
+    }
 
     let softwareDidRender = false;
     if (!this.contextLost) {
@@ -3137,18 +3249,27 @@ export class AtelierEngine {
         agentsMoving ||
         now - this.lastSoftwareRenderAt >= 5000;
       if (shouldRender) {
-        this.updateSmartDisplays(false);
         if (this.isSoftwareRenderer) {
+          if (this.lastSmartDisplayAt === 0 || now - this.lastSmartDisplayAt >= 150) {
+            this.updateSmartDisplays(false);
+          }
           this.renderer.render(this.scene, this.activeCamera);
           this.softwareRenderDirty = false;
           this.lastSoftwareRenderAt = performance.now();
           softwareDidRender = true;
+        } else if (this.isGpuBackpressured()) {
+          // Hold 1 dirty frame so the latest pose renders as soon as an in-flight GPU frame retires
+          this.dirtyFramesRemaining = Math.max(this.dirtyFramesRemaining, 1);
         } else {
+          if (this.lastSmartDisplayAt === 0 || now - this.lastSmartDisplayAt >= 150) {
+            this.updateSmartDisplays(false);
+          }
           if (now - this.lastShadowUpdate > 240 && agentsMoving) {
             this.renderer.shadowMap.needsUpdate = true;
             this.lastShadowUpdate = now;
           }
           this.postfx.render();
+          this.recordGpuFence();
         }
       }
     }
@@ -3255,6 +3376,7 @@ export class AtelierEngine {
     this.officePets = null;
     if (this.doorManager) { this.doorManager.dispose(); this.doorManager = null; }
     this.controls.dispose();
+    this.clearGpuFences();
     this.postfx.dispose(); // Phase 13 H1 — release composer render targets
     if (this.lightingZones) { this.lightingZones.dispose(); this.lightingZones = undefined; }
     if (this.atmosphericSky) { this.atmosphericSky.dispose(); this.atmosphericSky = undefined; }

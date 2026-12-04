@@ -178,6 +178,11 @@ class SharedGlassLibrary {
     this.meshes.add(mesh);
   }
 
+  replaceGlassMeshes(removed: readonly THREE.Mesh[], added: THREE.Mesh, preset: GlassPresetKind): void {
+    for (const r of removed) this.meshes.delete(r);
+    this.registerGlassMesh(added, preset);
+  }
+
   setCounts(partial: Partial<{ windows: number; brainArcs: number; doors: number }>): void {
     if (partial.windows !== undefined) this.counts.windows = partial.windows;
     if (partial.brainArcs !== undefined) this.counts.brainArcs = partial.brainArcs;

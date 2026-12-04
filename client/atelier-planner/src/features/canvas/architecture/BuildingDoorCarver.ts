@@ -1670,6 +1670,7 @@ export class DoorMeshManager {
     );
     hitBox.position.set(0, h / 2, 0);
     hitBox.userData.doorId = door.id;
+    hitBox.userData.isDoorHitBox = true;
     dg.add(hitBox);
 
     this.group.add(dg);

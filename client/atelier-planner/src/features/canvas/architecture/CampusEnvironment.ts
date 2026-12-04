@@ -3,6 +3,7 @@ import { DAYTIME_ENVIRONMENT_PRESET, type DynamicEnvironmentState, type Environm
 import { QUALITY_TIER_CONFIGS, type QualityTier } from '../../simulation/qualitySettings';
 import { getPBRTextures } from './PBRTextures';
 import { getAtelierWarmMaterials } from './MaterialTheme';
+import { mergeStaticGroupByMaterial } from '../engine/StaticBatcher';
 
 export interface CampusEnvironmentMetrics {
   qualityTier: QualityTier;
@@ -386,6 +387,7 @@ export function setupCampus(
   }));
   const pondWater = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(6.9, 36)), waterMat);
   pondWater.name = 'EastKoiPondWater';
+  pondWater.userData.isDynamicCampus = true;
   pondWater.rotation.x = -Math.PI / 2;
   pondWater.scale.set(0.84, 1.0, 1.15);
   pondWater.position.set(pondX, GROUND_Y + 0.04, pondZ);
@@ -493,6 +495,7 @@ export function setupCampus(
     tail.position.x = -0.26;
     kg.add(body, tail);
     kg.position.set(pondX, GROUND_Y - 0.03, pondZ);
+    kg.userData.isDynamicCampus = true;
     group.add(kg);
     koiActors.push({ mesh: kg, phase: i * 1.65, speed: 0.32 + i * 0.07, rx: 1.8 + i * 0.45, rz: 2.8 + i * 0.5 });
   }
@@ -605,6 +608,7 @@ export function setupCampus(
   // Group dynamic botanical meshes inside forestGroup so quality tier density toggles fast
   const forestGroup = new THREE.Group();
   forestGroup.name = 'BotanicalForestAndGrass';
+  forestGroup.userData.isDynamicCampus = true;
   group.add(forestGroup);
 
   let builtTreeCount = 0;
@@ -887,6 +891,10 @@ export function setupCampus(
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = GROUND_Y + 0.19;
   group.add(shadow);
+
+  mergeStaticGroupByMaterial(group, {
+    shouldSkipObject: (obj) => Boolean(obj.userData.isDynamicCampus),
+  });
 
   scene.add(group);
 

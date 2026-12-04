@@ -48,7 +48,10 @@ export class PostFX {
     this.composer.addPass(new RenderPass(scene, camera));
 
     this.bloom = new UnrealBloomPass(
-      new THREE.Vector2(renderer.domElement.width, renderer.domElement.height),
+      new THREE.Vector2(
+        Math.max(1, Math.floor(renderer.domElement.width / 2)),
+        Math.max(1, Math.floor(renderer.domElement.height / 2)),
+      ),
       0.16,  // subtle glow on true emissive beacons without blooming walls
       0.45,  // crisp falloff
       1.06,  // strictly above diffuse daytime surfaces
@@ -89,7 +92,7 @@ export class PostFX {
 
   public resize(w: number, h: number): void {
     this.composer?.setSize(w, h);
-    this.bloom?.setSize(w, h);
+    this.bloom?.setSize(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
   }
 
   public dispose(): void {
