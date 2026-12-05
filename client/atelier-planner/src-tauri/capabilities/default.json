@@ -23,8 +23,6 @@
     "core:window:allow-set-focus",
     "window-state:default",
     "updater:default",
-    "process:default",
-    "sql:default",
-    "sql:allow-execute"
+    "process:default"
   ]
 }

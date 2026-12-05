@@ -1,13 +1,57 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
-use serde::Serialize;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use rusqlite::{params, Connection};
+use serde::{Deserialize, Serialize};
 use tauri::Manager;
-use tauri_plugin_sql::{Builder as SqlBuilder, Migration, MigrationKind};
 
 const DB_URL: &str = "sqlite:atelieros.db";
 const DB_FILENAME: &str = "atelieros.db";
 const MAX_DB_BACKUPS: usize = 10;
+const MAX_SQL_WORKSPACE_BACKUPS: i64 = 12;
+
+const ALLOWED_SETTING_KEYS: &[&str] = &[
+    "atelier.activeWorkspace.v1",
+    "atelier.qualityTier.v1",
+    "atelier.brainPreset.v1",
+    "atelier.simTime.v1",
+    "atelier.gatewayEnabled.v1",
+    "atelier.gatewayUrl.v1",
+];
+
+const SCHEMA_SQL: &str = "
+    CREATE TABLE IF NOT EXISTS schema_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS workspaces (
+        workspace_id TEXT PRIMARY KEY,
+        preset TEXT NOT NULL,
+        starter_preset_id TEXT NOT NULL,
+        starter_preset_version TEXT NOT NULL,
+        workspace_schema_version INTEGER NOT NULL,
+        item_count INTEGER NOT NULL,
+        payload_json TEXT NOT NULL,
+        checksum TEXT NOT NULL,
+        initialized_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS workspace_backups (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_workspace_backups_ws_id
+        ON workspace_backups (workspace_id, id DESC);
+    CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,45 +68,270 @@ pub struct DesktopRuntimeInfo {
     pub debug_build: bool,
 }
 
-pub fn sqlite_migrations() -> Vec<Migration> {
-    vec![Migration {
-        version: 1,
-        description: "create_workspace_persistence_tables",
-        sql: "
-            CREATE TABLE IF NOT EXISTS schema_meta (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS workspaces (
-                workspace_id TEXT PRIMARY KEY,
-                preset TEXT NOT NULL,
-                starter_preset_id TEXT NOT NULL,
-                starter_preset_version TEXT NOT NULL,
-                workspace_schema_version INTEGER NOT NULL,
-                item_count INTEGER NOT NULL,
-                payload_json TEXT NOT NULL,
-                checksum TEXT NOT NULL,
-                initialized_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS workspace_backups (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                workspace_id TEXT NOT NULL,
-                reason TEXT NOT NULL,
-                payload_json TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS idx_workspace_backups_ws_id
-                ON workspace_backups (workspace_id, id DESC);
-            CREATE TABLE IF NOT EXISTS app_settings (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            );
-        ",
-        kind: MigrationKind::Up,
-    }]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkspaceSqlRow {
+    pub workspace_id: String,
+    pub payload_json: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkspaceBackupSqlRow {
+    pub id: i64,
+    pub payload_json: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SettingSqlRow {
+    pub key: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DbBootstrapSnapshot {
+    pub settings: Vec<SettingSqlRow>,
+    pub workspaces: Vec<WorkspaceSqlRow>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpsertWorkspaceInput {
+    pub workspace_id: String,
+    pub preset: String,
+    pub starter_preset_id: String,
+    pub starter_preset_version: String,
+    pub workspace_schema_version: i64,
+    pub item_count: i64,
+    pub payload_json: String,
+    pub checksum: String,
+    pub initialized_at: String,
+    pub updated_at: String,
+}
+
+pub fn sanitize_workspace_id(raw: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if cleaned.is_empty() {
+        "default".to_string()
+    } else {
+        cleaned.chars().take(64).collect()
+    }
+}
+
+pub fn is_allowed_setting_key(key: &str) -> bool {
+    ALLOWED_SETTING_KEYS.contains(&key)
+}
+
+pub fn open_workspace_connection(db_path: &Path) -> Result<Connection, String> {
+    if let Some(parent) = db_path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to prepare SQLite directory: {e}"))?;
+    }
+    let conn = Connection::open(db_path)
+        .map_err(|e| format!("Failed to open SQLite database {}: {e}", db_path.display()))?;
+    conn.busy_timeout(Duration::from_secs(5))
+        .map_err(|e| format!("Failed to configure SQLite busy timeout: {e}"))?;
+    conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")
+        .map_err(|e| format!("Failed to configure SQLite WAL mode: {e}"))?;
+    conn.execute_batch(SCHEMA_SQL)
+        .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
+    Ok(conn)
+}
+
+fn upsert_setting_conn(conn: &Connection, key: &str, value: &str, now_iso: &str) -> Result<(), String> {
+    if !is_allowed_setting_key(key) {
+        return Err(format!("Rejected unlisted desktop setting key: {key}"));
+    }
+    conn.execute(
+        "INSERT INTO app_settings (key, value, updated_at)
+         VALUES (?1, ?2, ?3)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        params![key, value, now_iso],
+    )
+    .map_err(|e| format!("Failed to persist setting {key}: {e}"))?;
+    Ok(())
+}
+
+fn bootstrap_conn(
+    conn: &Connection,
+    app_schema_version: &str,
+    app_version: &str,
+    now_iso: &str,
+) -> Result<DbBootstrapSnapshot, String> {
+    for (k, v) in [("app_schema_version", app_schema_version), ("app_version", app_version)] {
+        conn.execute(
+            "INSERT INTO schema_meta (key, value, updated_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+             WHERE schema_meta.value != excluded.value",
+            params![k, v, now_iso],
+        )
+        .map_err(|e| format!("Failed to update schema_meta({k}): {e}"))?;
+    }
+
+    let mut settings_stmt = conn
+        .prepare("SELECT key, value FROM app_settings")
+        .map_err(|e| format!("Failed to prepare app_settings query: {e}"))?;
+    let settings = settings_stmt
+        .query_map([], |row| {
+            Ok(SettingSqlRow {
+                key: row.get(0)?,
+                value: row.get(1)?,
+            })
+        })
+        .map_err(|e| format!("Failed to read app_settings: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to decode app_settings: {e}"))?;
+
+    let mut ws_stmt = conn
+        .prepare("SELECT workspace_id, payload_json, updated_at FROM workspaces")
+        .map_err(|e| format!("Failed to prepare workspaces query: {e}"))?;
+    let workspaces = ws_stmt
+        .query_map([], |row| {
+            Ok(WorkspaceSqlRow {
+                workspace_id: row.get(0)?,
+                payload_json: row.get(1)?,
+                updated_at: row.get(2)?,
+            })
+        })
+        .map_err(|e| format!("Failed to read workspaces: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to decode workspaces: {e}"))?;
+
+    Ok(DbBootstrapSnapshot { settings, workspaces })
+}
+
+fn upsert_workspace_conn(
+    conn: &mut Connection,
+    input: &UpsertWorkspaceInput,
+    backup_reason: Option<&str>,
+    now_iso: &str,
+) -> Result<(), String> {
+    let safe_id = sanitize_workspace_id(&input.workspace_id);
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("Failed to start SQLite transaction: {e}"))?;
+
+    if let Some(reason) = backup_reason.filter(|s| !s.trim().is_empty()) {
+        let existing_payload: Option<String> = tx
+            .query_row(
+                "SELECT payload_json FROM workspaces WHERE workspace_id = ?1 LIMIT 1",
+                params![&safe_id],
+                |row| row.get(0),
+            )
+            .ok();
+        if let Some(payload_json) = existing_payload.filter(|p| !p.is_empty()) {
+            tx.execute(
+                "INSERT INTO workspace_backups (workspace_id, reason, payload_json, created_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![&safe_id, sanitize_backup_reason(reason), payload_json, now_iso],
+            )
+            .map_err(|e| format!("Failed to record workspace backup: {e}"))?;
+            tx.execute(
+                "DELETE FROM workspace_backups
+                 WHERE workspace_id = ?1
+                   AND id NOT IN (
+                     SELECT id FROM workspace_backups WHERE workspace_id = ?1 ORDER BY id DESC LIMIT ?2
+                   )",
+                params![&safe_id, MAX_SQL_WORKSPACE_BACKUPS],
+            )
+            .map_err(|e| format!("Failed to prune old workspace backups: {e}"))?;
+        }
+    }
+
+    tx.execute(
+        "INSERT INTO workspaces (
+           workspace_id, preset, starter_preset_id, starter_preset_version,
+           workspace_schema_version, item_count, payload_json, checksum,
+           initialized_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+         ON CONFLICT(workspace_id) DO UPDATE SET
+           preset = excluded.preset,
+           starter_preset_id = excluded.starter_preset_id,
+           starter_preset_version = excluded.starter_preset_version,
+           workspace_schema_version = excluded.workspace_schema_version,
+           item_count = excluded.item_count,
+           payload_json = excluded.payload_json,
+           checksum = excluded.checksum,
+           initialized_at = excluded.initialized_at,
+           updated_at = excluded.updated_at",
+        params![
+            &safe_id,
+            &input.preset,
+            &input.starter_preset_id,
+            &input.starter_preset_version,
+            input.workspace_schema_version,
+            input.item_count,
+            &input.payload_json,
+            &input.checksum,
+            &input.initialized_at,
+            &input.updated_at,
+        ],
+    )
+    .map_err(|e| format!("Failed to upsert workspace {safe_id}: {e}"))?;
+
+    tx.commit()
+        .map_err(|e| format!("Failed to commit workspace upsert transaction: {e}"))?;
+    Ok(())
+}
+
+fn recover_workspace_candidates_conn(
+    conn: &Connection,
+    workspace_id: &str,
+    corrupt_payload: &str,
+    now_iso: &str,
+) -> Result<Vec<WorkspaceBackupSqlRow>, String> {
+    let safe_id = sanitize_workspace_id(workspace_id);
+    conn.execute(
+        "INSERT INTO workspace_backups (workspace_id, reason, payload_json, created_at)
+         VALUES (?1, 'corrupt_quarantine', ?2, ?3)",
+        params![&safe_id, corrupt_payload, now_iso],
+    )
+    .map_err(|e| format!("Failed to quarantine corrupt payload: {e}"))?;
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, payload_json, created_at
+             FROM workspace_backups
+             WHERE workspace_id = ?1 AND reason != 'corrupt_quarantine'
+             ORDER BY id DESC
+             LIMIT 5",
+        )
+        .map_err(|e| format!("Failed to prepare backup lookup query: {e}"))?;
+    let candidates = stmt
+        .query_map(params![&safe_id], |row| {
+            Ok(WorkspaceBackupSqlRow {
+                id: row.get(0)?,
+                payload_json: row.get(1)?,
+                created_at: row.get(2)?,
+            })
+        })
+        .map_err(|e| format!("Failed to query workspace backups: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to decode workspace backups: {e}"))?;
+    Ok(candidates)
+}
+
+fn vacuum_database_snapshot(source_db: &Path, target_db: &Path) -> Result<(), String> {
+    if target_db.exists() {
+        fs::remove_file(target_db)
+            .map_err(|e| format!("Failed to replace existing backup target: {e}"))?;
+    }
+    let conn = open_workspace_connection(source_db)?;
+    let target_str = target_db.to_string_lossy().to_string();
+    conn.execute("VACUUM INTO ?1", params![target_str])
+        .map_err(|e| format!("Failed to create atomic SQLite backup via VACUUM INTO: {e}"))?;
+    Ok(())
 }
 
 pub fn is_allowed_navigation_url(url_str: &str, debug_mode: bool) -> bool {
@@ -220,6 +489,54 @@ fn get_desktop_runtime_info(app: tauri::AppHandle) -> Result<DesktopRuntimeInfo,
 }
 
 #[tauri::command]
+fn db_bootstrap(
+    app: tauri::AppHandle,
+    app_schema_version: String,
+    now_iso: String,
+) -> Result<DbBootstrapSnapshot, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    let conn = open_workspace_connection(&db_path)?;
+    let app_version = app.package_info().version.to_string();
+    bootstrap_conn(&conn, &app_schema_version, &app_version, &now_iso)
+}
+
+#[tauri::command]
+fn db_upsert_setting(
+    app: tauri::AppHandle,
+    key: String,
+    value: String,
+    now_iso: String,
+) -> Result<(), String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    let conn = open_workspace_connection(&db_path)?;
+    upsert_setting_conn(&conn, &key, &value, &now_iso)
+}
+
+#[tauri::command]
+fn db_upsert_workspace(
+    app: tauri::AppHandle,
+    record: UpsertWorkspaceInput,
+    backup_reason: Option<String>,
+    now_iso: String,
+) -> Result<(), String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    let mut conn = open_workspace_connection(&db_path)?;
+    upsert_workspace_conn(&mut conn, &record, backup_reason.as_deref(), &now_iso)
+}
+
+#[tauri::command]
+fn db_recover_corrupt_workspace(
+    app: tauri::AppHandle,
+    workspace_id: String,
+    corrupt_payload: String,
+    now_iso: String,
+) -> Result<Vec<WorkspaceBackupSqlRow>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    let conn = open_workspace_connection(&db_path)?;
+    recover_workspace_candidates_conn(&conn, &workspace_id, &corrupt_payload, &now_iso)
+}
+
+#[tauri::command]
 fn backup_workspace_database(app: tauri::AppHandle, reason: String) -> Result<String, String> {
     let db_dir = resolve_db_directory(&app)?;
     let source_db = db_dir.join(DB_FILENAME);
@@ -236,8 +553,7 @@ fn backup_workspace_database(app: tauri::AppHandle, reason: String) -> Result<St
         .unwrap_or(0);
     let safe_reason = sanitize_backup_reason(&reason);
     let target = backup_dir.join(format!("atelieros-backup-{epoch_secs}-{safe_reason}.db"));
-    fs::copy(&source_db, &target)
-        .map_err(|e| format!("Failed to copy workspace database backup: {e}"))?;
+    vacuum_database_snapshot(&source_db, &target)?;
     prune_old_backups(&backup_dir, MAX_DB_BACKUPS);
     Ok(target.display().to_string())
 }
@@ -278,7 +594,7 @@ pub fn run() {
             );
     }
 
-    let (startup_db_url, override_dir) = startup_db_url_and_dir();
+    let (_startup_db_url, override_dir) = startup_db_url_and_dir();
     if let Some(dir) = &override_dir {
         eprintln!(
             "[atelier-os] Test/Dev ATELIEROS_DATA_DIR active -> {}",
@@ -296,22 +612,23 @@ pub fn run() {
                 })
                 .build(),
         )
-        .plugin(
-            SqlBuilder::default()
-                .add_migrations(&startup_db_url, sqlite_migrations())
-                .build(),
-        )
         .invoke_handler(tauri::generate_handler![
             get_desktop_runtime_info,
+            db_bootstrap,
+            db_upsert_setting,
+            db_upsert_workspace,
+            db_recover_corrupt_workspace,
             backup_workspace_database,
             set_window_fullscreen,
         ])
         .setup(|app| {
             if let Ok(db_dir) = resolve_db_directory(app.handle()) {
+                let db_path = db_dir.join(DB_FILENAME);
                 eprintln!(
                     "[atelier-os] Production/Active SQLite path: {}",
-                    db_dir.join(DB_FILENAME).display()
+                    db_path.display()
                 );
+                let _ = open_workspace_connection(&db_path);
             }
             if let Ok(config_dir) = app.path().app_config_dir() {
                 let _ = fs::create_dir_all(config_dir);
@@ -360,13 +677,61 @@ mod tests {
     }
 
     #[test]
-    fn sqlite_migrations_start_at_v1_and_stay_sequential() {
-        let migrations = sqlite_migrations();
-        assert!(!migrations.is_empty());
-        for (idx, m) in migrations.iter().enumerate() {
-            assert_eq!(m.version, (idx + 1) as i64);
-            assert!(m.sql.contains("CREATE TABLE IF NOT EXISTS"));
-        }
+    fn typed_sqlite_commands_roundtrip_and_vacuum_backup() {
+        let dir = std::env::temp_dir().join(format!(
+            "atelier_sqlite_unit_{}_{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let db_path = dir.join(DB_FILENAME);
+        let backup_path = dir.join("backup.db");
+        let mut conn = open_workspace_connection(&db_path).expect("open schema");
+
+        // Setting allowlist check
+        assert!(upsert_setting_conn(&conn, "arbitrary_sql_key", "val", "2026-12-05T00:00:00Z").is_err());
+        upsert_setting_conn(&conn, "atelier.gatewayUrl.v1", "ws://127.0.0.1:8000/ws/cognitive", "2026-12-05T00:00:00Z")
+            .expect("valid setting key accepted");
+
+        let ws = UpsertWorkspaceInput {
+            workspace_id: "../default!".to_string(),
+            preset: "atelier-starter-v1".to_string(),
+            starter_preset_id: "atelier-starter-v1".to_string(),
+            starter_preset_version: "1".to_string(),
+            workspace_schema_version: 1,
+            item_count: 291,
+            payload_json: "{\"workspaceId\":\"default\"}".to_string(),
+            checksum: "00000001".to_string(),
+            initialized_at: "2026-12-05T00:00:00Z".to_string(),
+            updated_at: "2026-12-05T00:00:00Z".to_string(),
+        };
+        upsert_workspace_conn(&mut conn, &ws, None, "2026-12-05T00:00:00Z").expect("upsert initial workspace");
+
+        let mut ws2 = ws.clone();
+        ws2.payload_json = "{\"workspaceId\":\"default\",\"v\":2}".to_string();
+        upsert_workspace_conn(&mut conn, &ws2, Some("autosave"), "2026-12-05T00:01:00Z").expect("upsert backup");
+
+        let snap = bootstrap_conn(&conn, "1", "1.1.0", "2026-12-05T00:01:00Z").expect("bootstrap");
+        assert_eq!(snap.settings.len(), 1);
+        assert_eq!(snap.workspaces.len(), 1);
+        assert_eq!(snap.workspaces[0].workspace_id, "___default_");
+
+        let recovered = recover_workspace_candidates_conn(&conn, "../default!", "{corrupt", "2026-12-05T00:02:00Z")
+            .expect("recover");
+        assert_eq!(recovered.len(), 1);
+        drop(conn);
+
+        vacuum_database_snapshot(&db_path, &backup_path).expect("VACUUM INTO snapshot");
+        assert!(backup_path.exists());
+        let check = Connection::open(&backup_path).expect("open backup snapshot");
+        let count: i64 = check
+            .query_row("SELECT COUNT(*) FROM workspaces", [], |r| r.get(0))
+            .expect("query backup snapshot");
+        assert_eq!(count, 1);
+        drop(check);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

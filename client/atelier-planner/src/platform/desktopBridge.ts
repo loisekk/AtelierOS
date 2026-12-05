@@ -1,7 +1,5 @@
-import { getVersion } from '@tauri-apps/api/app';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import Database from '@tauri-apps/plugin-sql';
 import {
   ACTIVE_WORKSPACE_KEY,
   WORKSPACE_KEY_PREFIX,
@@ -64,7 +62,11 @@ interface SettingSqlRow {
   value: string;
 }
 
-let dbInstancePromise: Promise<Database> | null = null;
+interface DbBootstrapSnapshot {
+  settings: SettingSqlRow[];
+  workspaces: WorkspaceSqlRow[];
+}
+
 let writeQueue: Promise<void> = Promise.resolve();
 let recoveryNotice: DesktopRecoveryNotice | null = null;
 let cachedRuntimeInfo: DesktopRuntimeInfo | null = null;
@@ -92,19 +94,6 @@ export function computeRecordChecksum(payload: string): string {
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
-async function getDesktopDb(): Promise<Database> {
-  if (!dbInstancePromise) {
-    dbInstancePromise = (async () => {
-      const info = await invoke<DesktopRuntimeInfo>('get_desktop_runtime_info').catch(() => null);
-      if (info) {
-        cachedRuntimeInfo = info;
-      }
-      return Database.load(info?.sqliteDbUrl || DESKTOP_DB_URL);
-    })();
-  }
-  return dbInstancePromise;
-}
-
 function enqueueDbTask(task: () => Promise<void>): Promise<void> {
   const next = writeQueue.then(task).catch((err) => {
     console.warn('[desktopBridge] SQLite write skipped/recovered:', err);
@@ -113,30 +102,7 @@ function enqueueDbTask(task: () => Promise<void>): Promise<void> {
   return next;
 }
 
-async function ensureSchemaMeta(db: Database): Promise<void> {
-  const now = new Date().toISOString();
-  await db.execute(
-    `INSERT INTO schema_meta (key, value, updated_at)
-     VALUES ($1, $2, $3)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-    ['app_schema_version', String(DESKTOP_SCHEMA_VERSION), now],
-  );
-  let appVersion = '1.1.0';
-  try {
-    appVersion = await getVersion();
-  } catch {
-    // Fallback when running outside desktop bundle context
-  }
-  await db.execute(
-    `INSERT INTO schema_meta (key, value, updated_at)
-     VALUES ($1, $2, $3)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-    ['app_version', appVersion, now],
-  );
-}
-
 async function upsertWorkspaceRow(
-  db: Database,
   record: PersistedWorkspaceRecord,
   backupReason?: string,
 ): Promise<void> {
@@ -144,69 +110,33 @@ async function upsertWorkspaceRow(
   const checksum = computeRecordChecksum(payload);
   const safeId = sanitizeWorkspaceId(record.workspaceId);
 
-  if (backupReason) {
-    const existingRows = await db.select<WorkspaceSqlRow[]>(
-      'SELECT workspace_id, payload_json, updated_at FROM workspaces WHERE workspace_id = $1 LIMIT 1',
-      [safeId],
-    );
-    if (existingRows.length > 0 && existingRows[0].payload_json) {
-      await db.execute(
-        'INSERT INTO workspace_backups (workspace_id, reason, payload_json, created_at) VALUES ($1, $2, $3, $4)',
-        [safeId, backupReason, existingRows[0].payload_json, new Date().toISOString()],
-      );
-      await db.execute(
-        `DELETE FROM workspace_backups
-         WHERE workspace_id = $1
-           AND id NOT IN (
-             SELECT id FROM workspace_backups WHERE workspace_id = $1 ORDER BY id DESC LIMIT 12
-           )`,
-        [safeId],
-      );
-    }
-  }
-
-  await db.execute(
-    `INSERT INTO workspaces (
-       workspace_id, preset, starter_preset_id, starter_preset_version,
-       workspace_schema_version, item_count, payload_json, checksum,
-       initialized_at, updated_at
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-     ON CONFLICT(workspace_id) DO UPDATE SET
-       preset = excluded.preset,
-       starter_preset_id = excluded.starter_preset_id,
-       starter_preset_version = excluded.starter_preset_version,
-       workspace_schema_version = excluded.workspace_schema_version,
-       item_count = excluded.item_count,
-       payload_json = excluded.payload_json,
-       checksum = excluded.checksum,
-       initialized_at = excluded.initialized_at,
-       updated_at = excluded.updated_at`,
-    [
-      safeId,
-      record.preset,
-      record.initialization.starterPresetId,
-      record.initialization.starterPresetVersion,
-      record.initialization.workspaceSchemaVersion,
-      record.items.length,
-      payload,
+  await invoke<void>('db_upsert_workspace', {
+    record: {
+      workspaceId: safeId,
+      preset: record.preset,
+      starterPresetId: record.initialization.starterPresetId,
+      starterPresetVersion: record.initialization.starterPresetVersion,
+      workspaceSchemaVersion: record.initialization.workspaceSchemaVersion,
+      itemCount: record.items.length,
+      payloadJson: payload,
       checksum,
-      record.initialization.initializedAt,
-      record.initialization.updatedAt,
-    ],
-  );
+      initializedAt: record.initialization.initializedAt,
+      updatedAt: record.initialization.updatedAt,
+    },
+    backupReason: backupReason ?? null,
+    nowIso: new Date().toISOString(),
+  });
 }
 
-async function upsertSettingRow(db: Database, key: string, value: string): Promise<void> {
-  await db.execute(
-    `INSERT INTO app_settings (key, value, updated_at)
-     VALUES ($1, $2, $3)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-    [key, value, new Date().toISOString()],
-  );
+async function upsertSettingRow(key: string, value: string): Promise<void> {
+  await invoke<void>('db_upsert_setting', {
+    key,
+    value,
+    nowIso: new Date().toISOString(),
+  });
 }
 
 async function recoverCorruptWorkspaceRow(
-  db: Database,
   workspaceId: string,
   corruptPayload: string,
 ): Promise<void> {
@@ -217,24 +147,16 @@ async function recoverCorruptWorkspaceRow(
     // Non-fatal if OS copy cannot run; SQLite quarantine still preserves payload
   }
 
-  await db.execute(
-    'INSERT INTO workspace_backups (workspace_id, reason, payload_json, created_at) VALUES ($1, $2, $3, $4)',
-    [safeId, 'corrupt_quarantine', corruptPayload, new Date().toISOString()],
-  );
-
-  const backupCandidates = await db.select<WorkspaceBackupSqlRow[]>(
-    `SELECT id, payload_json, created_at
-     FROM workspace_backups
-     WHERE workspace_id = $1 AND reason != 'corrupt_quarantine'
-     ORDER BY id DESC
-     LIMIT 5`,
-    [safeId],
-  );
+  const backupCandidates = await invoke<WorkspaceBackupSqlRow[]>('db_recover_corrupt_workspace', {
+    workspaceId: safeId,
+    corruptPayload,
+    nowIso: new Date().toISOString(),
+  });
 
   for (const candidate of backupCandidates) {
     const parsed = parseWorkspaceRecord(candidate.payload_json);
     if (parsed) {
-      await upsertWorkspaceRow(db, parsed);
+      await upsertWorkspaceRow(parsed);
       writeWorkspaceRecordAtomic(parsed);
       recoveryNotice = {
         kind: 'restored_from_backup',
@@ -246,7 +168,7 @@ async function recoverCorruptWorkspaceRow(
   }
 
   const seeded = createStarterWorkspaceRecord(safeId);
-  await upsertWorkspaceRow(db, seeded);
+  await upsertWorkspaceRow(seeded);
   writeWorkspaceRecordAtomic(seeded);
   recoveryNotice = {
     kind: 'reseeded_starter',
@@ -260,22 +182,19 @@ function attachDesktopObservers(): void {
     onWorkspaceSaved: (record, reason) => {
       if (!isTauriDesktop()) return;
       void enqueueDbTask(async () => {
-        const db = await getDesktopDb();
-        await upsertWorkspaceRow(db, record, reason);
+        await upsertWorkspaceRow(record, reason);
       });
     },
     onWorkspaceReset: (record) => {
       if (!isTauriDesktop()) return;
       void enqueueDbTask(async () => {
-        const db = await getDesktopDb();
-        await upsertWorkspaceRow(db, record, 'pre_reset');
+        await upsertWorkspaceRow(record, 'pre_reset');
       });
     },
     onActiveWorkspaceChanged: (workspaceId) => {
       if (!isTauriDesktop()) return;
       void enqueueDbTask(async () => {
-        const db = await getDesktopDb();
-        await upsertSettingRow(db, ACTIVE_WORKSPACE_KEY, workspaceId);
+        await upsertSettingRow(ACTIVE_WORKSPACE_KEY, workspaceId);
       });
     },
   });
@@ -300,11 +219,12 @@ export async function bootstrapDesktopPersistence(timeoutMs = 2500): Promise<voi
   attachDesktopObservers();
 
   const runBootstrap = async () => {
-    const db = await getDesktopDb();
-    await ensureSchemaMeta(db);
+    const snapshot = await invoke<DbBootstrapSnapshot>('db_bootstrap', {
+      appSchemaVersion: String(DESKTOP_SCHEMA_VERSION),
+      nowIso: new Date().toISOString(),
+    });
 
-    const settingRows = await db.select<SettingSqlRow[]>('SELECT key, value FROM app_settings');
-    const settingsMap = new Map(settingRows.map((row) => [row.key, row.value]));
+    const settingsMap = new Map(snapshot.settings.map((row) => [row.key, row.value]));
 
     for (const key of DESKTOP_SETTING_KEYS) {
       const fromDb = settingsMap.get(key);
@@ -313,20 +233,17 @@ export async function bootstrapDesktopPersistence(timeoutMs = 2500): Promise<voi
       } else {
         const fromLocal = window.localStorage.getItem(key);
         if (fromLocal !== null) {
-          await upsertSettingRow(db, key, fromLocal);
+          await upsertSettingRow(key, fromLocal);
         }
       }
     }
 
-    const sqlRows = await db.select<WorkspaceSqlRow[]>(
-      'SELECT workspace_id, payload_json, updated_at FROM workspaces',
-    );
     const syncedWorkspaceIds = new Set<string>();
 
-    for (const row of sqlRows) {
+    for (const row of snapshot.workspaces) {
       const parsed = parseWorkspaceRecord(row.payload_json);
       if (!parsed) {
-        await recoverCorruptWorkspaceRow(db, row.workspace_id, row.payload_json);
+        await recoverCorruptWorkspaceRow(row.workspace_id, row.payload_json);
         syncedWorkspaceIds.add(sanitizeWorkspaceId(row.workspace_id));
         continue;
       }
@@ -342,7 +259,7 @@ export async function bootstrapDesktopPersistence(timeoutMs = 2500): Promise<voi
       const rawLocal = window.localStorage.getItem(workspaceStorageKey(localId));
       const parsedLocal = parseWorkspaceRecord(rawLocal);
       if (parsedLocal) {
-        await upsertWorkspaceRow(db, parsedLocal, 'initial_migration');
+        await upsertWorkspaceRow(parsedLocal, 'initial_migration');
         syncedWorkspaceIds.add(localId);
       }
     }
@@ -352,8 +269,8 @@ export async function bootstrapDesktopPersistence(timeoutMs = 2500): Promise<voi
     if (!syncedWorkspaceIds.has(activeId)) {
       const starter = createStarterWorkspaceRecord(activeId);
       writeWorkspaceRecordAtomic(starter);
-      await upsertWorkspaceRow(db, starter);
-      await upsertSettingRow(db, ACTIVE_WORKSPACE_KEY, activeId);
+      await upsertWorkspaceRow(starter);
+      await upsertSettingRow(ACTIVE_WORKSPACE_KEY, activeId);
     }
 
     try {
@@ -391,8 +308,7 @@ export function syncDesktopSetting(key: string, value: string): void {
   }
   if (!isTauriDesktop()) return;
   void enqueueDbTask(async () => {
-    const db = await getDesktopDb();
-    await upsertSettingRow(db, key, value);
+    await upsertSettingRow(key, value);
   });
 }
 
