@@ -14,6 +14,7 @@
     "test:voice": "bun scripts/voice-router-smoke.ts",
     "test:updater": "bun scripts/updater-quality-smoke.ts",
     "test:scheduler": "bun scripts/test-single-raf-scheduler.ts",
+    "test:nav": "bun scripts/test-spatial-nav-stage2.ts",
     "tauri": "tauri"
   },
   "dependencies": {

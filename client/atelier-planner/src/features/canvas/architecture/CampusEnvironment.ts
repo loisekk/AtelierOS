@@ -536,8 +536,10 @@ export function setupCampus(
   // Two pooled outdoor dusk/night accent PointLights (plaza + pond bridge)
   const plazaNightLight = new THREE.PointLight(0xFFCF8A, 0, 16, 1.8);
   plazaNightLight.position.set(27.0, GROUND_Y + 2.8, 0.0);
+  plazaNightLight.visible = false;
   const bridgeNightLight = new THREE.PointLight(0xFFCF8A, 0, 15, 1.8);
   bridgeNightLight.position.set(pondX + 0.3, GROUND_Y + 2.6, pondZ + 4.3);
+  bridgeNightLight.visible = false;
   group.add(plazaNightLight, bridgeNightLight);
 
   // ── 5. Multi-Silhouette Botanical Trees & Swaying Grass Tuft Clusters ──
@@ -919,7 +921,9 @@ export function setupCampus(
       lampGlowMat.emissiveIntensity = 0.18 + n * 2.25 + d * 0.65;
       const outdoorIntensity = Math.max(0, (n - 0.15) / 0.85) * 2.35;
       plazaNightLight.intensity = outdoorIntensity;
+      plazaNightLight.visible = outdoorIntensity > 0.001;
       bridgeNightLight.intensity = outdoorIntensity * 0.88;
+      bridgeNightLight.visible = outdoorIntensity > 0.001;
     },
     setQualityTier(tier: QualityTier) {
       if (tier === activeTier) return;

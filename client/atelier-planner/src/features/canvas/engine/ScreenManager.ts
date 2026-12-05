@@ -88,6 +88,9 @@ export class ScreenManager {
   private lastVisibilityRunMs = 0;
   private canvasRedrawsCount = 0;
   private textureUploadsCount = 0;
+  private workingRedrawCursor = 0;
+  private readonly agentByIdScratch = new Map<string, PlacedItemMeta>();
+  private readonly wsByDeskIdScratch = new Map<string, WorkstationSpec>();
 
   initHUD(scene: THREE.Scene) {
     this.hudCanvas = document.createElement('canvas');
@@ -461,7 +464,9 @@ export class ScreenManager {
     wallSurfaceIndex: WallSurfaceIndex | null,
     floorY: number,
   ): { visible: boolean; occluded: boolean } {
-    mesh.updateWorldMatrix(true, false);
+    if (mesh.matrixWorldNeedsUpdate) {
+      mesh.updateWorldMatrix(true, false);
+    }
     if (!mesh.geometry.boundingSphere) {
       mesh.geometry.computeBoundingSphere();
     }
@@ -507,8 +512,8 @@ export class ScreenManager {
     const camMovedDist = params.camera.position.distanceTo(this.lastCamPos);
     const anyDirty = this.terminalRecords.some((r) => r.dirty);
 
-    // Throttle visibility sweeps (~6Hz) unless forced, camera jumped, or screen state invalidated
-    if (!params.force && !anyDirty && camMovedDist < 0.35 && nowMs - this.lastVisibilityRunMs < 165) {
+    // Throttle visibility sweeps (~3.5Hz) unless forced, camera jumped, or screen state invalidated
+    if (!params.force && !anyDirty && camMovedDist < 0.35 && nowMs - this.lastVisibilityRunMs < 280) {
       return this.getDisplayVisibilityMetrics();
     }
 
@@ -518,11 +523,13 @@ export class ScreenManager {
     this.projMatrix.multiplyMatrices(params.camera.projectionMatrix, params.camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.projMatrix);
 
-    const agentById = new Map<string, PlacedItemMeta>();
+    const agentById = this.agentByIdScratch;
+    agentById.clear();
     for (const item of params.placedItems) {
       if (item.role) agentById.set(item.id, item);
     }
-    const wsByDeskId = new Map<string, WorkstationSpec>();
+    const wsByDeskId = this.wsByDeskIdScratch;
+    wsByDeskId.clear();
     for (const ws of params.workstations) {
       if (ws.deskItemId) wsByDeskId.set(ws.deskItemId, ws);
     }
@@ -553,8 +560,13 @@ export class ScreenManager {
       this.textureUploadsCount++;
     }
 
-    // Update every workstation monitor cleanly
-    for (const rec of this.terminalRecords) {
+    // Update every workstation monitor cleanly, capping background tick redraws at 2/sweep
+    let routineRedrawsBudget = params.force ? this.terminalRecords.length : 2;
+    const totalRecords = this.terminalRecords.length;
+    const startCursor = totalRecords > 0 ? this.workingRedrawCursor % totalRecords : 0;
+    for (let offset = 0; offset < totalRecords; offset++) {
+      const idx = (startCursor + offset) % totalRecords;
+      const rec = this.terminalRecords[idx];
       const vis = this.testMeshVisibility(rec.mesh, params.camera, params.wallSurfaceIndex, params.floorY);
       const wasSuspended = rec.suspended;
       rec.visible = vis.visible;
@@ -588,7 +600,7 @@ export class ScreenManager {
       const stateSig = `${mode}|${role}|${agentName}|${params.simTimeHHMM}|${params.isConnected ? 1 : 0}|${logs.length}:${lastLog}|${rec.slot}`;
 
       const stateChanged = rec.dirty || wasSuspended || rec.lastSignature !== stateSig;
-      const workingTickDue = mode === 'working' && nowMs - rec.lastDrawMs >= 1650;
+      const workingTickDue = mode === 'working' && nowMs - rec.lastDrawMs >= 1650 && routineRedrawsBudget > 0;
 
       if (!stateChanged && !workingTickDue) {
         continue;
@@ -596,6 +608,8 @@ export class ScreenManager {
 
       if (workingTickDue && !stateChanged) {
         rec.animTick++;
+        routineRedrawsBudget--;
+        this.workingRedrawCursor = (idx + 1) % totalRecords;
       }
 
       const renderArgs = {

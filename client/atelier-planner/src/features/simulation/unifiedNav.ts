@@ -6,6 +6,13 @@ const DEFAULT_MAX_X = 36.0;
 const DEFAULT_MIN_Z = -22.5;
 const DEFAULT_MAX_Z = 22.5;
 const CELL_SIZE = 0.4;
+const OBSTACLE_BUCKET_SIZE = 2.0;
+const OBSTACLE_BUCKET_PAD = 0.85;
+
+const PHYSICAL_3D_DOORS = AUTHORITATIVE_DOORS.filter(isPhysical3DDoor);
+const SOLID_WHEN_CLOSED_DOORS = PHYSICAL_3D_DOORS.filter(
+  (d) => d.collisionBehavior === 'solid_when_closed',
+);
 
 // Approximate static exterior terrain blockers matching CampusEnvironment pond & outer water
 export const CAMPUS_STATIC_OBSTACLES: readonly ObstacleBox[] = [
@@ -104,16 +111,45 @@ export class UnifiedNavGrid {
   private wallMask: Uint8Array;
   /** Dynamic furniture + vegetation + pond boxes keyed by id */
   private dynamicObstacles = new Map<string, ObstacleBox>();
+  private obstaclesDirty = true;
+  private readonly bucketCols: number;
+  private readonly bucketRows: number;
+  private readonly obstacleBuckets: ObstacleBox[][];
   /** Workstation-specific desk footprints that only block non-owners/general travel, or block when not inside allowed exemptions */
   private agentPositions = new Map<string, Vec2XZ>();
+  private readonly agentXZScratch: number[] = [];
+
+  // Pooled generation-stamped A* buffers (zero allocation & O(1) reset per path search)
+  private readonly astarSeenGen: Uint32Array;
+  private readonly astarGScore: Float32Array;
+  private readonly astarFScore: Float32Array;
+  private readonly astarParent: Int32Array;
+  private readonly astarClosed: Uint8Array;
+  private readonly astarInOpen: Uint8Array;
+  private readonly astarHeap: number[] = [];
+  private astarGenId = 0;
 
   constructor() {
     this.cols = Math.ceil((this.maxX - this.minX) / this.cellSize) + 1;
     this.rows = Math.ceil((this.maxZ - this.minZ) / this.cellSize) + 1;
     this.wallMask = new Uint8Array(this.cols * this.rows);
+
+    this.bucketCols = Math.ceil((this.maxX - this.minX) / OBSTACLE_BUCKET_SIZE) + 1;
+    this.bucketRows = Math.ceil((this.maxZ - this.minZ) / OBSTACLE_BUCKET_SIZE) + 1;
+    this.obstacleBuckets = Array.from({ length: this.bucketCols * this.bucketRows }, () => []);
+
+    const totalCells = this.cols * this.rows;
+    this.astarSeenGen = new Uint32Array(totalCells);
+    this.astarGScore = new Float32Array(totalCells);
+    this.astarFScore = new Float32Array(totalCells);
+    this.astarParent = new Int32Array(totalCells);
+    this.astarClosed = new Uint8Array(totalCells);
+    this.astarInOpen = new Uint8Array(totalCells);
+
     for (const obs of CAMPUS_STATIC_OBSTACLES) {
       this.dynamicObstacles.set(obs.id, { ...obs });
     }
+    this.obstaclesDirty = true;
   }
 
   toCol(x: number): number {
@@ -266,16 +302,44 @@ export class UnifiedNavGrid {
 
   setObstacle(box: ObstacleBox): void {
     this.dynamicObstacles.set(box.id, { ...box });
+    this.obstaclesDirty = true;
   }
 
   removeObstacle(id: string): void {
-    this.dynamicObstacles.delete(id);
+    if (this.dynamicObstacles.delete(id)) {
+      this.obstaclesDirty = true;
+    }
   }
 
   clearObstaclesByKind(kind: ObstacleBox['kind']): void {
+    let changed = false;
     for (const [k, v] of this.dynamicObstacles.entries()) {
-      if (v.kind === kind) this.dynamicObstacles.delete(k);
+      if (v.kind === kind) {
+        this.dynamicObstacles.delete(k);
+        changed = true;
+      }
     }
+    if (changed) this.obstaclesDirty = true;
+  }
+
+  private ensureObstacleBuckets(): void {
+    if (!this.obstaclesDirty) return;
+    for (let i = 0; i < this.obstacleBuckets.length; i++) {
+      this.obstacleBuckets[i].length = 0;
+    }
+    for (const obs of this.dynamicObstacles.values()) {
+      const c0 = Math.max(0, Math.min(this.bucketCols - 1, Math.floor((obs.minX - OBSTACLE_BUCKET_PAD - this.minX) / OBSTACLE_BUCKET_SIZE)));
+      const c1 = Math.max(0, Math.min(this.bucketCols - 1, Math.floor((obs.maxX + OBSTACLE_BUCKET_PAD - this.minX) / OBSTACLE_BUCKET_SIZE)));
+      const r0 = Math.max(0, Math.min(this.bucketRows - 1, Math.floor((obs.minZ - OBSTACLE_BUCKET_PAD - this.minZ) / OBSTACLE_BUCKET_SIZE)));
+      const r1 = Math.max(0, Math.min(this.bucketRows - 1, Math.floor((obs.maxZ + OBSTACLE_BUCKET_PAD - this.minZ) / OBSTACLE_BUCKET_SIZE)));
+      for (let br = r0; br <= r1; br++) {
+        const rowBase = br * this.bucketCols;
+        for (let bc = c0; bc <= c1; bc++) {
+          this.obstacleBuckets[rowBase + bc].push(obs);
+        }
+      }
+    }
+    this.obstaclesDirty = false;
   }
 
   updateAgentPosition(agentId: string, pos: Vec2XZ): void {
@@ -329,21 +393,31 @@ export class UnifiedNavGrid {
       return false;
     }
     if (!opts?.ignoreClosedDoors) {
-      for (const d of AUTHORITATIVE_DOORS) {
-        if (
-          isPhysical3DDoor(d) &&
-          d.collisionBehavior === 'solid_when_closed' &&
-          !doorRegistry.hasPassableClearance(d.id)
-        ) {
+      for (let i = 0; i < SOLID_WHEN_CLOSED_DOORS.length; i++) {
+        const d = SOLID_WHEN_CLOSED_DOORS[i];
+        if (!doorRegistry.hasPassableClearance(d.id)) {
           if (boxContains(d.walkableThreshold3D, x, z, pad * 0.4)) {
             return false;
           }
         }
       }
     }
-    for (const obs of this.dynamicObstacles.values()) {
-      if (opts?.ignoreObstacleIds?.has(obs.id)) continue;
-      if (boxContains(obs, x, z, pad * 0.65)) return false;
+    const obsPad = pad * 0.65;
+    if (obsPad <= OBSTACLE_BUCKET_PAD) {
+      this.ensureObstacleBuckets();
+      const bc = Math.max(0, Math.min(this.bucketCols - 1, Math.floor((x - this.minX) / OBSTACLE_BUCKET_SIZE)));
+      const br = Math.max(0, Math.min(this.bucketRows - 1, Math.floor((z - this.minZ) / OBSTACLE_BUCKET_SIZE)));
+      const bucket = this.obstacleBuckets[br * this.bucketCols + bc];
+      for (let i = 0; i < bucket.length; i++) {
+        const obs = bucket[i];
+        if (opts?.ignoreObstacleIds?.has(obs.id)) continue;
+        if (boxContains(obs, x, z, obsPad)) return false;
+      }
+    } else {
+      for (const obs of this.dynamicObstacles.values()) {
+        if (opts?.ignoreObstacleIds?.has(obs.id)) continue;
+        if (boxContains(obs, x, z, obsPad)) return false;
+      }
     }
     return true;
   }
@@ -481,18 +555,36 @@ export class UnifiedNavGrid {
       return { reachable: true, waypoints: [goal], doorIds: [] };
     }
 
-    const total = this.cols * this.rows;
-    const gScore = new Float32Array(total).fill(Infinity);
-    const fScore = new Float32Array(total).fill(Infinity);
-    const parent = new Int32Array(total).fill(-1);
-    const closed = new Uint8Array(total);
-    const inOpen = new Uint8Array(total);
+    this.ensureObstacleBuckets();
+
+    this.astarGenId = (this.astarGenId + 1) >>> 0;
+    if (this.astarGenId === 0) {
+      this.astarSeenGen.fill(0);
+      this.astarGenId = 1;
+    }
+    const gen = this.astarGenId;
+    const seenGen = this.astarSeenGen;
+    const gScore = this.astarGScore;
+    const fScore = this.astarFScore;
+    const parent = this.astarParent;
+    const closed = this.astarClosed;
+    const inOpen = this.astarInOpen;
 
     const startIdx = sr * this.cols + sc;
     const goalIdx = gr * this.cols + gc;
 
-    // Binary min-heap for fast A* across ~16,000 cells
-    const heap: number[] = [];
+    const otherAgents = this.agentXZScratch;
+    otherAgents.length = 0;
+    if (agentId && this.agentPositions.size > 0) {
+      for (const [otherId, apos] of this.agentPositions) {
+        if (otherId === agentId) continue;
+        otherAgents.push(apos.x, apos.z);
+      }
+    }
+
+    // Binary min-heap reusing class array across searches
+    const heap = this.astarHeap;
+    heap.length = 0;
     const pushHeap = (idx: number) => {
       heap.push(idx);
       let i = heap.length - 1;
@@ -529,8 +621,11 @@ export class UnifiedNavGrid {
     };
 
     const h = (c: number, r: number) => Math.hypot(gc - c, gr - r);
+    seenGen[startIdx] = gen;
     gScore[startIdx] = 0;
     fScore[startIdx] = h(sc, sr);
+    parent[startIdx] = -1;
+    closed[startIdx] = 0;
     inOpen[startIdx] = 1;
     pushHeap(startIdx);
 
@@ -552,7 +647,8 @@ export class UnifiedNavGrid {
         found = true;
         break;
       }
-      if (closed[cur]) continue;
+      if (seenGen[cur] === gen && closed[cur]) continue;
+      seenGen[cur] = gen;
       closed[cur] = 1;
 
       const cc = cur % this.cols;
@@ -563,7 +659,16 @@ export class UnifiedNavGrid {
         const nr = cr + dr;
         if (nc < 0 || nc >= this.cols || nr < 0 || nr >= this.rows) continue;
         const ni = nr * this.cols + nc;
-        if (closed[ni]) continue;
+        if (seenGen[ni] === gen) {
+          if (closed[ni]) continue;
+        } else {
+          seenGen[ni] = gen;
+          gScore[ni] = Infinity;
+          fScore[ni] = Infinity;
+          parent[ni] = -1;
+          closed[ni] = 0;
+          inOpen[ni] = 0;
+        }
 
         const wx = this.toWorldX(nc);
         const wz = this.toWorldZ(nr);
@@ -594,10 +699,11 @@ export class UnifiedNavGrid {
 
         // Gentle crowd repulsion cost near other stationary/walking agents (without blocking completely)
         let crowdPenalty = 0;
-        if (agentId) {
-          for (const [otherId, apos] of this.agentPositions) {
-            if (otherId === agentId) continue;
-            const d = Math.hypot(wx - apos.x, wz - apos.z);
+        for (let a = 0; a < otherAgents.length; a += 2) {
+          const adx = Math.abs(wx - otherAgents[a]);
+          const adz = Math.abs(wz - otherAgents[a + 1]);
+          if (adx < 0.75 && adz < 0.75) {
+            const d = Math.hypot(adx, adz);
             if (d < 0.75) crowdPenalty += 0.65 * (0.75 - d);
           }
         }
@@ -607,12 +713,8 @@ export class UnifiedNavGrid {
           parent[ni] = cur;
           gScore[ni] = tentative;
           fScore[ni] = tentative + h(nc, nr);
-          if (!inOpen[ni]) {
-            inOpen[ni] = 1;
-            pushHeap(ni);
-          } else {
-            pushHeap(ni);
-          }
+          inOpen[ni] = 1;
+          pushHeap(ni);
         }
       }
     }
@@ -638,8 +740,7 @@ export class UnifiedNavGrid {
     const doorIds: string[] = [];
     let prevPt: Vec2XZ = start;
     for (const pt of rawPts) {
-      for (const d of AUTHORITATIVE_DOORS) {
-        if (!isPhysical3DDoor(d)) continue;
+      for (const d of PHYSICAL_3D_DOORS) {
         if (segmentCrossesDoor3D(prevPt, pt, d)) {
           if (!doorIds.includes(d.id)) doorIds.push(d.id);
         }

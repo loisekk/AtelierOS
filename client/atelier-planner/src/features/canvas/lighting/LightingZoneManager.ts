@@ -330,6 +330,7 @@ export class LightingZoneManager {
     for (let i = 0; i < POOL_SIZE; i++) {
       const pl = new THREE.PointLight(0xFFE7C2, 0, 16.5, 1.65);
       pl.castShadow = false;
+      pl.visible = false;
       pl.name = `pooled_room_led_${i}`;
       pl.position.set(0, 2.28, 0);
       this.group.add(pl);
@@ -678,10 +679,12 @@ export class LightingZoneManager {
       const cand = rankedCandidates[i];
       if (!cand || duskBoost < 0.08 || cand.target < 0.16) {
         pl.intensity = 0;
+        pl.visible = false;
         continue;
       }
       pl.position.set(cand.lum.spec.lightX, 2.28, cand.lum.spec.lightZ);
       pl.intensity = duskBoost * cand.target * 6.2;
+      pl.visible = pl.intensity > 0.001;
       lightsUsed++;
     }
 

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { detectSoftwareWebGL } from './softwareRenderer';
+import { detectIntegratedWebGL, detectSoftwareWebGL } from './softwareRenderer';
 import { ITEM_CATALOG, setCatalogBrandColor } from '../../furniture/catalog';
 import { StaticBatcher, mergeStaticGroupByMaterial, resolvePlacedIdFromIntersection } from './StaticBatcher';
 import { isStaffEmployee, type PlacedItemMeta, type AgentStatus, type AgentConfig } from '../../ai-agents/types';
@@ -146,6 +146,8 @@ export class AtelierEngine {
   private idleSpinEnabled = ALLOW_IDLE_SPIN;
   private renderer: THREE.WebGLRenderer;
   private readonly isSoftwareRenderer: boolean;
+  private readonly isIntegratedGpu: boolean;
+  private secondarySimAccum = 0;
   private softwareRenderDirty = true;
   private lastSoftwareRenderAt = 0;
   private postfx!: PostFX;
@@ -357,6 +359,7 @@ export class AtelierEngine {
 
     const glCtx = this.renderer.getContext();
     this.isSoftwareRenderer = detectSoftwareWebGL(glCtx);
+    this.isIntegratedGpu = detectIntegratedWebGL(glCtx);
     const effectiveInitTier: QualityTier = this.isSoftwareRenderer ? 'eco' : normalizeQualityTier(this.qualityTier);
     const initTierCfg = QUALITY_TIER_CONFIGS[effectiveInitTier];
     this.renderer.shadowMap.enabled = !this.isSoftwareRenderer && initTierCfg.shadowsEnabled;
@@ -364,11 +367,11 @@ export class AtelierEngine {
     this.renderer.setPixelRatio(this.effectivePixelRatio(effectiveInitTier));
     this.renderer.setSize(initW, initH);
 
-    // Phase 13 H1 — cinematic post-processing (bloom + tone-mapped output); bypass on Eco or software WebGL.
+    // Phase 13 H1 — cinematic post-processing (bloom + tone-mapped output); bypass on Eco, software WebGL, or balanced iGPU.
     this.postfx = new PostFX(this.renderer, this.scene, this.camera, {
       disabled: this.isSoftwareRenderer,
     });
-    this.postfx.setBloomEnabled(!this.isSoftwareRenderer && initTierCfg.bloomEnabled);
+    this.postfx.setBloomEnabled(this.effectiveBloomEnabled(effectiveInitTier));
     this.postfx.setBloomParams(initTierCfg.bloomStrength);
     this.forensic.attachWebGLContext(glCtx);
     this.postfx.setProfiler(this.forensic);
@@ -1768,11 +1771,22 @@ export class AtelierEngine {
 
   private effectivePixelRatio(tier: QualityTier): number {
     const tierRatio = Math.min(window.devicePixelRatio, QUALITY_TIER_CONFIGS[tier].maxPixelRatio);
-    return this.isSoftwareRenderer ? Math.min(tierRatio, 0.5) : tierRatio;
+    if (this.isSoftwareRenderer) return Math.min(tierRatio, 0.5);
+    if (this.isIntegratedGpu && tier === 'balanced') return Math.min(tierRatio, 0.85);
+    return tierRatio;
   }
 
   private effectiveShadowMapSize(tier: QualityTier): number {
-    return this.isSoftwareRenderer ? 512 : QUALITY_TIER_CONFIGS[tier].shadowMapSize;
+    if (this.isSoftwareRenderer) return 512;
+    const base = QUALITY_TIER_CONFIGS[tier].shadowMapSize;
+    return this.isIntegratedGpu && tier === 'balanced' ? Math.min(base, 512) : base;
+  }
+
+  private effectiveBloomEnabled(tier: QualityTier, disableOverride = false): boolean {
+    if (this.isSoftwareRenderer || disableOverride) return false;
+    if (!QUALITY_TIER_CONFIGS[tier].bloomEnabled) return false;
+    // Skip multi-pass composer overhead in Balanced mode on integrated iGPUs; Ultra retains explicit Bloom
+    return !(this.isIntegratedGpu && tier === 'balanced');
   }
 
   public setQualityTier(tier: QualityTier): void {
@@ -1794,7 +1808,7 @@ export class AtelierEngine {
       }
       this.renderer.shadowMap.needsUpdate = true;
     }
-    this.postfx.setBloomEnabled(!this.isSoftwareRenderer && cfg.bloomEnabled);
+    this.postfx.setBloomEnabled(this.effectiveBloomEnabled(effectiveTier));
     this.postfx.setBloomParams(cfg.bloomStrength);
     this.atmosphericSky?.setCloudsEnabled(cfg.cloudsEnabled);
     this.campus?.setQualityTier(effectiveTier);
@@ -3268,18 +3282,24 @@ export class AtelierEngine {
 
     this.stepEnvironmentAndLighting(now, dt, t, true);
 
-    if (agentsMoving || this.dirtyFramesRemaining > 0) {
-      const tCampus0 = prof ? performance.now() : 0;
-      this.campus?.update?.(t, dt);
-      if (prof) prof.record('campus_update', performance.now() - tCampus0);
-    }
-    const tDoor0 = prof ? performance.now() : 0;
-    doorRegistry.step(dt);
-    const tDoor1 = prof ? performance.now() : 0;
-    this.doorManager?.update(dt);
-    if (prof) {
-      prof.record('door_registry_step', tDoor1 - tDoor0);
-      prof.record('door_manager_update', performance.now() - tDoor1);
+    // Fixed <=30 Hz secondary world simulation accumulator (campus animations & doors)
+    this.secondarySimAccum = Math.min(0.10, this.secondarySimAccum + dt);
+    if (this.secondarySimAccum >= 1 / 30 || this.dirtyFramesRemaining > 0) {
+      const simDt = Math.max(dt, this.secondarySimAccum);
+      this.secondarySimAccum = 0;
+      if (agentsMoving || this.dirtyFramesRemaining > 0) {
+        const tCampus0 = prof ? performance.now() : 0;
+        this.campus?.update?.(t, simDt);
+        if (prof) prof.record('campus_update', performance.now() - tCampus0);
+      }
+      const tDoor0 = prof ? performance.now() : 0;
+      doorRegistry.step(simDt);
+      const tDoor1 = prof ? performance.now() : 0;
+      this.doorManager?.update(simDt);
+      if (prof) {
+        prof.record('door_registry_step', tDoor1 - tDoor0);
+        prof.record('door_manager_update', performance.now() - tDoor1);
+      }
     }
 
     if (this.egressArrows.length > 0) {
@@ -3395,11 +3415,17 @@ export class AtelierEngine {
           this.lastSoftwareRenderAt = performance.now();
           softwareDidRender = true;
         } else {
-          if (this.lastSmartDisplayAt === 0 || now - this.lastSmartDisplayAt >= 150) {
+          if (this.lastSmartDisplayAt === 0 || now - this.lastSmartDisplayAt >= 260) {
             this.updateSmartDisplays(false);
           }
           let shadowDirtyThisFrame = false;
-          if (!prof?.overrides.disableShadows && now - this.lastShadowUpdate > 240 && agentsMoving) {
+          const shadowIntervalMs = this.isIntegratedGpu ? 1000 : 480;
+          if (
+            this.renderer.shadowMap.enabled &&
+            !prof?.overrides.disableShadows &&
+            now - this.lastShadowUpdate > shadowIntervalMs &&
+            agentsMoving
+          ) {
             this.renderer.shadowMap.needsUpdate = true;
             this.lastShadowUpdate = now;
             shadowDirtyThisFrame = true;
@@ -3556,7 +3582,7 @@ export class AtelierEngine {
     const tierCfg = QUALITY_TIER_CONFIGS[effTier];
     if (enabled) {
       const ov = this.forensic.overrides;
-      this.postfx.setBloomEnabled(!this.isSoftwareRenderer && tierCfg.bloomEnabled && !ov.disableBloom);
+      this.postfx.setBloomEnabled(this.effectiveBloomEnabled(effTier, ov.disableBloom));
       this.postfx.setOutputPassEnabled(!ov.disableOutputPass);
       this.renderer.shadowMap.enabled = !this.isSoftwareRenderer && tierCfg.shadowsEnabled && !ov.disableShadows;
       if (this.sunLight) {
@@ -3570,7 +3596,7 @@ export class AtelierEngine {
         this.postfx.resize(w, h);
       }
     } else {
-      this.postfx.setBloomEnabled(!this.isSoftwareRenderer && tierCfg.bloomEnabled);
+      this.postfx.setBloomEnabled(this.effectiveBloomEnabled(effTier));
       this.postfx.setOutputPassEnabled(true);
       this.renderer.shadowMap.enabled = !this.isSoftwareRenderer && tierCfg.shadowsEnabled;
       if (this.sunLight) this.sunLight.castShadow = this.renderer.shadowMap.enabled;

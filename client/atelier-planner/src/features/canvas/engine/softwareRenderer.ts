@@ -34,3 +34,16 @@ export function detectSoftwareWebGL(glCtx?: WebGLRenderingContext | WebGL2Render
   }
   return cachedSoftwareRenderer;
 }
+
+const INTEGRATED_GPU_PATTERN = /(intel.*(?:uhd|iris|hd graphics)|radeon\(tm\) graphics|vega\s*\d|mali|adreno)/i;
+const DISCRETE_GPU_PATTERN = /(nvidia|geforce|rtx|gtx|quadro|radeon rx|radeon pro|arc\s+a\d)/i;
+
+/** Detects lower-bandwidth integrated GPUs so Balanced tier adapts fillrate/shadows gracefully. */
+export function detectIntegratedWebGL(glCtx?: WebGLRenderingContext | WebGL2RenderingContext | null): boolean {
+  if (!glCtx || detectSoftwareWebGL(glCtx)) return false;
+  const dbg = glCtx.getExtension('WEBGL_debug_renderer_info');
+  const unmasked = dbg ? String(glCtx.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '') : '';
+  const desc = `${unmasked} ${String(glCtx.getParameter(glCtx.RENDERER) ?? '')}`;
+  if (DISCRETE_GPU_PATTERN.test(desc)) return false;
+  return INTEGRATED_GPU_PATTERN.test(desc);
+}
