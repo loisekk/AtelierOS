@@ -462,11 +462,11 @@ class CdpHelper:
             await asyncio.sleep(step_sleep)
         await self.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": cx, "y": cy, "button": "left", "clickCount": 1})
 
-    async def dispatch_zoom_burst(self, cx: int = 720, cy: int = 450, steps: int = 10) -> None:
+    async def dispatch_zoom_burst(self, cx: int = 720, cy: int = 450, steps: int = 24, step_sleep: float = 0.11) -> None:
         for i in range(steps):
-            delta = -240 if i % 2 == 0 else 240
+            delta = -200 if i % 2 == 0 else 200
             await self.call("Input.dispatchMouseEvent", {"type": "mouseWheel", "x": cx, "y": cy, "deltaX": 0, "deltaY": delta})
-            await asyncio.sleep(0.22)
+            await asyncio.sleep(step_sleep)
 
 
 def summarize_v8_cpu_profile(profile: dict[str, Any], top_n: int = 12) -> list[dict[str, Any]]:
@@ -562,16 +562,34 @@ async def profile_single_adapter(exe_path: Path, adapter_key: str, gpu_pref: str
                     raf = await asyncio.wait_for(raf_task, timeout=sec + 25.0)
                     t_pdh.join(timeout=10.0)
                     forensic = await cdp.eval("window.atelierEngine.getForensicReport()")
+                    el = float(raf.get("elapsed_s") or 0.0)
+                    cnts = (forensic or {}).get("counters", {})
+                    gl_sub = int(cnts.get("webglRendersSubmitted", 0) or 0)
+                    raf_cb = int(cnts.get("rafCallbacks", 0) or 0)
+                    blocked_ticks = int(cnts.get("fenceWaitBlockedFrames", 0) or 0)
                     entry: dict[str, Any] = {
                         "label": label,
                         "raf": raf,
+                        "metrics": {
+                            "compositor_raf_fps": raf.get("fps"),
+                            "engine_tick_hz": round(raf_cb / el, 2) if el > 0 else 0.0,
+                            "webgl_submit_fps": round(gl_sub / el, 2) if el > 0 else 0.0,
+                            "fence_blocked_ticks": blocked_ticks,
+                            "gl_submissions": gl_sub,
+                            "renderer_subpasses": raf.get("webgl_frames"),
+                        },
                         "forensic": forensic,
                         "os_sample": pdh_holder[0] if pdh_holder else None,
                     }
                     if sample_cpu_prof:
                         prof_res = await cdp.call("Profiler.stop")
                         entry["v8_top_self_fns"] = summarize_v8_cpu_profile(prof_res.get("profile", {}))
-                    print(f"     [{adapter_key}] {label}: fps={raf.get('fps')} 1%low={raf.get('fps_1pct_low')} p95={raf.get('p95_ms')}ms gl={raf.get('webgl_frames')} cpu={pdh_holder[0]['total_cpu_machine_pct'] if pdh_holder else '?'}%", flush=True)
+                    print(
+                        f"     [{adapter_key}] {label}: comp_raf={raf.get('fps')}Hz eng_tick={entry['metrics']['engine_tick_hz']}Hz "
+                        f"webgl_fps={entry['metrics']['webgl_submit_fps']} (glSub={gl_sub}, blk={blocked_ticks}) "
+                        f"p95_raf={raf.get('p95_ms')}ms cpu={pdh_holder[0]['total_cpu_machine_pct'] if pdh_holder else '?'}%",
+                        flush=True,
+                    )
                     return entry
                 except Exception as exc:
                     print(f"     [{adapter_key}] {label} ERROR/TIMEOUT: {exc}", flush=True)
@@ -591,10 +609,11 @@ async def profile_single_adapter(exe_path: Path, adapter_key: str, gpu_pref: str
                 lambda: cdp.dispatch_drag(steps=12, step_sleep=0.25),
                 sample_cpu_prof=True,
             )
-            await cdp.eval("window.atelierEngine.setTurntable(true)")
+            await cdp.eval("window.atelierEngine.lastInteraction = performance.now() - 12000; window.atelierEngine.setTurntable(true); window.atelierEngine.invalidateRender(4);")
+            await asyncio.sleep(0.15)
             scenarios["camera_turntable_rotation"] = await run_window("camera_turntable_rotation", 3.5)
             await cdp.eval("window.atelierEngine.setTurntable(false)")
-            scenarios["camera_zoom"] = await run_window("camera_zoom", 3.0, lambda: cdp.dispatch_zoom_burst(steps=10))
+            scenarios["camera_zoom"] = await run_window("camera_zoom", 3.0, lambda: cdp.dispatch_zoom_burst(steps=24, step_sleep=0.11))
 
             # 3. Real Standup (6 staff walking)
             await cdp.eval("document.querySelector('button[title=\"Gather Team for Meeting\"]')?.click()")
@@ -1114,7 +1133,7 @@ async def run_multiagent_async(exe_path: Path, port: int, ws_port: int) -> dict[
                     pass
                 await asyncio.sleep(0.25)
 
-            # Verify Tauri CSP block on ws://127.0.0.1
+            # Verify Tauri CSP allows configured gateway port (8000) and blocks wildcard non-8000 ports (18765)
             tauri_ws_csp_probe = await cdp.eval(f"""new Promise(resolve => {{
               try {{
                 const s = new WebSocket('ws://127.0.0.1:{ws_port}/ws/cognitive');
@@ -1125,8 +1144,19 @@ async def run_multiagent_async(exe_path: Path, port: int, ws_port: int) -> dict[
                 resolve({{ blocked: true, threw: String(e) }});
               }}
             }})""")
+            blocked_port_probe = await cdp.eval("""new Promise(resolve => {
+              try {
+                const s = new WebSocket('ws://127.0.0.1:18765/ws/cognitive');
+                const t = setTimeout(() => { try { s.close(); } catch {} resolve({ blocked: false, readyState: s.readyState }); }, 1200);
+                s.onerror = () => { clearTimeout(t); resolve({ blocked: true, reason: 'onerror_or_csp' }); };
+                s.onopen = () => { clearTimeout(t); s.close(); resolve({ blocked: false, opened: true }); };
+              } catch (e) {
+                resolve({ blocked: true, reason: 'csp_threw', detail: String(e) });
+              }
+            })""")
             out["tauri_ws_csp_probe"] = tauri_ws_csp_probe
-            print(f"[multiagent Tauri] ws://127.0.0.1 probe: {tauri_ws_csp_probe}", flush=True)
+            out["tauri_ws_wildcard_blocked_probe"] = blocked_port_probe
+            print(f"[multiagent Tauri] port {ws_port} probe={tauri_ws_csp_probe} | blocked port 18765 probe={blocked_port_probe}", flush=True)
 
             await cdp.eval("window.atelierEngine.enableForensics(true);")
             staff_ids = await cdp.eval("window.atelierEngine.placedItems.filter(i => i.role).map(i => i.id)")
@@ -1379,8 +1409,8 @@ async def run_multiagent_async(exe_path: Path, port: int, ws_port: int) -> dict[
 
 
 def run_suite_multiagent(exe_path: Path) -> None:
-    print("[multiagent] Running Scenario A (WS streaming) + Scenario B (6 external workers)...", flush=True)
-    res = asyncio.run(run_multiagent_async(exe_path, 9246, 18765))
+    print("[multiagent] Running Scenario A (WS streaming on :8000 + CSP negative check) + Scenario B (6 external workers)...", flush=True)
+    res = asyncio.run(run_multiagent_async(exe_path, 9246, 8000))
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     dest = OUT_DIR / "multi_agent_capacity.json"
     dest.write_text(json.dumps({"timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"), **res}, indent=2), encoding="utf-8")
