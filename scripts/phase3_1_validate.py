@@ -85,8 +85,7 @@ async def _wait_scene_ready(cdp: pf.CdpHelper) -> None:
 # ---------------------------------------------------------------------------
 
 async def _run_sim_pressure_adapter(exe_path: Path, adapter_key: str, gpu_pref: str, port: int) -> dict[str, Any]:
-    pf._set_gpu_pref(str(exe_path), gpu_pref)
-    pf._set_gpu_pref(str(pf.WEBVIEW_EXE), gpu_pref)
+    pf.apply_gpu_prefs(exe_path, gpu_pref)
     tmp, env = pf.make_isolated_env(f"sim_{adapter_key}", port)
     pf.kill_atelier()
     proc = subprocess.Popen([str(exe_path)], env=env)
@@ -203,8 +202,7 @@ async def _run_sim_pressure_adapter(exe_path: Path, adapter_key: str, gpu_pref: 
 
 
 def run_sim_pressure(exe_path: Path) -> None:
-    orig_e = pf._get_gpu_pref(str(exe_path))
-    orig_w = pf._get_gpu_pref(str(pf.WEBVIEW_EXE))
+    saved_prefs = pf.snapshot_gpu_prefs(exe_path)
     OUT_DATA_DIR.mkdir(parents=True, exist_ok=True)
     res: dict[str, Any] = {"timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"), "adapters": {}}
     try:
@@ -212,8 +210,7 @@ def run_sim_pressure(exe_path: Path) -> None:
             res["adapters"][key] = asyncio.run(_run_sim_pressure_adapter(exe_path, key, pref, port))
             (OUT_DATA_DIR / "sim_pressure_validation.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
     finally:
-        pf._set_gpu_pref(str(exe_path), orig_e)
-        pf._set_gpu_pref(str(pf.WEBVIEW_EXE), orig_w)
+        pf.restore_gpu_prefs(saved_prefs)
 
 
 # ---------------------------------------------------------------------------
@@ -239,6 +236,8 @@ async def _run_visual_tiers_async(exe_path: Path, port: int) -> dict[str, Any]:
                 out["shots"][name] = str(p)
                 return str(p)
 
+            await cdp.eval("window.atelierEngine.enableForensics(true)")
+            out["hw"] = await cdp.eval("window.atelierEngine.getHardwareGraphicsStatus()")
             await cdp.eval("window.atelierEngine.spawnStressAgents(6, 6)")
             await asyncio.sleep(0.8)
             for tier in ("eco", "balanced", "ultra"):
@@ -312,8 +311,7 @@ def run_visual_tiers(exe_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 async def _run_extended_soak_adapter(exe_path: Path, adapter_key: str, gpu_pref: str, port: int, total_minutes: float) -> dict[str, Any]:
-    pf._set_gpu_pref(str(exe_path), gpu_pref)
-    pf._set_gpu_pref(str(pf.WEBVIEW_EXE), gpu_pref)
+    pf.apply_gpu_prefs(exe_path, gpu_pref)
     tmp, env = pf.make_isolated_env(f"soak31_{adapter_key}", port)
     pf.kill_atelier()
 
@@ -400,6 +398,12 @@ async def _run_extended_soak_adapter(exe_path: Path, adapter_key: str, gpu_pref:
             cdp = pf.CdpHelper(ws)
             await _wait_scene_ready(cdp)
             await cdp.eval("window.atelierEngine.enableForensics(true)")
+            dl_dir = Path(tmp) / "downloads"
+            dl_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                await cdp.call("Browser.setDownloadBehavior", {"behavior": "allow", "downloadPath": str(dl_dir)})
+            except Exception:
+                pass
             t_start = time.perf_counter()
             target_total_s = total_minutes * 60.0
 
@@ -409,6 +413,7 @@ async def _run_extended_soak_adapter(exe_path: Path, adapter_key: str, gpu_pref:
             await asyncio.sleep(max(10.0, 180.0 * scale))
             await sample("02_3d_idle_settled", t_start, measure_fps_s=3.0)
 
+            before_db_count = await cdp.eval("window.atelierEngine.placedItems.length")
             placed_persist = await cdp.eval("""(async () => {
               const eng = window.atelierEngine;
               const prevCust = eng.customizing;
@@ -419,14 +424,17 @@ async def _run_extended_soak_adapter(exe_path: Path, adapter_key: str, gpu_pref:
               eng.customizing = prevCust;
               return { pid, count: eng.placedItems.length };
             })()""")
-            await asyncio.sleep(2.5)
-            # Check isolated SQLite DB actually persisted item_count == before + 1
-            iso_db = Path(tmp) / "data" / "atelieros.db"
-            db_check = {}
-            if iso_db.exists():
-                con = sqlite3.connect(f"file:{iso_db}?mode=ro", uri=True)
-                db_check["rows"] = con.execute("SELECT workspace_id, item_count, checksum FROM workspaces").fetchall()
-                con.close()
+            iso_db = Path(tmp) / "appdata" / "com.atelieros.desktop" / "atelieros.db"
+            db_check: dict[str, Any] = {"before_count": before_db_count, "db_path": str(iso_db)}
+            for _ in range(20):
+                if iso_db.exists():
+                    con = sqlite3.connect(f"file:{iso_db}?mode=ro", uri=True)
+                    rows = con.execute("SELECT workspace_id, item_count, checksum FROM workspaces").fetchall()
+                    con.close()
+                    db_check["rows"] = rows
+                    if rows and rows[0][1] == placed_persist["count"]:
+                        break
+                await asyncio.sleep(0.5)
             out["phases"]["furniture_persistence"] = {"placed": placed_persist, "sqlite": db_check}
 
             # 2D open + interactive 2D edit + switch cycles (105 switches)
@@ -477,9 +485,12 @@ async def _run_extended_soak_adapter(exe_path: Path, adapter_key: str, gpu_pref:
                 if active_ws:
                     for a in range(24):
                         aid = staff_ids[a % len(staff_ids)]
-                        await active_ws[-1].send(json.dumps({"type": "terminal_log", "task_id": f"soak_{a}", "agent_id": aid, "log": f"tok_{step}_{a}"}))
-                        if step % 15 == 0:
-                            await active_ws[-1].send(json.dumps({"type": "cognitive_step", "task_id": f"soak_{a}", "role": roles[a % len(roles)], "message": f"Step {step}", "status": "working" if step % 30 != 0 else "completed"}))
+                        try:
+                            await active_ws[-1].send(json.dumps({"type": "terminal_log", "task_id": f"soak_{a}", "agent_id": aid, "log": f"tok_{step}_{a}"}))
+                            if step % 15 == 0:
+                                await active_ws[-1].send(json.dumps({"type": "cognitive_step", "task_id": f"soak_{a}", "role": roles[a % len(roles)], "message": f"Step {step}", "status": "working" if step % 30 != 0 else "completed"}))
+                        except Exception:
+                            break
                 await asyncio.sleep(0.25)
                 if time.perf_counter() >= next_sample_at:
                     await sample(f"05_gw24_m{int((time.perf_counter()-gw_t0)/60)}", t_start, measure_fps_s=4.0)
@@ -513,7 +524,17 @@ async def _run_extended_soak_adapter(exe_path: Path, adapter_key: str, gpu_pref:
               const pdfBtn = [...document.querySelectorAll('button')].find(b => b.textContent && b.textContent.includes('Generate PDF'));
               pdfBtn?.click();
             })()""")
-            await asyncio.sleep(1.5)
+            pdf_toast = False
+            for _ in range(16):
+                await asyncio.sleep(0.25)
+                if await cdp.eval("document.body.innerText.includes('PDF exported')"):
+                    pdf_toast = True
+                    break
+            pdf_files = list(dl_dir.glob("*.pdf"))
+            out["phases"]["pdf_export"] = {
+                "toast_seen": pdf_toast,
+                "downloaded_files": [{"name": f.name, "bytes": f.stat().st_size} for f in pdf_files],
+            }
             await cdp.eval("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
             await cdp.eval("document.querySelector('[data-testid=\"mode-3d-btn\"]')?.click()")
             await asyncio.sleep(1.0)
@@ -534,6 +555,8 @@ async def _run_extended_soak_adapter(exe_path: Path, adapter_key: str, gpu_pref:
             await sample("10_wake_restored", t_start, measure_fps_s=3.0)
 
             # Active walkers remaining window until target_total_s reached
+            await cdp.eval("window.atelierEngine.enableForensics(true)")
+            out["hw"] = await cdp.eval("window.atelierEngine.getHardwareGraphicsStatus()")
             await cdp.eval("window.atelierEngine.spawnStressAgents(6, 6)")
             remaining = target_total_s - (time.perf_counter() - t_start)
             while remaining > 0:
@@ -557,8 +580,7 @@ async def _run_extended_soak_adapter(exe_path: Path, adapter_key: str, gpu_pref:
 
 
 def run_soak(exe_path: Path, adapter: str, minutes: float) -> None:
-    orig_e = pf._get_gpu_pref(str(exe_path))
-    orig_w = pf._get_gpu_pref(str(pf.WEBVIEW_EXE))
+    saved_prefs = pf.snapshot_gpu_prefs(exe_path)
     OUT_DATA_DIR.mkdir(parents=True, exist_ok=True)
     targets = [("intel_uhd", "GpuPreference=1;", 9264), ("nvidia_rtx3050", "GpuPreference=2;", 9265)]
     if adapter != "both":
@@ -567,8 +589,7 @@ def run_soak(exe_path: Path, adapter: str, minutes: float) -> None:
         for key, pref, port in targets:
             asyncio.run(_run_extended_soak_adapter(exe_path, key, pref, port, minutes))
     finally:
-        pf._set_gpu_pref(str(exe_path), orig_e)
-        pf._set_gpu_pref(str(pf.WEBVIEW_EXE), orig_w)
+        pf.restore_gpu_prefs(saved_prefs)
 
 
 def main() -> int:
@@ -579,14 +600,15 @@ def main() -> int:
     parser.add_argument("--minutes", type=float, default=31.0)
     args = parser.parse_args()
 
+    exe_path = args.exe.resolve()
     db_before = pf.read_db_snapshot(pf.REAL_DB)
     print(f"[guard] DB before: {db_before}", flush=True)
     if args.mode == "sim_pressure":
-        run_sim_pressure(args.exe)
+        run_sim_pressure(exe_path)
     elif args.mode == "visual_tiers":
-        run_visual_tiers(args.exe)
+        run_visual_tiers(exe_path)
     elif args.mode == "soak":
-        run_soak(args.exe, args.adapter, args.minutes)
+        run_soak(exe_path, args.adapter, args.minutes)
     db_after = pf.read_db_snapshot(pf.REAL_DB)
     print(f"[guard] DB after: {db_after}", flush=True)
     if db_before != db_after:

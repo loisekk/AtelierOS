@@ -121,6 +121,31 @@ def _set_gpu_pref(name: str, val: str | None) -> None:
             winreg.SetValueEx(k, name, 0, winreg.REG_SZ, val)
 
 
+def _gpu_pref_targets(exe_path: Path) -> list[str]:
+    targets = [str(exe_path.resolve())]
+    wv_root = Path(r"C:\Program Files (x86)\Microsoft\EdgeWebView\Application")
+    if wv_root.is_dir():
+        for p in sorted(wv_root.glob("*/msedgewebview2.exe")):
+            targets.append(str(p.resolve()))
+    elif WEBVIEW_EXE.exists():
+        targets.append(str(WEBVIEW_EXE.resolve()))
+    return list(dict.fromkeys(targets))
+
+
+def snapshot_gpu_prefs(exe_path: Path) -> dict[str, str | None]:
+    return {t: _get_gpu_pref(t) for t in _gpu_pref_targets(exe_path)}
+
+
+def apply_gpu_prefs(exe_path: Path, val: str | None) -> None:
+    for t in _gpu_pref_targets(exe_path):
+        _set_gpu_pref(t, val)
+
+
+def restore_gpu_prefs(saved: dict[str, str | None]) -> None:
+    for name, val in saved.items():
+        _set_gpu_pref(name, val)
+
+
 def read_db_snapshot(db_path: Path) -> dict[str, Any]:
     if not db_path.exists():
         return {"exists": False}
@@ -499,8 +524,7 @@ def summarize_v8_cpu_profile(profile: dict[str, Any], top_n: int = 12) -> list[d
 
 async def profile_single_adapter(exe_path: Path, adapter_key: str, gpu_pref: str | None, port: int) -> dict[str, Any]:
     if gpu_pref is not None:
-        _set_gpu_pref(str(exe_path), gpu_pref)
-        _set_gpu_pref(str(WEBVIEW_EXE), gpu_pref)
+        apply_gpu_prefs(exe_path, gpu_pref)
     tmp, env = make_isolated_env(f"act_{adapter_key}", port)
     kill_atelier()
     proc = subprocess.Popen([str(exe_path)], env=env)
@@ -739,8 +763,7 @@ async def profile_single_adapter(exe_path: Path, adapter_key: str, gpu_pref: str
 
 
 def run_suite_active_render(exe_path: Path, adapters_filter: str = "both") -> None:
-    orig_exe = _get_gpu_pref(str(exe_path))
-    orig_wv = _get_gpu_pref(str(WEBVIEW_EXE))
+    saved_prefs = snapshot_gpu_prefs(exe_path)
     orig_hz = get_display_hz()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     dest = OUT_DIR / "active_render.json"
@@ -764,8 +787,7 @@ def run_suite_active_render(exe_path: Path, adapters_filter: str = "both") -> No
             dest.write_text(json.dumps(out, indent=2), encoding="utf-8")
             print(f"[active_render] Flushed partial {dest}", flush=True)
     finally:
-        _set_gpu_pref(str(exe_path), orig_exe)
-        _set_gpu_pref(str(WEBVIEW_EXE), orig_wv)
+        restore_gpu_prefs(saved_prefs)
         if orig_hz:
             set_display_hz(orig_hz)
 
@@ -779,8 +801,7 @@ def run_suite_active_render(exe_path: Path, adapters_filter: str = "both") -> No
 
 async def capture_memory_attribution_adapter(exe_path: Path, key: str, pref: str | None, port: int) -> dict[str, Any]:
     if pref is not None:
-        _set_gpu_pref(str(exe_path), pref)
-        _set_gpu_pref(str(WEBVIEW_EXE), pref)
+        apply_gpu_prefs(exe_path, pref)
     kill_atelier()
     tmp, env = make_isolated_env(f"mem_{key}", port)
 
@@ -911,8 +932,7 @@ async def capture_memory_attribution_adapter(exe_path: Path, key: str, pref: str
 
 
 def run_suite_memory_attribution(exe_path: Path, adapters_filter: str = "both") -> None:
-    orig_exe = _get_gpu_pref(str(exe_path))
-    orig_wv = _get_gpu_pref(str(WEBVIEW_EXE))
+    saved_prefs = snapshot_gpu_prefs(exe_path)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     dest = OUT_DIR / "memory_attribution.json"
     existing_adapters: dict[str, Any] = {}
@@ -935,8 +955,7 @@ def run_suite_memory_attribution(exe_path: Path, adapters_filter: str = "both") 
             dest.write_text(json.dumps(out, indent=2), encoding="utf-8")
             print(f"[mem_attr] Flushed partial {dest}", flush=True)
     finally:
-        _set_gpu_pref(str(exe_path), orig_exe)
-        _set_gpu_pref(str(WEBVIEW_EXE), orig_wv)
+        restore_gpu_prefs(saved_prefs)
 
     dest.write_text(json.dumps(out, indent=2), encoding="utf-8")
     print(f"[mem_attr] Saved {dest}", flush=True)
@@ -1428,18 +1447,19 @@ def main() -> int:
     parser.add_argument("--soak-2d-idle-s", type=int, default=240)
     parser.add_argument("--soak-active-s", type=int, default=120)
     args = parser.parse_args()
-    OUT_DIR = args.out_dir
+    OUT_DIR = args.out_dir.resolve()
+    exe_path = args.exe.resolve()
 
     db_before = read_db_snapshot(REAL_DB)
     print(f"[guard] DB before: {db_before}", flush=True)
     if args.suite in ("active_render", "all"):
-        run_suite_active_render(args.exe, args.adapter)
+        run_suite_active_render(exe_path, args.adapter)
     if args.suite in ("memory_attribution", "all"):
-        run_suite_memory_attribution(args.exe, args.adapter)
+        run_suite_memory_attribution(exe_path, args.adapter)
     if args.suite in ("soak", "all"):
-        run_suite_soak(args.exe, args.soak_3d_idle_s, args.soak_2d_idle_s, args.soak_active_s)
+        run_suite_soak(exe_path, args.soak_3d_idle_s, args.soak_2d_idle_s, args.soak_active_s)
     if args.suite in ("multiagent", "all"):
-        run_suite_multiagent(args.exe)
+        run_suite_multiagent(exe_path)
     db_after = read_db_snapshot(REAL_DB)
     print(f"[guard] DB after: {db_after}", flush=True)
     if db_before != db_after:
