@@ -17,6 +17,7 @@
     "test:nav": "bun scripts/test-spatial-nav-stage2.ts",
     "test:rigs": "bun scripts/test-character-rig-sharing.ts",
     "test:2d-evict": "bun scripts/test-2d-eviction-stage4.ts",
+    "test:gateway": "bun scripts/test-gateway-batcher-stage5.ts",
     "tauri": "tauri"
   },
   "dependencies": {

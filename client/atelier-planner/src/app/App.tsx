@@ -3,6 +3,7 @@ import { ITEM_CATALOG } from '../features/furniture/catalog';
 import { useAtelier } from '../features/workspace/hooks/useAtelier';
 import { getGatewayConfig, setGatewayConfig, useGateway } from '../features/workspace/hooks/useGateway';
 import type { GatewayMessage } from '../features/workspace/hooks/useGateway';
+import { appendCappedLogs, GatewayStreamBatcher } from '../features/workspace/gatewayStreamBuffer';
 import type { Update } from '@tauri-apps/plugin-updater';
 import {
   clearDesktopRecoveryNotice,
@@ -93,6 +94,8 @@ interface DagStep {
 function App() {
   const containerRef = useRef<HTMLDivElement>(null);
   const { engineRef, placedItems, selectedId, ghostDegrees, webglContextLost, engineError, sceneReady } = useAtelier(containerRef);
+  const placedItemsRef = useRef(placedItems);
+  useEffect(() => { placedItemsRef.current = placedItems; }, [placedItems]);
   const toastTimer = useRef<number | null>(null);
   const dagStepsRef = useRef<DagStep[]>([]);
   const [desktopInfo, setDesktopInfo] = useState<DesktopRuntimeInfo | null>(null);
@@ -203,6 +206,29 @@ function App() {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 6000);
   }, []);
+
+  const streamBatcherRef = useRef<GatewayStreamBatcher | null>(null);
+  useEffect(() => {
+    const batcher = new GatewayStreamBatcher((batch) => {
+      if (Object.keys(batch.logs).length > 0) {
+        setLogs((prev) => appendCappedLogs(prev, batch.logs));
+      }
+      if (batch.brainResponses.length > 0) {
+        setBrainResponses((prev) => [...batch.brainResponses, ...prev].slice(0, 8));
+      }
+      if (batch.dagSteps) {
+        engineRef.current?.updateDAG(batch.dagSteps);
+      }
+      if (batch.toast) {
+        showToast(batch.toast);
+      }
+    });
+    streamBatcherRef.current = batcher;
+    return () => {
+      batcher.dispose();
+      streamBatcherRef.current = null;
+    };
+  }, [engineRef, showToast]);
 
   const appendUpdateLog = useCallback((message: string, level: 'info' | 'success' | 'error' = 'info') => {
     const id = updateLogSeqRef.current++;
@@ -365,6 +391,8 @@ function App() {
   }, [engineRef]);
 
   const handleGatewayMessage = useCallback((msg: GatewayMessage) => {
+    const items = placedItemsRef.current;
+    const batcher = streamBatcherRef.current;
     if (msg.type === 'agent_status' && msg.agent_id && msg.status) {
       engineRef.current?.updateAgentStatus(msg.agent_id, msg.status as AgentStatus);
       if (msg.status === 'idle') {
@@ -375,14 +403,15 @@ function App() {
       const agentId = msg.agent_id;
       const logMessage = msg.log;
       engineRef.current?.updateAgentLog(agentId, logMessage);
-      setLogs(prev => {
-        const currentLogs = prev[agentId] || [];
-        return { ...prev, [agentId]: [...currentLogs, logMessage] };
-      });
+      if (batcher) {
+        batcher.pushLog(agentId, logMessage);
+      } else {
+        setLogs(prev => appendCappedLogs(prev, { [agentId]: [logMessage] }));
+      }
     } else if (msg.type === 'approval_required' && msg.command && msg.sub_task_id) {
       setApprovalData({ taskId: msg.task_id, command: msg.command, subTaskId: msg.sub_task_id });
       engineRef.current?.updateAgentStatus(msg.sub_task_id, 'waiting');
-      const targetEmployee = placedItems.find(isStaffEmployee);
+      const targetEmployee = items.find(isStaffEmployee);
       if (targetEmployee) {
         engineRef.current?.updateAgentStatus(targetEmployee.id, 'waiting');
         engineRef.current?.updateAgentLog(targetEmployee.id, `REQ APPROVAL: ${msg.command}`);
@@ -390,12 +419,7 @@ function App() {
       showToast(`⚠️ Approval Required for destructive command!`);
     } else if (msg.type === 'cognitive_step') {
       const logMessage = `[${msg.role || 'CEO Brain'}] ${msg.message} (${msg.status})`;
-
-      // Surface the step on the AI Brain Response card (newest first, cap 8)
-      setBrainResponses(prev => [
-        `[${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}] [${msg.role || 'CEO Brain'}] ${msg.message}`,
-        ...prev,
-      ].slice(0, 8));
+      const brainEntry = `[${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}] [${msg.role || 'CEO Brain'}] ${msg.message}`;
 
       const newSteps = [...dagStepsRef.current];
       const existing = newSteps.findIndex(s => s.role === (msg.role || 'Decompose'));
@@ -405,15 +429,20 @@ function App() {
         newSteps.push({ role: msg.role || 'Decompose', status: msg.status || 'pending' });
       }
       dagStepsRef.current = newSteps;
-      engineRef.current?.updateDAG(newSteps);
+      if (batcher) {
+        batcher.setDagSteps(newSteps);
+      } else {
+        engineRef.current?.updateDAG(newSteps);
+      }
 
-      const targetEmployee = placedItems.find(i => isStaffEmployee(i) && i.role?.toLowerCase() === msg.role?.toLowerCase());
+      const targetEmployee = items.find(i => isStaffEmployee(i) && i.role?.toLowerCase() === msg.role?.toLowerCase());
       if (targetEmployee) {
         engineRef.current?.updateAgentLog(targetEmployee.id, logMessage);
-        setLogs(prev => {
-          const currentLogs = prev[targetEmployee.id] || [];
-          return { ...prev, [targetEmployee.id]: [...currentLogs, logMessage] };
-        });
+        if (batcher) {
+          batcher.pushLog(targetEmployee.id, logMessage);
+        } else {
+          setLogs(prev => appendCappedLogs(prev, { [targetEmployee.id]: [logMessage] }));
+        }
         if (msg.status === 'working') {
           engineRef.current?.updateAgentStatus(targetEmployee.id, 'working');
         } else if (msg.status === 'completed') {
@@ -423,12 +452,18 @@ function App() {
           }, 2500);
         }
       } else {
-        const fallbackEmployee = placedItems.find(isStaffEmployee);
+        const fallbackEmployee = items.find(isStaffEmployee);
         if (fallbackEmployee) {
           engineRef.current?.updateAgentLog(fallbackEmployee.id, logMessage);
         }
       }
-      showToast(logMessage);
+      if (batcher) {
+        batcher.pushBrainResponse(brainEntry);
+        batcher.setToast(logMessage);
+      } else {
+        setBrainResponses(prev => [brainEntry, ...prev].slice(0, 8));
+        showToast(logMessage);
+      }
     } else if (msg.type === 'cognitive_complete') {
       setTasks(prev => prev.map(t => t.id === msg.task_id ? { ...t, status: 'completed' } : t));
       setTimeout(() => {
@@ -437,7 +472,7 @@ function App() {
       }, 5000);
       showToast('DAG Execution Complete!');
     }
-  }, [engineRef, showToast, placedItems]);
+  }, [engineRef, showToast]);
 
   // ── Gateway FIRST, so everything below can safely use sendMessage ──
   const { isConnected, sendMessage } = useGateway(handleGatewayMessage);
@@ -1092,7 +1127,7 @@ const GATEWAY_FORENSICS_FN = (
             </div>
             {logs[selectedItem.id] && (
               <div className="mt-1 p-2 rounded-md text-[9px] font-mono max-h-24 overflow-y-auto scroll-thin" style={{ background: '#000', color: 'var(--success)', border: '1px solid var(--line)' }}>
-                {logs[selectedItem.id].map((l, i) => <div key={i}>{l}</div>)}
+                {logs[selectedItem.id].slice(-60).map((l, i) => <div key={i}>{l}</div>)}
               </div>
             )}
           </div>

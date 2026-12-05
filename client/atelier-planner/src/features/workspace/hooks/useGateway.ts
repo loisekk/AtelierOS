@@ -17,6 +17,7 @@ export interface GatewayMessage {
 export const DEFAULT_GATEWAY_URL = 'ws://127.0.0.1:8000/ws/cognitive';
 const GATEWAY_ENABLED_KEY = 'atelier.gatewayEnabled.v1';
 const GATEWAY_URL_KEY = 'atelier.gatewayUrl.v1';
+const GATEWAY_TOKEN_KEY = 'atelier.gatewayToken.v1';
 const GATEWAY_CONFIG_EVENT = 'atelier:gateway-config';
 
 export function sanitizeGatewayUrl(raw?: string | null): string | null {
@@ -54,45 +55,69 @@ function closeWebSocketSafely(socket: WebSocket | null): void {
   }
 }
 
-export function getGatewayConfig(): { enabled: boolean; url: string } {
+export function getGatewayConfig(): { enabled: boolean; url: string; token: string } {
   let storedEnabled: string | null = null;
   let storedUrl: string | null = null;
+  let storedToken: string | null = null;
   let queryGateway: string | null = null;
+  let queryToken: string | null = null;
   try {
     if (typeof window !== 'undefined') {
       storedEnabled = window.localStorage?.getItem(GATEWAY_ENABLED_KEY) ?? null;
       storedUrl = window.localStorage?.getItem(GATEWAY_URL_KEY) ?? null;
+      storedToken = window.localStorage?.getItem(GATEWAY_TOKEN_KEY) ?? null;
       if (window.location?.search) {
-        queryGateway = new URLSearchParams(window.location.search).get('gateway');
+        const qs = new URLSearchParams(window.location.search);
+        queryGateway = qs.get('gateway');
+        queryToken = qs.get('token');
       }
     }
   } catch {
     // Ignore storage read failures
   }
 
+  const token = (queryToken ?? storedToken ?? '').trim();
+
   if (queryGateway === 'off') {
-    return { enabled: false, url: sanitizeGatewayUrl(storedUrl) ?? DEFAULT_GATEWAY_URL };
+    return { enabled: false, url: sanitizeGatewayUrl(storedUrl) ?? DEFAULT_GATEWAY_URL, token };
   }
 
   const queryValid = sanitizeGatewayUrl(queryGateway);
   if (queryValid) {
-    return { enabled: true, url: queryValid };
+    return { enabled: true, url: queryValid, token };
   }
 
   const url = sanitizeGatewayUrl(storedUrl) ?? DEFAULT_GATEWAY_URL;
   // Standalone local workspace mode stays offline unless explicitly enabled via Settings or ?gateway=<ws-url>.
   const enabled = storedEnabled === 'true';
-  return { enabled, url };
+  return { enabled, url, token };
 }
 
-export function setGatewayConfig(enabled: boolean, url?: string): void {
+export function setGatewayConfig(enabled: boolean, url?: string, token?: string): void {
   syncDesktopSetting(GATEWAY_ENABLED_KEY, enabled ? 'true' : 'false');
   if (url !== undefined) {
     const valid = sanitizeGatewayUrl(url) ?? DEFAULT_GATEWAY_URL;
     syncDesktopSetting(GATEWAY_URL_KEY, valid);
   }
+  if (token !== undefined) {
+    syncDesktopSetting(GATEWAY_TOKEN_KEY, token.trim());
+  }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(GATEWAY_CONFIG_EVENT));
+  }
+}
+
+export function buildAuthenticatedGatewayUrl(baseUrl: string, token: string): string {
+  const trimmed = token.trim();
+  if (!trimmed) return baseUrl;
+  try {
+    const parsed = new URL(baseUrl);
+    if (!parsed.searchParams.has('token')) {
+      parsed.searchParams.set('token', trimmed);
+    }
+    return parsed.toString();
+  } catch {
+    return baseUrl;
   }
 }
 
@@ -111,7 +136,8 @@ export const useGateway = (onMessage: (msg: GatewayMessage) => void) => {
     return () => window.removeEventListener(GATEWAY_CONFIG_EVENT, onConfigChange);
   }, []);
 
-  const { enabled: gatewayEnabled, url: gatewayUrl } = getGatewayConfig();
+  const { enabled: gatewayEnabled, url: gatewayUrl, token: gatewayToken } = getGatewayConfig();
+  const connectUrl = buildAuthenticatedGatewayUrl(gatewayUrl, gatewayToken);
 
   useEffect(() => {
     if (!gatewayEnabled) {
@@ -129,7 +155,7 @@ export const useGateway = (onMessage: (msg: GatewayMessage) => void) => {
     const connect = () => {
       if (disposed) return;
       try {
-        ws = new WebSocket(gatewayUrl);
+        ws = new WebSocket(connectUrl);
       } catch {
         setSocketConnected(false);
         return;
@@ -172,7 +198,7 @@ export const useGateway = (onMessage: (msg: GatewayMessage) => void) => {
       closeWebSocketSafely(ws);
       wsRef.current = null;
     };
-  }, [gatewayEnabled, gatewayUrl, configVersion]);
+  }, [gatewayEnabled, connectUrl, configVersion]);
 
   const sendMessage = useCallback((msg: unknown) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {

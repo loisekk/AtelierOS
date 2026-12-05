@@ -1188,6 +1188,69 @@ async def run_multiagent_async(exe_path: Path, port: int, ws_port: int) -> dict[
                     "atelier_idle_under_load": {"os": atelier_idle, "raf": idle_raf},
                     "atelier_standup_under_load": {"os": atelier_active, "raf": standup_raf},
                 }
+
+                # Scenario A3: End-to-end real WebSocket gateway burst (24 agents) inside packaged Tauri binary
+                if not tauri_ws_csp_probe.get("blocked"):
+                    active_ws.clear()
+                    await cdp.eval(f"""(() => {{
+                      localStorage.setItem('atelier.gatewayEnabled.v1', 'true');
+                      const target = window.location.pathname + '?gateway=ws://127.0.0.1:{ws_port}/ws/cognitive';
+                      window.location.assign(target);
+                    }})()""")
+                    for _ in range(120):
+                        try:
+                            if await cdp.eval("Boolean(window.atelierEngine && window.atelierEngine.isSceneReady())", timeout_s=6.0):
+                                break
+                        except Exception:
+                            pass
+                        await asyncio.sleep(0.25)
+                    for _ in range(40):
+                        if active_ws:
+                            break
+                        await asyncio.sleep(0.15)
+                    if active_ws:
+                        await cdp.eval("window.atelierEngine.enableForensics(true); window.atelierEngine.resetForensics();")
+                        staff_ids_ws = await cdp.eval("window.atelierEngine.placedItems.filter(i => i.role).map(i => i.id)")
+                        roles_ws = ["Engineering", "Backend", "Frontend", "QA", "Research", "Operations"]
+                        raf_task_ws = asyncio.create_task(cdp.measure_raf(4.0))
+                        sent_ws = 0
+                        steps_ws = 0
+                        t_ws0 = time.perf_counter()
+                        while time.perf_counter() - t_ws0 < 3.8:
+                            steps_ws += 1
+                            for a in range(24):
+                                aid = staff_ids_ws[a % len(staff_ids_ws)]
+                                if active_ws:
+                                    await active_ws[-1].send(json.dumps({
+                                        "type": "terminal_log",
+                                        "task_id": f"tauri_t_{a}",
+                                        "agent_id": aid,
+                                        "log": f"[TauriAgent-{a}] step={steps_ws} chunk={steps_ws % 17}",
+                                    }))
+                                    sent_ws += 1
+                                    if steps_ws % 10 == 0:
+                                        await active_ws[-1].send(json.dumps({
+                                            "type": "cognitive_step",
+                                            "task_id": f"tauri_t_{a}",
+                                            "role": roles_ws[a % len(roles_ws)],
+                                            "message": f"Packaged WS step {steps_ws}",
+                                            "status": "working" if steps_ws % 20 != 0 else "completed",
+                                        }))
+                                        sent_ws += 1
+                            await asyncio.sleep(0.1)
+                        raf_ws = await raf_task_ws
+                        forensic_ws = await cdp.eval("window.atelierEngine.getForensicReport()")
+                        os_ws = capture_tree_snapshot(proc.pid, include_gpu_mem=False)
+                        out["scenario_a3_tauri_real_ws_24"] = {
+                            "ws_connected": True,
+                            "sent_events": sent_ws,
+                            "events_per_sec": round(sent_ws / 3.8, 1),
+                            "raf": raf_ws,
+                            "smart_displays_timing": forensic_ws.get("timings", {}).get("smart_displays"),
+                            "frame_total_timing": forensic_ws.get("timings", {}).get("frame_total"),
+                            "os": {"ws_mb": os_ws["total_ws_mb"], "priv_mb": os_ws["total_private_mb"], "cpu_pct": os_ws["total_cpu_machine_pct"]},
+                        }
+                        print(f"[multiagent A3-TauriRealWS] agents=24: events={sent_ws} ({round(sent_ws/3.8,1)}/s), fps={raf_ws.get('fps')}, p95={raf_ws.get('p95_ms')}ms, smartDispMean={round((forensic_ws.get('timings',{}).get('smart_displays') or {}).get('meanMs', 0), 2)}ms", flush=True)
             finally:
                 for w in workers:
                     try:
