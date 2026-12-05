@@ -13,6 +13,7 @@
     "test:starter": "bun scripts/starter-persistence-smoke.ts",
     "test:voice": "bun scripts/voice-router-smoke.ts",
     "test:updater": "bun scripts/updater-quality-smoke.ts",
+    "test:scheduler": "bun scripts/test-single-raf-scheduler.ts",
     "tauri": "tauri"
   },
   "dependencies": {

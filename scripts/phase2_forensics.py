@@ -1325,14 +1325,17 @@ def run_suite_multiagent(exe_path: Path) -> None:
 
 
 def main() -> int:
+    global OUT_DIR
     parser = argparse.ArgumentParser(description="AtelierOS Phase 2 Forensic Profiling Suite")
     parser.add_argument("--suite", choices=["active_render", "memory_attribution", "soak", "multiagent", "all"], required=True)
     parser.add_argument("--adapter", choices=["both", "intel_uhd", "nvidia_rtx3050"], default="both")
     parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
+    parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
     parser.add_argument("--soak-3d-idle-s", type=int, default=240)
     parser.add_argument("--soak-2d-idle-s", type=int, default=240)
     parser.add_argument("--soak-active-s", type=int, default=120)
     args = parser.parse_args()
+    OUT_DIR = args.out_dir
 
     db_before = read_db_snapshot(REAL_DB)
     print(f"[guard] DB before: {db_before}", flush=True)

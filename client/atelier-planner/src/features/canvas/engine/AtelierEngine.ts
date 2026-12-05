@@ -43,6 +43,7 @@ import type { LayoutPreset } from '../architecture/RoomFurnisher';
 import { buildObjectRegistry, validatePlacedItems, generateRoomStats, exportLayoutToFile } from '../architecture/ObjectRegistry';
 import { ScreenManager } from './ScreenManager';
 import { AgentController } from './AgentController';
+import { SingleFrameScheduler, type TickScheduleResult } from './SingleFrameScheduler';
 import { PostFX } from './PostFX';
 import { ForensicProfiler, collectThreeMemoryInventory, type ForensicOverrides } from './ForensicProfiler';
 import { setupCampus, type CampusEnvironment, type CampusEnvironmentMetrics } from '../architecture/CampusEnvironment';
@@ -266,15 +267,23 @@ export class AtelierEngine {
   private workspaceId: string = resolveActiveWorkspaceId();
   private workspaceInit: WorkspaceInitialization | null = null;
 
-  private animFrameId = 0;
-  private frameYieldTimer: number | null = null;
+  private frameScheduler!: SingleFrameScheduler;
   private gpuFences: WebGLSync[] = [];
   private forensic = new ForensicProfiler();
   private forensicPrevAnimateAt = 0;
   private forensicStressActive = false;
   private disposed = false;
   private contextLost = false;
-  private activeCameraTween: number | null = null;
+  private cameraTween: {
+    startPos: THREE.Vector3;
+    endPos: THREE.Vector3;
+    startTarget: THREE.Vector3;
+    endTarget: THREE.Vector3;
+    startFov: number;
+    endFov: number;
+    startTime: number;
+    duration: number;
+  } | null = null;
   private lastFrameTime = performance.now();
   private onPointerDown!: (e: PointerEvent) => void;
   private onPointerMove!: (e: PointerEvent) => void;
@@ -319,9 +328,13 @@ export class AtelierEngine {
     this.renderer.transmissionResolutionScale = 0.25;
     container.appendChild(this.renderer.domElement);
 
+    this.frameScheduler = new SingleFrameScheduler(() => this.animateTick());
+    if (this.tabHidden) this.frameScheduler.setBlocked(true);
+
     this.onWebGLContextLost = (e: Event) => {
       e.preventDefault();
       this.contextLost = true;
+      this.frameScheduler.setBlocked(true);
       this.gpuFences.length = 0;
       this.forensic.counters.contextLost++;
       this.forensic.discardPendingQueries();
@@ -330,10 +343,13 @@ export class AtelierEngine {
     };
     this.onWebGLContextRestored = () => {
       this.contextLost = false;
+      this.frameScheduler.setBlocked(this.tabHidden);
       this.forensic.counters.contextRestored++;
       this.forensic.attachWebGLContext(this.renderer.getContext());
       this.markShadowsDirty();
       this.callbacks.onContextRestored?.();
+      this.lastFrameTime = performance.now();
+      this.invalidateRender(4);
       console.log('♻️ WebGL context restored — resuming 3D rendering');
     };
     this.renderer.domElement.addEventListener('webglcontextlost', this.onWebGLContextLost);
@@ -390,16 +406,8 @@ export class AtelierEngine {
 
     this.onVisibilityChange = () => {
       this.tabHidden = document.hidden;
-      if (this.tabHidden) {
-        if (this.animFrameId) {
-          cancelAnimationFrame(this.animFrameId);
-          this.animFrameId = 0;
-        }
-        if (this.frameYieldTimer !== null) {
-          window.clearTimeout(this.frameYieldTimer);
-          this.frameYieldTimer = null;
-        }
-      } else {
+      this.frameScheduler.setBlocked(this.tabHidden || this.contextLost);
+      if (!this.tabHidden && !this.contextLost) {
         this.lastFrameTime = performance.now();
         this.invalidateRender(3);
       }
@@ -1513,9 +1521,10 @@ export class AtelierEngine {
   }
 
   private scheduleAnimateFrame(): void {
-    if (this.disposed || this.tabHidden || this.animFrameId !== 0 || this.frameYieldTimer !== null) return;
-    this.lastFrameTime = performance.now();
-    this.animFrameId = requestAnimationFrame(this.animate);
+    if (!this.frameScheduler.isScheduled() && !this.frameScheduler.isRunningTick()) {
+      this.lastFrameTime = performance.now();
+    }
+    this.frameScheduler.request(0);
   }
 
   public invalidateRender(frames = 2): void {
@@ -1532,7 +1541,15 @@ export class AtelierEngine {
     if (this.idleHeartbeatTimer !== null) window.clearInterval(this.idleHeartbeatTimer);
     // Lightweight 1.5s simulation check only while window is visible and WebGL rAF is asleep
     this.idleHeartbeatTimer = window.setInterval(() => {
-      if (this.disposed || this.tabHidden || this.animFrameId !== 0 || this.frameYieldTimer !== null) return;
+      if (
+        this.disposed ||
+        this.tabHidden ||
+        this.contextLost ||
+        this.frameScheduler.isScheduled() ||
+        this.frameScheduler.isRunningTick()
+      ) {
+        return;
+      }
       const beforeMin = simulationTime.getState().minutesOfDay;
       simulationTime.step(1.5);
       const afterMin = simulationTime.getState().minutesOfDay;
@@ -2949,11 +2966,23 @@ export class AtelierEngine {
   }
 
   private cancelCameraTween(): void {
-    if (this.activeCameraTween !== null) {
-      cancelAnimationFrame(this.activeCameraTween);
-      this.activeCameraTween = null;
-    }
+    this.cameraTween = null;
     this.controls.enabled = true;
+  }
+
+  private stepCameraTween(now: number): void {
+    const tw = this.cameraTween;
+    if (!tw) return;
+    const progress = Math.min(1, (now - tw.startTime) / tw.duration);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    this.camera.position.lerpVectors(tw.startPos, tw.endPos, eased);
+    this.controls.target.lerpVectors(tw.startTarget, tw.endTarget, eased);
+    this.camera.fov = tw.startFov + (tw.endFov - tw.startFov) * eased;
+    this.camera.updateProjectionMatrix();
+    if (progress >= 1) {
+      this.cameraTween = null;
+      this.dirtyFramesRemaining = Math.max(this.dirtyFramesRemaining, 4);
+    }
   }
 
   private getFloorOffsetRig(rig: { pos: readonly [number, number, number]; lookAt: readonly [number, number, number]; fov: number }) {
@@ -2989,32 +3018,26 @@ export class AtelierEngine {
     this.controls.minDistance = minDist;
     this.postfx.setCamera(this.camera);
 
-    const start = {
-      pos: this.camera.position.clone(),
-      target: this.controls.target.clone(),
-      fov: this.camera.fov,
-    };
-    const startTime = performance.now();
-    const duration = 760;
-
-    const step = () => {
-      const t = Math.min(1, (performance.now() - startTime) / duration);
-      const eased = 1 - Math.pow(1 - t, 3);
-      this.camera.position.lerpVectors(start.pos, pos, eased);
-      this.controls.target.lerpVectors(start.target, lookAt, eased);
-      this.camera.fov = start.fov + (fov - start.fov) * eased;
+    if (this.renderingPaused || this.tabHidden || this.contextLost) {
+      this.camera.position.copy(pos);
+      this.controls.target.copy(lookAt);
+      this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
       this.controls.update();
-      this.invalidateRender(2);
-      if (t < 1) {
-        this.activeCameraTween = requestAnimationFrame(step);
-      } else {
-        this.activeCameraTween = null;
-        this.invalidateRender(4);
-      }
+      return;
+    }
+
+    this.cameraTween = {
+      startPos: this.camera.position.clone(),
+      endPos: pos.clone(),
+      startTarget: this.controls.target.clone(),
+      endTarget: lookAt.clone(),
+      startFov: this.camera.fov,
+      endFov: fov,
+      startTime: performance.now(),
+      duration: 760,
     };
-    this.invalidateRender(3);
-    this.activeCameraTween = requestAnimationFrame(step);
+    this.invalidateRender(4);
   }
 
   public setView(view: 'office' | 'ceo' | 'command' | 'knowledge' | 'top') {
@@ -3198,9 +3221,10 @@ export class AtelierEngine {
     this.controls.autoRotate = true;
   }
 
-  private animate = () => {
-    this.animFrameId = 0;
-    if (this.disposed || this.tabHidden) return;
+  private animateTick(): TickScheduleResult {
+    if (this.disposed || this.tabHidden || this.contextLost) {
+      return { continueLoop: false };
+    }
     const frameStart = performance.now();
     const now = frameStart;
     const prof = this.forensic.enabled ? this.forensic : null;
@@ -3208,15 +3232,19 @@ export class AtelierEngine {
       prof.counters.rafCallbacks++;
       prof.pollCompletedGpuQueries();
       if (prof.shouldSkipForFpsCap(now)) {
-        if (!this.disposed && !this.tabHidden) {
-          this.animFrameId = requestAnimationFrame(this.animate);
-        }
-        return;
+        return { continueLoop: true };
       }
       if (this.forensicPrevAnimateAt > 0) {
         prof.record('raf_delta', now - this.forensicPrevAnimateAt);
       }
       this.forensicPrevAnimateAt = now;
+    }
+
+    // Early GPU backpressure gate: avoid stepping simulation, controls, and scene state
+    // when >= maxInFlightFences frames are still executing on the GPU.
+    if (!this.renderingPaused && !this.isSoftwareRenderer && this.isGpuBackpressured()) {
+      this.dirtyFramesRemaining = Math.max(this.dirtyFramesRemaining, 1);
+      return { continueLoop: true };
     }
 
     const dt = Math.min(Math.max((now - this.lastFrameTime) * 0.001, 0.001), 0.10);
@@ -3225,20 +3253,17 @@ export class AtelierEngine {
 
     if (this.dirtyFramesRemaining > 0) this.dirtyFramesRemaining--;
 
-    const agentsMoving = this.agentController.hasActiveAnimation();
-    const cameraMoving =
-      this.orbitInteracting || this.activeCameraTween !== null || this.isCeoFirstPerson;
+    let agentsMoving = this.agentController.hasActiveAnimation();
+    let cameraMoving =
+      this.orbitInteracting || this.cameraTween !== null || this.isCeoFirstPerson;
 
     if (this.renderingPaused) {
       if (agentsMoving) {
         this.stepEnvironmentAndLighting(now, dt, t, false);
         doorRegistry.step(dt);
         this.agentController.update(dt, t, this.callbacks);
-        if (!this.disposed && !this.tabHidden) {
-          this.animFrameId = requestAnimationFrame(this.animate);
-        }
       }
-      return;
+      return { continueLoop: this.agentController.hasActiveAnimation() };
     }
 
     this.stepEnvironmentAndLighting(now, dt, t, true);
@@ -3310,6 +3335,7 @@ export class AtelierEngine {
 
     const tCtrl0 = prof ? performance.now() : 0;
     if (!this.isCeoFirstPerson) {
+      this.stepCameraTween(now);
       this.updateTurntable();
       this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, -46, 46);
       this.controls.target.z = THREE.MathUtils.clamp(this.controls.target.z, -42, 42);
@@ -3368,9 +3394,6 @@ export class AtelierEngine {
           this.softwareRenderDirty = false;
           this.lastSoftwareRenderAt = performance.now();
           softwareDidRender = true;
-        } else if (this.isGpuBackpressured()) {
-          // Hold 1 dirty frame so the latest pose renders as soon as an in-flight GPU frame retires
-          this.dirtyFramesRemaining = Math.max(this.dirtyFramesRemaining, 1);
         } else {
           if (this.lastSmartDisplayAt === 0 || now - this.lastSmartDisplayAt >= 150) {
             this.updateSmartDisplays(false);
@@ -3396,44 +3419,43 @@ export class AtelierEngine {
     if (prof) prof.markAndMeasure('frame_total', frameStart, performance.now());
 
     // Re-check whether continuous rendering is still needed; otherwise sleep completely (0% idle GPU)
+    agentsMoving = this.agentController.hasActiveAnimation();
+    cameraMoving =
+      this.orbitInteracting || this.cameraTween !== null || this.isCeoFirstPerson;
     const continueLoop =
+      this.frameScheduler.hasRescheduleRequest() ||
       this.dirtyFramesRemaining > 0 ||
-      this.orbitInteracting ||
-      this.activeCameraTween !== null ||
-      this.isCeoFirstPerson ||
+      cameraMoving ||
       this.draggingId !== null ||
       this.selectedItemType !== null ||
       this.egressArrows.length > 0 ||
-      this.agentController.hasActiveAnimation() ||
+      agentsMoving ||
       Boolean(this.simAudioOverride) ||
       Boolean(this.idleSpinEnabled && this.controls.autoRotate);
 
-    if (!this.disposed && !this.tabHidden && continueLoop) {
-      const elapsedMs = performance.now() - frameStart;
-      if (this.isSoftwareRenderer && softwareDidRender) {
-        this.animFrameId = requestAnimationFrame(() => {
-          this.lastSoftwareRenderAt = performance.now();
-          if (this.disposed || this.tabHidden) { this.animFrameId = 0; return; }
-          const breatherMs = this.softwareRenderDirty || cameraMoving ? 320 : 450;
-          this.frameYieldTimer = window.setTimeout(() => {
-            this.frameYieldTimer = null;
-            this.scheduleAnimateFrame();
-          }, breatherMs);
-        });
-      } else if (this.isSoftwareRenderer || (elapsedMs > 50 && !prof?.overrides.disableYieldThrottle)) {
-        if (prof) prof.counters.yieldTimeoutScheduled++;
-        const yieldMs = this.isSoftwareRenderer
-          ? 250
-          : Math.max(32, Math.min(250, Math.round(elapsedMs * 0.6)));
-        this.frameYieldTimer = window.setTimeout(() => {
-          this.frameYieldTimer = null;
-          this.scheduleAnimateFrame();
-        }, yieldMs);
-      } else {
-        this.animFrameId = requestAnimationFrame(this.animate);
-      }
+    if (!continueLoop || this.disposed || this.tabHidden || this.contextLost) {
+      return { continueLoop: false };
     }
-  };
+
+    const elapsedMs = performance.now() - frameStart;
+    if (this.isSoftwareRenderer && softwareDidRender) {
+      this.lastSoftwareRenderAt = performance.now();
+      return {
+        continueLoop: true,
+        delayMs: this.softwareRenderDirty || cameraMoving ? 320 : 450,
+      };
+    }
+    if (this.isSoftwareRenderer || (elapsedMs > 50 && !prof?.overrides.disableYieldThrottle)) {
+      if (prof) prof.counters.yieldTimeoutScheduled++;
+      return {
+        continueLoop: true,
+        delayMs: this.isSoftwareRenderer
+          ? 250
+          : Math.max(32, Math.min(250, Math.round(elapsedMs * 0.6))),
+      };
+    }
+    return { continueLoop: true, delayMs: 0 };
+  }
 
   public resize() {
     const w = this.container.clientWidth;
@@ -3455,15 +3477,10 @@ export class AtelierEngine {
     this.cancelCameraTween();
     this.unsubPbrLoaded?.();
     this.unsubPbrLoaded = null;
-    cancelAnimationFrame(this.animFrameId);
-    this.animFrameId = 0;
+    this.frameScheduler.dispose();
     if (this.idleHeartbeatTimer !== null) {
       window.clearInterval(this.idleHeartbeatTimer);
       this.idleHeartbeatTimer = null;
-    }
-    if (this.frameYieldTimer !== null) {
-      window.clearTimeout(this.frameYieldTimer);
-      this.frameYieldTimer = null;
     }
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.staticBatcher.dispose();
