@@ -44,6 +44,7 @@ import { buildObjectRegistry, validatePlacedItems, generateRoomStats, exportLayo
 import { ScreenManager } from './ScreenManager';
 import { AgentController } from './AgentController';
 import { SingleFrameScheduler, type TickScheduleResult } from './SingleFrameScheduler';
+import { FIXED_SIM_STEP_S, MIN_SIM_STEP_S, SimulationClock } from './SimulationClock';
 import { PostFX } from './PostFX';
 import { ForensicProfiler, collectThreeMemoryInventory, type ForensicOverrides } from './ForensicProfiler';
 import { setupCampus, type CampusEnvironment, type CampusEnvironmentMetrics } from '../architecture/CampusEnvironment';
@@ -286,6 +287,7 @@ export class AtelierEngine {
     startTime: number;
     duration: number;
   } | null = null;
+  private readonly simClock = new SimulationClock();
   private lastFrameTime = performance.now();
   private onPointerDown!: (e: PointerEvent) => void;
   private onPointerMove!: (e: PointerEvent) => void;
@@ -356,6 +358,7 @@ export class AtelierEngine {
       this.markShadowsDirty();
       this.callbacks.onContextRestored?.();
       this.lastFrameTime = performance.now();
+      this.simClock.reset(this.lastFrameTime);
       this.invalidateRender(4);
       console.log('♻️ WebGL context restored — resuming 3D rendering');
     };
@@ -417,6 +420,7 @@ export class AtelierEngine {
       this.frameScheduler.setBlocked(this.tabHidden || this.contextLost);
       if (!this.tabHidden && !this.contextLost) {
         this.lastFrameTime = performance.now();
+        this.simClock.reset(this.lastFrameTime);
         this.invalidateRender(3);
       }
     };
@@ -1528,9 +1532,17 @@ export class AtelierEngine {
     };
   }
 
+  public getSimulationClockStats(): { simTimeS: number; stepCount: number } {
+    return {
+      simTimeS: Number(this.simClock.getSimTimeSeconds().toFixed(4)),
+      stepCount: this.simClock.getStepCount(),
+    };
+  }
+
   private scheduleAnimateFrame(): void {
     if (!this.frameScheduler.isScheduled() && !this.frameScheduler.isRunningTick()) {
       this.lastFrameTime = performance.now();
+      this.simClock.reset(this.lastFrameTime);
     }
     this.frameScheduler.request(0);
   }
@@ -1683,21 +1695,21 @@ export class AtelierEngine {
     updateLighting: boolean,
     force = false,
   ): void {
+    const prof = this.forensic.enabled ? this.forensic : null;
+    const tStep0 = prof ? performance.now() : 0;
+    const simState = simulationTime.step(simDt);
+    this.cachedWorkingAgentsCount = this.countWorkingAgents();
+    if (prof) prof.record('sim_time_step', performance.now() - tStep0);
     if (!force && this.lastSimEnvUpdateAt !== 0 && now - this.lastSimEnvUpdateAt < 250) {
       return;
     }
-    const prof = this.forensic.enabled ? this.forensic : null;
     const tTotal0 = prof ? performance.now() : 0;
     const stepDt = force
       ? Math.max(0.001, simDt)
       : this.lastSimEnvUpdateAt === 0
         ? simDt
-        : Math.min((now - this.lastSimEnvUpdateAt) * 0.001, 0.25);
+        : Math.min((now - this.lastSimEnvUpdateAt) * 0.001, 0.5);
     this.lastSimEnvUpdateAt = now;
-    const tStep0 = prof ? performance.now() : 0;
-    const simState = simulationTime.step(stepDt);
-    this.cachedWorkingAgentsCount = this.countWorkingAgents();
-    if (prof) prof.record('sim_time_step', performance.now() - tStep0);
     if (!updateLighting) {
       if (prof) prof.record('sim_env_lighting', performance.now() - tTotal0);
       return;
@@ -3259,16 +3271,32 @@ export class AtelierEngine {
       this.forensicPrevAnimateAt = now;
     }
 
-    // Early GPU backpressure gate: avoid stepping simulation, controls, and scene state
-    // when >= maxInFlightFences frames are still executing on the GPU.
-    if (!this.renderingPaused && !this.isSoftwareRenderer && this.isGpuBackpressured()) {
+    // Early GPU backpressure gate: keep logical simulation advancing cleanly at <= 30 Hz
+    // fixed substeps while skipping render/UI/postfx work until GPU fences drain.
+    const gpuBackpressured =
+      !this.renderingPaused && !this.isSoftwareRenderer && this.isGpuBackpressured();
+    if (gpuBackpressured) {
+      const simSteps = this.simClock.consumeSteps(now, FIXED_SIM_STEP_S);
+      if (simSteps.length > 0 && this.agentController.hasActiveAnimation()) {
+        for (const stepDt of simSteps) {
+          this.stepEnvironmentAndLighting(now, stepDt, this.simClock.getSimTimeSeconds(), false);
+          doorRegistry.step(stepDt);
+          this.doorManager?.update(stepDt);
+          this.agentController.update(stepDt, this.simClock.getSimTimeSeconds(), this.callbacks);
+        }
+      }
+      this.lastFrameTime = now;
       this.dirtyFramesRemaining = Math.max(this.dirtyFramesRemaining, 1);
       return { continueLoop: true };
     }
 
-    const dt = Math.min(Math.max((now - this.lastFrameTime) * 0.001, 0.001), 0.10);
+    const simSteps = this.simClock.consumeSteps(now, 0);
+    const stepDts =
+      simSteps.length > 0
+        ? simSteps
+        : [Math.min(Math.max((now - this.lastFrameTime) * 0.001, MIN_SIM_STEP_S), FIXED_SIM_STEP_S)];
     this.lastFrameTime = now;
-    const t = now * 0.001;
+    const t = this.simClock.getSimTimeSeconds();
 
     if (this.dirtyFramesRemaining > 0) this.dirtyFramesRemaining--;
 
@@ -3278,67 +3306,76 @@ export class AtelierEngine {
 
     if (this.renderingPaused) {
       if (agentsMoving) {
-        this.stepEnvironmentAndLighting(now, dt, t, false);
-        doorRegistry.step(dt);
-        this.agentController.update(dt, t, this.callbacks);
+        for (const stepDt of stepDts) {
+          this.stepEnvironmentAndLighting(now, stepDt, t, false);
+          doorRegistry.step(stepDt);
+          this.doorManager?.update(stepDt);
+          this.agentController.update(stepDt, t, this.callbacks);
+        }
       }
       return { continueLoop: this.agentController.hasActiveAnimation() };
     }
 
-    this.stepEnvironmentAndLighting(now, dt, t, true);
+    const tAgents0 = prof ? performance.now() : 0;
+    const tPets0 = prof ? performance.now() : 0;
+    let petsStepped = false;
+    let totalStepDt = 0;
+    for (const stepDt of stepDts) {
+      totalStepDt += stepDt;
+      this.stepEnvironmentAndLighting(now, stepDt, t, true);
 
-    // Fixed <=30 Hz secondary world simulation accumulator (campus animations & doors)
-    this.secondarySimAccum = Math.min(0.10, this.secondarySimAccum + dt);
-    if (this.secondarySimAccum >= 1 / 30 || this.dirtyFramesRemaining > 0) {
-      const simDt = Math.max(dt, this.secondarySimAccum);
-      this.secondarySimAccum = 0;
-      if (agentsMoving || this.dirtyFramesRemaining > 0) {
-        const tCampus0 = prof ? performance.now() : 0;
-        this.campus?.update?.(t, simDt);
-        if (prof) prof.record('campus_update', performance.now() - tCampus0);
+      // Fixed <=30 Hz secondary world simulation accumulator (campus animations & doors)
+      this.secondarySimAccum = Math.min(0.25, this.secondarySimAccum + stepDt);
+      if (this.secondarySimAccum >= 1 / 30 || this.dirtyFramesRemaining > 0) {
+        const secDt = Math.max(stepDt, this.secondarySimAccum);
+        this.secondarySimAccum = 0;
+        if (agentsMoving || this.dirtyFramesRemaining > 0) {
+          const tCampus0 = prof ? performance.now() : 0;
+          this.campus?.update?.(t, secDt);
+          if (prof) prof.record('campus_update', performance.now() - tCampus0);
+        }
+        const tDoor0 = prof ? performance.now() : 0;
+        doorRegistry.step(secDt);
+        const tDoor1 = prof ? performance.now() : 0;
+        this.doorManager?.update(secDt);
+        if (prof) {
+          prof.record('door_registry_step', tDoor1 - tDoor0);
+          prof.record('door_manager_update', performance.now() - tDoor1);
+        }
       }
-      const tDoor0 = prof ? performance.now() : 0;
-      doorRegistry.step(simDt);
-      const tDoor1 = prof ? performance.now() : 0;
-      this.doorManager?.update(simDt);
-      if (prof) {
-        prof.record('door_registry_step', tDoor1 - tDoor0);
-        prof.record('door_manager_update', performance.now() - tDoor1);
+
+      if (this.egressArrows.length > 0) {
+        const tEgress0 = prof ? performance.now() : 0;
+        this.egressArrows.forEach(arrow => {
+          const mat = arrow.material as THREE.MeshBasicMaterial;
+          arrow.userData.phase = (arrow.userData.phase + stepDt * 0.35) % 1;
+          const pos = arrow.userData.curve.getPoint(arrow.userData.phase);
+          const tangent = arrow.userData.curve.getTangent(arrow.userData.phase).normalize();
+          arrow.position.copy(pos); arrow.position.y = WORLD.floorY + 0.1;
+          arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tangent);
+          mat.opacity = 0.4 + Math.sin(arrow.userData.phase * Math.PI) * 0.6;
+          mat.transparent = true;
+        });
+        if (prof) prof.record('egress_arrows', performance.now() - tEgress0);
       }
+
+      this.agentController.update(stepDt, t, this.callbacks);
+      if (agentsMoving || cameraMoving || this.dirtyFramesRemaining > 0) {
+        this.officePets?.update(stepDt, t);
+        petsStepped = true;
+      }
+      this.ceoController?.update(stepDt);
     }
-
-    if (this.egressArrows.length > 0) {
-      const tEgress0 = prof ? performance.now() : 0;
-      this.egressArrows.forEach(arrow => {
-        const mat = arrow.material as THREE.MeshBasicMaterial;
-        arrow.userData.phase = (arrow.userData.phase + dt * 0.35) % 1;
-        const pos = arrow.userData.curve.getPoint(arrow.userData.phase);
-        const tangent = arrow.userData.curve.getTangent(arrow.userData.phase).normalize();
-        arrow.position.copy(pos); arrow.position.y = WORLD.floorY + 0.1;
-        arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tangent);
-        mat.opacity = 0.4 + Math.sin(arrow.userData.phase * Math.PI) * 0.6;
-        mat.transparent = true;
-      });
-      if (prof) prof.record('egress_arrows', performance.now() - tEgress0);
+    const dt = totalStepDt;
+    if (prof) {
+      prof.markAndMeasure('agent_total', tAgents0, performance.now());
+      if (petsStepped) prof.record('office_pets', performance.now() - tPets0);
     }
 
     if (this.selectionRing.visible) {
       const s = 1 + Math.sin(now * 0.006) * 0.04;
       this.selectionRing.scale.set(s, s, 1);
     }
-
-    const tAgents0 = prof ? performance.now() : 0;
-    this.agentController.update(dt, t, this.callbacks);
-    if (prof) prof.markAndMeasure('agent_total', tAgents0, performance.now());
-
-    if (agentsMoving || cameraMoving || this.dirtyFramesRemaining > 0) {
-      const tPets0 = prof ? performance.now() : 0;
-      this.officePets?.update(dt, t);
-      if (prof) prof.record('office_pets', performance.now() - tPets0);
-    }
-    const tCeo0 = prof ? performance.now() : 0;
-    this.ceoController?.update(dt);
-    if (prof) prof.record('ceo_controller', performance.now() - tCeo0);
     if (this.isCeoFirstPerson && now - this.lastCeoEmitTime >= 120) {
       this.lastCeoEmitTime = now;
       this.emitCeoPoseSnapshot(false);

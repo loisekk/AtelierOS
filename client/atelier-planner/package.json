@@ -18,6 +18,7 @@
     "test:rigs": "bun scripts/test-character-rig-sharing.ts",
     "test:2d-evict": "bun scripts/test-2d-eviction-stage4.ts",
     "test:gateway": "bun scripts/test-gateway-batcher-stage5.ts",
+    "test:simclock": "bun scripts/test-sim-clock-stage31.ts",
     "tauri": "tauri"
   },
   "dependencies": {
