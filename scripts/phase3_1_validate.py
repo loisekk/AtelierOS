@@ -119,11 +119,9 @@ async def _run_sim_pressure_adapter(exe_path: Path, adapter_key: str, gpu_pref: 
                           const eng = window.atelierEngine;
                           const clk = eng.getSimulationClockStats();
                           const st = eng.getSimulationTimeState();
-                          const staff = eng.placedItems.filter(i => i.role).slice(0, 12);
-                          const pos = staff.map(i => {
-                            const m = eng.meshes.get(i.id);
-                            return m ? { id: i.id, x: m.position.x, z: m.position.z } : null;
-                          }).filter(Boolean);
+                          const ac = eng.agentController;
+                          const avEntries = ac && ac.avatars ? [...ac.avatars.entries()].slice(0, 12) : [];
+                          const pos = avEntries.map(([id, av]) => ({ id, x: av.position.x, z: av.position.z, ry: av.rotation.y }));
                           return { perfNow: performance.now(), clk, minutesOfDay: st.minutesOfDay, pos };
                         })()""")
 
@@ -149,14 +147,15 @@ async def _run_sim_pressure_adapter(exe_path: Path, adapter_key: str, gpu_pref: 
                           const eng = window.atelierEngine;
                           const clk = eng.getSimulationClockStats();
                           const st = eng.getSimulationTimeState();
-                          const staff = eng.placedItems.filter(i => i.role).slice(0, 12);
-                          const moved = staff.map(i => {
-                            const m = eng.meshes.get(i.id);
-                            return m ? { id: i.id, x: m.position.x, z: m.position.z } : null;
-                          }).filter(Boolean);
-                          const snaps = eng.getIdleBehaviorSnapshot ? eng.getIdleBehaviorSnapshot() : [];
-                          const walkingCount = snaps.filter(s => s.clip === 'walk' || s.clip === 'turn' || s.state === 'walking').length;
-                          return { perfNow: performance.now(), clk, minutesOfDay: st.minutesOfDay, moved, walkingCount, errs: window.__p31Errors || [] };
+                          const ac = eng.agentController;
+                          const avMap = ac && ac.avatars ? ac.avatars : new Map();
+                          const moved = [...avMap.entries()].slice(0, 12).map(([id, av]) => ({
+                            id, x: av.position.x, z: av.position.z, ry: av.rotation.y
+                          }));
+                          const walkingStatus = eng.placedItems.filter(i => i.role && i.status === 'walking').length;
+                          const activePaths = ac && ac.agentPaths ? ac.agentPaths.size : 0;
+                          const totalAvatars = avMap.size;
+                          return { perfNow: performance.now(), clk, minutesOfDay: st.minutesOfDay, moved, walkingStatus, activePaths, totalAvatars, errs: window.__p31Errors || [] };
                         })()""")
                         forensic = await cdp.eval("window.atelierEngine.getForensicReport()")
 
@@ -174,9 +173,11 @@ async def _run_sim_pressure_adapter(exe_path: Path, adapter_key: str, gpu_pref: 
                             "sim_wall_ratio": round(sim_s / wall_s, 4) if wall_s > 0 else 0.0,
                             "sim_steps": sim_steps,
                             "game_minutes_delta": min_delta,
+                            "total_avatars": after["totalAvatars"],
+                            "walking_status_count": after["walkingStatus"],
+                            "active_paths_count": after["activePaths"],
                             "sample_agent_displacements_m": dists,
                             "nonzero_displaced_agents": sum(1 for d in dists if d > 0.05),
-                            "walking_or_active_clips": after["walkingCount"],
                             "errors": after["errs"],
                             "render": _read_sample_metrics(raf, forensic),
                         }
