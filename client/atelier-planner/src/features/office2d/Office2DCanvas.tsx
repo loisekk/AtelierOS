@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { FC, RefObject } from 'react';
 import type { AtelierEngine } from '../canvas/engine/AtelierEngine';
 import { detectSoftwareWebGL } from '../canvas/engine/softwareRenderer';
+import { InactivityEvictionController } from './evictionController';
 import type { PlacedItemMeta } from '../ai-agents/types';
 import type { BrainColorPresetId } from '../simulation/brainPresets';
 import type { HitTarget } from './renderer/hitTest';
@@ -10,6 +11,25 @@ const LazyOffice2DCanvasFallback = lazy(() =>
   import('./Office2DCanvasFallback').then((mod) => ({ default: mod.Office2DCanvasFallback })),
 );
 import type { Office2DAppState, OfficeScene, ViewportSafeInsets } from './phaser/OfficeScene';
+
+function releasePhaserInstance(
+  game: import('phaser').Game | null,
+  scene: OfficeScene | null,
+): void {
+  const canvas = game?.canvas ?? null;
+  scene?.cleanupLifecycle();
+  game?.destroy(true);
+  if (canvas) {
+    try {
+      const gl = (canvas.getContext('webgl2') ?? canvas.getContext('webgl')) as WebGLRenderingContext | null;
+      gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    } catch {
+      // Canvas renderer fallback has no WebGL context to lose
+    }
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
 import type {
   AgentRuntimeState2D,
   HelperBotCapability,
@@ -179,9 +199,13 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   onNavigationNotice,
 }) => {
   const hostRef = useRef<HTMLDivElement>(null);
+  const gameRef = useRef<import('phaser').Game | null>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
+  const evictionRef = useRef<InactivityEvictionController | null>(null);
   const activeRef = useRef(active);
   useEffect(() => { activeRef.current = active; }, [active]);
+  const [evictedSinceLeave, setEvictedSinceLeave] = useState(!active);
+  const shouldMountPhaser = active || !evictedSinceLeave;
   const [mode, setMode] = useState<'loading' | 'phaser' | 'fallback'>('loading');
   const [tooltip, setTooltip] = useState<Tooltip | null>(null);
   const [liveCeoPose, setLiveCeoPose] = useState<Office2DAppState['ceoPose']>(ceoPose);
@@ -263,6 +287,20 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   const agentsRef = useRef(() => engineRef.current?.getAgentSnapshot() ?? []);
 
   useEffect(() => {
+    const ctrl = new InactivityEvictionController(() => {
+      if (activeRef.current) return;
+      setEvictedSinceLeave(true);
+      setMode('loading');
+    });
+    evictionRef.current = ctrl;
+    return () => {
+      ctrl.dispose();
+      evictionRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!shouldMountPhaser) return;
     let disposed = false;
     let game: import('phaser').Game | null = null;
     Promise.all([import('phaser'), import('./phaser/OfficeScene')])
@@ -287,15 +325,17 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
           parent,
           backgroundColor: '#201F2B',
           scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
-          render: { antialias: false, pixelArt: true, roundPixels: true, preserveDrawingBuffer: true },
+          render: { antialias: false, pixelArt: true, roundPixels: true, preserveDrawingBuffer: false },
           fps: softwareRenderer
             ? { target: 10, limit: 10, forceSetTimeOut: true }
             : { target: 30, limit: 30 },
           scene: [scene],
         });
+        gameRef.current = game;
         sceneRef.current = scene;
         scene.setAppState(latestAppStateRef.current);
         scene.setPausedByView(!activeRef.current);
+        setEvictedSinceLeave(false);
         setMode('phaser');
       })
       .catch(() => { if (!disposed) setMode('fallback'); });
@@ -313,15 +353,17 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
     return () => {
       disposed = true;
       document.removeEventListener('visibilitychange', onVisibilityChange);
-      sceneRef.current?.cleanupLifecycle();
+      const curScene = sceneRef.current;
       sceneRef.current = null;
-      game?.destroy(true);
+      gameRef.current = null;
+      releasePhaserInstance(game, curScene);
       game = null;
     };
-  }, [getInsets, engineRef]);
+  }, [shouldMountPhaser, getInsets, engineRef]);
 
-  // Sleep/wake cached single Phaser instance across 3D<->2D mode switches without tearing down WebGL context
+  // Sleep/wake cached single Phaser instance across fast 3D<->2D switches and schedule 30s eviction when idle in 3D
   useEffect(() => {
+    evictionRef.current?.onViewChanged(active, shouldMountPhaser);
     const scene = sceneRef.current;
     if (!scene) return;
     scene.setPausedByView(!active);
@@ -331,7 +373,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
     const m = measureViewportInsets(hostRef.current, fullscreenRef.current);
     scene.setViewportInsets(m.insets, m.fullscreen);
     scene.setAppState(latestAppStateRef.current);
-  }, [active, mode]);
+  }, [active, shouldMountPhaser, mode]);
 
   // Forward engine walk commands (RightPanel / Start Standup / Voice) directly to 2D A* nav
   useEffect(() => {

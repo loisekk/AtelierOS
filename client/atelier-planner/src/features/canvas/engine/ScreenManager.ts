@@ -99,6 +99,9 @@ export class ScreenManager {
     this.hudCtx = this.hudCanvas.getContext('2d')!;
     this.hudTexture = new THREE.CanvasTexture(this.hudCanvas);
     this.hudTexture.colorSpace = THREE.SRGBColorSpace;
+    this.hudTexture.generateMipmaps = false;
+    this.hudTexture.minFilter = THREE.LinearFilter;
+    this.hudTexture.magFilter = THREE.LinearFilter;
 
     const hudMat = new THREE.MeshBasicMaterial({ map: this.hudTexture, transparent: true, side: THREE.DoubleSide });
     this.hudMesh = new THREE.Mesh(new THREE.PlaneGeometry(4, 2), hudMat);
@@ -160,6 +163,9 @@ export class ScreenManager {
     ctx.fillRect(0, 0, 1024, 512);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
+    texture.generateMipmaps = false;
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
     return { canvas, ctx, texture };
   }
@@ -310,6 +316,9 @@ export class ScreenManager {
     ctx.fillRect(0, 0, 512, 256);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
+    texture.generateMipmaps = false;
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
     return { canvas, ctx, texture };
   }

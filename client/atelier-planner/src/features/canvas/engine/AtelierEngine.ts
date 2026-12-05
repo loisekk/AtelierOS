@@ -320,7 +320,12 @@ export class AtelierEngine {
     this.orthoCamera.position.set(0, 60, 0.01);
     this.activeCamera = this.camera;
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    try {
+      this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    } catch {
+      // Fallback context without MSAA / high-performance hint for hybrid Optimus cold-start recovery
+      this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'default' });
+    }
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;

@@ -50,48 +50,70 @@ export function useAtelier(containerRef: RefObject<HTMLDivElement | null>) {
     const container = containerRef.current;
     if (!container) return;
 
-    let engine: AtelierEngine;
-    try {
-      engine = new AtelierEngine(container, {
-        // Engine mutates its internal array in place — clone to trigger re-render.
-        onStatsUpdate: (items) => setPlacedItems([...items]),
-        onSelect: (id) => setSelectedId(id),
-        // Live ghost yaw for the rotation HUD (Customize Mode placement).
-        onGhostRotate: (degrees) => setGhostDegrees(degrees),
-        onContextLost: () => setWebglContextLost(true),
-        onContextRestored: () => setWebglContextLost(false),
-        onEngineError: (message) => setEngineError(message),
-        onSceneReady: () => setSceneReady(true),
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to initialize 3D WebGL scene';
-      queueMicrotask(() => setEngineError(message));
-      return;
-    }
-    engineRef.current = engine;
-    window.atelierEngine = engine;
-
+    let disposed = false;
+    let engine: AtelierEngine | null = null;
+    let retryTimer: number | null = null;
     let resizeRaf = 0;
+
     const scheduleResize = () => {
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
       resizeRaf = requestAnimationFrame(() => {
         resizeRaf = 0;
-        engine.resize();
+        engine?.resize();
       });
     };
 
     const resizeObserver = typeof ResizeObserver !== 'undefined'
       ? new ResizeObserver(scheduleResize)
       : null;
-    resizeObserver?.observe(container);
-    window.addEventListener('resize', scheduleResize);
+
+    const mountEngine = (attempt: number) => {
+      if (disposed) return;
+      try {
+        const created = new AtelierEngine(container, {
+          // Engine mutates its internal array in place — clone to trigger re-render.
+          onStatsUpdate: (items) => setPlacedItems([...items]),
+          onSelect: (id) => setSelectedId(id),
+          // Live ghost yaw for the rotation HUD (Customize Mode placement).
+          onGhostRotate: (degrees) => setGhostDegrees(degrees),
+          onContextLost: () => setWebglContextLost(true),
+          onContextRestored: () => setWebglContextLost(false),
+          onEngineError: (message) => setEngineError(message),
+          onSceneReady: () => setSceneReady(true),
+        });
+        engine = created;
+        engineRef.current = created;
+        window.atelierEngine = created;
+        setEngineError(null);
+        resizeObserver?.observe(container);
+        window.addEventListener('resize', scheduleResize);
+      } catch (err) {
+        if (attempt === 0) {
+          retryTimer = window.setTimeout(() => {
+            retryTimer = null;
+            mountEngine(1);
+          }, 180);
+          return;
+        }
+        const message = err instanceof Error ? err.message : 'Unable to initialize 3D WebGL scene';
+        queueMicrotask(() => setEngineError(message));
+      }
+    };
+
+    mountEngine(0);
 
     return () => {
+      disposed = true;
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
       resizeObserver?.disconnect();
       window.removeEventListener('resize', scheduleResize);
       window.atelierEngine = undefined;
-      engine.dispose();
+      engine?.dispose();
+      engine = null;
       engineRef.current = null;
     };
   }, [containerRef]);

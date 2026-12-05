@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { ROOM_ZONES_2D, BOUNDS_2D, ROTUNDA_2D, DOOR_DEFS_2D, CAMPUS_WORLD } from './premium/planGeometry';
 import { hitTestWorldPoint, projectAgents3DTo2D, projectItems3DTo2D } from '../renderer/hitTest';
 import type { HitTarget } from '../renderer/hitTest';
-import { bakeLayeredStaticPlan, bakeStaticPlan, PLAN_WORLD } from './bakeStaticPlan';
+import { bakeStaticPlan, PLAN_PPU, PLAN_WORLD } from './bakeStaticPlan';
 import { floorTileLibrary } from './premium/floorTileLibrary';
 import type { FloorLayerId } from './premium/paintFloorLayers';
 import { doorAssetLibrary, isPointBlockedByClosedDoor, verifyCirculationGraph } from './premium/doorSystem';
@@ -1010,76 +1010,35 @@ export class OfficeScene extends Phaser.Scene {
       this.registerNearestCanvasTexture('floor_tileset_16x16', floorTileLibrary.createFloorTilesetAtlas());
     }
 
-    // Software-rendered browsers avoid 7x full-world WebGL texture overdraw by baking a single 16-PPU composite.
-    if (this.deps.softwareRenderer) {
-      const compKey = `office-composite-${seq}`;
-      this.registerNearestCanvasTexture(compKey, bakeStaticPlan([], 16));
-      nextKeys.push(compKey);
-      if (this.exteriorImage) {
-        this.exteriorImage.setPosition(CAMPUS_CENTER_X, CAMPUS_CENTER_Z)
-          .setTexture(compKey)
-          .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h);
-      } else {
-        this.exteriorImage = this.add.image(CAMPUS_CENTER_X, CAMPUS_CENTER_Z, compKey)
-          .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h)
-          .setDepth(0.30);
-      }
-      this.bakedKeys = nextKeys;
-      for (const old of oldKeys) {
-        if (old && this.textures.exists(old)) this.textures.remove(old);
-      }
-      return;
-    }
-
-    const layered = bakeLayeredStaticPlan();
-
-    const extKey = `office-exterior-${seq}`;
-    this.registerNearestCanvasTexture(extKey, layered.exteriorCanvas);
-    nextKeys.push(extKey);
+    // Single composited campus+floors+architecture canvas eliminates 6 redundant full-world WebGL textures.
+    const ppu = this.deps.softwareRenderer ? 16 : PLAN_PPU;
+    const compKey = `office-composite-${seq}`;
+    this.registerNearestCanvasTexture(compKey, bakeStaticPlan([], ppu));
+    nextKeys.push(compKey);
     if (this.exteriorImage) {
       this.exteriorImage.setPosition(CAMPUS_CENTER_X, CAMPUS_CENTER_Z)
-        .setTexture(extKey)
+        .setTexture(compKey)
         .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h);
     } else {
-      this.exteriorImage = this.add.image(CAMPUS_CENTER_X, CAMPUS_CENTER_Z, extKey)
+      this.exteriorImage = this.add.image(CAMPUS_CENTER_X, CAMPUS_CENTER_Z, compKey)
         .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h)
-        .setDepth(0.05);
+        .setDepth(0.30);
     }
-
-    for (const fl of layered.floorLayers) {
-      const flKey = `office-${fl.id}-${seq}`;
-      this.registerNearestCanvasTexture(flKey, fl.canvas);
-      nextKeys.push(flKey);
-      const existing = this.floorLayerImages.get(fl.id);
-      if (existing) {
-        existing.setPosition(CAMPUS_CENTER_X, CAMPUS_CENTER_Z)
-          .setTexture(flKey)
-          .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h);
-      } else {
-        const img = this.add.image(CAMPUS_CENTER_X, CAMPUS_CENTER_Z, flKey)
-          .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h)
-          .setDepth(fl.depth);
-        this.floorLayerImages.set(fl.id, img);
-      }
-    }
-
-    const archKey = `office-arch-${seq}`;
-    this.registerNearestCanvasTexture(archKey, layered.architectureCanvas);
-    nextKeys.push(archKey);
-    if (this.architectureImage) {
-      this.architectureImage.setPosition(CAMPUS_CENTER_X, CAMPUS_CENTER_Z)
-        .setTexture(archKey)
-        .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h);
-    } else {
-      this.architectureImage = this.add.image(CAMPUS_CENTER_X, CAMPUS_CENTER_Z, archKey)
-        .setDisplaySize(PLAN_WORLD.w, PLAN_WORLD.h)
-        .setDepth(1.0);
-    }
-
     this.bakedKeys = nextKeys;
     for (const old of oldKeys) {
-      if (old && this.textures.exists(old)) this.textures.remove(old);
+      this.releaseCanvasTextureKey(old);
     }
+  }
+
+  private releaseCanvasTextureKey(key: string): void {
+    if (!key || !this.textures?.exists(key)) return;
+    const tex = this.textures.get(key);
+    const srcImg = tex?.source?.[0]?.image as HTMLCanvasElement | undefined;
+    if (srcImg && typeof srcImg.width === 'number' && 'getContext' in srcImg) {
+      srcImg.width = 0;
+      srcImg.height = 0;
+    }
+    this.textures.remove(key);
   }
 
   public getFloorLayerIds(): FloorLayerId[] {
@@ -1380,6 +1339,19 @@ export class OfficeScene extends Phaser.Scene {
     this.petManager = null;
     this.botManager?.destroy();
     this.botManager = null;
+    this.exteriorImage?.destroy();
+    this.exteriorImage = null;
+    this.architectureImage?.destroy();
+    this.architectureImage = null;
+    for (const img of this.floorLayerImages.values()) img.destroy();
+    this.floorLayerImages.clear();
+    for (const key of this.bakedKeys) {
+      this.releaseCanvasTextureKey(key);
+    }
+    this.bakedKeys = [];
+    for (const key of [`brain-256-${this.bakeSeq}`, `brain-96-${this.bakeSeq}`, `brain-16-${this.bakeSeq}`]) {
+      this.releaseCanvasTextureKey(key);
+    }
     if (import.meta.env.DEV) {
       const w = window as unknown as Record<string, unknown>;
       if (w.__office2d === this) delete w.__office2d;
