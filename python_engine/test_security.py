@@ -50,46 +50,68 @@ def test_sandbox_allowlist_and_docker_hardening() -> None:
 
 
 def test_analytics_and_websocket_auth_and_origin() -> None:
+    # 1. Verify ephemeral token TTL expiry fails closed when expired and recovers on rotation
+    os.environ.pop("ATELIER_GATEWAY_TOKEN", None)
+    ephem = main.rotate_ephemeral_gateway_token()
+    assert main.is_valid_gateway_token(ephem)
+    os.environ["ATELIER_GATEWAY_TOKEN_TTL_SECONDS"] = "0"
+    try:
+        assert not main.is_valid_gateway_token(ephem), "Expired ephemeral token must be rejected"
+    finally:
+        os.environ.pop("ATELIER_GATEWAY_TOKEN_TTL_SECONDS", None)
+        main.rotate_ephemeral_gateway_token()
+
     os.environ["ATELIER_GATEWAY_TOKEN"] = "stage6-secret-token"
     try:
         client = TestClient(main.app)
 
         # HTTP auth enforcement
-        r_unauth = client.get("/analytics/costs")
-        assert r_unauth.status_code == 401
-        r_bad = client.get("/analytics/costs", headers={"Authorization": "Bearer wrong"})
-        assert r_bad.status_code == 401
+        assert client.get("/analytics/costs").status_code == 401
+        assert client.get("/analytics/costs", headers={"Authorization": "Bearer wrong"}).status_code == 401
         r_ok = client.get("/analytics/costs", headers={"Authorization": "Bearer stage6-secret-token"})
         assert r_ok.status_code == 200
         assert "total_cost_usd" in r_ok.json()
 
-        # WebSocket rejects missing / wrong token and disallowed Origin
-        rejected_no_token = False
+        # Query string ?token= must always be rejected (prevents URL/log leakage)
+        rejected_query = False
         try:
-            with client.websocket_connect("/ws/cognitive"):
+            with client.websocket_connect("/ws/cognitive?token=stage6-secret-token"):
                 pass
         except WebSocketDisconnect as exc:
             assert exc.code == 1008
-            rejected_no_token = True
-        assert rejected_no_token
+            rejected_query = True
+        assert rejected_query, "Query-string ?token= must be rejected"
 
-        rejected_origin = False
-        try:
-            with client.websocket_connect(
-                "/ws/cognitive?token=stage6-secret-token",
-                headers={"origin": "https://evil.example"},
-            ):
-                pass
-        except WebSocketDisconnect as exc:
-            assert exc.code == 1008
-            rejected_origin = True
-        assert rejected_origin
+        # Foreign Origin and arbitrary unallowlisted localhost port Origin must both be rejected
+        for bad_origin in ("https://evil.example", "http://127.0.0.1:9999", "null"):
+            rejected_origin = False
+            try:
+                with client.websocket_connect(
+                    "/ws/cognitive",
+                    headers={"origin": bad_origin, "Authorization": "Bearer stage6-secret-token"},
+                ):
+                    pass
+            except WebSocketDisconnect as exc:
+                assert exc.code == 1008
+                rejected_origin = True
+            assert rejected_origin, f"Origin {bad_origin} must be rejected"
 
-        # Authorized Tauri Origin succeeds
-        with client.websocket_connect(
-            "/ws/cognitive?token=stage6-secret-token",
-            headers={"origin": "http://tauri.localhost"},
-        ) as ws:
+        # Invalid first-frame auth closes with 1008
+        rejected_bad_frame = False
+        with client.websocket_connect("/ws/cognitive", headers={"origin": "http://tauri.localhost"}) as ws:
+            ws.send_text('{"type":"auth","token":"wrong"}')
+            try:
+                ws.receive_text()
+            except WebSocketDisconnect as exc:
+                assert exc.code == 1008
+                rejected_bad_frame = True
+        assert rejected_bad_frame
+
+        # Authorized Tauri Origin using token-free URL + first-frame JSON auth succeeds cleanly
+        with client.websocket_connect("/ws/cognitive", headers={"origin": "http://tauri.localhost"}) as ws:
+            ws.send_text('{"type":"auth","token":"stage6-secret-token"}')
+            ack = ws.receive_json()
+            assert ack == {"type": "auth_ok"}
             ws.send_text("not-json")
     finally:
         os.environ.pop("ATELIER_GATEWAY_TOKEN", None)

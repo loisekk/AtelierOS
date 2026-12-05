@@ -6,7 +6,7 @@ import {
   type BatchClockHooks,
   type StreamBatchFlush,
 } from '../src/features/workspace/gatewayStreamBuffer';
-import { buildAuthenticatedGatewayUrl } from '../src/features/workspace/hooks/useGateway';
+import { sanitizeGatewayUrl, stripGatewayTokenFromUrl } from '../src/features/workspace/hooks/useGateway';
 
 function createTimerHarness(): {
   clock: BatchClockHooks;
@@ -79,14 +79,18 @@ function createTimerHarness(): {
   batcher.dispose();
 }
 
-// 2. Authenticated WebSocket URL builder appends ?token= cleanly without double-encoding existing URLs
+// 2. WebSocket URL sanitization strips any ?token= query parameter so secrets never enter logs/URL history
 assert.equal(
-  buildAuthenticatedGatewayUrl('ws://127.0.0.1:8000/ws/cognitive', 'secret-token-123'),
-  'ws://127.0.0.1:8000/ws/cognitive?token=secret-token-123',
+  stripGatewayTokenFromUrl('ws://127.0.0.1:8000/ws/cognitive?token=secret-token-123'),
+  'ws://127.0.0.1:8000/ws/cognitive',
 );
 assert.equal(
-  buildAuthenticatedGatewayUrl('ws://127.0.0.1:8000/ws/cognitive', '   '),
-  'ws://127.0.0.1:8000/ws/cognitive',
+  sanitizeGatewayUrl('ws://localhost:8000/ws/cognitive?token=leak&foo=bar'),
+  'ws://localhost:8000/ws/cognitive?foo=bar',
+);
+assert.equal(
+  sanitizeGatewayUrl('ws://evil.example.com/ws/cognitive'),
+  null,
 );
 
 console.log('✓ Stage 5 gateway ring-buffer batching & token URL checks passed');

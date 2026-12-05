@@ -25,7 +25,7 @@ def test_scoring() -> None:
 
 def test_classify() -> None:
     result = classify("Summarize this changelog")
-    assert result["tier"] == "fast", result
+    assert result["model_tier"] == "fast", result
     print(f"[ok] classify — {result}")
 
 

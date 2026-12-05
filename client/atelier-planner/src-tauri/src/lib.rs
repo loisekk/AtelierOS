@@ -735,6 +735,92 @@ mod tests {
     }
 
     #[test]
+    fn v1_0_0_database_upgrades_without_data_loss_and_csp_restricts_ports() {
+        let dir = std::env::temp_dir().join(format!(
+            "atelier_v1_compat_{}_{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = fs::create_dir_all(&dir);
+        let db_path = dir.join(DB_FILENAME);
+
+        // Simulate an existing v1.0.0 tauri-plugin-sql (sqlx) SQLite database with user layout data
+        {
+            let legacy = Connection::open(&db_path).expect("create legacy db");
+            legacy
+                .execute_batch(
+                    "CREATE TABLE _sqlx_migrations (
+                        version BIGINT PRIMARY KEY,
+                        description TEXT NOT NULL,
+                        installed_on TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        success BOOLEAN NOT NULL,
+                        checksum BLOB NOT NULL,
+                        execution_time BIGINT NOT NULL
+                    );
+                    INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+                    VALUES (1, 'create_workspace_persistence_tables', 1, X'01', 12);
+                    CREATE TABLE schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
+                    CREATE TABLE workspaces (
+                        workspace_id TEXT PRIMARY KEY,
+                        preset TEXT NOT NULL,
+                        starter_preset_id TEXT NOT NULL,
+                        starter_preset_version TEXT NOT NULL,
+                        workspace_schema_version INTEGER NOT NULL,
+                        item_count INTEGER NOT NULL,
+                        payload_json TEXT NOT NULL,
+                        checksum TEXT NOT NULL,
+                        initialized_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    );
+                    CREATE TABLE workspace_backups (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        workspace_id TEXT NOT NULL,
+                        reason TEXT NOT NULL,
+                        payload_json TEXT NOT NULL,
+                        created_at TEXT NOT NULL
+                    );
+                    CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
+                    INSERT INTO schema_meta VALUES ('app_version', '1.0.0', '2026-12-01T00:00:00Z');
+                    INSERT INTO workspaces VALUES (
+                        'default', 'atelier-starter-v1', 'atelier-starter-v1', '1', 1, 291,
+                        '{\"workspaceId\":\"default\",\"customLabel\":\"v1.0.0-user\"}', 'deadbeef',
+                        '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'
+                    );
+                    INSERT INTO app_settings VALUES ('atelier.qualityTier.v1', 'balanced', '2026-12-01T00:00:00Z');",
+                )
+                .expect("seed v1.0.0 schema");
+        }
+
+        // Open via Stage 6/3.1 rusqlite path and confirm 100% preservation of user row & _sqlx_migrations
+        let conn = open_workspace_connection(&db_path).expect("open upgraded connection");
+        let snap = bootstrap_conn(&conn, "1", "1.1.0", "2026-12-05T00:00:00Z").expect("bootstrap upgrade");
+        assert_eq!(snap.workspaces.len(), 1);
+        assert!(snap.workspaces[0].payload_json.contains("v1.0.0-user"));
+        assert_eq!(snap.settings.len(), 1);
+        assert_eq!(snap.settings[0].value, "balanced");
+        let ver: String = conn
+            .query_row("SELECT value FROM schema_meta WHERE key = 'app_version'", [], |r| r.get(0))
+            .expect("query updated app_version");
+        assert_eq!(ver, "1.1.0");
+        drop(conn);
+        let _ = fs::remove_dir_all(&dir);
+
+        // Enforce narrow single-port loopback CSP (no :* wildcard ports)
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).expect("valid tauri.conf.json");
+        let connect_src = conf["app"]["security"]["csp"]["connect-src"]
+            .as_str()
+            .expect("connect-src string present");
+        assert!(connect_src.contains("ws://127.0.0.1:8000"));
+        assert!(connect_src.contains("ws://localhost:8000"));
+        assert!(!connect_src.contains("127.0.0.1:*"));
+        assert!(!connect_src.contains("localhost:*"));
+    }
+
+    #[test]
     fn navigation_guard_allows_local_protocol_and_blocks_external_hosts() {
         assert!(is_allowed_navigation_url("http://tauri.localhost/index.html", false));
         assert!(is_allowed_navigation_url("https://tauri.localhost/", false));

@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import shlex
+import time
 from typing import Any, AsyncGenerator, Dict, cast
 import docker
 from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
@@ -31,29 +32,57 @@ except Exception as e:
     print(f"⚠️ Docker SDK failed to initialize: {e}")
     docker_client = None
 
-# Session/Gateway bearer authentication & origin allowlist
+# Session/Gateway bearer authentication, TTL expiry, and strict origin allowlist
 _EPHEMERAL_GATEWAY_TOKEN = secrets.token_urlsafe(32)
+_EPHEMERAL_ISSUED_AT = time.monotonic()
+DEFAULT_TOKEN_TTL_SECONDS = 28_800.0
+AUTH_HANDSHAKE_TIMEOUT_SECONDS = 5.0
 ALLOWED_WS_ORIGIN_RE = re.compile(
-    r"^(https?://(127\.0\.0\.1|localhost)(:\d{1,5})?|tauri://localhost|https?://tauri\.localhost)$",
+    r"^(https?://(127\.0\.0\.1|localhost):(5173|4173|1420)|tauri://localhost|https?://tauri\.localhost)$",
     re.IGNORECASE,
 )
 
 
-def get_expected_gateway_token() -> str:
+def rotate_ephemeral_gateway_token() -> str:
+    global _EPHEMERAL_GATEWAY_TOKEN, _EPHEMERAL_ISSUED_AT
+    _EPHEMERAL_GATEWAY_TOKEN = secrets.token_urlsafe(32)
+    _EPHEMERAL_ISSUED_AT = time.monotonic()
+    return _EPHEMERAL_GATEWAY_TOKEN
+
+
+def get_expected_gateway_token() -> str | None:
     env_tok = os.environ.get("ATELIER_GATEWAY_TOKEN", "").strip()
-    return env_tok if env_tok else _EPHEMERAL_GATEWAY_TOKEN
+    if env_tok:
+        return env_tok
+    try:
+        ttl_s = float(os.environ.get("ATELIER_GATEWAY_TOKEN_TTL_SECONDS", str(DEFAULT_TOKEN_TTL_SECONDS)))
+    except ValueError:
+        ttl_s = DEFAULT_TOKEN_TTL_SECONDS
+    if ttl_s <= 0 or (time.monotonic() - _EPHEMERAL_ISSUED_AT) > ttl_s:
+        return None
+    return _EPHEMERAL_GATEWAY_TOKEN
 
 
 def is_valid_gateway_token(candidate: str | None) -> bool:
-    if not candidate:
+    expected = get_expected_gateway_token()
+    if not candidate or not expected:
         return False
-    return hmac.compare_digest(candidate.strip(), get_expected_gateway_token())
+    return hmac.compare_digest(candidate.strip(), expected)
 
 
 def is_allowed_ws_origin(origin: str | None) -> bool:
+    # Missing Origin is only permitted for non-browser clients (CLI / TestClient) authenticating via header/frame.
     if origin is None or origin.strip() == "":
         return True
-    return bool(ALLOWED_WS_ORIGIN_RE.match(origin.strip()))
+    cleaned = origin.strip()
+    if cleaned.lower() == "null":
+        return False
+    extra = os.environ.get("ATELIER_ALLOWED_WS_ORIGINS", "")
+    if extra:
+        allowed_extras = {x.strip().lower() for x in extra.split(",") if x.strip()}
+        if cleaned.lower() in allowed_extras:
+            return True
+    return bool(ALLOWED_WS_ORIGIN_RE.match(cleaned))
 
 
 # Sandbox command allowlist & hardened Docker container parameters
@@ -296,19 +325,47 @@ async def run_task(connection: Connection, task_id: str, prompt: str) -> None:
 
 @app.websocket("/ws/cognitive")
 async def websocket_endpoint(websocket: WebSocket):
+    if websocket.query_params.get("token") is not None:
+        await websocket.close(code=1008, reason="Query parameter tokens are forbidden")
+        return
+
     origin = websocket.headers.get("origin")
     if not is_allowed_ws_origin(origin):
         await websocket.close(code=1008, reason="Forbidden origin")
         return
 
     auth_header = websocket.headers.get("authorization", "")
-    header_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else websocket.headers.get("x-atelier-token")
-    presented_token = websocket.query_params.get("token") or header_token
-    if not is_valid_gateway_token(presented_token):
+    header_token = (
+        auth_header[7:].strip()
+        if auth_header.lower().startswith("bearer ")
+        else websocket.headers.get("x-atelier-token")
+    )
+    preauthenticated = is_valid_gateway_token(header_token)
+    if header_token is not None and not preauthenticated:
         await websocket.close(code=1008, reason="Unauthorized")
         return
 
     await websocket.accept()
+    if not preauthenticated:
+        try:
+            raw_auth = await asyncio.wait_for(websocket.receive_text(), timeout=AUTH_HANDSHAKE_TIMEOUT_SECONDS)
+            if len(raw_auth.encode("utf-8", errors="ignore")) > MAX_WS_MESSAGE_BYTES:
+                await websocket.close(code=1008, reason="Unauthorized")
+                return
+            auth_msg = json.loads(raw_auth)
+        except (asyncio.TimeoutError, json.JSONDecodeError, ValueError, WebSocketDisconnect):
+            try:
+                await websocket.close(code=1008, reason="Unauthorized")
+            except Exception:
+                pass
+            return
+        if not isinstance(auth_msg, dict) or auth_msg.get("type") != "auth" or not is_valid_gateway_token(
+            auth_msg.get("token") if isinstance(auth_msg.get("token"), str) else None
+        ):
+            await websocket.close(code=1008, reason="Unauthorized")
+            return
+        await websocket.send_text(json.dumps({"type": "auth_ok"}))
+
     print("✅ React Client connected to Python Cognitive Engine")
 
     connection = Connection(websocket)
