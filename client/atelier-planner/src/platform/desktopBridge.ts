@@ -94,7 +94,13 @@ export function computeRecordChecksum(payload: string): string {
 
 async function getDesktopDb(): Promise<Database> {
   if (!dbInstancePromise) {
-    dbInstancePromise = Database.load(DESKTOP_DB_URL);
+    dbInstancePromise = (async () => {
+      const info = await invoke<DesktopRuntimeInfo>('get_desktop_runtime_info').catch(() => null);
+      if (info) {
+        cachedRuntimeInfo = info;
+      }
+      return Database.load(info?.sqliteDbUrl || DESKTOP_DB_URL);
+    })();
   }
   return dbInstancePromise;
 }

@@ -107,7 +107,46 @@ pub fn sanitize_backup_reason(raw: &str) -> String {
     }
 }
 
+pub fn resolve_override_data_dir(allow_override: bool, raw_env: Option<&str>) -> Option<PathBuf> {
+    if !allow_override {
+        return None;
+    }
+    let trimmed = raw_env?.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let candidate = PathBuf::from(trimmed);
+    if candidate.is_absolute() {
+        Some(candidate)
+    } else {
+        std::env::current_dir().ok().map(|cwd| cwd.join(candidate))
+    }
+}
+
+fn active_test_data_dir() -> Option<PathBuf> {
+    let raw = std::env::var("ATELIEROS_DATA_DIR").ok();
+    let allow = cfg!(any(debug_assertions, feature = "test-isolation"));
+    if !allow && raw.as_deref().map(|s| !s.trim().is_empty()).unwrap_or(false) {
+        eprintln!("[atelier-os] Ignoring ATELIEROS_DATA_DIR in hardened production build.");
+    }
+    resolve_override_data_dir(allow, raw.as_deref())
+}
+
+fn startup_db_url_and_dir() -> (String, Option<PathBuf>) {
+    if let Some(dir) = active_test_data_dir() {
+        let _ = fs::create_dir_all(&dir);
+        let db_file = dir.join(DB_FILENAME);
+        let url = format!("sqlite:{}", db_file.to_string_lossy());
+        return (url, Some(dir));
+    }
+    (DB_URL.to_string(), None)
+}
+
 fn resolve_db_directory(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    if let Some(override_dir) = active_test_data_dir() {
+        let _ = fs::create_dir_all(&override_dir);
+        return Ok(override_dir);
+    }
     let config_dir = app
         .path()
         .app_config_dir()
@@ -160,13 +199,19 @@ fn get_desktop_runtime_info(app: tauri::AppHandle) -> Result<DesktopRuntimeInfo,
         .app_config_dir()
         .map_err(|e| format!("Failed to resolve AppConfig directory: {e}"))?;
     let db_dir = resolve_db_directory(&app)?;
+    let (sqlite_db_url, _) = startup_db_url_and_dir();
+    eprintln!(
+        "[atelier-os] Resolved SQLite database: url={} path={}",
+        sqlite_db_url,
+        db_dir.join(DB_FILENAME).display()
+    );
     Ok(DesktopRuntimeInfo {
         app_name: app.package_info().name.clone(),
         app_version: app.package_info().version.to_string(),
         identifier: app.config().identifier.clone(),
         app_data_dir: app_data.display().to_string(),
         app_config_dir: app_config.display().to_string(),
-        sqlite_db_url: DB_URL.to_string(),
+        sqlite_db_url,
         sqlite_db_exists: db_dir.join(DB_FILENAME).exists(),
         os: std::env::consts::OS.to_string(),
         arch: std::env::consts::ARCH.to_string(),
@@ -233,6 +278,14 @@ pub fn run() {
             );
     }
 
+    let (startup_db_url, override_dir) = startup_db_url_and_dir();
+    if let Some(dir) = &override_dir {
+        eprintln!(
+            "[atelier-os] Test/Dev ATELIEROS_DATA_DIR active -> {}",
+            dir.join(DB_FILENAME).display()
+        );
+    }
+
     builder
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -245,7 +298,7 @@ pub fn run() {
         )
         .plugin(
             SqlBuilder::default()
-                .add_migrations(DB_URL, sqlite_migrations())
+                .add_migrations(&startup_db_url, sqlite_migrations())
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
@@ -254,6 +307,12 @@ pub fn run() {
             set_window_fullscreen,
         ])
         .setup(|app| {
+            if let Ok(db_dir) = resolve_db_directory(app.handle()) {
+                eprintln!(
+                    "[atelier-os] Production/Active SQLite path: {}",
+                    db_dir.join(DB_FILENAME).display()
+                );
+            }
             if let Ok(config_dir) = app.path().app_config_dir() {
                 let _ = fs::create_dir_all(config_dir);
             }
@@ -280,6 +339,16 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn data_dir_override_ignored_in_production_and_honored_in_test_mode() {
+        assert_eq!(resolve_override_data_dir(false, Some("C:\\temp\\atelier_test")), None);
+        assert_eq!(resolve_override_data_dir(true, Some("   ")), None);
+        assert_eq!(resolve_override_data_dir(true, None), None);
+        let resolved = resolve_override_data_dir(true, Some("  C:\\temp\\atelier_test  "))
+            .expect("override enabled in dev/test mode");
+        assert_eq!(resolved, PathBuf::from("C:\\temp\\atelier_test"));
+    }
 
     #[test]
     fn sanitize_backup_reason_rejects_traversal_and_special_chars() {

@@ -15,6 +15,7 @@ import asyncio
 import csv
 import ctypes
 import ctypes.wintypes as wt
+import hashlib
 import json
 import os
 import re
@@ -123,6 +124,7 @@ def _set_gpu_pref(name: str, val: str | None) -> None:
 def read_db_snapshot(db_path: Path) -> dict[str, Any]:
     if not db_path.exists():
         return {"exists": False}
+    sha = hashlib.sha256(db_path.read_bytes()).hexdigest()
     conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
     try:
         row = conn.execute(
@@ -131,6 +133,7 @@ def read_db_snapshot(db_path: Path) -> dict[str, Any]:
         return {
             "exists": True,
             "size_bytes": db_path.stat().st_size,
+            "sha256": sha,
             "default_row": list(row) if row else None,
         }
     finally:
@@ -166,6 +169,7 @@ def make_isolated_env(tag: str, cdp_port: int) -> tuple[Path, dict[str, str]]:
     env = os.environ.copy()
     env["APPDATA"] = str(appdata)
     env["LOCALAPPDATA"] = str(local)
+    env["ATELIEROS_DATA_DIR"] = str(db_dir)
     env["WEBVIEW2_USER_DATA_FOLDER"] = str(wdata)
     env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={cdp_port}"
     return base, env

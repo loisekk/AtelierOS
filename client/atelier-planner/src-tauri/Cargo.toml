@@ -6,6 +6,10 @@ authors = ["OpenML Flow Contributors"]
 license = "MIT"
 edition = "2021"
 
+[features]
+default = []
+test-isolation = []
+
 [lib]
 name = "atelier_os_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
