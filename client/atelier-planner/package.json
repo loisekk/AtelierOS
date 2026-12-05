@@ -15,6 +15,7 @@
     "test:updater": "bun scripts/updater-quality-smoke.ts",
     "test:scheduler": "bun scripts/test-single-raf-scheduler.ts",
     "test:nav": "bun scripts/test-spatial-nav-stage2.ts",
+    "test:rigs": "bun scripts/test-character-rig-sharing.ts",
     "tauri": "tauri"
   },
   "dependencies": {
