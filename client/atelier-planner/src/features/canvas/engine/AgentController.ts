@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { isStaffEmployee, type AgentStatus, type PlacedItemMeta } from '../../ai-agents/types';
 import { MEETING_ANCHOR, WORLD } from '../architecture/SpatialConfig';
 import type { WorkstationRegistry } from '../architecture/WorkstationRegistry';
-import { getCharacterClips } from '../../furniture/factories/avatars';
+import { createAgentAvatar, getCharacterClips } from '../../furniture/factories/avatars';
 import type { CharacterClipName } from '../../furniture/factories/avatars';
 import { Navigation, WAYPOINTS } from './Navigation';
+import type { ForensicProfiler } from './ForensicProfiler';
 import { ScreenManager } from './ScreenManager';
 import {
   IdleWalkManager,
@@ -76,6 +77,10 @@ export class AgentController {
   private navStatusMap = new Map<string, { status: AgentNavStatus; reason?: string; blockedByDoorId?: string }>();
   private animStates = new Map<string, AgentAnimState>();
   private idleWalkManager = new IdleWalkManager();
+  private profiler: ForensicProfiler | null = null;
+  private forensicPatrolCallbacks: EngineCallbacksLike | null = null;
+  private forensicAgentIds: string[] = [];
+  private forensicPatrolActive = false;
 
   private meetingBubble!: THREE.Mesh;
   private meetingBubbleLight!: THREE.PointLight;
@@ -119,6 +124,10 @@ export class AgentController {
 
   public setWorkstationRegistry(reg: WorkstationRegistry | null): void {
     this.workstationRegistry = reg;
+  }
+
+  public setProfiler(profiler: ForensicProfiler | null): void {
+    this.profiler = profiler;
   }
 
   private sampleFloorY(x: number, z: number): number {
@@ -855,7 +864,9 @@ export class AgentController {
   public update(dt: number, t: number, callbacks: EngineCallbacksLike) {
     const safeDt = Math.min(Math.max(dt, 0.001), 0.10);
     const fyBase = this.floorY;
+    const prof = this.profiler?.enabled ? this.profiler : null;
 
+    const tIdle0 = prof ? performance.now() : 0;
     this.idleWalkManager.tick(
       safeDt,
       this.placedItems,
@@ -866,6 +877,11 @@ export class AgentController {
       (req) => this.startAutonomousWanderWalk(req, callbacks),
       (id) => this.walkAgentBackToDesk(id, callbacks),
     );
+    if (prof) prof.record('agent_idle_walk', performance.now() - tIdle0);
+
+    let navDoorsSum = 0;
+    let floorSampleSum = 0;
+    let mixerSum = 0;
 
     if (this.meetingBubble.visible) {
       this.meetingBubble.rotation.y += safeDt * 0.6;
@@ -893,6 +909,7 @@ export class AgentController {
       const seated = avatar.parent !== this.scene;
 
       // Update shared agent position for soft crowd separation
+      const tAgent0 = prof ? performance.now() : 0;
       avatar.getWorldPosition(this._worldPos);
       unifiedNav3D.updateAgentPosition(item.id, { x: this._worldPos.x, z: this._worldPos.z });
 
@@ -1064,6 +1081,8 @@ export class AgentController {
                       if (allArrived && this.meetingTimer === null && this.meetingAgents.length > 0) {
                         this.meetingTimer = 6.0;
                       }
+                    } else if (targetKey === 'forensic_patrol' && this.forensicPatrolActive) {
+                      this.dispatchNextPatrolLeg(item.id, this.forensicPatrolCallbacks ?? callbacks);
                     } else {
                       this.navStatusMap.set(item.id, { status: 'arrived' });
                       this.updateAgentStatus(item.id, 'idle', callbacks);
@@ -1086,9 +1105,11 @@ export class AgentController {
         }
 
         // Anchor Bone_Root flush on real floor / stairs / dais height at current XZ and enforce visibility
+        const tFloor0 = prof ? performance.now() : 0;
         if (avatar.parent === this.scene) {
           avatar.position.y = this.sampleFloorY(avatar.position.x, avatar.position.z);
         }
+        if (prof) floorSampleSum += performance.now() - tFloor0;
         avatar.visible = true;
       } else {
         // Seated safety guard: seated employees must NEVER play walk animation
@@ -1097,10 +1118,124 @@ export class AgentController {
         }
       }
 
+      if (prof) navDoorsSum += Math.max(0, performance.now() - tAgent0);
+
       if (st) {
+        const tMix0 = prof ? performance.now() : 0;
         st.mixer.update(safeDt);
+        if (prof) mixerSum += performance.now() - tMix0;
       }
     });
+    if (prof) {
+      prof.record('agent_nav_doors', Math.max(0, navDoorsSum - floorSampleSum));
+      prof.record('agent_floor_sample', floorSampleSum);
+      prof.record('agent_mixer', mixerSum);
+    }
+  }
+
+  private dispatchNextPatrolLeg(agentId: string, callbacks: EngineCallbacksLike): void {
+    const wpList = Object.values(WAYPOINTS);
+    if (wpList.length === 0) return;
+    const item = this.placedItems.find((i) => i.id === agentId);
+    const av = this.avatars.get(agentId);
+    if (!item || !av) return;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const idx = Math.floor(Math.random() * wpList.length);
+      const pt = wpList[idx];
+      if (Math.hypot(pt.x - av.position.x, pt.z - av.position.z) < 3.0) continue;
+      const res = this.walkAgentToPoint(agentId, pt.x, pt.z, callbacks, {
+        autoOpenDoors: true,
+        targetKey: 'forensic_patrol',
+      });
+      if (res.reachable) return;
+    }
+  }
+
+  public spawnForensicStressAgents(
+    targetTotalAgents: number,
+    callbacks: EngineCallbacksLike,
+    activeCountTarget?: number,
+  ): { totalStaff: number; activeWalkers: number } {
+    this.clearForensicStressAgents(callbacks, false);
+    this.forensicPatrolCallbacks = callbacks;
+    this.forensicPatrolActive = true;
+
+    const realStaff = this.placedItems.filter((i) => isStaffEmployee(i) && i.status !== 'on_leave');
+    const roles = ['Frontend', 'Backend', 'QA', 'Research', 'Operations', 'Design'];
+    const needExtra = Math.max(0, targetTotalAgents - realStaff.length);
+    const wpList = Object.values(WAYPOINTS);
+
+    for (let i = 0; i < needExtra; i++) {
+      const id = `__forensic_agent_${i}`;
+      const role = roles[i % roles.length];
+      const spawnPt = wpList[(i * 3) % wpList.length] ?? { x: 0, z: 2 };
+      const walkable = Navigation.findNearestWalkable(spawnPt.x, spawnPt.z, new Set([id]));
+      const avatar = createAgentAvatar('#D4622B', role, `Stress ${i + 1}`);
+      avatar.position.set(walkable.x, this.sampleFloorY(walkable.x, walkable.z), walkable.z);
+      avatar.userData.__forensicStress = true;
+      this.scene.add(avatar);
+      this.avatars.set(id, avatar);
+
+      const meta: PlacedItemMeta = {
+        id,
+        type: 'frontend_desk',
+        name: `Stress Agent ${i + 1}`,
+        price: 0,
+        seats: 0,
+        position: { x: walkable.x, z: walkable.z },
+        y: this.sampleFloorY(walkable.x, walkable.z),
+        rotation: 0,
+        role,
+        status: 'walking',
+      };
+      this.placedItems.push(meta);
+      this.forensicAgentIds.push(id);
+      this.registerAvatar(id, avatar, false);
+    }
+
+    const allAgents = this.placedItems.filter((i) => isStaffEmployee(i) && i.status !== 'on_leave');
+    const maxWalkers = activeCountTarget ?? allAgents.length;
+    let walkingCount = 0;
+    for (let idx = 0; idx < allAgents.length && walkingCount < maxWalkers; idx++) {
+      this.dispatchNextPatrolLeg(allAgents[idx].id, callbacks);
+      if (this.agentPaths.has(allAgents[idx].id)) {
+        walkingCount++;
+      }
+    }
+    return { totalStaff: allAgents.length, activeWalkers: walkingCount };
+  }
+
+  public clearForensicStressAgents(callbacks?: EngineCallbacksLike, returnRealToDesk = true): number {
+    this.forensicPatrolActive = false;
+    const removedCount = this.forensicAgentIds.length;
+    for (const id of this.forensicAgentIds) {
+      this.cleanupRemovedAgent(id);
+      const av = this.avatars.get(id);
+      if (av) {
+        av.traverse((obj) => {
+          const m = obj as THREE.Mesh;
+          if (m.geometry) m.geometry.dispose();
+          if (m.material) {
+            if (Array.isArray(m.material)) m.material.forEach((mm) => mm.dispose());
+            else m.material.dispose();
+          }
+        });
+        this.scene.remove(av);
+        this.avatars.delete(id);
+      }
+      const idx = this.placedItems.findIndex((i) => i.id === id);
+      if (idx >= 0) this.placedItems.splice(idx, 1);
+    }
+    this.forensicAgentIds = [];
+
+    if (returnRealToDesk) {
+      for (const item of this.placedItems) {
+        if (isStaffEmployee(item) && item.status !== 'on_leave') {
+          this.walkAgentBackToDesk(item.id, callbacks);
+        }
+      }
+    }
+    return removedCount;
   }
 
   /** Returns true while any agent is actively walking, turning, aligning, celebrating, or gathering in a meeting. */

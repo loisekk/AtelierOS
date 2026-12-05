@@ -44,6 +44,7 @@ import { buildObjectRegistry, validatePlacedItems, generateRoomStats, exportLayo
 import { ScreenManager } from './ScreenManager';
 import { AgentController } from './AgentController';
 import { PostFX } from './PostFX';
+import { ForensicProfiler, collectThreeMemoryInventory, type ForensicOverrides } from './ForensicProfiler';
 import { setupCampus, type CampusEnvironment, type CampusEnvironmentMetrics } from '../architecture/CampusEnvironment';
 import { DAYTIME_ENVIRONMENT_PRESET, evaluateEnvironmentAtTime } from '../architecture/EnvironmentConfig';
 import { AtmosphericSky } from '../environment/AtmosphericSky';
@@ -268,6 +269,9 @@ export class AtelierEngine {
   private animFrameId = 0;
   private frameYieldTimer: number | null = null;
   private gpuFences: WebGLSync[] = [];
+  private forensic = new ForensicProfiler();
+  private forensicPrevAnimateAt = 0;
+  private forensicStressActive = false;
   private disposed = false;
   private contextLost = false;
   private activeCameraTween: number | null = null;
@@ -319,11 +323,15 @@ export class AtelierEngine {
       e.preventDefault();
       this.contextLost = true;
       this.gpuFences.length = 0;
+      this.forensic.counters.contextLost++;
+      this.forensic.discardPendingQueries();
       this.callbacks.onContextLost?.();
       console.warn('⚠️ WebGL context lost — pausing 3D frame render until restored');
     };
     this.onWebGLContextRestored = () => {
       this.contextLost = false;
+      this.forensic.counters.contextRestored++;
+      this.forensic.attachWebGLContext(this.renderer.getContext());
       this.markShadowsDirty();
       this.callbacks.onContextRestored?.();
       console.log('♻️ WebGL context restored — resuming 3D rendering');
@@ -346,6 +354,11 @@ export class AtelierEngine {
     });
     this.postfx.setBloomEnabled(!this.isSoftwareRenderer && initTierCfg.bloomEnabled);
     this.postfx.setBloomParams(initTierCfg.bloomStrength);
+    this.forensic.attachWebGLContext(glCtx);
+    this.postfx.setProfiler(this.forensic);
+    if (typeof window !== 'undefined' && window.location?.search?.includes('forensics=1')) {
+      this.forensic.setEnabled(true);
+    }
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
@@ -553,7 +566,7 @@ export class AtelierEngine {
       if (!this.isSoftwareRenderer && typeof this.renderer.compileAsync === 'function') {
         window.setTimeout(() => {
           if (!this.disposed) {
-            void this.renderer.compileAsync(this.scene, this.activeCamera).catch(() => {});
+            void this.renderer.compileAsync(this.scene, this.activeCamera).catch(() => { });
           }
         }, 120);
       }
@@ -575,6 +588,7 @@ export class AtelierEngine {
       this.avatars,
       this.getWalkableFloorY,
     );
+    this.agentController.setProfiler(this.forensic);
     this.roomBoards = new RoomBoards(this.screenManager);
 
     this.setupSelectionRing();
@@ -607,10 +621,12 @@ export class AtelierEngine {
   }
 
   private rebuildStaticBatches(extraExcludedId?: string | null): void {
+    const t0 = this.forensic.enabled ? performance.now() : 0;
     const excluded = new Set<string>();
     if (this.draggingId) excluded.add(this.draggingId);
     if (extraExcludedId) excluded.add(extraExcludedId);
     this.staticBatcher.rebuild(this.placedItems, this.meshes, excluded.size > 0 ? excluded : undefined);
+    if (this.forensic.enabled) this.forensic.record('static_batcher', performance.now() - t0);
   }
 
   private clampX = (x: number) => Math.max(BOUNDS.minX, Math.min(BOUNDS.maxX, x));
@@ -704,7 +720,7 @@ export class AtelierEngine {
   }
 
   private persistWorkspace(): void {
-    if (this._autoFurnishing) return;
+    if (this._autoFurnishing || this.forensicStressActive) return;
     const saved = saveWorkspaceItems(
       this.workspaceId,
       this.layoutPreset,
@@ -1552,9 +1568,11 @@ export class AtelierEngine {
   }
 
   private updateSmartDisplays(force = false): DisplayVisibilityMetrics {
+    const prof = this.forensic.enabled ? this.forensic : null;
+    const t0 = prof ? performance.now() : 0;
     this.lastSmartDisplayAt = performance.now();
     const simState = simulationTime.getState();
-    return this.screenManager.updateSmartDisplays({
+    const res = this.screenManager.updateSmartDisplays({
       camera: this.activeCamera,
       placedItems: this.placedItems,
       workstations: this.workstationRegistry?.getAllWorkstations() ?? [],
@@ -1565,33 +1583,61 @@ export class AtelierEngine {
       isConnected: this.liveDisplayContext.isConnected,
       force,
     });
+    if (prof) {
+      prof.counters.smartDisplayUpdates++;
+      prof.record('smart_displays', performance.now() - t0);
+    }
+    return res;
   }
 
   private isGpuBackpressured(): boolean {
     if (this.isSoftwareRenderer) return false;
+    const prof = this.forensic.enabled ? this.forensic : null;
+    const fenceCap = prof && prof.overrides.maxInFlightFences !== null
+      ? prof.overrides.maxInFlightFences
+      : 2;
+    if (!Number.isFinite(fenceCap) || fenceCap <= 0) return false;
     const gl = this.renderer.getContext() as Partial<WebGL2RenderingContext>;
     if (typeof gl.getSyncParameter !== 'function' || typeof gl.deleteSync !== 'function') return false;
     const syncStatusEnum = gl.SYNC_STATUS ?? 0x9114;
     const signaledEnum = gl.SIGNALED ?? 0x9119;
     while (this.gpuFences.length > 0) {
+      if (prof) prof.counters.fencePollChecks++;
       const status = gl.getSyncParameter(this.gpuFences[0], syncStatusEnum);
       if (status === signaledEnum || status === null) {
         gl.deleteSync(this.gpuFences.shift()!);
+        if (prof) prof.counters.fenceDeletes++;
       } else {
         break;
       }
     }
-    return this.gpuFences.length >= 2;
+    if (prof && this.gpuFences.length > prof.counters.maxInFlightObserved) {
+      prof.counters.maxInFlightObserved = this.gpuFences.length;
+    }
+    const blocked = this.gpuFences.length >= fenceCap;
+    if (blocked && prof) prof.counters.fenceWaitBlockedFrames++;
+    return blocked;
   }
 
   private recordGpuFence(): void {
     if (this.isSoftwareRenderer) return;
+    const prof = this.forensic.enabled ? this.forensic : null;
+    const fenceCap = prof && prof.overrides.maxInFlightFences !== null
+      ? prof.overrides.maxInFlightFences
+      : 2;
+    if (!Number.isFinite(fenceCap) || fenceCap <= 0) return;
     const gl = this.renderer.getContext() as Partial<WebGL2RenderingContext>;
     if (typeof gl.fenceSync !== 'function' || typeof gl.flush !== 'function') return;
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE ?? 0x9117, 0);
     if (sync) {
       gl.flush();
       this.gpuFences.push(sync);
+      if (prof) {
+        prof.counters.fenceCreates++;
+        if (this.gpuFences.length > prof.counters.maxInFlightObserved) {
+          prof.counters.maxInFlightObserved = this.gpuFences.length;
+        }
+      }
     }
   }
 
@@ -1615,17 +1661,27 @@ export class AtelierEngine {
     if (!force && this.lastSimEnvUpdateAt !== 0 && now - this.lastSimEnvUpdateAt < 250) {
       return;
     }
+    const prof = this.forensic.enabled ? this.forensic : null;
+    const tTotal0 = prof ? performance.now() : 0;
     const stepDt = force
       ? Math.max(0.001, simDt)
       : this.lastSimEnvUpdateAt === 0
         ? simDt
         : Math.min((now - this.lastSimEnvUpdateAt) * 0.001, 0.25);
     this.lastSimEnvUpdateAt = now;
+    const tStep0 = prof ? performance.now() : 0;
     const simState = simulationTime.step(stepDt);
     this.cachedWorkingAgentsCount = this.countWorkingAgents();
-    if (!updateLighting) return;
+    if (prof) prof.record('sim_time_step', performance.now() - tStep0);
+    if (!updateLighting) {
+      if (prof) prof.record('sim_env_lighting', performance.now() - tTotal0);
+      return;
+    }
+    const tApply0 = prof ? performance.now() : 0;
     const envState = evaluateEnvironmentAtTime(simState.minutesOfDay);
     this.applyEnvironmentState(envState, simState.minutesOfDay, t);
+    if (prof) prof.record('sim_apply_env', performance.now() - tApply0);
+    const tZones0 = prof ? performance.now() : 0;
     this.lightingZones?.update(
       stepDt,
       envState.nightFactor,
@@ -1634,6 +1690,10 @@ export class AtelierEngine {
       this.resolveRoomZoneCached,
       this.workstationRegistry?.getAllWorkstations() ?? [],
     );
+    if (prof) {
+      prof.record('sim_lighting_zones', performance.now() - tZones0);
+      prof.record('sim_env_lighting', performance.now() - tTotal0);
+    }
   }
 
   public getDisplayVisibilityMetrics(): DisplayVisibilityMetrics {
@@ -1792,9 +1852,16 @@ export class AtelierEngine {
     this.renderer.toneMappingExposure = env.exposure;
     this.scene.environmentIntensity = this.isSoftwareRenderer ? 0 : env.envIntensity;
     this.postfx.setBloomParams(env.bloomStrength);
+    const prof = this.forensic.enabled ? this.forensic : null;
+    const tSky0 = prof ? performance.now() : 0;
     this.atmosphericSky?.update(env, elapsedSeconds);
+    if (prof) prof.record('sim_sky', performance.now() - tSky0);
+    const tCamp0 = prof ? performance.now() : 0;
     this.campus?.updateAtmosphere(env);
+    if (prof) prof.record('sim_campus_atmos', performance.now() - tCamp0);
+    const tGlass0 = prof ? performance.now() : 0;
     this.glassArchitecture?.update(env.nightFactor);
+    if (prof) prof.record('sim_glass', performance.now() - tGlass0);
     if (forceShadowRefresh) {
       this.lightingZones?.update(
         1.2,
@@ -3136,6 +3203,22 @@ export class AtelierEngine {
     if (this.disposed || this.tabHidden) return;
     const frameStart = performance.now();
     const now = frameStart;
+    const prof = this.forensic.enabled ? this.forensic : null;
+    if (prof) {
+      prof.counters.rafCallbacks++;
+      prof.pollCompletedGpuQueries();
+      if (prof.shouldSkipForFpsCap(now)) {
+        if (!this.disposed && !this.tabHidden) {
+          this.animFrameId = requestAnimationFrame(this.animate);
+        }
+        return;
+      }
+      if (this.forensicPrevAnimateAt > 0) {
+        prof.record('raf_delta', now - this.forensicPrevAnimateAt);
+      }
+      this.forensicPrevAnimateAt = now;
+    }
+
     const dt = Math.min(Math.max((now - this.lastFrameTime) * 0.001, 0.001), 0.10);
     this.lastFrameTime = now;
     const t = now * 0.001;
@@ -3161,12 +3244,21 @@ export class AtelierEngine {
     this.stepEnvironmentAndLighting(now, dt, t, true);
 
     if (agentsMoving || this.dirtyFramesRemaining > 0) {
+      const tCampus0 = prof ? performance.now() : 0;
       this.campus?.update?.(t, dt);
+      if (prof) prof.record('campus_update', performance.now() - tCampus0);
     }
+    const tDoor0 = prof ? performance.now() : 0;
     doorRegistry.step(dt);
+    const tDoor1 = prof ? performance.now() : 0;
     this.doorManager?.update(dt);
+    if (prof) {
+      prof.record('door_registry_step', tDoor1 - tDoor0);
+      prof.record('door_manager_update', performance.now() - tDoor1);
+    }
 
     if (this.egressArrows.length > 0) {
+      const tEgress0 = prof ? performance.now() : 0;
       this.egressArrows.forEach(arrow => {
         const mat = arrow.material as THREE.MeshBasicMaterial;
         arrow.userData.phase = (arrow.userData.phase + dt * 0.35) % 1;
@@ -3177,6 +3269,7 @@ export class AtelierEngine {
         mat.opacity = 0.4 + Math.sin(arrow.userData.phase * Math.PI) * 0.6;
         mat.transparent = true;
       });
+      if (prof) prof.record('egress_arrows', performance.now() - tEgress0);
     }
 
     if (this.selectionRing.visible) {
@@ -3184,11 +3277,18 @@ export class AtelierEngine {
       this.selectionRing.scale.set(s, s, 1);
     }
 
+    const tAgents0 = prof ? performance.now() : 0;
     this.agentController.update(dt, t, this.callbacks);
+    if (prof) prof.markAndMeasure('agent_total', tAgents0, performance.now());
+
     if (agentsMoving || cameraMoving || this.dirtyFramesRemaining > 0) {
+      const tPets0 = prof ? performance.now() : 0;
       this.officePets?.update(dt, t);
+      if (prof) prof.record('office_pets', performance.now() - tPets0);
     }
+    const tCeo0 = prof ? performance.now() : 0;
     this.ceoController?.update(dt);
+    if (prof) prof.record('ceo_controller', performance.now() - tCeo0);
     if (this.isCeoFirstPerson && now - this.lastCeoEmitTime >= 120) {
       this.lastCeoEmitTime = now;
       this.emitCeoPoseSnapshot(false);
@@ -3197,6 +3297,7 @@ export class AtelierEngine {
     const audioBytes = this.simAudioOverride ?? this.voiceAudioProvider?.() ?? null;
     const activityLevel = Math.min(1, this.cachedActiveTasksCount * 0.55 + this.cachedWorkingAgentsCount * 0.2);
 
+    const tBrain0 = prof ? performance.now() : 0;
     if (this.neuralBrain) {
       const env = this.neuralBrain.update(t, dt, audioBytes, activityLevel);
       if (this.brainLight) {
@@ -3205,7 +3306,9 @@ export class AtelierEngine {
     } else if (this.brainLight) {
       this.brainLight.intensity = 1.15 + Math.sin(t * 2) * 0.25;
     }
+    if (prof) prof.record('neural_brain', performance.now() - tBrain0);
 
+    const tCtrl0 = prof ? performance.now() : 0;
     if (!this.isCeoFirstPerson) {
       this.updateTurntable();
       this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, -46, 46);
@@ -3222,7 +3325,9 @@ export class AtelierEngine {
         this.camera.position.y = minY;
       }
     }
+    if (prof) prof.record('controls_update', performance.now() - tCtrl0);
 
+    const tLabels0 = prof ? performance.now() : 0;
     const camMoved =
       this.activeCamera.id !== this.lastBannerCamId ||
       this.activeCamera.position.distanceToSquared(this.lastBannerCamPos) > 1e-4 ||
@@ -3239,6 +3344,7 @@ export class AtelierEngine {
       this.lastBannerCamPos.copy(this.activeCamera.position);
       this.lastBannerCamQuat.copy(this.activeCamera.quaternion);
     }
+    if (prof) prof.record('room_labels', performance.now() - tLabels0);
 
     let softwareDidRender = false;
     if (!this.contextLost) {
@@ -3253,7 +3359,12 @@ export class AtelierEngine {
           if (this.lastSmartDisplayAt === 0 || now - this.lastSmartDisplayAt >= 150) {
             this.updateSmartDisplays(false);
           }
+          const tRend0 = prof ? performance.now() : 0;
           this.renderer.render(this.scene, this.activeCamera);
+          if (prof) {
+            prof.counters.webglRendersSubmitted++;
+            prof.record('postfx_cpu', performance.now() - tRend0);
+          }
           this.softwareRenderDirty = false;
           this.lastSoftwareRenderAt = performance.now();
           softwareDidRender = true;
@@ -3264,15 +3375,25 @@ export class AtelierEngine {
           if (this.lastSmartDisplayAt === 0 || now - this.lastSmartDisplayAt >= 150) {
             this.updateSmartDisplays(false);
           }
-          if (now - this.lastShadowUpdate > 240 && agentsMoving) {
+          let shadowDirtyThisFrame = false;
+          if (!prof?.overrides.disableShadows && now - this.lastShadowUpdate > 240 && agentsMoving) {
             this.renderer.shadowMap.needsUpdate = true;
             this.lastShadowUpdate = now;
+            shadowDirtyThisFrame = true;
+            if (prof) prof.counters.shadowRefreshTriggers++;
           }
-          this.postfx.render();
+          const tRend0 = prof ? performance.now() : 0;
+          this.postfx.render(shadowDirtyThisFrame);
+          if (prof) {
+            prof.counters.webglRendersSubmitted++;
+            prof.markAndMeasure('postfx_cpu', tRend0, performance.now());
+          }
           this.recordGpuFence();
         }
       }
     }
+
+    if (prof) prof.markAndMeasure('frame_total', frameStart, performance.now());
 
     // Re-check whether continuous rendering is still needed; otherwise sleep completely (0% idle GPU)
     const continueLoop =
@@ -3299,7 +3420,8 @@ export class AtelierEngine {
             this.scheduleAnimateFrame();
           }, breatherMs);
         });
-      } else if (this.isSoftwareRenderer || elapsedMs > 50) {
+      } else if (this.isSoftwareRenderer || (elapsedMs > 50 && !prof?.overrides.disableYieldThrottle)) {
+        if (prof) prof.counters.yieldTimeoutScheduled++;
         const yieldMs = this.isSoftwareRenderer
           ? 250
           : Math.max(32, Math.min(250, Math.round(elapsedMs * 0.6)));
@@ -3376,6 +3498,7 @@ export class AtelierEngine {
     this.officePets = null;
     if (this.doorManager) { this.doorManager.dispose(); this.doorManager = null; }
     this.controls.dispose();
+    this.forensic.discardPendingQueries();
     this.clearGpuFences();
     this.postfx.dispose(); // Phase 13 H1 — release composer render targets
     if (this.lightingZones) { this.lightingZones.dispose(); this.lightingZones = undefined; }
@@ -3407,5 +3530,70 @@ export class AtelierEngine {
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);
     }
+  }
+
+  public enableForensics(enabled: boolean, overrides?: Partial<ForensicOverrides>): void {
+    this.forensic.setEnabled(enabled, overrides);
+    this.forensicPrevAnimateAt = 0;
+    const effTier = this.isSoftwareRenderer ? 'eco' : normalizeQualityTier(this.qualityTier);
+    const tierCfg = QUALITY_TIER_CONFIGS[effTier];
+    if (enabled) {
+      const ov = this.forensic.overrides;
+      this.postfx.setBloomEnabled(!this.isSoftwareRenderer && tierCfg.bloomEnabled && !ov.disableBloom);
+      this.postfx.setOutputPassEnabled(!ov.disableOutputPass);
+      this.renderer.shadowMap.enabled = !this.isSoftwareRenderer && tierCfg.shadowsEnabled && !ov.disableShadows;
+      if (this.sunLight) {
+        this.sunLight.castShadow = this.renderer.shadowMap.enabled;
+      }
+      if (ov.pixelRatioOverride !== null && ov.pixelRatioOverride > 0) {
+        this.renderer.setPixelRatio(ov.pixelRatioOverride);
+        const w = Math.max(1, this.container.clientWidth);
+        const h = Math.max(1, this.container.clientHeight);
+        this.renderer.setSize(w, h);
+        this.postfx.resize(w, h);
+      }
+    } else {
+      this.postfx.setBloomEnabled(!this.isSoftwareRenderer && tierCfg.bloomEnabled);
+      this.postfx.setOutputPassEnabled(true);
+      this.renderer.shadowMap.enabled = !this.isSoftwareRenderer && tierCfg.shadowsEnabled;
+      if (this.sunLight) this.sunLight.castShadow = this.renderer.shadowMap.enabled;
+      this.renderer.setPixelRatio(this.effectivePixelRatio(effTier));
+      const w = Math.max(1, this.container.clientWidth);
+      const h = Math.max(1, this.container.clientHeight);
+      this.renderer.setSize(w, h);
+      this.postfx.resize(w, h);
+    }
+  }
+
+  public resetForensics(): void {
+    this.forensicPrevAnimateAt = 0;
+    this.forensic.reset();
+  }
+
+  public getForensicReport() {
+    return this.forensic.getReport();
+  }
+
+  public getForensicMemoryInventory() {
+    return collectThreeMemoryInventory(
+      this.scene,
+      this.renderer,
+      this.postfx.getRenderTargetEntries(),
+      this.sunLight?.shadow?.map ?? null,
+    );
+  }
+
+  public spawnStressAgents(targetTotalAgents: number, activeWalkers?: number): { totalStaff: number; activeWalkers: number } {
+    this.forensicStressActive = true;
+    const res = this.agentController.spawnForensicStressAgents(targetTotalAgents, this.callbacks, activeWalkers);
+    this.invalidateRender(4);
+    return res;
+  }
+
+  public clearStressAgents(): number {
+    const n = this.agentController.clearForensicStressAgents(this.callbacks, true);
+    this.forensicStressActive = false;
+    this.invalidateRender(4);
+    return n;
   }
 }

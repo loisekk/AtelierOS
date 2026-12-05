@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Profiler, useCallback, useEffect, useRef, useState } from 'react';
 import { ITEM_CATALOG } from '../features/furniture/catalog';
 import { useAtelier } from '../features/workspace/hooks/useAtelier';
 import { getGatewayConfig, setGatewayConfig, useGateway } from '../features/workspace/hooks/useGateway';
@@ -858,10 +858,25 @@ function App() {
     entry.count += 1; acc[i.name] = entry; return acc;
   }, {});
 
+const GATEWAY_FORENSICS_FN = (
+  _id: string,
+  _phase: 'mount' | 'update' | 'nested-update',
+  actualDuration: number,
+) => {
+  const w = window as unknown as {
+    __atelierReactForensics?: boolean;
+    __atelierReactCommits?: { count: number; totalActualMs: number; maxActualMs: number };
+  };
+  if (!w.__atelierReactForensics) return;
+  const stats = w.__atelierReactCommits ?? { count: 0, totalActualMs: 0, maxActualMs: 0 };
+  stats.count++;
+  stats.totalActualMs += actualDuration;
+  if (actualDuration > stats.maxActualMs) stats.maxActualMs = actualDuration;
+  w.__atelierReactCommits = stats;
+};
+
   return (
-    // Phase 13 G — full-bleed glass shell: the 3D office runs edge-to-edge,
-    // glass panels + HUD float above it. (The old flex-column shell crushed
-    // the stage and stretched the panels to the full window.)
+    <Profiler id="AtelierApp" onRender={GATEWAY_FORENSICS_FN}>
     <div className={`workspace-full ${viewMode === '2d' ? 'theme-pixel-2d' : ''} ${viewMode === '2d' && fullscreen2d ? 'fullscreen-2d-locked' : ''}`}>
       {/* 3D stage: NEVER unmounted — display:none only (unmount = engine
           dispose = state reset). Engine + simulation keep running in 2D mode. */}
@@ -1594,6 +1609,7 @@ function App() {
 
       <div className={`toast ${toast ? 'show' : ''}`} data-testid="workspace-toast" role="status" aria-live="polite"><i className="fa-solid fa-circle-check"></i>{toast}</div>
     </div>
+    </Profiler>
   );
 }
 
