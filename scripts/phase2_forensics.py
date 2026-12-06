@@ -664,7 +664,7 @@ async def profile_single_adapter(exe_path: Path, adapter_key: str, gpu_pref: str
 
             # 6. Quality Tier Comparison (with 6 walkers)
             tier_cmp: dict[str, Any] = {}
-            for tier in ("eco", "balanced", "ultra"):
+            for tier in ("eco", "balanced", "high", "ultra"):
                 await cdp.eval(f"window.atelierEngine.setQualityTier('{tier}')")
                 await asyncio.sleep(0.5)
                 tier_cmp[tier] = await run_window(f"tier_{tier}_6w", 4.0)

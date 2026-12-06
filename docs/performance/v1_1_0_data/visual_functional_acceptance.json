@@ -1,0 +1,136 @@
+{
+  "shots": {
+    "3d_eco.png": "C:\\Users\\yashb\\DESKTOP\\open-agents\\docs\\performance\\v1_1_0_screenshots\\3d_eco.png",
+    "3d_balanced.png": "C:\\Users\\yashb\\DESKTOP\\open-agents\\docs\\performance\\v1_1_0_screenshots\\3d_balanced.png",
+    "3d_high.png": "C:\\Users\\yashb\\DESKTOP\\open-agents\\docs\\performance\\v1_1_0_screenshots\\3d_high.png",
+    "3d_ultra.png": "C:\\Users\\yashb\\DESKTOP\\open-agents\\docs\\performance\\v1_1_0_screenshots\\3d_ultra.png",
+    "3d_ceo_view.png": "C:\\Users\\yashb\\DESKTOP\\open-agents\\docs\\performance\\v1_1_0_screenshots\\3d_ceo_view.png",
+    "settings_quality_4tier.png": "C:\\Users\\yashb\\DESKTOP\\open-agents\\docs\\performance\\v1_1_0_screenshots\\settings_quality_4tier.png",
+    "3d_night.png": "C:\\Users\\yashb\\DESKTOP\\open-agents\\docs\\performance\\v1_1_0_screenshots\\3d_night.png",
+    "2d_overview.png": "C:\\Users\\yashb\\DESKTOP\\open-agents\\docs\\performance\\v1_1_0_screenshots\\2d_overview.png",
+    "2d_post_evict_reopen.png": "C:\\Users\\yashb\\DESKTOP\\open-agents\\docs\\performance\\v1_1_0_screenshots\\2d_post_evict_reopen.png"
+  },
+  "functional_checks": {
+    "tier_statuses": {
+      "eco": {
+        "isSoftwareRenderer": false,
+        "isIntegratedGpu": true,
+        "gpuClass": "integrated",
+        "recommendedTier": "eco",
+        "requestedTier": "eco",
+        "effectiveTier": "eco",
+        "autoAdapted": false,
+        "adaptiveReason": null,
+        "effectiveDpr": 0.56,
+        "antialias": false,
+        "isWebGL2": true,
+        "maxTextureSize": 16384,
+        "renderer": "ANGLE (Intel, Intel(R) UHD Graphics (0x0000468B) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "vendor": "Google Inc. (Intel)"
+      },
+      "balanced": {
+        "isSoftwareRenderer": false,
+        "isIntegratedGpu": true,
+        "gpuClass": "integrated",
+        "recommendedTier": "eco",
+        "requestedTier": "balanced",
+        "effectiveTier": "balanced",
+        "autoAdapted": false,
+        "adaptiveReason": null,
+        "effectiveDpr": 0.68,
+        "antialias": false,
+        "isWebGL2": true,
+        "maxTextureSize": 16384,
+        "renderer": "ANGLE (Intel, Intel(R) UHD Graphics (0x0000468B) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "vendor": "Google Inc. (Intel)"
+      },
+      "high": {
+        "isSoftwareRenderer": false,
+        "isIntegratedGpu": true,
+        "gpuClass": "integrated",
+        "recommendedTier": "eco",
+        "requestedTier": "high",
+        "effectiveTier": "high",
+        "autoAdapted": false,
+        "adaptiveReason": null,
+        "effectiveDpr": 0.85,
+        "antialias": false,
+        "isWebGL2": true,
+        "maxTextureSize": 16384,
+        "renderer": "ANGLE (Intel, Intel(R) UHD Graphics (0x0000468B) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "vendor": "Google Inc. (Intel)"
+      },
+      "ultra": {
+        "isSoftwareRenderer": false,
+        "isIntegratedGpu": true,
+        "gpuClass": "integrated",
+        "recommendedTier": "eco",
+        "requestedTier": "ultra",
+        "effectiveTier": "ultra",
+        "autoAdapted": false,
+        "adaptiveReason": null,
+        "effectiveDpr": 1,
+        "antialias": false,
+        "isWebGL2": true,
+        "maxTextureSize": 16384,
+        "renderer": "ANGLE (Intel, Intel(R) UHD Graphics (0x0000468B) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "vendor": "Google Inc. (Intel)"
+      }
+    },
+    "ceo_entered": true,
+    "webgl_context_attributes": {
+      "alpha": true,
+      "antialias": false,
+      "depth": true,
+      "desynchronized": false,
+      "failIfMajorPerformanceCaveat": false,
+      "powerPreference": "high-performance",
+      "premultipliedAlpha": true,
+      "preserveDrawingBuffer": false,
+      "stencil": false,
+      "xrCompatible": false
+    },
+    "furniture_edit_undo": {
+      "before": 291,
+      "afterPlace": 292,
+      "afterUndo": 292,
+      "afterCleanup": 291
+    },
+    "glass_metrics": {
+      "qualityTier": "balanced",
+      "usingPhysicalMaterial": false,
+      "usingPhysicalTransmission": false,
+      "isSoftwareRenderer": false,
+      "registeredGlassMeshes": 12,
+      "windowAssemblies": 33,
+      "brainGlassArcs": 4,
+      "glassDoorsCount": 4,
+      "glassMaterialInstances": 4
+    },
+    "webgl_context_recovery": {
+      "extension": {
+        "supported": true
+      },
+      "lost_detected": true,
+      "restore_invoked": true,
+      "restored_healthy": true
+    },
+    "errors": []
+  },
+  "hw": {
+    "isSoftwareRenderer": false,
+    "isIntegratedGpu": true,
+    "gpuClass": "integrated",
+    "recommendedTier": "eco",
+    "requestedTier": "eco",
+    "effectiveTier": "eco",
+    "autoAdapted": false,
+    "adaptiveReason": null,
+    "effectiveDpr": 0.56,
+    "antialias": false,
+    "isWebGL2": true,
+    "maxTextureSize": 16384,
+    "renderer": "ANGLE (Intel, Intel(R) UHD Graphics (0x0000468B) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "vendor": "Google Inc. (Intel)"
+  }
+}

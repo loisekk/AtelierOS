@@ -241,11 +241,20 @@ async def _run_visual_tiers_async(exe_path: Path, port: int) -> dict[str, Any]:
             out["hw"] = await cdp.eval("window.atelierEngine.getHardwareGraphicsStatus()")
             await cdp.eval("window.atelierEngine.spawnStressAgents(6, 6)")
             await asyncio.sleep(0.8)
-            for tier in ("eco", "balanced", "ultra"):
+            for tier in ("eco", "balanced", "high", "ultra"):
                 await cdp.eval(f"window.atelierEngine.setQualityTier('{tier}')")
                 await asyncio.sleep(0.9)
                 await _shot(f"3d_{tier}.png")
-            await cdp.eval("window.atelierEngine.setQualityTier('balanced')")
+            out["functional_checks"]["tier_statuses"] = await cdp.eval("""(() => {
+              const out = {};
+              const eng = window.atelierEngine;
+              for (const t of ['eco', 'balanced', 'high', 'ultra']) {
+                eng.setQualityTier(t);
+                out[t] = eng.getHardwareGraphicsStatus();
+              }
+              eng.setQualityTier('balanced');
+              return out;
+            })()""")
             await asyncio.sleep(0.4)
 
             # CEO first-person toggle check
@@ -255,6 +264,16 @@ async def _run_visual_tiers_async(exe_path: Path, port: int) -> dict[str, Any]:
             await _shot("3d_ceo_view.png")
             await cdp.eval("window.atelierEngine.exitCeoView()")
             await asyncio.sleep(0.5)
+
+            # Capture 4-tier Graphics Quality Settings UI & WebGL attributes
+            await cdp.eval("document.querySelector('button[title=\"Settings\"]')?.click()")
+            await asyncio.sleep(0.5)
+            await cdp.eval("document.querySelector('[data-testid=\"quality-tier-high\"]')?.scrollIntoView({ block: 'center' })")
+            await asyncio.sleep(0.3)
+            await _shot("settings_quality_4tier.png")
+            await cdp.eval("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
+            await asyncio.sleep(0.3)
+            out["functional_checks"]["webgl_context_attributes"] = await cdp.eval("window.atelierEngine.renderer.getContext().getContextAttributes()")
 
             # Lighting day-phase check (Night vs Midday) + door proximity/furniture persistence check
             await cdp.eval("window.atelierEngine.setDayPhase('night')")
@@ -292,6 +311,35 @@ async def _run_visual_tiers_async(exe_path: Path, port: int) -> dict[str, Any]:
             await cdp.eval("document.querySelector('[data-testid=\"mode-2d-btn\"]')?.click()")
             await asyncio.sleep(3.0)
             await _shot("2d_post_evict_reopen.png")
+
+            # Runtime WebGL context lost & restore verification
+            await cdp.eval("document.querySelector('[data-testid=\"mode-3d-btn\"]')?.click()")
+            await asyncio.sleep(1.0)
+            ctx_lost = await cdp.eval("""(() => {
+              const eng = window.atelierEngine;
+              const gl = eng.renderer.getContext();
+              const ext = gl.getExtension('WEBGL_lose_context');
+              if (!ext) return { supported: false };
+              window.__p31CtxLostExt = ext;
+              ext.loseContext();
+              return { supported: true };
+            })()""")
+            await asyncio.sleep(0.6)
+            lost_banner = await cdp.eval("document.body.innerText.includes('Graphics Context Interrupted') || Boolean(window.atelierEngine.contextLost)")
+            ctx_restored = await cdp.eval("""(() => {
+              const ext = window.__p31CtxLostExt;
+              if (!ext) return false;
+              ext.restoreContext();
+              return true;
+            })()""")
+            await asyncio.sleep(1.2)
+            restored_ok = await cdp.eval("Boolean(window.atelierEngine) && !window.atelierEngine.contextLost && Boolean(window.atelierEngine.isSceneReady())")
+            out["functional_checks"]["webgl_context_recovery"] = {
+                "extension": ctx_lost,
+                "lost_detected": lost_banner,
+                "restore_invoked": ctx_restored,
+                "restored_healthy": restored_ok,
+            }
             out["functional_checks"]["errors"] = await cdp.eval("window.__p31Errors || []")
             await cdp.close()
     finally:
@@ -581,25 +629,34 @@ async def _run_extended_soak_adapter(exe_path: Path, adapter_key: str, gpu_pref:
 
 
 def run_soak(exe_path: Path, adapter: str, minutes: float) -> None:
+    import ctypes
     saved_prefs = pf.snapshot_gpu_prefs(exe_path)
     OUT_DATA_DIR.mkdir(parents=True, exist_ok=True)
     targets = [("intel_uhd", "GpuPreference=1;", 9264), ("nvidia_rtx3050", "GpuPreference=2;", 9265)]
     if adapter != "both":
         targets = [t for t in targets if t[0] == adapter]
+    # Keep Windows awake across the 30+ minute soak (ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
+    ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)
     try:
         for key, pref, port in targets:
             asyncio.run(_run_extended_soak_adapter(exe_path, key, pref, port, minutes))
     finally:
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)
         pf.restore_gpu_prefs(saved_prefs)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="AtelierOS Phase 3.1 Independent Validation")
+    global OUT_DATA_DIR, OUT_SHOT_DIR
+    parser = argparse.ArgumentParser(description="AtelierOS Phase 3.1 / v1.1.0 Independent Validation")
     parser.add_argument("--mode", choices=["sim_pressure", "visual_tiers", "soak"], required=True)
     parser.add_argument("--adapter", choices=["both", "intel_uhd", "nvidia_rtx3050"], default="both")
     parser.add_argument("--exe", type=Path, default=DEFAULT_ISOLATED_EXE)
     parser.add_argument("--minutes", type=float, default=31.0)
+    parser.add_argument("--out-dir", type=Path, default=OUT_DATA_DIR)
+    parser.add_argument("--shot-dir", type=Path, default=OUT_SHOT_DIR)
     args = parser.parse_args()
+    OUT_DATA_DIR = args.out_dir.resolve()
+    OUT_SHOT_DIR = args.shot_dir.resolve()
 
     exe_path = args.exe.resolve()
     db_before = pf.read_db_snapshot(pf.REAL_DB)
