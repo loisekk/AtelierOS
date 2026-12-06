@@ -20,9 +20,14 @@ import {
 import {
   checkForDesktopUpdate,
   classifyUpdaterError,
+  downloadDesktopUpdate,
+  formatLastCheckedLabel,
   formatUpdaterTimestamp,
-  installDesktopUpdate,
+  getLastUpdateCheckAt,
+  installDownloadedUpdate,
+  releaseUpdateHandle,
   setDismissedUpdateVersion,
+  setLastUpdateCheckAt as persistLastUpdateCheckAt,
   type UpdateDownloadProgress,
   type UpdateLogEntry,
   type UpdateMetadata,
@@ -194,14 +199,40 @@ function App() {
   const [approvalData, setApprovalData] = useState<{ taskId: string; command: string; subTaskId: string } | null>(null);
   const [updateStatus, setUpdateStatus] = useState<UpdaterStatus>('idle');
   const [updateMetadata, setUpdateMetadata] = useState<UpdateMetadata | null>(null);
+  const [updateStagedVersion, setUpdateStagedVersion] = useState<string | null>(null);
   const [showUpdatePrompt, setShowUpdatePrompt] = useState(false);
+  const [pendingAutoPrompt, setPendingAutoPrompt] = useState(false);
   const [updatingScreenActive, setUpdatingScreenActive] = useState(false);
   const [updateProgress, setUpdateProgress] = useState<UpdateDownloadProgress>({ downloadedBytes: 0, totalBytes: null, percent: 0 });
   const [updateLogs, setUpdateLogs] = useState<UpdateLogEntry[]>([]);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const [lastUpdateCheckAt, setLastUpdateCheckAt] = useState<string | null>(() => getLastUpdateCheckAt());
   const updateHandleRef = useRef<Update | null>(null);
   const updateCheckingRef = useRef(false);
+  const updateStatusRef = useRef<UpdaterStatus>('idle');
+  const updateStagedVersionRef = useRef<string | null>(null);
+  const updatingScreenActiveRef = useRef(false);
+  const appVersionRef = useRef(desktopInfo?.appVersion ?? '1.1.0');
+  const userBusyRef = useRef(false);
   const updateLogSeqRef = useRef(1);
+
+  useEffect(() => {
+    updateStatusRef.current = updateStatus;
+  }, [updateStatus]);
+
+  useEffect(() => {
+    updateStagedVersionRef.current = updateStagedVersion;
+  }, [updateStagedVersion]);
+
+  useEffect(() => {
+    updatingScreenActiveRef.current = updatingScreenActive;
+  }, [updatingScreenActive]);
+
+  useEffect(() => {
+    if (desktopInfo?.appVersion) {
+      appVersionRef.current = desktopInfo.appVersion;
+    }
+  }, [desktopInfo?.appVersion]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -238,29 +269,64 @@ function App() {
   }, []);
 
   const runUpdateCheck = useCallback(async (manual: boolean) => {
-    if (!isTauriDesktop() || updateCheckingRef.current || updatingScreenActive) return;
+    if (!isTauriDesktop() || updateCheckingRef.current || updatingScreenActiveRef.current) return;
+
+    const currentStatus = updateStatusRef.current;
+    if (currentStatus === 'downloading' || currentStatus === 'installing' || currentStatus === 'restarting') {
+      if (manual) setShowUpdatePrompt(true);
+      return;
+    }
+    if (currentStatus === 'ready' && updateHandleRef.current && updateStagedVersionRef.current) {
+      if (manual) setShowUpdatePrompt(true);
+      return;
+    }
+
     updateCheckingRef.current = true;
     setUpdateStatus('checking');
     try {
       const outcome = await checkForDesktopUpdate({ ignoreDismissed: manual });
+      setLastUpdateCheckAt(persistLastUpdateCheckAt());
+
       if (outcome.kind === 'available') {
+        const previous = updateHandleRef.current;
+        if (previous && previous !== outcome.handle) {
+          void releaseUpdateHandle(previous);
+        }
         updateHandleRef.current = outcome.handle;
         setUpdateMetadata(outcome.metadata);
+        setUpdateStagedVersion(null);
+        setUpdateError(null);
         setUpdateStatus('available');
-        setShowUpdatePrompt(true);
+        if (manual || !userBusyRef.current) {
+          setPendingAutoPrompt(false);
+          setShowUpdatePrompt(true);
+        } else {
+          setPendingAutoPrompt(true);
+        }
       } else if (outcome.kind === 'dismissed') {
+        const previous = updateHandleRef.current;
+        if (previous && previous !== outcome.handle) {
+          void releaseUpdateHandle(previous);
+        }
         updateHandleRef.current = outcome.handle;
         setUpdateMetadata(outcome.metadata);
         setUpdateStatus('available');
       } else if (outcome.kind === 'up-to-date') {
-        updateHandleRef.current = null;
+        if (updateHandleRef.current) {
+          void releaseUpdateHandle(updateHandleRef.current);
+          updateHandleRef.current = null;
+        }
         setUpdateMetadata(null);
+        setUpdateStagedVersion(null);
+        setUpdateError(null);
+        setPendingAutoPrompt(false);
         setUpdateStatus('up-to-date');
         if (manual) {
-          showToast(`AtelierOS v${desktopInfo?.appVersion ?? '1.1.0'} is up to date.`);
+          showToast(`AtelierOS v${appVersionRef.current} is up to date.`);
         }
       } else if (outcome.kind === 'error') {
-        setUpdateStatus('idle');
+        setUpdateError(outcome.message);
+        setUpdateStatus(manual || updateHandleRef.current ? 'error' : 'idle');
         if (manual) showToast(outcome.message);
       } else {
         setUpdateStatus('idle');
@@ -268,31 +334,83 @@ function App() {
     } finally {
       updateCheckingRef.current = false;
     }
-  }, [desktopInfo?.appVersion, showToast, updatingScreenActive]);
+  }, [showToast]);
 
-  const startInstallUpdate = useCallback(async () => {
-    const handle = updateHandleRef.current;
-    if (!handle) {
-      showToast('Update package metadata expired; checking again...');
-      await runUpdateCheck(true);
-      return;
+  const makePreUpdateBackupHook = useCallback((version: string) => async () => {
+    await flushDesktopPersistence();
+    return createManualDatabaseBackup(`pre-update-v${version}`);
+  }, []);
+
+  const startDownloadUpdate = useCallback(async (retryFreshCheck = false) => {
+    let handle = updateHandleRef.current;
+    if (retryFreshCheck || !handle) {
+      if (handle) {
+        await releaseUpdateHandle(handle);
+        updateHandleRef.current = null;
+      }
+      setUpdateStatus('checking');
+      const recheck = await checkForDesktopUpdate({ ignoreDismissed: true });
+      setLastUpdateCheckAt(persistLastUpdateCheckAt());
+      if (recheck.kind === 'available' || recheck.kind === 'dismissed') {
+        handle = recheck.handle;
+        updateHandleRef.current = handle;
+        setUpdateMetadata(recheck.metadata);
+      } else if (recheck.kind === 'error') {
+        setUpdateStatus('error');
+        setUpdateError(recheck.message);
+        appendUpdateLog(recheck.message, 'error');
+        setShowUpdatePrompt(true);
+        return;
+      } else {
+        setUpdateStatus('up-to-date');
+        setUpdateMetadata(null);
+        setShowUpdatePrompt(false);
+        showToast(`AtelierOS v${appVersionRef.current} is up to date.`);
+        return;
+      }
     }
+
     setDismissedUpdateVersion(null);
-    setShowUpdatePrompt(false);
-    setSettingsOpen(false);
+    setPendingAutoPrompt(false);
+    setUpdateStagedVersion(null);
     setUpdateError(null);
     setUpdateLogs([]);
     setUpdateProgress({ downloadedBytes: 0, totalBytes: null, percent: 0 });
-    setUpdatingScreenActive(true);
+    setShowUpdatePrompt(true);
+
     try {
-      await installDesktopUpdate(handle, {
+      await downloadDesktopUpdate(handle, {
         onStatus: setUpdateStatus,
         onProgress: setUpdateProgress,
         onLog: appendUpdateLog,
-        onBeforeInstall: async () => {
-          await flushDesktopPersistence();
-          return createManualDatabaseBackup(`pre-update-v${handle.version}`);
-        },
+        onBeforeInstall: makePreUpdateBackupHook(handle.version),
+      });
+      setUpdateStagedVersion(handle.version);
+      setShowUpdatePrompt(true);
+    } catch (err) {
+      const classified = classifyUpdaterError(err);
+      setUpdateStatus('error');
+      setUpdateError(classified.message);
+      appendUpdateLog(classified.message, 'error');
+      setShowUpdatePrompt(true);
+    }
+  }, [appendUpdateLog, makePreUpdateBackupHook, showToast]);
+
+  const confirmRestartToUpdate = useCallback(async () => {
+    const handle = updateHandleRef.current;
+    if (!handle) {
+      await startDownloadUpdate(true);
+      return;
+    }
+    setSettingsOpen(false);
+    setShowUpdatePrompt(false);
+    setUpdateError(null);
+    setUpdatingScreenActive(true);
+    try {
+      await installDownloadedUpdate(handle, {
+        onStatus: setUpdateStatus,
+        onLog: appendUpdateLog,
+        onBeforeInstall: makePreUpdateBackupHook(handle.version),
       });
     } catch (err) {
       const classified = classifyUpdaterError(err);
@@ -300,7 +418,7 @@ function App() {
       setUpdateError(classified.message);
       appendUpdateLog(classified.message, 'error');
     }
-  }, [appendUpdateLog, runUpdateCheck, showToast]);
+  }, [appendUpdateLog, makePreUpdateBackupHook, startDownloadUpdate]);
 
   useEffect(() => {
     if (!isTauriDesktop()) return;
@@ -555,6 +673,25 @@ function App() {
   useEffect(() => {
     isListeningRef.current = isListening;
   }, [isListening]);
+
+  const isUserActivelyBusy =
+    isCustomizing ||
+    dispatchModalOpen ||
+    agentModalOpen ||
+    settingsOpen ||
+    exportOpen ||
+    helpOpen ||
+    isListening;
+
+  useEffect(() => {
+    userBusyRef.current = isUserActivelyBusy;
+  }, [isUserActivelyBusy]);
+
+  const shouldShowUpdateCard = Boolean(
+    updateMetadata &&
+      !updatingScreenActive &&
+      (showUpdatePrompt || (pendingAutoPrompt && !isUserActivelyBusy)),
+  );
 
   useEffect(() => {
     const engine = engineRef.current;
@@ -1378,19 +1515,61 @@ const GATEWAY_FORENSICS_FN = (
                     <div className="text-[10px] font-mono break-all" style={{ color: 'var(--charcoal-3)' }}>
                       {desktopInfo ? `SQLite AppData · ${desktopInfo.appConfigDir}` : 'Runs offline in browser storage'}
                     </div>
+                    {isTauriDesktop() && (
+                      <div
+                        data-testid="settings-updater-status"
+                        className="text-[10px] font-mono mt-1"
+                        style={{
+                          color:
+                            updateStatus === 'error'
+                              ? '#fca5a5'
+                              : updateStatus === 'ready'
+                                ? '#86efac'
+                                : updateStatus === 'available' || updateStatus === 'downloading'
+                                  ? '#fed7aa'
+                                  : 'var(--charcoal-3)',
+                        }}
+                      >
+                        {updateStatus === 'checking'
+                          ? 'Checking for updates...'
+                          : updateStatus === 'downloading' && updateMetadata
+                            ? `Downloading v${updateMetadata.version} (${updateProgress.percent ?? 0}%)...`
+                            : updateStatus === 'ready' && updateMetadata
+                              ? `Update v${updateMetadata.version} ready to install`
+                              : updateStatus === 'available' && updateMetadata
+                                ? `Update v${updateMetadata.version} available`
+                                : updateStatus === 'up-to-date'
+                                  ? `Up to date · ${formatLastCheckedLabel(lastUpdateCheckAt)}`
+                                  : updateStatus === 'error'
+                                    ? updateError ?? 'Update check failed'
+                                    : formatLastCheckedLabel(lastUpdateCheckAt)}
+                      </div>
+                    )}
                   </div>
                   {isTauriDesktop() && (
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        data-testid="check-updates-btn"
-                        className="btn shrink-0"
-                        disabled={updateStatus === 'checking'}
-                        onClick={() => void runUpdateCheck(true)}
-                      >
-                        <i className={`fa-solid ${updateStatus === 'checking' ? 'fa-circle-notch fa-spin' : 'fa-arrows-rotate'} text-[11px]`} />
-                        {updateStatus === 'checking' ? 'Checking...' : 'Updates'}
-                      </button>
+                    <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                      {updateStatus === 'ready' && updateMetadata ? (
+                        <button
+                          type="button"
+                          data-testid="settings-restart-update-btn"
+                          className="btn btn-accent shrink-0"
+                          onClick={() => void confirmRestartToUpdate()}
+                        >
+                          <i className="fa-solid fa-rotate text-[11px]" />
+                          Restart to Update
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid="check-updates-btn"
+                          className="btn shrink-0"
+                          disabled={updateStatus === 'checking' || updateStatus === 'downloading'}
+                          onClick={() => void runUpdateCheck(true)}
+                        >
+                          <i className={`fa-solid ${updateStatus === 'checking' ? 'fa-circle-notch fa-spin' : 'fa-arrows-rotate'} text-[11px]`} />
+                          {updateStatus === 'checking' ? 'Checking...' : 'Check for Updates'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         data-testid="desktop-backup-btn"
@@ -1645,13 +1824,27 @@ const GATEWAY_FORENSICS_FN = (
         </div>
       </div>
 
-      {showUpdatePrompt && updateMetadata && !updatingScreenActive && (
+      {shouldShowUpdateCard && updateMetadata && (
         <UpdatePromptCard
+          status={updateStatus}
           update={updateMetadata}
-          onUpdateNow={() => void startInstallUpdate()}
+          progress={updateProgress}
+          logs={updateLogs}
+          errorMessage={updateError}
+          onUpdateNow={() => void startDownloadUpdate(false)}
+          onRestartNow={() => void confirmRestartToUpdate()}
+          onRetry={() => void startDownloadUpdate(true)}
           onRemindLater={() => {
-            setDismissedUpdateVersion(updateMetadata.version);
-            setShowUpdatePrompt(false);
+            setPendingAutoPrompt(false);
+            if (updateStatus === 'downloading') {
+              setShowUpdatePrompt(false);
+              showToast('Downloading update in the background...');
+            } else if (updateStatus === 'ready') {
+              setShowUpdatePrompt(false);
+            } else {
+              setDismissedUpdateVersion(updateMetadata.version);
+              setShowUpdatePrompt(false);
+            }
           }}
         />
       )}
@@ -1663,10 +1856,22 @@ const GATEWAY_FORENSICS_FN = (
           progress={updateProgress}
           logs={updateLogs}
           errorMessage={updateError}
-          onRetry={() => void startInstallUpdate()}
+          onRetry={() => {
+            if (updateStagedVersion === updateMetadata.version) {
+              void confirmRestartToUpdate();
+            } else {
+              setUpdatingScreenActive(false);
+              void startDownloadUpdate(true);
+            }
+          }}
           onCancelToWorkspace={() => {
             setUpdatingScreenActive(false);
-            setUpdateStatus(updateHandleRef.current ? 'available' : 'idle');
+            if (updateStagedVersion === updateMetadata.version) {
+              setUpdateStatus('ready');
+              setShowUpdatePrompt(true);
+            } else {
+              setUpdateStatus(updateHandleRef.current ? 'available' : 'idle');
+            }
           }}
         />
       )}
