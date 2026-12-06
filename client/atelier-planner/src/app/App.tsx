@@ -1,5 +1,6 @@
 import { Profiler, useCallback, useEffect, useRef, useState } from 'react';
 import { ITEM_CATALOG } from '../features/furniture/catalog';
+import { AtelierEngine } from '../features/canvas/engine/AtelierEngine';
 import { useAtelier } from '../features/workspace/hooks/useAtelier';
 import { getGatewayConfig, setGatewayConfig, useGateway } from '../features/workspace/hooks/useGateway';
 import type { GatewayMessage } from '../features/workspace/hooks/useGateway';
@@ -59,7 +60,8 @@ import {
   type SimulationTimeState,
 } from '../features/simulation/SimulationTimeService';
 import {
-  loadSavedQualityTier,
+  peekSavedQualityTier,
+  QUALITY_TIER_CONFIGS,
   QUALITY_TIER_LIST,
   type QualityTier,
 } from '../features/simulation/qualitySettings';
@@ -93,7 +95,7 @@ interface DagStep {
 
 function App() {
   const containerRef = useRef<HTMLDivElement>(null);
-  const { engineRef, placedItems, selectedId, ghostDegrees, webglContextLost, engineError, sceneReady } = useAtelier(containerRef);
+  const { engineRef, placedItems, selectedId, ghostDegrees, webglContextLost, engineError, sceneReady, qualityReport } = useAtelier(containerRef);
   const placedItemsRef = useRef(placedItems);
   useEffect(() => { placedItemsRef.current = placedItems; }, [placedItems]);
   const toastTimer = useRef<number | null>(null);
@@ -160,14 +162,14 @@ function App() {
   const pendingView3DRef = useRef<'office' | 'ceo' | 'command' | 'knowledge' | 'top'>('office');
   const [brandColor, setBrandColor] = useState('#C75D3F');
   const [brainPreset, setBrainPreset] = useState<BrainColorPresetId>(() => loadSavedBrainPresetId());
-  const [qualityTier, setQualityTier] = useState<QualityTier>(() => loadSavedQualityTier());
+  const [qualityTier, setQualityTier] = useState<QualityTier>(() => peekSavedQualityTier());
   const [simTime, setSimTime] = useState<SimulationTimeState>(() => simulationTime.getState());
   useEffect(() => simulationTime.subscribe(setSimTime), []);
   const [fireActive, setFireActive] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [hardwareGraphics, setHardwareGraphics] = useState<{ renderer: string; isSoftwareRenderer: boolean } | null>(null);
+  const [hardwareGraphics, setHardwareGraphics] = useState<ReturnType<AtelierEngine['getHardwareGraphicsStatus']> | null>(null);
   const [selectedType, setSelectedType] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [isCustomizing, setIsCustomizing] = useState(false);
@@ -349,12 +351,25 @@ function App() {
   }, [engineRef]);
 
   useEffect(() => {
-    if (!settingsOpen && !sceneReady) return;
+    if (!settingsOpen && !sceneReady && !qualityReport) return;
     const gfx = engineRef.current?.getHardwareGraphicsStatus() ?? null;
     if (gfx) {
-      queueMicrotask(() => setHardwareGraphics(gfx));
+      queueMicrotask(() => {
+        setHardwareGraphics(gfx);
+        setQualityTier(gfx.requestedTier);
+      });
     }
-  }, [settingsOpen, sceneReady, engineRef]);
+  }, [settingsOpen, sceneReady, qualityReport, engineRef]);
+
+  const lastQualityToastNonceRef = useRef(0);
+  useEffect(() => {
+    if (!qualityReport?.autoAdapted || qualityReport.nonce === lastQualityToastNonceRef.current) return;
+    lastQualityToastNonceRef.current = qualityReport.nonce;
+    const cfg = QUALITY_TIER_CONFIGS[qualityReport.tier];
+    queueMicrotask(() => {
+      showToast(`Auto-adapted graphics to ${cfg.label} for smooth frame pacing`);
+    });
+  }, [qualityReport, showToast]);
 
   const [ceoViewActive, setCeoViewActive] = useState(false);
 
@@ -1530,9 +1545,10 @@ const GATEWAY_FORENSICS_FN = (
 
             <div>
               <h4 className="text-[12px] font-semibold mb-2" style={{ color: 'var(--charcoal)' }}>Graphics & Environment Quality</h4>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {QUALITY_TIER_LIST.map(q => {
                   const selected = qualityTier === q.id;
+                  const isRecommended = hardwareGraphics?.recommendedTier === q.id;
                   return (
                     <button
                       key={q.id}
@@ -1541,6 +1557,8 @@ const GATEWAY_FORENSICS_FN = (
                       onClick={() => {
                         setQualityTier(q.id);
                         engineRef.current?.setQualityTier(q.id);
+                        const gfx = engineRef.current?.getHardwareGraphicsStatus() ?? null;
+                        if (gfx) setHardwareGraphics(gfx);
                         appendAudit(`Graphics quality: ${q.label}`);
                         showToast(`Graphics quality: ${q.label}`);
                       }}
@@ -1550,11 +1568,11 @@ const GATEWAY_FORENSICS_FN = (
                         background: selected ? 'rgba(212, 98, 43, 0.14)' : 'var(--surface-2)',
                       }}
                     >
-                      <div className="flex items-center justify-between gap-1">
+                      <div className="flex flex-wrap items-center justify-between gap-1">
                         <span className="text-[11px] font-semibold" style={{ color: 'var(--charcoal)' }}>{q.label}</span>
-                        {q.badge && (
-                          <span className="text-[9px] px-1.5 py-0.5 rounded font-mono" style={{ background: selected ? 'var(--accent)' : 'var(--surface)', color: selected ? '#fff' : 'var(--charcoal-3)' }}>
-                            {q.badge}
+                        {(q.badge || isRecommended) && (
+                          <span className="text-[8.5px] px-1.5 py-0.5 rounded font-mono shrink-0" style={{ background: selected ? 'var(--accent)' : 'var(--surface)', color: selected ? '#fff' : 'var(--charcoal-3)' }}>
+                            {isRecommended ? 'Best Fit' : q.badge}
                           </span>
                         )}
                       </div>
@@ -1564,9 +1582,20 @@ const GATEWAY_FORENSICS_FN = (
                 })}
               </div>
               {hardwareGraphics && (
-                <div className="mt-2 text-[10px] font-mono px-2.5 py-1.5 rounded border" style={{ borderColor: 'var(--line-soft)', background: 'var(--surface-2)', color: 'var(--charcoal-3)' }}>
-                  {hardwareGraphics.isSoftwareRenderer ? 'Software WebGL Fallback -> Conservative Eco Profile · ' : 'GPU Hardware WebGL · '}
-                  {hardwareGraphics.renderer}
+                <div className="mt-2 text-[10px] font-mono px-2.5 py-1.5 rounded border space-y-0.5" style={{ borderColor: 'var(--line-soft)', background: 'var(--surface-2)', color: 'var(--charcoal-3)' }}>
+                  <div>
+                    {hardwareGraphics.isSoftwareRenderer
+                      ? 'Software WebGL -> Eco Safety Profile'
+                      : hardwareGraphics.gpuClass === 'integrated'
+                        ? `Integrated GPU (${hardwareGraphics.effectiveDpr}x DPR${hardwareGraphics.antialias ? ', AA' : ', No-MSAA'})`
+                        : hardwareGraphics.gpuClass === 'discrete'
+                          ? `Discrete GPU (${hardwareGraphics.effectiveDpr}x DPR${hardwareGraphics.antialias ? ', MSAA' : ''})`
+                          : `Hardware WebGL (${hardwareGraphics.effectiveDpr}x DPR)`}
+                    {' · Recommended: '}
+                    {QUALITY_TIER_CONFIGS[hardwareGraphics.recommendedTier].label}
+                    {hardwareGraphics.autoAdapted ? ' · Auto-Adapted' : ''}
+                  </div>
+                  <div className="truncate opacity-80">{hardwareGraphics.renderer}</div>
                 </div>
               )}
             </div>

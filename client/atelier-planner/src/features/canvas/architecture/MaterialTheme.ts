@@ -124,6 +124,7 @@ function createBuildingPBRMaterial(
   floorY: number,
   brainCenter: THREE.Vector3,
   brainRadius: number,
+  options?: MaterialThemeOptions,
 ): THREE.MeshStandardMaterial {
   const pbr = getPBRTextures();
   const aiClub = ROOM_ZONES.find(z => z.id === 'ai_club');
@@ -154,6 +155,7 @@ function createBuildingPBRMaterial(
       value: new THREE.Vector4(reception?.minX ?? 15, reception?.maxX ?? 22.5, reception?.minZ ?? -7.5, reception?.maxZ ?? 7.5),
     };
     shader.uniforms.uHasTripoMap = { value: origMap ? 1.0 : 0.0 };
+    shader.uniforms.uEnableNormalDetail = mat.userData.uEnableNormalDetail as THREE.IUniform<number>;
     shader.uniforms.uSandMap = { value: pbr.sandstone.map };
     shader.uniforms.uSandNorm = { value: pbr.sandstone.normalMap };
     shader.uniforms.uCopingMap = { value: pbr.coping.map };
@@ -191,6 +193,7 @@ uniform float uBrainRadius;
 uniform vec4 uAiClubBounds;
 uniform vec4 uRecBounds;
 uniform float uHasTripoMap;
+uniform float uEnableNormalDetail;
 uniform sampler2D uSandMap;
 uniform sampler2D uSandNorm;
 uniform sampler2D uCopingMap;
@@ -325,20 +328,38 @@ roughnessFactor = clamp(zoneRough, 0.18, 0.96);`,
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-vec3 triNormSample = (sampleOakNorm
-  ? texture2D(uOakNorm, normUv).rgb
-  : texture2D(uSandNorm, wallUv).rgb) * 2.0 - 1.0;
-vec3 worldPerturb = vec3(triNormSample.x * 0.16, 0.0, triNormSample.y * 0.16);
-normal = normalize(normal + (viewMatrix * vec4(worldPerturb, 0.0)).xyz);`,
+if (uEnableNormalDetail > 0.5) {
+  vec3 triNormSample = (sampleOakNorm
+    ? texture2D(uOakNorm, normUv).rgb
+    : texture2D(uSandNorm, wallUv).rgb) * 2.0 - 1.0;
+  vec3 worldPerturb = vec3(triNormSample.x * 0.16, 0.0, triNormSample.y * 0.16);
+  normal = normalize(normal + (viewMatrix * vec4(worldPerturb, 0.0)).xyz);
+}`,
       );
   };
 
-  mat.customProgramCacheKey = () => `atelier-building-pbr-v6-${floorY.toFixed(2)}`;
+    const enableNorm = { value: options?.fastPBR ? 0.0 : 1.0 };
+    mat.userData.uEnableNormalDetail = enableNorm;
+    const shaderTimeoutKey = `atelier-building-pbr-v7-${floorY.toFixed(2)}`;
+    mat.customProgramCacheKey = () => shaderTimeoutKey;
   return mat;
 }
 
 export interface MaterialThemeOptions {
   softwareRenderer?: boolean;
+  fastPBR?: boolean;
+}
+
+export function setBuildingNormalDetailEnabled(root: THREE.Object3D, enabled: boolean): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) {
+      const u = m?.userData?.uEnableNormalDetail as { value: number } | undefined;
+      if (u) u.value = enabled ? 1.0 : 0.0;
+    }
+  });
 }
 
 export function applyMaterialTheme(
@@ -384,7 +405,7 @@ export function applyMaterialTheme(
           mesh.receiveShadow = false;
           return;
         }
-        mesh.material = createBuildingPBRMaterial(origMap, floorY, brainC, brainR);
+        mesh.material = createBuildingPBRMaterial(origMap, floorY, brainC, brainR, options);
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         return;

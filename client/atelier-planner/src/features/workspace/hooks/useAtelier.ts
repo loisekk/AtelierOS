@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { AtelierEngine } from '../../canvas/engine/AtelierEngine';
 import type { PlacedItemMeta } from '../../ai-agents/types';
+import type { QualityTier } from '../../simulation/qualitySettings';
 import { ITEM_CATALOG } from '../../furniture/catalog';
 import { loadOrInitializeWorkspace, resolveActiveWorkspaceId } from '../../../data/starter-workspace';
 
@@ -45,6 +46,12 @@ export function useAtelier(containerRef: RefObject<HTMLDivElement | null>) {
   const [webglContextLost, setWebglContextLost] = useState(false);
   const [engineError, setEngineError] = useState<string | null>(null);
   const [sceneReady, setSceneReady] = useState(false);
+  const [qualityReport, setQualityReport] = useState<{
+    tier: QualityTier;
+    autoAdapted: boolean;
+    reason?: string;
+    nonce: number;
+  } | null>(null);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -80,6 +87,14 @@ export function useAtelier(containerRef: RefObject<HTMLDivElement | null>) {
           onContextRestored: () => setWebglContextLost(false),
           onEngineError: (message) => setEngineError(message),
           onSceneReady: () => setSceneReady(true),
+          onQualityTierChange: (tier, autoAdapted, reason) => {
+            setQualityReport((prev) => ({
+              tier,
+              autoAdapted,
+              reason,
+              nonce: (prev?.nonce ?? 0) + 1,
+            }));
+          },
         });
         engine = created;
         engineRef.current = created;
@@ -118,5 +133,5 @@ export function useAtelier(containerRef: RefObject<HTMLDivElement | null>) {
     };
   }, [containerRef]);
 
-  return { engineRef, placedItems, selectedId, ghostDegrees, webglContextLost, engineError, sceneReady };
+  return { engineRef, placedItems, selectedId, ghostDegrees, webglContextLost, engineError, sceneReady, qualityReport };
 }

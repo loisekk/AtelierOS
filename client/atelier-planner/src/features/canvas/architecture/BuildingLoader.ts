@@ -17,6 +17,7 @@ export interface BuildingMeta {
 
 export interface LoadBuildingOptions {
   softwareRenderer?: boolean;
+  fastPBR?: boolean;
   metaUrl?: string;
 }
 

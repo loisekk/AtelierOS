@@ -56,6 +56,8 @@ export interface SmartDisplayUpdateParams {
   isConnected: boolean;
   nowMs?: number;
   force?: boolean;
+  sweepIntervalMs?: number;
+  redrawBudget?: number;
 }
 
 export class ScreenManager {
@@ -519,18 +521,28 @@ export class ScreenManager {
   public updateSmartDisplays(params: SmartDisplayUpdateParams): DisplayVisibilityMetrics {
     const nowMs = params.nowMs ?? performance.now();
     const camMovedDist = params.camera.position.distanceTo(this.lastCamPos);
-    const anyDirty = this.terminalRecords.some((r) => r.dirty);
+    const sweepIntervalMs = params.sweepIntervalMs ?? 280;
+    const sinceLastSweep = nowMs - this.lastVisibilityRunMs;
+    const needVisibilitySweep =
+      Boolean(params.force) ||
+      this.lastVisibilityRunMs === 0 ||
+      (camMovedDist >= 0.40 && sinceLastSweep >= Math.min(180, sweepIntervalMs)) ||
+      sinceLastSweep >= sweepIntervalMs;
+    const anyVisibleDirty = this.terminalRecords.some((r) => r.dirty && !r.suspended);
+    const anyDagFlush = Boolean(this.dagDirty && this.dagAnyVisible && this.dagMesh);
 
-    // Throttle visibility sweeps (~3.5Hz) unless forced, camera jumped, or screen state invalidated
-    if (!params.force && !anyDirty && camMovedDist < 0.35 && nowMs - this.lastVisibilityRunMs < 280) {
+    // Decouple heavy wall-occlusion raycasts from incoming log bursts; dirty visible monitors still flush promptly.
+    if (!needVisibilitySweep && !anyVisibleDirty && !anyDagFlush) {
       return this.getDisplayVisibilityMetrics();
     }
 
-    this.lastVisibilityRunMs = nowMs;
-    this.lastCamPos.copy(params.camera.position);
-    params.camera.updateMatrixWorld();
-    this.projMatrix.multiplyMatrices(params.camera.projectionMatrix, params.camera.matrixWorldInverse);
-    this.frustum.setFromProjectionMatrix(this.projMatrix);
+    if (needVisibilitySweep) {
+      this.lastVisibilityRunMs = nowMs;
+      this.lastCamPos.copy(params.camera.position);
+      params.camera.updateMatrixWorld();
+      this.projMatrix.multiplyMatrices(params.camera.projectionMatrix, params.camera.matrixWorldInverse);
+      this.frustum.setFromProjectionMatrix(this.projMatrix);
+    }
 
     const agentById = this.agentByIdScratch;
     agentById.clear();
@@ -543,45 +555,54 @@ export class ScreenManager {
       if (ws.deskItemId) wsByDeskId.set(ws.deskItemId, ws);
     }
 
-    // Update room boards & DAG screens visibility state
-    for (const rb of this.roomBoardScreens) {
-      const vis = this.testMeshVisibility(rb, params.camera, params.wallSurfaceIndex, params.floorY);
-      rb.userData.screenSuspended = !vis.visible;
-    }
+    if (needVisibilitySweep) {
+      // Update room boards & DAG screens visibility state
+      for (const rb of this.roomBoardScreens) {
+        const vis = this.testMeshVisibility(rb, params.camera, params.wallSurfaceIndex, params.floorY);
+        rb.userData.screenSuspended = !vis.visible;
+      }
 
-    let anyDagVis = false;
-    for (const dag of this.dagScreens) {
-      const vis = this.testMeshVisibility(dag, params.camera, params.wallSurfaceIndex, params.floorY);
-      dag.userData.screenSuspended = !vis.visible;
-      if (vis.visible) anyDagVis = true;
-    }
-    if (this.dagMesh) {
-      const vis = this.testMeshVisibility(this.dagMesh, params.camera, params.wallSurfaceIndex, params.floorY);
-      this.dagMesh.userData.screenSuspended = !vis.visible;
-      if (vis.visible) anyDagVis = true;
-    }
-    const prevDagVis = this.dagAnyVisible;
-    this.dagAnyVisible = this.dagScreens.length === 0 && !this.dagMesh ? true : anyDagVis;
-    if (this.dagAnyVisible && (!prevDagVis || this.dagDirty) && this.dagMesh) {
+      let anyDagVis = false;
+      for (const dag of this.dagScreens) {
+        const vis = this.testMeshVisibility(dag, params.camera, params.wallSurfaceIndex, params.floorY);
+        dag.userData.screenSuspended = !vis.visible;
+        if (vis.visible) anyDagVis = true;
+      }
+      if (this.dagMesh) {
+        const vis = this.testMeshVisibility(this.dagMesh, params.camera, params.wallSurfaceIndex, params.floorY);
+        this.dagMesh.userData.screenSuspended = !vis.visible;
+        if (vis.visible) anyDagVis = true;
+      }
+      const prevDagVis = this.dagAnyVisible;
+      this.dagAnyVisible = this.dagScreens.length === 0 && !this.dagMesh ? true : anyDagVis;
+      if (this.dagAnyVisible && (!prevDagVis || this.dagDirty) && this.dagMesh) {
+        this.drawDAGScreen(this.dagMesh, this.dagNodes);
+        this.dagDirty = false;
+        this.canvasRedrawsCount++;
+        this.textureUploadsCount++;
+      }
+    } else if (anyDagFlush && this.dagMesh) {
       this.drawDAGScreen(this.dagMesh, this.dagNodes);
       this.dagDirty = false;
       this.canvasRedrawsCount++;
       this.textureUploadsCount++;
     }
 
-    // Update every workstation monitor cleanly, capping background tick redraws at 2/sweep
-    let routineRedrawsBudget = params.force ? this.terminalRecords.length : 2;
+    // Update visible workstation monitors cleanly within tier redraw budget
+    let routineRedrawsBudget = params.force ? this.terminalRecords.length : (params.redrawBudget ?? 2);
     const totalRecords = this.terminalRecords.length;
     const startCursor = totalRecords > 0 ? this.workingRedrawCursor % totalRecords : 0;
     for (let offset = 0; offset < totalRecords; offset++) {
       const idx = (startCursor + offset) % totalRecords;
       const rec = this.terminalRecords[idx];
-      const vis = this.testMeshVisibility(rec.mesh, params.camera, params.wallSurfaceIndex, params.floorY);
       const wasSuspended = rec.suspended;
-      rec.visible = vis.visible;
-      rec.occluded = vis.occluded;
-      rec.suspended = !vis.visible;
-      rec.mesh.userData.screenSuspended = rec.suspended;
+      if (needVisibilitySweep) {
+        const vis = this.testMeshVisibility(rec.mesh, params.camera, params.wallSurfaceIndex, params.floorY);
+        rec.visible = vis.visible;
+        rec.occluded = vis.occluded;
+        rec.suspended = !vis.visible;
+        rec.mesh.userData.screenSuspended = rec.suspended;
+      }
 
       const directAgent = agentById.get(rec.placedId);
       const linkedAgentId = wsByDeskId.get(rec.placedId)?.occupiedByAgentId ?? null;

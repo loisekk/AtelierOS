@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { detectIntegratedWebGL, detectSoftwareWebGL } from './softwareRenderer';
+import {
+  detectHardwareCapabilities,
+  detectIntegratedWebGL,
+  detectSoftwareWebGL,
+  type HardwareCapabilityProfile,
+} from './softwareRenderer';
 import { ITEM_CATALOG, setCatalogBrandColor } from '../../furniture/catalog';
 import { StaticBatcher, mergeStaticGroupByMaterial, resolvePlacedIdFromIntersection } from './StaticBatcher';
 import { isStaffEmployee, type PlacedItemMeta, type AgentStatus, type AgentConfig } from '../../ai-agents/types';
@@ -52,8 +57,20 @@ import { DAYTIME_ENVIRONMENT_PRESET, evaluateEnvironmentAtTime } from '../archit
 import { AtmosphericSky } from '../environment/AtmosphericSky';
 import { LightingZoneManager, type LightingZoneMetrics } from '../lighting/LightingZoneManager';
 import { simulationTime, type DayPhaseId, type SimulationTimeState } from '../../simulation/SimulationTimeService';
-import { loadSavedQualityTier, normalizeQualityTier, QUALITY_TIER_CONFIGS, saveQualityTier, type QualityTier } from '../../simulation/qualitySettings';
-import { getAtelierWarmMaterials, hasAtelierWarmMaterials } from '../architecture/MaterialTheme';
+import {
+  AdaptiveQualityController,
+  hasSavedQualityTier,
+  loadSavedQualityTier,
+  normalizeQualityTier,
+  QUALITY_TIER_CONFIGS,
+  saveQualityTier,
+  type QualityTier,
+} from '../../simulation/qualitySettings';
+import {
+  getAtelierWarmMaterials,
+  hasAtelierWarmMaterials,
+  setBuildingNormalDetailEnabled,
+} from '../architecture/MaterialTheme';
 import { onPBRTexturesLoaded, preloadPBRTextures } from '../architecture/PBRTextures';
 import { NeuralBrainCore } from '../brain/NeuralBrainCore';
 import {
@@ -121,6 +138,7 @@ interface EngineCallbacks {
   onContextRestored?: () => void;
   onEngineError?: (message: string) => void;
   onSceneReady?: () => void;
+  onQualityTierChange?: (tier: QualityTier, autoAdapted: boolean, reason?: string) => void;
 }
 
 export interface WalkCommandEvent {
@@ -138,7 +156,11 @@ export class AtelierEngine {
   private ambientLight!: THREE.AmbientLight;
   private atmosphericSky?: AtmosphericSky;
   private lightingZones?: LightingZoneManager;
+  private hardwareProfile!: HardwareCapabilityProfile;
   private qualityTier: QualityTier = loadSavedQualityTier();
+  private adaptiveQuality = new AdaptiveQualityController();
+  private adaptiveDowngradeReason: string | null = null;
+  private lastActiveRenderAt = 0;
   private lastSunShadowMinutes = simulationTime.getState().minutesOfDay;
   private orthoCamera: THREE.OrthographicCamera;
   private activeCamera: THREE.Camera;
@@ -148,6 +170,7 @@ export class AtelierEngine {
   private renderer: THREE.WebGLRenderer;
   private readonly isSoftwareRenderer: boolean;
   private readonly isIntegratedGpu: boolean;
+  private readonly rendererAntialias: boolean;
   private secondarySimAccum = 0;
   private softwareRenderDirty = true;
   private lastSoftwareRenderAt = 0;
@@ -322,12 +345,16 @@ export class AtelierEngine {
     this.orthoCamera.position.set(0, 60, 0.01);
     this.activeCamera = this.camera;
 
+    const preflightCaps = detectHardwareCapabilities();
+    let usedAntialias = preflightCaps.preferAntialias;
     try {
-      this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      this.renderer = new THREE.WebGLRenderer({ antialias: usedAntialias, powerPreference: 'high-performance' });
     } catch {
       // Fallback context without MSAA / high-performance hint for hybrid Optimus cold-start recovery
+      usedAntialias = false;
       this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'default' });
     }
+    this.rendererAntialias = usedAntialias;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
@@ -366,8 +393,12 @@ export class AtelierEngine {
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onWebGLContextRestored);
 
     const glCtx = this.renderer.getContext();
-    this.isSoftwareRenderer = detectSoftwareWebGL(glCtx);
-    this.isIntegratedGpu = detectIntegratedWebGL(glCtx);
+    this.hardwareProfile = detectHardwareCapabilities(glCtx);
+    this.isSoftwareRenderer = this.hardwareProfile.isSoftwareRenderer || detectSoftwareWebGL(glCtx);
+    this.isIntegratedGpu = this.hardwareProfile.isIntegratedGpu || detectIntegratedWebGL(glCtx);
+    this.qualityTier = hasSavedQualityTier()
+      ? loadSavedQualityTier(this.hardwareProfile.recommendedTier)
+      : this.hardwareProfile.recommendedTier;
     const effectiveInitTier: QualityTier = this.isSoftwareRenderer ? 'eco' : normalizeQualityTier(this.qualityTier);
     const initTierCfg = QUALITY_TIER_CONFIGS[effectiveInitTier];
     this.renderer.shadowMap.enabled = !this.isSoftwareRenderer && initTierCfg.shadowsEnabled;
@@ -495,7 +526,12 @@ export class AtelierEngine {
     this.floor.receiveShadow = true;
     this.scene.add(this.floor);
 
-    loadBuildingGLB('/models/agent-build-v1-opt.glb', { softwareRenderer: this.isSoftwareRenderer }).then((building) => {
+    const effectiveSceneTier: QualityTier = this.isSoftwareRenderer ? 'eco' : normalizeQualityTier(this.qualityTier);
+    const sceneTierCfg = QUALITY_TIER_CONFIGS[effectiveSceneTier];
+    loadBuildingGLB('/models/agent-build-v1-opt.glb', {
+      softwareRenderer: this.isSoftwareRenderer,
+      fastPBR: sceneTierCfg.fastPBR,
+    }).then((building) => {
       if (this.disposed) {
         this.disposeObject(building, true);
         return;
@@ -508,8 +544,9 @@ export class AtelierEngine {
       // v4.3 — restored unconditionally: with the idle spin gone the world is
       // fully static, and the campus (grass, trees, walkway, path lights,
       // contact shadow) supplies the real depth the backdrop used to fake.
-      const effectiveSceneTier: QualityTier = this.isSoftwareRenderer ? 'eco' : normalizeQualityTier(this.qualityTier);
-      this.campus = setupCampus(this.scene, building, effectiveSceneTier);
+      const appliedTier: QualityTier = this.isSoftwareRenderer ? 'eco' : normalizeQualityTier(this.qualityTier);
+      setBuildingNormalDetailEnabled(this.buildingRoot, !QUALITY_TIER_CONFIGS[appliedTier].fastPBR);
+      this.campus = setupCampus(this.scene, building, appliedTier);
 
       WORLD.floorY = (building.userData.floorY as number) ?? 0;
       this.floor.position.y = WORLD.floorY;
@@ -1513,22 +1550,37 @@ export class AtelierEngine {
 
   public getHardwareGraphicsStatus(): {
     isSoftwareRenderer: boolean;
+    isIntegratedGpu: boolean;
+    gpuClass: HardwareCapabilityProfile['gpuClass'];
+    recommendedTier: QualityTier;
     requestedTier: QualityTier;
     effectiveTier: QualityTier;
+    autoAdapted: boolean;
+    adaptiveReason: string | null;
+    effectiveDpr: number;
+    antialias: boolean;
+    isWebGL2: boolean;
+    maxTextureSize: number;
     renderer: string;
     vendor: string;
   } {
-    const gl = this.renderer.getContext();
-    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-    const renderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : String(gl.getParameter(gl.RENDERER));
-    const vendor = dbg ? String(gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL)) : String(gl.getParameter(gl.VENDOR));
     const requestedTier = normalizeQualityTier(this.qualityTier);
+    const effectiveTier: QualityTier = this.isSoftwareRenderer ? 'eco' : requestedTier;
     return {
       isSoftwareRenderer: this.isSoftwareRenderer,
+      isIntegratedGpu: this.isIntegratedGpu,
+      gpuClass: this.hardwareProfile.gpuClass,
+      recommendedTier: this.hardwareProfile.recommendedTier,
       requestedTier,
-      effectiveTier: this.isSoftwareRenderer ? 'eco' : requestedTier,
-      renderer,
-      vendor,
+      effectiveTier,
+      autoAdapted: this.adaptiveDowngradeReason !== null,
+      adaptiveReason: this.adaptiveDowngradeReason,
+      effectiveDpr: Number(this.effectivePixelRatio(effectiveTier).toFixed(2)),
+      antialias: this.rendererAntialias,
+      isWebGL2: this.hardwareProfile.isWebGL2,
+      maxTextureSize: this.hardwareProfile.maxTextureSize,
+      renderer: this.hardwareProfile.renderer,
+      vendor: this.hardwareProfile.vendor,
     };
   }
 
@@ -1608,6 +1660,8 @@ export class AtelierEngine {
     const prof = this.forensic.enabled ? this.forensic : null;
     const t0 = prof ? performance.now() : 0;
     this.lastSmartDisplayAt = performance.now();
+    const effectiveTier: QualityTier = this.isSoftwareRenderer ? 'eco' : normalizeQualityTier(this.qualityTier);
+    const tierCfg = QUALITY_TIER_CONFIGS[effectiveTier];
     const simState = simulationTime.getState();
     const res = this.screenManager.updateSmartDisplays({
       camera: this.activeCamera,
@@ -1619,6 +1673,8 @@ export class AtelierEngine {
       simTimeHHMM: simState.formattedTime,
       isConnected: this.liveDisplayContext.isConnected,
       force,
+      sweepIntervalMs: tierCfg.displaySweepMs,
+      redrawBudget: tierCfg.displayRedrawBudget,
     });
     if (prof) {
       prof.counters.smartDisplayUpdates++;
@@ -1787,29 +1843,50 @@ export class AtelierEngine {
   }
 
   private effectivePixelRatio(tier: QualityTier): number {
-    const tierRatio = Math.min(window.devicePixelRatio, QUALITY_TIER_CONFIGS[tier].maxPixelRatio);
+    const hostDpr = typeof window !== 'undefined' && window.devicePixelRatio ? window.devicePixelRatio : 1;
+    const tierRatio = Math.min(hostDpr, QUALITY_TIER_CONFIGS[tier].maxPixelRatio);
     if (this.isSoftwareRenderer) return Math.min(tierRatio, 0.5);
-    if (this.isIntegratedGpu && tier === 'balanced') return Math.min(tierRatio, 0.85);
+    if (this.isIntegratedGpu) {
+      const igpuCap: Record<QualityTier, number> = {
+        eco: 0.56,
+        balanced: 0.68,
+        high: 0.85,
+        ultra: 1.0,
+      };
+      return Math.min(tierRatio, igpuCap[tier]);
+    }
     return tierRatio;
   }
 
   private effectiveShadowMapSize(tier: QualityTier): number {
     if (this.isSoftwareRenderer) return 512;
     const base = QUALITY_TIER_CONFIGS[tier].shadowMapSize;
-    return this.isIntegratedGpu && tier === 'balanced' ? Math.min(base, 512) : base;
+    if (this.isIntegratedGpu) {
+      return tier === 'ultra' ? Math.min(base, 1024) : 512;
+    }
+    return base;
   }
 
   private effectiveBloomEnabled(tier: QualityTier, disableOverride = false): boolean {
     if (this.isSoftwareRenderer || disableOverride) return false;
     if (!QUALITY_TIER_CONFIGS[tier].bloomEnabled) return false;
-    // Skip multi-pass composer overhead in Balanced mode on integrated iGPUs; Ultra retains explicit Bloom
-    return !(this.isIntegratedGpu && tier === 'balanced');
+    // Skip multi-pass bloom on integrated iGPUs below explicit Ultra so active 3D stays >=30 FPS
+    return !(this.isIntegratedGpu && tier !== 'ultra');
   }
 
-  public setQualityTier(tier: QualityTier): void {
+  public setQualityTier(
+    tier: QualityTier,
+    options?: { autoAdapted?: boolean; reason?: string },
+  ): void {
     const normalized = normalizeQualityTier(tier);
     this.qualityTier = normalized;
-    saveQualityTier(normalized);
+    if (options?.autoAdapted) {
+      this.adaptiveDowngradeReason = options.reason ?? 'Sustained GPU frame budget exceeded';
+    } else {
+      this.adaptiveDowngradeReason = null;
+      this.adaptiveQuality.reset(performance.now());
+      saveQualityTier(normalized);
+    }
     const effectiveTier: QualityTier = this.isSoftwareRenderer ? 'eco' : normalized;
     const cfg = QUALITY_TIER_CONFIGS[effectiveTier];
     const targetShadowSize = this.effectiveShadowMapSize(effectiveTier);
@@ -1825,11 +1902,13 @@ export class AtelierEngine {
       }
       this.renderer.shadowMap.needsUpdate = true;
     }
+    setBuildingNormalDetailEnabled(this.buildingRoot, !cfg.fastPBR);
     this.postfx.setBloomEnabled(this.effectiveBloomEnabled(effectiveTier));
     this.postfx.setBloomParams(cfg.bloomStrength);
     this.atmosphericSky?.setCloudsEnabled(cfg.cloudsEnabled);
     this.campus?.setQualityTier(effectiveTier);
     glassLibrary.applyQualityTier(effectiveTier);
+    this.callbacks.onQualityTierChange?.(normalized, Boolean(options?.autoAdapted), options?.reason);
     this.invalidateRender(3);
   }
 
@@ -3277,12 +3356,33 @@ export class AtelierEngine {
       !this.renderingPaused && !this.isSoftwareRenderer && this.isGpuBackpressured();
     if (gpuBackpressured) {
       const simSteps = this.simClock.consumeSteps(now, FIXED_SIM_STEP_S);
-      if (simSteps.length > 0 && this.agentController.hasActiveAnimation()) {
+      const agentsMovingBp = this.agentController.hasActiveAnimation();
+      const ceoMovingBp = this.isCeoFirstPerson;
+      const hasInteractiveMotion =
+        agentsMovingBp ||
+        ceoMovingBp ||
+        this.orbitInteracting ||
+        this.cameraTween !== null;
+      if (simSteps.length > 0 && hasInteractiveMotion) {
         for (const stepDt of simSteps) {
           this.stepEnvironmentAndLighting(now, stepDt, this.simClock.getSimTimeSeconds(), false);
           doorRegistry.step(stepDt);
           this.doorManager?.update(stepDt);
           this.agentController.update(stepDt, this.simClock.getSimTimeSeconds(), this.callbacks);
+          if (ceoMovingBp) {
+            this.ceoController?.update(stepDt);
+          }
+        }
+      }
+      if (hasInteractiveMotion && !prof?.overrides.disableYieldThrottle) {
+        const bpDecision = this.adaptiveQuality.recordActiveSample(
+          now,
+          FIXED_SIM_STEP_S * 1000,
+          normalizeQualityTier(this.qualityTier),
+          true,
+        );
+        if (bpDecision) {
+          this.setQualityTier(bpDecision.nextTier, { autoAdapted: true, reason: bpDecision.reason });
         }
       }
       this.lastFrameTime = now;
@@ -3457,9 +3557,7 @@ export class AtelierEngine {
           this.lastSoftwareRenderAt = performance.now();
           softwareDidRender = true;
         } else {
-          if (this.lastSmartDisplayAt === 0 || now - this.lastSmartDisplayAt >= 260) {
-            this.updateSmartDisplays(false);
-          }
+          this.updateSmartDisplays(false);
           let shadowDirtyThisFrame = false;
           const shadowIntervalMs = this.isIntegratedGpu ? 1000 : 480;
           if (
@@ -3502,10 +3600,33 @@ export class AtelierEngine {
       Boolean(this.idleSpinEnabled && this.controls.autoRotate);
 
     if (!continueLoop || this.disposed || this.tabHidden || this.contextLost) {
+      this.lastActiveRenderAt = 0;
       return { continueLoop: false };
     }
 
     const elapsedMs = performance.now() - frameStart;
+    const prevRenderAt = this.lastActiveRenderAt;
+    this.lastActiveRenderAt = now;
+    if (
+      !this.isSoftwareRenderer &&
+      !this.renderingPaused &&
+      !prof?.overrides.disableYieldThrottle &&
+      (agentsMoving || cameraMoving) &&
+      prevRenderAt > 0
+    ) {
+      const activeIntervalMs = now - prevRenderAt;
+      if (activeIntervalMs < 500) {
+        const decision = this.adaptiveQuality.recordActiveSample(
+          now,
+          Math.max(elapsedMs, activeIntervalMs),
+          normalizeQualityTier(this.qualityTier),
+          false,
+        );
+        if (decision) {
+          this.setQualityTier(decision.nextTier, { autoAdapted: true, reason: decision.reason });
+        }
+      }
+    }
     if (this.isSoftwareRenderer && softwareDidRender) {
       this.lastSoftwareRenderAt = performance.now();
       return {
