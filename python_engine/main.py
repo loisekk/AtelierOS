@@ -5,8 +5,14 @@ import os
 import re
 import secrets
 import shlex
+import sys
 import time
 from typing import Any, AsyncGenerator, Dict, cast
+
+for _stream in (sys.stdout, sys.stderr):
+    _reconfigure = getattr(_stream, "reconfigure", None)
+    if callable(_reconfigure) and getattr(_stream, "encoding", "").lower() != "utf-8":
+        _reconfigure(encoding="utf-8", errors="replace")
 import docker
 from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from graph import cognitive_app, TaskState
