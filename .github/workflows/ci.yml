@@ -26,6 +26,8 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: 'python_engine/requirements.txt'
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -40,6 +42,11 @@ jobs:
       - name: Install frontend dependencies
         working-directory: client/atelier-planner
         run: bun install --frozen-lockfile
+
+      - name: Install Python test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r python_engine/requirements.txt httpx
 
       - name: Validate 2D layout geometry
         run: python scripts/validate-2d-layout.py
