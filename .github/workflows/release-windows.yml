@@ -67,12 +67,28 @@ jobs:
       - name: Run full verification gate before packaging
         run: |
           python scripts/validate-2d-layout.py
+          Push-Location python_engine
+          python test_security.py
+          python test_router.py
+          Pop-Location
           Push-Location client/atelier-planner
-          bun run test:starter
-          bun run test:voice
-          bun run test:updater
+          $tests = @(
+            'test:starter',
+            'test:voice',
+            'test:updater',
+            'test:scheduler',
+            'test:nav',
+            'test:rigs',
+            'test:2d-evict',
+            'test:gateway',
+            'test:simclock'
+          )
+          foreach ($t in $tests) {
+            bun run $t
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
           bun run typecheck
-          bun run lint
+          bunx eslint . --max-warnings 0
           Push-Location src-tauri
           cargo clippy --all-targets -- -D warnings
           cargo test

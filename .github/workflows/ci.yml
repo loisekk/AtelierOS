@@ -44,18 +44,36 @@ jobs:
       - name: Validate 2D layout geometry
         run: python scripts/validate-2d-layout.py
 
-      - name: Run Starter Workspace & security smoke tests
-        working-directory: client/atelier-planner
+      - name: Run unit, navigation, simulation, security & router tests
         run: |
-          bun run test:starter
-          bun run test:voice
-          bun run test:updater
+          Push-Location client/atelier-planner
+          $tests = @(
+            'test:starter',
+            'test:voice',
+            'test:updater',
+            'test:scheduler',
+            'test:nav',
+            'test:rigs',
+            'test:2d-evict',
+            'test:gateway',
+            'test:simclock'
+          )
+          foreach ($t in $tests) {
+            bun run $t
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          bun audit --audit-level high
+          Pop-Location
+          Push-Location python_engine
+          python test_security.py
+          python test_router.py
+          Pop-Location
 
-      - name: TypeScript & ESLint checks
+      - name: TypeScript & strict ESLint checks
         working-directory: client/atelier-planner
         run: |
           bun run typecheck
-          bun run lint
+          bunx eslint . --max-warnings 0
 
       - name: Build production frontend bundle
         working-directory: client/atelier-planner

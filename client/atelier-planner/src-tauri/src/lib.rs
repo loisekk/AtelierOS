@@ -11,6 +11,7 @@ const MAX_DB_BACKUPS: usize = 10;
 const MAX_SQL_WORKSPACE_BACKUPS: i64 = 12;
 
 const ALLOWED_SETTING_KEYS: &[&str] = &[
+    "atelier.activeWorkspaceId.v1",
     "atelier.activeWorkspace.v1",
     "atelier.qualityTier.v1",
     "atelier.brainPreset.v1",
@@ -801,11 +802,37 @@ mod tests {
         assert!(snap.workspaces[0].payload_json.contains("v1.0.0-user"));
         assert_eq!(snap.settings.len(), 1);
         assert_eq!(snap.settings[0].value, "balanced");
+        upsert_setting_conn(&conn, "atelier.activeWorkspaceId.v1", "default", "2026-12-06T00:00:00Z")
+            .expect("activeWorkspaceId setting must be allowlisted");
+        assert!(upsert_setting_conn(&conn, "arbitrary.unlisted.key", "x", "2026-12-06T00:00:00Z").is_err());
+
+        // Second idempotent bootstrap + corrupt workspace quarantine & recovery roundtrip
+        let snap2 = bootstrap_conn(&conn, "1", "1.1.0", "2026-12-06T00:00:00Z").expect("idempotent second bootstrap");
+        assert_eq!(snap2.workspaces.len(), 1);
         let ver: String = conn
             .query_row("SELECT value FROM schema_meta WHERE key = 'app_version'", [], |r| r.get(0))
             .expect("query updated app_version");
         assert_eq!(ver, "1.1.0");
-        drop(conn);
+        let mut conn_mut = conn;
+        let rec_input = UpsertWorkspaceInput {
+            workspace_id: "default".to_string(),
+            preset: "atelier-starter-v1".to_string(),
+            starter_preset_id: "atelier-starter-v1".to_string(),
+            starter_preset_version: "1".to_string(),
+            workspace_schema_version: 1,
+            item_count: 291,
+            payload_json: "{\"workspaceId\":\"default\",\"customLabel\":\"v1.1.0-updated\"}".to_string(),
+            checksum: "cafebabe".to_string(),
+            initialized_at: "2026-12-01T00:00:00Z".to_string(),
+            updated_at: "2026-12-06T00:00:00Z".to_string(),
+        };
+        upsert_workspace_conn(&mut conn_mut, &rec_input, Some("pre_upgrade_test"), "2026-12-06T00:00:00Z")
+            .expect("upsert with backup");
+        let recovered = recover_workspace_candidates_conn(&conn_mut, "default", "{corrupt-json", "2026-12-06T00:01:00Z")
+            .expect("recover candidates");
+        assert_eq!(recovered.len(), 1);
+        assert!(recovered[0].payload_json.contains("v1.0.0-user"));
+        drop(conn_mut);
         let _ = fs::remove_dir_all(&dir);
 
         // Enforce narrow single-port loopback CSP (no :* wildcard ports)

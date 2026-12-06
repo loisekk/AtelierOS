@@ -8,11 +8,16 @@ import {
   setDismissedUpdateVersion,
 } from '../src/platform/updaterService';
 import {
+  AdaptiveQualityController,
+  hasSavedQualityTier,
   loadSavedQualityTier,
   normalizeQualityTier,
   QUALITY_TIER_CONFIGS,
   QUALITY_TIER_LIST,
 } from '../src/features/simulation/qualitySettings';
+import {
+  classifyHardwareCapabilitiesFromSignals,
+} from '../src/features/canvas/engine/softwareRenderer';
 
 function installMemoryStorage(): void {
   const store = new Map<string, string>();
@@ -84,27 +89,172 @@ setDismissedUpdateVersion(null);
 assert.equal(getDismissedUpdateVersion(), null);
 
 // 5. Quality tier normalization, legacy migration & hardware capabilities
-assert.deepEqual(QUALITY_TIER_LIST.map((q) => q.id), ['eco', 'balanced', 'ultra']);
-assert.equal(normalizeQualityTier('high'), 'ultra');
+assert.deepEqual(QUALITY_TIER_LIST.map((q) => q.id), ['eco', 'balanced', 'high', 'ultra']);
+assert.equal(normalizeQualityTier('high'), 'high');
 assert.equal(normalizeQualityTier('medium'), 'balanced');
-assert.equal(normalizeQualityTier('low'), 'balanced');
+assert.equal(normalizeQualityTier('low'), 'eco');
 assert.equal(normalizeQualityTier('unknown'), 'balanced');
 
-// One-time migration from v1.0.0 untouched default 'high' -> 'balanced'
+// One-time migration from v1.0.0 untouched default 'high' -> recommended default
 window.localStorage.setItem('atelier.qualityTier.v1', 'high');
-assert.equal(loadSavedQualityTier(), 'balanced');
-// Explicit selection of 'ultra' after migration stays 'ultra'
+assert.equal(hasSavedQualityTier(), false);
+assert.equal(loadSavedQualityTier('balanced'), 'balanced');
+assert.equal(hasSavedQualityTier(), true);
+// Explicit selection after migration persists across Eco/Balanced/High/Ultra
+window.localStorage.setItem('atelier.qualityTier.v1', 'high');
+assert.equal(loadSavedQualityTier('eco'), 'high');
 window.localStorage.setItem('atelier.qualityTier.v1', 'ultra');
-assert.equal(loadSavedQualityTier(), 'ultra');
+assert.equal(loadSavedQualityTier('balanced'), 'ultra');
 
 const ecoCfg = QUALITY_TIER_CONFIGS.eco;
 const balCfg = QUALITY_TIER_CONFIGS.balanced;
+const highCfg = QUALITY_TIER_CONFIGS.high;
 const ultraCfg = QUALITY_TIER_CONFIGS.ultra;
 assert.equal(ecoCfg.bloomEnabled, false);
 assert.equal(ecoCfg.shadowsEnabled, false);
+assert.equal(ecoCfg.fastPBR, true);
 assert.equal(balCfg.bloomEnabled, true);
-assert.ok(ultraCfg.maxPixelRatio >= balCfg.maxPixelRatio && balCfg.maxPixelRatio >= ecoCfg.maxPixelRatio);
-assert.ok(ultraCfg.shadowMapSize >= balCfg.shadowMapSize && balCfg.shadowMapSize >= ecoCfg.shadowMapSize);
+assert.equal(balCfg.shadowsEnabled, true);
+assert.equal(highCfg.bloomEnabled, true);
+assert.equal(ultraCfg.physicalGlass, true);
+assert.ok(
+  ultraCfg.maxPixelRatio >= highCfg.maxPixelRatio &&
+  highCfg.maxPixelRatio >= balCfg.maxPixelRatio &&
+  balCfg.maxPixelRatio >= ecoCfg.maxPixelRatio,
+);
+assert.ok(
+  ultraCfg.shadowMapSize >= highCfg.shadowMapSize &&
+  highCfg.shadowMapSize >= balCfg.shadowMapSize &&
+  balCfg.shadowMapSize >= ecoCfg.shadowMapSize,
+);
+
+// 6. Hardware GPU class profiler (discrete vs iGPU vs software vs masked fallback)
+const rtxProfile = classifyHardwareCapabilitiesFromSignals({
+  renderer: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3050 Laptop GPU Direct3D11 vs_5_0 ps_5_0)',
+  vendor: 'Google Inc. (NVIDIA)',
+  isWebGL2: true,
+  maxTextureSize: 16384,
+  maxRenderbufferSize: 16384,
+  maxVertexTextureUnits: 32,
+  maxSamples: 8,
+  hardwareConcurrency: 12,
+  deviceMemoryGb: 16,
+});
+assert.equal(rtxProfile.gpuClass, 'discrete');
+assert.equal(rtxProfile.preferAntialias, true);
+assert.equal(rtxProfile.recommendedTier, 'high');
+
+const uhdProfile = classifyHardwareCapabilitiesFromSignals({
+  renderer: 'ANGLE (Intel, Intel(R) UHD Graphics Direct3D11 vs_5_0 ps_5_0)',
+  vendor: 'Google Inc. (Intel)',
+  isWebGL2: true,
+  maxTextureSize: 16384,
+  maxRenderbufferSize: 16384,
+  maxVertexTextureUnits: 16,
+  maxSamples: 8,
+  hardwareConcurrency: 12,
+  deviceMemoryGb: 16,
+});
+assert.equal(uhdProfile.gpuClass, 'integrated');
+assert.equal(uhdProfile.preferAntialias, false);
+assert.equal(uhdProfile.recommendedTier, 'eco');
+
+const irisXeProfile = classifyHardwareCapabilitiesFromSignals({
+  renderer: 'ANGLE (Intel, Intel(R) Iris(R) Xe Graphics Direct3D11 vs_5_0 ps_5_0)',
+  vendor: 'Google Inc. (Intel)',
+  isWebGL2: true,
+  maxTextureSize: 16384,
+  maxRenderbufferSize: 16384,
+  maxVertexTextureUnits: 16,
+  maxSamples: 8,
+  hardwareConcurrency: 12,
+  deviceMemoryGb: 16,
+});
+assert.equal(irisXeProfile.gpuClass, 'integrated');
+assert.equal(irisXeProfile.preferAntialias, false);
+assert.equal(irisXeProfile.recommendedTier, 'balanced');
+
+const amdApuProfile = classifyHardwareCapabilitiesFromSignals({
+  renderer: 'ANGLE (AMD, AMD Radeon 780M Graphics Direct3D11 vs_5_0 ps_5_0)',
+  vendor: 'Google Inc. (AMD)',
+  isWebGL2: true,
+  maxTextureSize: 16384,
+  maxRenderbufferSize: 16384,
+  maxVertexTextureUnits: 16,
+  maxSamples: 8,
+  hardwareConcurrency: 16,
+  deviceMemoryGb: 16,
+});
+assert.equal(amdApuProfile.gpuClass, 'integrated');
+assert.equal(amdApuProfile.preferAntialias, false);
+assert.equal(amdApuProfile.recommendedTier, 'balanced');
+
+const swProfile = classifyHardwareCapabilitiesFromSignals({
+  renderer: 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)))',
+  vendor: 'Google Inc. (Google)',
+  isWebGL2: true,
+  maxTextureSize: 8192,
+  maxRenderbufferSize: 8192,
+  maxVertexTextureUnits: 16,
+  maxSamples: 4,
+  hardwareConcurrency: 8,
+  deviceMemoryGb: 8,
+});
+assert.equal(swProfile.gpuClass, 'software');
+assert.equal(swProfile.isSoftwareRenderer, true);
+assert.equal(swProfile.recommendedTier, 'eco');
+
+const lowCapsProfile = classifyHardwareCapabilitiesFromSignals({
+  renderer: 'WebKit WebGL',
+  vendor: 'WebKit',
+  isWebGL2: false,
+  maxTextureSize: 4096,
+  maxRenderbufferSize: 4096,
+  maxVertexTextureUnits: 8,
+  maxSamples: 0,
+  hardwareConcurrency: 4,
+  deviceMemoryGb: 4,
+});
+assert.equal(lowCapsProfile.gpuClass, 'software');
+assert.equal(lowCapsProfile.isSoftwareRenderer, true);
+assert.equal(lowCapsProfile.recommendedTier, 'eco');
+
+const maskedWebgl2Unknown = classifyHardwareCapabilitiesFromSignals({
+  renderer: '',
+  vendor: '',
+  isWebGL2: true,
+  maxTextureSize: 8192,
+  maxRenderbufferSize: 8192,
+  maxVertexTextureUnits: 16,
+  maxSamples: 4,
+  hardwareConcurrency: 6,
+  deviceMemoryGb: 8,
+});
+assert.equal(maskedWebgl2Unknown.gpuClass, 'unknown');
+assert.equal(maskedWebgl2Unknown.preferAntialias, false);
+assert.equal(maskedWebgl2Unknown.recommendedTier, 'balanced');
+
+// 7. Adaptive hysteresis controller: ignores single transient spike, respects sustain window & cooldown
+const adaptive = new AdaptiveQualityController();
+adaptive.reset(1000);
+assert.equal(adaptive.recordActiveSample(1100, 80, 'high', false), null);
+assert.equal(adaptive.recordActiveSample(2000, 16, 'high', false), null); // recovery keeps EMA low
+let t = 17000;
+for (let i = 0; i < 6; i++) {
+  adaptive.recordActiveSample(t + i * 100, 16, 'high', false);
+}
+t = 18000;
+let stepDown = null;
+for (let i = 0; i < 36 && !stepDown; i++) {
+  t += 200;
+  stepDown = adaptive.recordActiveSample(t, 48, 'high', false);
+}
+assert.equal(stepDown?.nextTier, 'balanced');
+// Immediate slow frames during 15s cooldown cannot cascade directly to eco
+assert.equal(adaptive.recordActiveSample(t + 500, 60, 'balanced', false), null);
+assert.equal(adaptive.recordActiveSample(t + 5500, 60, 'balanced', false), null);
+// At eco floor, never degrades further
+assert.equal(adaptive.recordActiveSample(t + 30000, 95, 'eco', false), null);
 
 console.log('✓ SemVer, real updater progress tracker, error classification & dismiss state verified');
-console.log('✓ Eco / Balanced / Ultra quality normalization & rendering capabilities verified');
+console.log('✓ 4-tier Eco/Balanced/High/Ultra quality settings, GPU profiler & adaptive hysteresis verified');

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { UnifiedNavGrid } from '../src/features/simulation/unifiedNav';
+import { doorRegistry } from '../src/features/simulation/doorGraph';
 import { detectIntegratedWebGL } from '../src/features/canvas/engine/softwareRenderer';
 
 // 1. Spatial obstacle bucket lookup across cell boundaries & ignoreObstacleIds
@@ -92,4 +93,43 @@ import { detectIntegratedWebGL } from '../src/features/canvas/engine/softwareRen
   );
 }
 
-console.log('✓ Stage 2 spatial nav, pooled A* generation, and GPU classifier checks passed');
+// 4. Closed doors block manual traversal (allowAutoOpenDoors=false) and passability when closed
+{
+  const nav = new UnifiedNavGrid();
+  // Enclose a sealed chamber around (-11.1, -0.3) whose sole portal is door_ch_brain at (-2.05, -0.3)
+  nav.setObstacle({ id: 'w_north', kind: 'wall', minX: -16.2, maxX: -1.8, minZ: -5.8, maxZ: -5.2 });
+  nav.setObstacle({ id: 'w_south', kind: 'wall', minX: -16.2, maxX: -1.8, minZ: 4.8, maxZ: 5.4 });
+  nav.setObstacle({ id: 'w_west', kind: 'wall', minX: -16.2, maxX: -15.6, minZ: -5.8, maxZ: 5.4 });
+  nav.setObstacle({ id: 'w_east_top', kind: 'wall', minX: -2.35, maxX: -1.75, minZ: -5.8, maxZ: -1.25 });
+  nav.setObstacle({ id: 'w_east_bot', kind: 'wall', minX: -2.35, maxX: -1.75, minZ: 0.65, maxZ: 5.4 });
+
+  doorRegistry.resetDefaults();
+  doorRegistry.setOpen('door_ch_brain', false, { instant: true, userAction: false });
+  assert.equal(
+    nav.isPointWalkable(-2.05, -0.3),
+    false,
+    'Closed door threshold must block walkability when ignoreClosedDoors is false',
+  );
+  const blockedRoute = nav.findPath(
+    { x: -0.8, z: -0.3 },
+    { x: -11.1, z: -0.3 },
+    { allowAutoOpenDoors: false },
+  );
+  assert.equal(
+    blockedRoute.reachable,
+    false,
+    'Path across closed Brain Chamber door must be unreachable when allowAutoOpenDoors=false',
+  );
+  const autoOpenRoute = nav.findPath(
+    { x: -0.8, z: -0.3 },
+    { x: -11.1, z: -0.3 },
+    { allowAutoOpenDoors: true },
+  );
+  assert.equal(autoOpenRoute.reachable, true, 'Agents with auto-open enabled can plan across door');
+  assert.ok(autoOpenRoute.doorIds.includes('door_ch_brain'));
+  doorRegistry.setOpen('door_ch_brain', true, { instant: true, userAction: false });
+  assert.equal(nav.isPointWalkable(-2.05, -0.3), true, 'Open door threshold restores walkability');
+  doorRegistry.resetDefaults();
+}
+
+console.log('✓ Stage 2 spatial nav, pooled A* generation, door blocking, and GPU classifier checks passed');
