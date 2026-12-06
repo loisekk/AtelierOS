@@ -121,4 +121,4 @@ if __name__ == "__main__":
     test_neo4j_no_hardcoded_default_password()
     test_sandbox_allowlist_and_docker_hardening()
     test_analytics_and_websocket_auth_and_origin()
-    print("✓ Stage 6 python_engine security tests passed (3/3)")
+    print("[PASS] Stage 6 python_engine security tests passed (3/3)")
