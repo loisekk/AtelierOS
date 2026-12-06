@@ -49,6 +49,8 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: 'python_engine/requirements.txt'
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -64,12 +66,20 @@ jobs:
         working-directory: client/atelier-planner
         run: bun install --frozen-lockfile
 
+      - name: Install Python test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r python_engine/requirements.txt httpx
+
       - name: Run full verification gate before packaging
         run: |
           python scripts/validate-2d-layout.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Push-Location python_engine
           python test_security.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python test_router.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
           Push-Location client/atelier-planner
           $tests = @(
@@ -88,10 +98,14 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           bun run typecheck
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           bunx eslint . --max-warnings 0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Push-Location src-tauri
           cargo clippy --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
           Pop-Location
 
@@ -100,7 +114,21 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: bun run tauri build
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+            Write-Host "TAURI_SIGNING_PRIVATE_KEY not configured; building installers with updater artifact signing disabled."
+            Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY -ErrorAction SilentlyContinue
+            Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
+            $noUpdaterCfg = Join-Path $env:RUNNER_TEMP 'tauri-no-updater.json'
+            '{"bundle":{"createUpdaterArtifacts":false}}' | Set-Content -Path $noUpdaterCfg -Encoding utf8
+            bun run tauri build --config $noUpdaterCfg
+          } else {
+            if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) {
+              Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
+            }
+            bun run tauri build
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Collect installers, signatures, latest.json, and SHA256SUMS.txt
         run: |
@@ -108,12 +136,17 @@ jobs:
           $nsis = Get-ChildItem 'client/atelier-planner/src-tauri/target/release/bundle/nsis/*-setup.exe' | Select-Object -First 1
           $nsisSig = Get-ChildItem 'client/atelier-planner/src-tauri/target/release/bundle/nsis/*-setup.exe.sig' | Select-Object -First 1
           $msi = Get-ChildItem 'client/atelier-planner/src-tauri/target/release/bundle/msi/*.msi' | Select-Object -First 1
+          $msiSig = Get-ChildItem 'client/atelier-planner/src-tauri/target/release/bundle/msi/*.msi.sig' | Select-Object -First 1
           if (-not $nsis -or -not $msi) {
             throw 'Expected NSIS .exe and MSI .msi installers were not generated.'
           }
           Copy-Item $nsis.FullName -Destination "release-artifacts/$($nsis.Name)"
           Copy-Item $msi.FullName -Destination "release-artifacts/$($msi.Name)"
           $filesToHash = @($nsis.Name, $msi.Name)
+          if ($msiSig) {
+            Copy-Item $msiSig.FullName -Destination "release-artifacts/$($msiSig.Name)"
+            $filesToHash += $msiSig.Name
+          }
           if ($nsisSig) {
             Copy-Item $nsisSig.FullName -Destination "release-artifacts/$($nsisSig.Name)"
             $filesToHash += $nsisSig.Name
@@ -179,5 +212,6 @@ jobs:
             release-artifacts/*-setup.exe
             release-artifacts/*-setup.exe.sig
             release-artifacts/*.msi
+            release-artifacts/*.msi.sig
             release-artifacts/latest.json
             release-artifacts/SHA256SUMS.txt
