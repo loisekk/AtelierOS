@@ -906,10 +906,41 @@ mod tests {
             .get("endpoints")
             .and_then(|v| v.as_array())
             .expect("updater endpoints array present");
-        assert!(!endpoints.is_empty());
-        for ep in endpoints {
-            let url = ep.as_str().expect("endpoint url string");
-            assert!(url.starts_with("https://"), "production endpoint must use HTTPS: {url}");
-        }
+        assert_eq!(endpoints.len(), 1, "only canonical stable endpoint should be configured");
+        let url = endpoints[0].as_str().expect("endpoint url string");
+        assert_eq!(
+            url,
+            "https://github.com/loisekk/AtelierOS/releases/latest/download/latest.json"
+        );
+    }
+
+    #[test]
+    fn minisign_verification_accepts_authentic_and_rejects_forged_and_tampered_payloads() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).expect("valid tauri.conf.json");
+        let atelier_pubkey_b64 = conf["plugins"]["updater"]["pubkey"]
+            .as_str()
+            .expect("updater pubkey present");
+        let atelier_pubkey = minisign_verify::PublicKey::decode(&decode_test_b64_utf8(atelier_pubkey_b64))
+            .expect("decode AtelierOS pubkey");
+
+        let upstream_pubkey = minisign_verify::PublicKey::from_base64(
+            "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3",
+        )
+        .expect("decode reference pubkey");
+        let valid_sig = minisign_verify::Signature::decode(
+            "untrusted comment: signature from minisign secret key\n\
+             RUQf6LRCGA9i559r3g7V1qNyJDApGip8MfqcadIgT9CuhV3EMhHoN1mGTkUidF/z7SrlQgXdy8ofjb7bNJJylDOocrCo8KLzZwo=\n\
+             trusted comment: timestamp:1633700835\tfile:test\tprehashed\n\
+             wLMDjy9FLAuxZ3q4NlEvkgtyhrr0gtTu6KC4KBJdITbbOeAi1zBIYo0v4iTgt8jJpIidRJnp94ABQkJAgAooBQ==",
+        )
+        .expect("decode reference signature");
+
+        // Authentic payload + matching key passes
+        assert!(upstream_pubkey.verify(b"test", &valid_sig, false).is_ok());
+        // Tampered payload is cryptographically rejected
+        assert!(upstream_pubkey.verify(b"tampered", &valid_sig, false).is_err());
+        // Wrong signer key (AtelierOS pubkey vs foreign signature) is rejected
+        assert!(atelier_pubkey.verify(b"test", &valid_sig, false).is_err());
     }
 }
