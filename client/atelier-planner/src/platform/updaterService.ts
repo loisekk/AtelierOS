@@ -2,6 +2,7 @@ import { check, type DownloadEvent, type Update } from '@tauri-apps/plugin-updat
 import { relaunch } from '@tauri-apps/plugin-process';
 
 const DISMISSED_VERSION_KEY = 'atelier.updater.dismissedVersion.v1';
+const LAST_CHECKED_AT_KEY = 'atelier.updater.lastCheckedAt.v1';
 
 function hasTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -13,6 +14,7 @@ export type UpdaterStatus =
   | 'up-to-date'
   | 'available'
   | 'downloading'
+  | 'ready'
   | 'installing'
   | 'restarting'
   | 'error';
@@ -105,7 +107,13 @@ export function classifyUpdaterError(err: unknown): {
   const raw = err instanceof Error ? err.message : String(err ?? 'Unknown error');
   const lower = raw.toLowerCase();
 
-  if (lower.includes('signature') || lower.includes('minisign') || lower.includes('pubkey') || lower.includes('verify')) {
+  if (
+    lower.includes('signature') ||
+    lower.includes('minisign') ||
+    lower.includes('pubkey') ||
+    lower.includes('verify') ||
+    lower.includes('tamper')
+  ) {
     return {
       code: 'signature',
       message: 'Update signature verification failed. Installation was blocked for security.',
@@ -118,20 +126,36 @@ export function classifyUpdaterError(err: unknown): {
     lower.includes('timeout') ||
     lower.includes('connect') ||
     lower.includes('offline') ||
-    lower.includes('failed to send request')
+    lower.includes('econnrefused') ||
+    lower.includes('enotfound') ||
+    lower.includes('failed to send request') ||
+    lower.includes('failed to fetch')
   ) {
     return {
       code: 'offline',
       message: 'Unable to reach the release server. Check your internet connection and retry.',
     };
   }
-  if (lower.includes('404') || lower.includes('status') || lower.includes('manifest') || lower.includes('json')) {
+  if (
+    lower.includes('404') ||
+    lower.includes('500') ||
+    lower.includes('502') ||
+    lower.includes('503') ||
+    lower.includes('status') ||
+    lower.includes('manifest') ||
+    lower.includes('json')
+  ) {
     return {
       code: 'http',
       message: 'Release manifest is temporarily unavailable. Please try again later.',
     };
   }
-  if (lower.includes('install') || lower.includes('permission') || lower.includes('access denied')) {
+  if (
+    lower.includes('install') ||
+    lower.includes('permission') ||
+    lower.includes('access denied') ||
+    lower.includes('exit code')
+  ) {
     return {
       code: 'install',
       message: `Installer could not complete cleanly: ${raw}`,
@@ -175,7 +199,7 @@ export function createProgressTracker() {
         if (total && total > 0) {
           downloaded = total;
         }
-        milestoneMessage = 'Download complete. Signature verified; preparing Windows installer...';
+        milestoneMessage = 'Download complete. Signature verified; update ready to install.';
       }
 
       const percent = total && total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : null;
@@ -210,6 +234,42 @@ export function setDismissedUpdateVersion(version: string | null): void {
     }
   } catch {
     // Ignore storage quota errors
+  }
+}
+
+export function getLastUpdateCheckAt(): string | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    return window.localStorage.getItem(LAST_CHECKED_AT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setLastUpdateCheckAt(iso = new Date().toISOString()): string {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(LAST_CHECKED_AT_KEY, iso);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+  return iso;
+}
+
+export function formatLastCheckedLabel(iso: string | null): string {
+  if (!iso) return 'Never checked';
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return 'Never checked';
+  return `Last checked ${parsed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+export async function releaseUpdateHandle(handle: Update | null | undefined): Promise<void> {
+  if (!handle) return;
+  try {
+    await handle.close();
+  } catch {
+    // Ignore if already closed/consumed by backend
   }
 }
 
@@ -254,6 +314,78 @@ export interface InstallUpdateHandlers {
   onBeforeInstall?: () => Promise<string | null>;
 }
 
+async function runPreUpdateBackup(
+  onBeforeInstall: InstallUpdateHandlers['onBeforeInstall'],
+  onLog: InstallUpdateHandlers['onLog'],
+): Promise<void> {
+  if (!onBeforeInstall) return;
+  onLog('Flushing workspace SQLite state & saving pre-update backup...');
+  try {
+    const backupPath = await onBeforeInstall();
+    if (backupPath) {
+      onLog('Local workspace database backup saved safely.', 'success');
+    } else {
+      onLog('Workspace state flushed (no active SQLite file needed backup).', 'info');
+    }
+  } catch {
+    onLog('Workspace state flushed; skipped optional SQLite snapshot.', 'info');
+  }
+}
+
+/**
+ * Phase 1 of two-step desktop update: downloads the signed installer in the background
+ * and waits for Tauri's Minisign verification to succeed before offering Restart to Update.
+ */
+export async function downloadDesktopUpdate(
+  handle: Update,
+  handlers: InstallUpdateHandlers,
+): Promise<void> {
+  handlers.onStatus('downloading');
+  handlers.onProgress({ downloadedBytes: 0, totalBytes: null, percent: 0 });
+  handlers.onLog(`Update verified in manifest: AtelierOS v${handle.version} (current v${handle.currentVersion})`);
+
+  await runPreUpdateBackup(handlers.onBeforeInstall, handlers.onLog);
+
+  const tracker = createProgressTracker();
+  await handle.download((event) => {
+    const { progress, milestoneMessage } = tracker.consume(event);
+    handlers.onProgress(progress);
+    if (milestoneMessage) {
+      handlers.onLog(milestoneMessage, event.event === 'Finished' ? 'success' : 'info');
+    }
+  });
+
+  handlers.onStatus('ready');
+  handlers.onLog(`AtelierOS v${handle.version} verified with Minisign and ready to install.`, 'success');
+}
+
+function scheduleFallbackRelaunch(): void {
+  if (!hasTauriRuntime()) return;
+  // Fallback relaunch if the Windows passive installer has not terminated this process yet.
+  globalThis.setTimeout(() => {
+    void relaunch().catch(() => { });
+  }, 1500);
+}
+
+/**
+ * Phase 2 of two-step desktop update: flushes final workspace edits and executes the
+ * already-downloaded & signature-verified Windows installer, then restarts AtelierOS.
+ */
+export async function installDownloadedUpdate(
+  handle: Update,
+  handlers: Pick<InstallUpdateHandlers, 'onStatus' | 'onLog' | 'onBeforeInstall'>,
+): Promise<void> {
+  handlers.onStatus('installing');
+  await runPreUpdateBackup(handlers.onBeforeInstall, handlers.onLog);
+  handlers.onLog('Launching signed Windows installer & restarting AtelierOS...', 'success');
+
+  await handle.install();
+
+  handlers.onStatus('restarting');
+  scheduleFallbackRelaunch();
+}
+
+/** Single-shot helper kept for backwards compatibility; prefers downloadDesktopUpdate + installDownloadedUpdate in UI. */
 export async function installDesktopUpdate(
   handle: Update,
   handlers: InstallUpdateHandlers,
@@ -262,17 +394,7 @@ export async function installDesktopUpdate(
   handlers.onProgress({ downloadedBytes: 0, totalBytes: null, percent: 0 });
   handlers.onLog(`Target update verified in manifest: AtelierOS v${handle.version}`);
 
-  if (handlers.onBeforeInstall) {
-    handlers.onLog('Flushing workspace SQLite state & creating pre-update backup...');
-    try {
-      const backupPath = await handlers.onBeforeInstall();
-      if (backupPath) {
-        handlers.onLog('Local workspace database backup saved safely.', 'success');
-      }
-    } catch {
-      handlers.onLog('No existing SQLite snapshot needed pre-update backup.', 'info');
-    }
-  }
+  await runPreUpdateBackup(handlers.onBeforeInstall, handlers.onLog);
 
   const tracker = createProgressTracker();
   let switchedToInstalling = false;
@@ -292,8 +414,5 @@ export async function installDesktopUpdate(
   handlers.onStatus('restarting');
   handlers.onLog('Launching signed Windows installer & restarting AtelierOS...', 'success');
 
-  // On Windows, NSIS launches and closes the running binary automatically; if still alive after 1.5s, relaunch explicitly.
-  window.setTimeout(() => {
-    void relaunch().catch(() => { });
-  }, 1500);
+  scheduleFallbackRelaunch();
 }
