@@ -73,14 +73,18 @@ jobs:
           Pop-Location
           Push-Location python_engine
           python test_security.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python test_router.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
 
       - name: TypeScript & strict ESLint checks
         working-directory: client/atelier-planner
         run: |
           bun run typecheck
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           bunx eslint . --max-warnings 0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build production frontend bundle
         working-directory: client/atelier-planner
@@ -90,4 +94,6 @@ jobs:
         working-directory: client/atelier-planner/src-tauri
         run: |
           cargo clippy --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
