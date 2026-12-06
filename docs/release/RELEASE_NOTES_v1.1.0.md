@@ -10,7 +10,7 @@ AtelierOS `v1.1.0` upgrades performance, hardware compatibility across integrate
 - **Simulation Decoupled from Render Stalls (`SimulationClock`):** Fixed-ceiling (`<= 33.3 ms`) substep clock keeps agent walking, doors, pets, CEO first-person exploration, and day/night lighting advancing cleanly (`sim/wall = 0.999–1.007`) even under heavy GPU fence saturation.
 - **Typed Rust SQLite Layer & `v1.0.0` Upgrade Safety:** Replaced `@tauri-apps/plugin-sql` (`sql:allow-execute`, `sqlx`, `rsa`) with parameterized `rusqlite v0.43.0` commands, transactional `VACUUM INTO ?1` hot backups, and `ALLOWED_SETTING_KEYS` including `"atelier.activeWorkspaceId.v1"`. Preserves existing `v1.0.0` `%APPDATA%\com.atelieros.desktop\atelieros.db` data automatically.
 - **Prebaked Offline Assets & 2D Memory Eviction:** `agent-build-v1-opt.glb` (`14.57 MB / 1.88M tris -> 1.87 MB / 271k tris`) + `26.5k` wall proxy, `36` baked WebP PBR textures, `14`-mesh shared character rigs, 30s inactive Phaser 2D heap eviction with lossless remount, and coalesced `GatewayStreamBatcher` (`0` React commits at `240 events/s`).
-- **Signed Updater Bundles & Installer Size Reduction:** Installer size dropped **`-45.3%`** (`AtelierOS_1.1.0_x64-setup.exe` `10.96 MiB` vs `20.04 MiB` in `v1.0.0`) with Minisign updater `.sig` artifacts generated cleanly.
+- **Signed Auto-Updater UX & Installer Size Reduction:** Bottom-right non-blocking update notification (`What's New`, `Later`, `Update Now` -> `Restart to Update`) with active-work deferral, Settings `Check for Updates` status, pre-update SQLite WAL hot backups, Minisign `.sig` cryptographic verification, and **`-45.3%`** smaller installer (`AtelierOS_1.1.0_x64-setup.exe` `10.96 MiB` vs `20.04 MiB` in `v1.0.0`).
 
 ## Checksums (`SHA256`)
 
