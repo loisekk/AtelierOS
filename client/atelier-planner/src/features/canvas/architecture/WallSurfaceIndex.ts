@@ -13,6 +13,22 @@ export interface HorizontalRayHit {
   normal: THREE.Vector3;
 }
 
+export interface WallProxyPayload {
+  triangles: number;
+  vertices: number;
+  posScale: number;
+  indexType: 'u16' | 'u32';
+  posI16Base64: string;
+  idxBase64: string;
+}
+
+function decodeBase64Bytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
 /**
  * Fast XZ spatial triangle index for non-architectural meshes of `buildingRoot`.
  * Replaces O(N) Three.js unindexed Raycaster traversals (~100ms/ray) with O(1)
@@ -22,14 +38,39 @@ export class WallSurfaceIndex {
   private readonly cellSize = 0.65;
   private readonly bins = new Map<string, TriData[]>();
 
-  constructor(buildingRoot: THREE.Object3D, floorY: number) {
+  static fromPrecomputedProxy(proxy: WallProxyPayload, floorY: number): WallSurfaceIndex {
+    const idx = new WallSurfaceIndex(null, floorY);
+    const posBytes = decodeBase64Bytes(proxy.posI16Base64);
+    const idxBytes = decodeBase64Bytes(proxy.idxBase64);
+    const posI16 = new Int16Array(posBytes.buffer, posBytes.byteOffset, posBytes.byteLength / 2);
+    const indices =
+      proxy.indexType === 'u16'
+        ? new Uint16Array(idxBytes.buffer, idxBytes.byteOffset, idxBytes.byteLength / 2)
+        : new Uint32Array(idxBytes.buffer, idxBytes.byteOffset, idxBytes.byteLength / 4);
+    const invScale = 1 / (proxy.posScale || 1000);
+    const yMinBand = floorY + 0.1;
+    const yMaxBand = floorY + 4.4;
+    const triCount = Math.floor(indices.length / 3);
+    for (let t = 0; t < triCount; t++) {
+      const i0 = indices[t * 3] * 3;
+      const i1 = indices[t * 3 + 1] * 3;
+      const i2 = indices[t * 3 + 2] * 3;
+      idx.indexTriangle(
+        posI16[i0] * invScale, posI16[i0 + 1] * invScale, posI16[i0 + 2] * invScale,
+        posI16[i1] * invScale, posI16[i1 + 1] * invScale, posI16[i1 + 2] * invScale,
+        posI16[i2] * invScale, posI16[i2 + 1] * invScale, posI16[i2 + 2] * invScale,
+        yMinBand, yMaxBand,
+      );
+    }
+    return idx;
+  }
+
+  constructor(buildingRoot: THREE.Object3D | null, floorY: number) {
+    if (!buildingRoot) return;
     buildingRoot.updateMatrixWorld(true);
     const a = new THREE.Vector3();
     const b = new THREE.Vector3();
     const c = new THREE.Vector3();
-    const ab = new THREE.Vector3();
-    const ac = new THREE.Vector3();
-    const n = new THREE.Vector3();
 
     const yMinBand = floorY + 0.1;
     const yMaxBand = floorY + 4.4;
@@ -51,44 +92,53 @@ export class WallSurfaceIndex {
         a.set(pos.getX(i0), pos.getY(i0), pos.getZ(i0)).applyMatrix4(mw);
         b.set(pos.getX(i1), pos.getY(i1), pos.getZ(i1)).applyMatrix4(mw);
         c.set(pos.getX(i2), pos.getY(i2), pos.getZ(i2)).applyMatrix4(mw);
-
-        const maxY = Math.max(a.y, b.y, c.y);
-        const minY = Math.min(a.y, b.y, c.y);
-        if (maxY < yMinBand || minY > yMaxBand) continue;
-
-        ab.subVectors(b, a);
-        ac.subVectors(c, a);
-        n.crossVectors(ab, ac);
-        const len = n.length();
-        if (len < 1e-6) continue;
-        n.divideScalar(len);
-        // Skip purely horizontal floor/roof ceiling triangles
-        if (Math.abs(n.y) > 0.72) continue;
-
-        const tri: TriData = {
-          ax: a.x, ay: a.y, az: a.z,
-          bx: b.x, by: b.y, bz: b.z,
-          cx: c.x, cy: c.y, cz: c.z,
-          nx: n.x, ny: n.y, nz: n.z,
-        };
-
-        const minC = Math.floor(Math.min(a.x, b.x, c.x) / this.cellSize);
-        const maxC = Math.floor(Math.max(a.x, b.x, c.x) / this.cellSize);
-        const minR = Math.floor(Math.min(a.z, b.z, c.z) / this.cellSize);
-        const maxR = Math.floor(Math.max(a.z, b.z, c.z) / this.cellSize);
-        for (let cc = minC; cc <= maxC; cc++) {
-          for (let rr = minR; rr <= maxR; rr++) {
-            const key = `${cc},${rr}`;
-            let bucket = this.bins.get(key);
-            if (!bucket) {
-              bucket = [];
-              this.bins.set(key, bucket);
-            }
-            bucket.push(tri);
-          }
-        }
+        this.indexTriangle(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, yMinBand, yMaxBand);
       }
     });
+  }
+
+  private indexTriangle(
+    ax: number, ay: number, az: number,
+    bx: number, by: number, bz: number,
+    cx: number, cy: number, cz: number,
+    yMinBand: number, yMaxBand: number,
+  ): void {
+    const maxY = Math.max(ay, by, cy);
+    const minY = Math.min(ay, by, cy);
+    if (maxY < yMinBand || minY > yMaxBand) return;
+
+    const abx = bx - ax, aby = by - ay, abz = bz - az;
+    const acx = cx - ax, acy = cy - ay, acz = cz - az;
+    const nxRaw = aby * acz - abz * acy;
+    const nyRaw = abz * acx - abx * acz;
+    const nzRaw = abx * acy - aby * acx;
+    const len = Math.hypot(nxRaw, nyRaw, nzRaw);
+    if (len < 1e-6) return;
+    const ny = nyRaw / len;
+    if (Math.abs(ny) > 0.72) return;
+
+    const tri: TriData = {
+      ax, ay, az,
+      bx, by, bz,
+      cx, cy, cz,
+      nx: nxRaw / len, ny, nz: nzRaw / len,
+    };
+
+    const minC = Math.floor(Math.min(ax, bx, cx) / this.cellSize);
+    const maxC = Math.floor(Math.max(ax, bx, cx) / this.cellSize);
+    const minR = Math.floor(Math.min(az, bz, cz) / this.cellSize);
+    const maxR = Math.floor(Math.max(az, bz, cz) / this.cellSize);
+    for (let cc = minC; cc <= maxC; cc++) {
+      for (let rr = minR; rr <= maxR; rr++) {
+        const key = `${cc},${rr}`;
+        let bucket = this.bins.get(key);
+        if (!bucket) {
+          bucket = [];
+          this.bins.set(key, bucket);
+        }
+        bucket.push(tri);
+      }
+    }
   }
 
   /** Cast a horizontal XZ ray at fixed Y (`oy`) up to `maxDist`, returning nearest hit. */

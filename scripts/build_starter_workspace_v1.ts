@@ -181,7 +181,7 @@ const manifest = {
     defaultCameraView: 'office',
     brandColor: '#C75D3F',
     brainPresetId: 'neural_violet',
-    qualityTier: 'high',
+    qualityTier: 'balanced',
     simulationTimeMinutes: 615,
     labelsVisible: true,
     doorsInitialState: 'closed',

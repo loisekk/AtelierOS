@@ -1,6 +1,32 @@
 import { ROOM_ZONES_2D } from '../phaser/premium/planGeometry';
+import { map3DTo2DCeoPose } from '../../simulation/ceoSync';
 import type { Camera2D } from './Camera2D';
 import type { Agent2D, HelperBotSnapshot, Office2DFrame } from '../types';
+import type { PlacedItemMeta } from '../../ai-agents/types';
+
+/** Project 3D PlacedItemMeta coordinates into 2D Phaser plan space for accurate 2D hit testing. */
+export function projectItems3DTo2D(items: readonly PlacedItemMeta[]): PlacedItemMeta[] {
+  return items.map((item) => {
+    const pos2d = map3DTo2DCeoPose(item.position.x, item.position.z, item.rotation);
+    return {
+      ...item,
+      position: { x: pos2d.x, z: pos2d.z },
+      rotation: pos2d.yaw2d,
+    };
+  });
+}
+
+/** Project fallback 3D engine agent coordinates into 2D Phaser plan space before runtimeAgents spawn. */
+export function projectAgents3DTo2D(agents: readonly Agent2D[]): Agent2D[] {
+  return agents.map((agent) => {
+    const pos2d = map3DTo2DCeoPose(agent.x, agent.z, 0);
+    return {
+      ...agent,
+      x: pos2d.x,
+      z: pos2d.z,
+    };
+  });
+}
 
 /** ── Phase 14.5/18 — hit testing ─────────────────────────────────────────
  *  Priority: agent > helper bot > pet > workstation > room. Pure functions:

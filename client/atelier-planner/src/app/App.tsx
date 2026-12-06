@@ -1,18 +1,38 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { jsPDF } from 'jspdf';
+import { Profiler, useCallback, useEffect, useRef, useState } from 'react';
 import { ITEM_CATALOG } from '../features/furniture/catalog';
+import { AtelierEngine } from '../features/canvas/engine/AtelierEngine';
 import { useAtelier } from '../features/workspace/hooks/useAtelier';
 import { getGatewayConfig, setGatewayConfig, useGateway } from '../features/workspace/hooks/useGateway';
 import type { GatewayMessage } from '../features/workspace/hooks/useGateway';
+import { appendCappedLogs, GatewayStreamBatcher } from '../features/workspace/gatewayStreamBuffer';
+import type { Update } from '@tauri-apps/plugin-updater';
 import {
   clearDesktopRecoveryNotice,
   createManualDatabaseBackup,
+  flushDesktopPersistence,
   getDesktopRecoveryNotice,
   getDesktopRuntimeInfo,
   isTauriDesktop,
+  revealDesktopWindow,
   setNativeDesktopFullscreen,
   type DesktopRuntimeInfo,
 } from '../platform/desktopBridge';
+import {
+  checkForDesktopUpdate,
+  classifyUpdaterError,
+  downloadDesktopUpdate,
+  formatLastCheckedLabel,
+  formatUpdaterTimestamp,
+  getLastUpdateCheckAt,
+  installDownloadedUpdate,
+  releaseUpdateHandle,
+  setDismissedUpdateVersion,
+  setLastUpdateCheckAt as persistLastUpdateCheckAt,
+  type UpdateDownloadProgress,
+  type UpdateLogEntry,
+  type UpdateMetadata,
+  type UpdaterStatus,
+} from '../platform/updaterService';
 import { useVoice } from '../features/workspace/hooks/useVoice';
 import { useAgentSpeech } from '../features/workspace/hooks/useAgentSpeech';
 import { routeVoiceCommand } from '../features/workspace/voice/voiceCommands';
@@ -26,6 +46,8 @@ import { RotationHud } from '../features/workspace/components/RotationHud';
 import { CeoHudOverlay } from '../features/workspace/components/CeoHudOverlay';
 import { PixelTransitionOverlay } from '../features/workspace/components/PixelTransitionOverlay';
 import type { PixelTransitionTrigger } from '../features/workspace/components/PixelTransitionOverlay';
+import { UpdatePromptCard } from '../features/workspace/components/UpdatePromptCard';
+import { UpdatingScreen } from '../features/workspace/components/UpdatingScreen';
 import { Office2DCanvas } from '../features/office2d';
 import type {
   AgentRuntimeState2D,
@@ -43,7 +65,8 @@ import {
   type SimulationTimeState,
 } from '../features/simulation/SimulationTimeService';
 import {
-  loadSavedQualityTier,
+  peekSavedQualityTier,
+  QUALITY_TIER_CONFIGS,
   QUALITY_TIER_LIST,
   type QualityTier,
 } from '../features/simulation/qualitySettings';
@@ -77,7 +100,9 @@ interface DagStep {
 
 function App() {
   const containerRef = useRef<HTMLDivElement>(null);
-  const { engineRef, placedItems, selectedId, ghostDegrees, webglContextLost, engineError } = useAtelier(containerRef);
+  const { engineRef, placedItems, selectedId, ghostDegrees, webglContextLost, engineError, sceneReady, qualityReport } = useAtelier(containerRef);
+  const placedItemsRef = useRef(placedItems);
+  useEffect(() => { placedItemsRef.current = placedItems; }, [placedItems]);
   const toastTimer = useRef<number | null>(null);
   const dagStepsRef = useRef<DagStep[]>([]);
   const [desktopInfo, setDesktopInfo] = useState<DesktopRuntimeInfo | null>(null);
@@ -89,6 +114,7 @@ function App() {
   // ViewMode NEVER touches app/engine state — it only swaps which renderer
   // displays the SAME live office. Nothing resets on switch, by construction.
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
+  const [hasOpened2D, setHasOpened2D] = useState(false);
   const [fullscreen2d, setFullscreen2d] = useState(false);
   const enteredNativeFsRef = useRef(false);
   const [cameraCmd, setCameraCmd] = useState<CameraCommand2D | null>(null);
@@ -141,13 +167,14 @@ function App() {
   const pendingView3DRef = useRef<'office' | 'ceo' | 'command' | 'knowledge' | 'top'>('office');
   const [brandColor, setBrandColor] = useState('#C75D3F');
   const [brainPreset, setBrainPreset] = useState<BrainColorPresetId>(() => loadSavedBrainPresetId());
-  const [qualityTier, setQualityTier] = useState<QualityTier>(() => loadSavedQualityTier());
+  const [qualityTier, setQualityTier] = useState<QualityTier>(() => peekSavedQualityTier());
   const [simTime, setSimTime] = useState<SimulationTimeState>(() => simulationTime.getState());
   useEffect(() => simulationTime.subscribe(setSimTime), []);
   const [fireActive, setFireActive] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [hardwareGraphics, setHardwareGraphics] = useState<ReturnType<AtelierEngine['getHardwareGraphicsStatus']> | null>(null);
   const [selectedType, setSelectedType] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [isCustomizing, setIsCustomizing] = useState(false);
@@ -170,12 +197,242 @@ function App() {
   const [brainResponses, setBrainResponses] = useState<string[]>([]); // AI Brain Response card (img 4) — newest first, capped at 8
 
   const [approvalData, setApprovalData] = useState<{ taskId: string; command: string; subTaskId: string } | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<UpdaterStatus>('idle');
+  const [updateMetadata, setUpdateMetadata] = useState<UpdateMetadata | null>(null);
+  const [updateStagedVersion, setUpdateStagedVersion] = useState<string | null>(null);
+  const [showUpdatePrompt, setShowUpdatePrompt] = useState(false);
+  const [pendingAutoPrompt, setPendingAutoPrompt] = useState(false);
+  const [updatingScreenActive, setUpdatingScreenActive] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdateDownloadProgress>({ downloadedBytes: 0, totalBytes: null, percent: 0 });
+  const [updateLogs, setUpdateLogs] = useState<UpdateLogEntry[]>([]);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [lastUpdateCheckAt, setLastUpdateCheckAt] = useState<string | null>(() => getLastUpdateCheckAt());
+  const updateHandleRef = useRef<Update | null>(null);
+  const updateCheckingRef = useRef(false);
+  const updateStatusRef = useRef<UpdaterStatus>('idle');
+  const updateStagedVersionRef = useRef<string | null>(null);
+  const updatingScreenActiveRef = useRef(false);
+  const appVersionRef = useRef(desktopInfo?.appVersion ?? '1.1.0');
+  const userBusyRef = useRef(false);
+  const updateLogSeqRef = useRef(1);
+
+  useEffect(() => {
+    updateStatusRef.current = updateStatus;
+  }, [updateStatus]);
+
+  useEffect(() => {
+    updateStagedVersionRef.current = updateStagedVersion;
+  }, [updateStagedVersion]);
+
+  useEffect(() => {
+    updatingScreenActiveRef.current = updatingScreenActive;
+  }, [updatingScreenActive]);
+
+  useEffect(() => {
+    if (desktopInfo?.appVersion) {
+      appVersionRef.current = desktopInfo.appVersion;
+    }
+  }, [desktopInfo?.appVersion]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 6000);
   }, []);
+
+  const streamBatcherRef = useRef<GatewayStreamBatcher | null>(null);
+  useEffect(() => {
+    const batcher = new GatewayStreamBatcher((batch) => {
+      if (Object.keys(batch.logs).length > 0) {
+        setLogs((prev) => appendCappedLogs(prev, batch.logs));
+      }
+      if (batch.brainResponses.length > 0) {
+        setBrainResponses((prev) => [...batch.brainResponses, ...prev].slice(0, 8));
+      }
+      if (batch.dagSteps) {
+        engineRef.current?.updateDAG(batch.dagSteps);
+      }
+      if (batch.toast) {
+        showToast(batch.toast);
+      }
+    });
+    streamBatcherRef.current = batcher;
+    return () => {
+      batcher.dispose();
+      streamBatcherRef.current = null;
+    };
+  }, [engineRef, showToast]);
+
+  const appendUpdateLog = useCallback((message: string, level: 'info' | 'success' | 'error' = 'info') => {
+    const id = updateLogSeqRef.current++;
+    setUpdateLogs((prev) => [...prev, { id, timestamp: formatUpdaterTimestamp(), message, level }]);
+  }, []);
+
+  const runUpdateCheck = useCallback(async (manual: boolean) => {
+    if (!isTauriDesktop() || updateCheckingRef.current || updatingScreenActiveRef.current) return;
+
+    const currentStatus = updateStatusRef.current;
+    if (currentStatus === 'downloading' || currentStatus === 'installing' || currentStatus === 'restarting') {
+      if (manual) setShowUpdatePrompt(true);
+      return;
+    }
+    if (currentStatus === 'ready' && updateHandleRef.current && updateStagedVersionRef.current) {
+      if (manual) setShowUpdatePrompt(true);
+      return;
+    }
+
+    updateCheckingRef.current = true;
+    setUpdateStatus('checking');
+    try {
+      const outcome = await checkForDesktopUpdate({ ignoreDismissed: manual });
+      setLastUpdateCheckAt(persistLastUpdateCheckAt());
+
+      if (outcome.kind === 'available') {
+        const previous = updateHandleRef.current;
+        if (previous && previous !== outcome.handle) {
+          void releaseUpdateHandle(previous);
+        }
+        updateHandleRef.current = outcome.handle;
+        setUpdateMetadata(outcome.metadata);
+        setUpdateStagedVersion(null);
+        setUpdateError(null);
+        setUpdateStatus('available');
+        if (manual || !userBusyRef.current) {
+          setPendingAutoPrompt(false);
+          setShowUpdatePrompt(true);
+        } else {
+          setPendingAutoPrompt(true);
+        }
+      } else if (outcome.kind === 'dismissed') {
+        const previous = updateHandleRef.current;
+        if (previous && previous !== outcome.handle) {
+          void releaseUpdateHandle(previous);
+        }
+        updateHandleRef.current = outcome.handle;
+        setUpdateMetadata(outcome.metadata);
+        setUpdateStatus('available');
+      } else if (outcome.kind === 'up-to-date') {
+        if (updateHandleRef.current) {
+          void releaseUpdateHandle(updateHandleRef.current);
+          updateHandleRef.current = null;
+        }
+        setUpdateMetadata(null);
+        setUpdateStagedVersion(null);
+        setUpdateError(null);
+        setPendingAutoPrompt(false);
+        setUpdateStatus('up-to-date');
+        if (manual) {
+          showToast(`AtelierOS v${appVersionRef.current} is up to date.`);
+        }
+      } else if (outcome.kind === 'error') {
+        setUpdateError(outcome.message);
+        setUpdateStatus(manual || updateHandleRef.current ? 'error' : 'idle');
+        if (manual) showToast(outcome.message);
+      } else {
+        setUpdateStatus('idle');
+      }
+    } finally {
+      updateCheckingRef.current = false;
+    }
+  }, [showToast]);
+
+  const makePreUpdateBackupHook = useCallback((version: string) => async () => {
+    await flushDesktopPersistence();
+    return createManualDatabaseBackup(`pre-update-v${version}`);
+  }, []);
+
+  const startDownloadUpdate = useCallback(async (retryFreshCheck = false) => {
+    let handle = updateHandleRef.current;
+    if (retryFreshCheck || !handle) {
+      if (handle) {
+        await releaseUpdateHandle(handle);
+        updateHandleRef.current = null;
+      }
+      setUpdateStatus('checking');
+      const recheck = await checkForDesktopUpdate({ ignoreDismissed: true });
+      setLastUpdateCheckAt(persistLastUpdateCheckAt());
+      if (recheck.kind === 'available' || recheck.kind === 'dismissed') {
+        handle = recheck.handle;
+        updateHandleRef.current = handle;
+        setUpdateMetadata(recheck.metadata);
+      } else if (recheck.kind === 'error') {
+        setUpdateStatus('error');
+        setUpdateError(recheck.message);
+        appendUpdateLog(recheck.message, 'error');
+        setShowUpdatePrompt(true);
+        return;
+      } else {
+        setUpdateStatus('up-to-date');
+        setUpdateMetadata(null);
+        setShowUpdatePrompt(false);
+        showToast(`AtelierOS v${appVersionRef.current} is up to date.`);
+        return;
+      }
+    }
+
+    setDismissedUpdateVersion(null);
+    setPendingAutoPrompt(false);
+    setUpdateStagedVersion(null);
+    setUpdateError(null);
+    setUpdateLogs([]);
+    setUpdateProgress({ downloadedBytes: 0, totalBytes: null, percent: 0 });
+    setShowUpdatePrompt(true);
+
+    try {
+      await downloadDesktopUpdate(handle, {
+        onStatus: setUpdateStatus,
+        onProgress: setUpdateProgress,
+        onLog: appendUpdateLog,
+        onBeforeInstall: makePreUpdateBackupHook(handle.version),
+      });
+      setUpdateStagedVersion(handle.version);
+      setShowUpdatePrompt(true);
+    } catch (err) {
+      const classified = classifyUpdaterError(err);
+      setUpdateStatus('error');
+      setUpdateError(classified.message);
+      appendUpdateLog(classified.message, 'error');
+      setShowUpdatePrompt(true);
+    }
+  }, [appendUpdateLog, makePreUpdateBackupHook, showToast]);
+
+  const confirmRestartToUpdate = useCallback(async () => {
+    const handle = updateHandleRef.current;
+    if (!handle) {
+      await startDownloadUpdate(true);
+      return;
+    }
+    setSettingsOpen(false);
+    setShowUpdatePrompt(false);
+    setUpdateError(null);
+    setUpdatingScreenActive(true);
+    try {
+      await installDownloadedUpdate(handle, {
+        onStatus: setUpdateStatus,
+        onLog: appendUpdateLog,
+        onBeforeInstall: makePreUpdateBackupHook(handle.version),
+      });
+    } catch (err) {
+      const classified = classifyUpdaterError(err);
+      setUpdateStatus('error');
+      setUpdateError(classified.message);
+      appendUpdateLog(classified.message, 'error');
+    }
+  }, [appendUpdateLog, makePreUpdateBackupHook, startDownloadUpdate]);
+
+  useEffect(() => {
+    if (!isTauriDesktop()) return;
+    const initialTimer = window.setTimeout(() => {
+      void runUpdateCheck(false);
+    }, 4500);
+    const intervalId = window.setInterval(() => {
+      void runUpdateCheck(false);
+    }, 6 * 60 * 60 * 1000);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(intervalId);
+    };
+  }, [runUpdateCheck]);
 
   useEffect(() => {
     const notice = getDesktopRecoveryNotice();
@@ -189,6 +446,48 @@ function App() {
       });
     }
   }, [showToast]);
+
+  useEffect(() => {
+    if (!isTauriDesktop()) return;
+    let cancelled = false;
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        if (cancelled) return;
+        void revealDesktopWindow().then(() => {
+          if (cancelled) return;
+          engineRef.current?.resize();
+          window.dispatchEvent(new Event('resize'));
+        });
+      });
+    });
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+    };
+  }, [engineRef]);
+
+  useEffect(() => {
+    if (!settingsOpen && !sceneReady && !qualityReport) return;
+    const gfx = engineRef.current?.getHardwareGraphicsStatus() ?? null;
+    if (gfx) {
+      queueMicrotask(() => {
+        setHardwareGraphics(gfx);
+        setQualityTier(gfx.requestedTier);
+      });
+    }
+  }, [settingsOpen, sceneReady, qualityReport, engineRef]);
+
+  const lastQualityToastNonceRef = useRef(0);
+  useEffect(() => {
+    if (!qualityReport?.autoAdapted || qualityReport.nonce === lastQualityToastNonceRef.current) return;
+    lastQualityToastNonceRef.current = qualityReport.nonce;
+    const cfg = QUALITY_TIER_CONFIGS[qualityReport.tier];
+    queueMicrotask(() => {
+      showToast(`Auto-adapted graphics to ${cfg.label} for smooth frame pacing`);
+    });
+  }, [qualityReport, showToast]);
 
   const [ceoViewActive, setCeoViewActive] = useState(false);
 
@@ -225,6 +524,8 @@ function App() {
   }, [engineRef]);
 
   const handleGatewayMessage = useCallback((msg: GatewayMessage) => {
+    const items = placedItemsRef.current;
+    const batcher = streamBatcherRef.current;
     if (msg.type === 'agent_status' && msg.agent_id && msg.status) {
       engineRef.current?.updateAgentStatus(msg.agent_id, msg.status as AgentStatus);
       if (msg.status === 'idle') {
@@ -235,14 +536,15 @@ function App() {
       const agentId = msg.agent_id;
       const logMessage = msg.log;
       engineRef.current?.updateAgentLog(agentId, logMessage);
-      setLogs(prev => {
-        const currentLogs = prev[agentId] || [];
-        return { ...prev, [agentId]: [...currentLogs, logMessage] };
-      });
+      if (batcher) {
+        batcher.pushLog(agentId, logMessage);
+      } else {
+        setLogs(prev => appendCappedLogs(prev, { [agentId]: [logMessage] }));
+      }
     } else if (msg.type === 'approval_required' && msg.command && msg.sub_task_id) {
       setApprovalData({ taskId: msg.task_id, command: msg.command, subTaskId: msg.sub_task_id });
       engineRef.current?.updateAgentStatus(msg.sub_task_id, 'waiting');
-      const targetEmployee = placedItems.find(isStaffEmployee);
+      const targetEmployee = items.find(isStaffEmployee);
       if (targetEmployee) {
         engineRef.current?.updateAgentStatus(targetEmployee.id, 'waiting');
         engineRef.current?.updateAgentLog(targetEmployee.id, `REQ APPROVAL: ${msg.command}`);
@@ -250,12 +552,7 @@ function App() {
       showToast(`⚠️ Approval Required for destructive command!`);
     } else if (msg.type === 'cognitive_step') {
       const logMessage = `[${msg.role || 'CEO Brain'}] ${msg.message} (${msg.status})`;
-
-      // Surface the step on the AI Brain Response card (newest first, cap 8)
-      setBrainResponses(prev => [
-        `[${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}] [${msg.role || 'CEO Brain'}] ${msg.message}`,
-        ...prev,
-      ].slice(0, 8));
+      const brainEntry = `[${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}] [${msg.role || 'CEO Brain'}] ${msg.message}`;
 
       const newSteps = [...dagStepsRef.current];
       const existing = newSteps.findIndex(s => s.role === (msg.role || 'Decompose'));
@@ -265,15 +562,20 @@ function App() {
         newSteps.push({ role: msg.role || 'Decompose', status: msg.status || 'pending' });
       }
       dagStepsRef.current = newSteps;
-      engineRef.current?.updateDAG(newSteps);
+      if (batcher) {
+        batcher.setDagSteps(newSteps);
+      } else {
+        engineRef.current?.updateDAG(newSteps);
+      }
 
-      const targetEmployee = placedItems.find(i => isStaffEmployee(i) && i.role?.toLowerCase() === msg.role?.toLowerCase());
+      const targetEmployee = items.find(i => isStaffEmployee(i) && i.role?.toLowerCase() === msg.role?.toLowerCase());
       if (targetEmployee) {
         engineRef.current?.updateAgentLog(targetEmployee.id, logMessage);
-        setLogs(prev => {
-          const currentLogs = prev[targetEmployee.id] || [];
-          return { ...prev, [targetEmployee.id]: [...currentLogs, logMessage] };
-        });
+        if (batcher) {
+          batcher.pushLog(targetEmployee.id, logMessage);
+        } else {
+          setLogs(prev => appendCappedLogs(prev, { [targetEmployee.id]: [logMessage] }));
+        }
         if (msg.status === 'working') {
           engineRef.current?.updateAgentStatus(targetEmployee.id, 'working');
         } else if (msg.status === 'completed') {
@@ -283,12 +585,18 @@ function App() {
           }, 2500);
         }
       } else {
-        const fallbackEmployee = placedItems.find(isStaffEmployee);
+        const fallbackEmployee = items.find(isStaffEmployee);
         if (fallbackEmployee) {
           engineRef.current?.updateAgentLog(fallbackEmployee.id, logMessage);
         }
       }
-      showToast(logMessage);
+      if (batcher) {
+        batcher.pushBrainResponse(brainEntry);
+        batcher.setToast(logMessage);
+      } else {
+        setBrainResponses(prev => [brainEntry, ...prev].slice(0, 8));
+        showToast(logMessage);
+      }
     } else if (msg.type === 'cognitive_complete') {
       setTasks(prev => prev.map(t => t.id === msg.task_id ? { ...t, status: 'completed' } : t));
       setTimeout(() => {
@@ -297,7 +605,7 @@ function App() {
       }, 5000);
       showToast('DAG Execution Complete!');
     }
-  }, [engineRef, showToast, placedItems]);
+  }, [engineRef, showToast]);
 
   // ── Gateway FIRST, so everything below can safely use sendMessage ──
   const { isConnected, sendMessage } = useGateway(handleGatewayMessage);
@@ -366,6 +674,25 @@ function App() {
     isListeningRef.current = isListening;
   }, [isListening]);
 
+  const isUserActivelyBusy =
+    isCustomizing ||
+    dispatchModalOpen ||
+    agentModalOpen ||
+    settingsOpen ||
+    exportOpen ||
+    helpOpen ||
+    isListening;
+
+  useEffect(() => {
+    userBusyRef.current = isUserActivelyBusy;
+  }, [isUserActivelyBusy]);
+
+  const shouldShowUpdateCard = Boolean(
+    updateMetadata &&
+      !updatingScreenActive &&
+      (showUpdatePrompt || (pendingAutoPrompt && !isUserActivelyBusy)),
+  );
+
   useEffect(() => {
     const engine = engineRef.current;
     engine?.setVoiceAudioProvider(() => (isListeningRef.current ? getAudioData() : null));
@@ -409,6 +736,7 @@ function App() {
 
   const applyModeSwitch = useCallback((toMode: '2d' | '3d') => {
     if (toMode === '2d') {
+      setHasOpened2D(true);
       setViewMode('2d');
       engineRef.current?.setRenderingPaused(true); // sim keeps running; GPU skips the hidden canvas
       return;
@@ -629,41 +957,47 @@ function App() {
 
   const handleStatusChange = (id: string, status: AgentStatus) => engineRef.current?.updateAgentStatus(id, status);
 
-  const handleExport = () => {
+  const handleExport = async () => {
     if (placedItems.length === 0) { setExportOpen(false); showToast('Add some items before exporting'); return; }
-    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(20);
-    doc.text('Atelier HQ — Floor Plan', 14, 18);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(100);
-    doc.text(`Generated ${new Date().toLocaleString()}`, 14, 25); doc.setTextColor(0);
-    doc.setDrawColor(0); doc.setLineWidth(0.4); doc.line(14, 29, 196, 29);
+    try {
+      const { jsPDF } = await import('jspdf');
+      const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(20);
+      doc.text('Atelier HQ — Floor Plan', 14, 18);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(100);
+      doc.text(`Generated ${new Date().toLocaleString()}`, 14, 25); doc.setTextColor(0);
+      doc.setDrawColor(0); doc.setLineWidth(0.4); doc.line(14, 29, 196, 29);
 
-    const spanX = BOUNDS.maxX - BOUNDS.minX;
-    const spanZ = BOUNDS.maxZ - BOUNDS.minZ;
-    const scale = 150 / spanX;
-    const ox = 14, oy = 42;
-    doc.setLineWidth(0.8); doc.rect(ox, oy, spanX * scale, spanZ * scale);
-    doc.setDrawColor(199, 93, 63); doc.setLineWidth(0.4);
-    placedItems.forEach(item => {
-      const cx = ox + (item.position.x - BOUNDS.minX) * scale;
-      const cy = oy + (item.position.z - BOUNDS.minZ) * scale;
-      const dim = ITEM_CATALOG[item.type]?.dim ?? [0.6, 0.6];
-      const w = dim[0] * scale, h = dim[1] * scale;
-      if (item.type === 'chair' || item.type === 'stool') doc.circle(cx, cy, 2.2);
-      else doc.rect(cx - w / 2, cy - h / 2, w, h);
-    });
+      const spanX = BOUNDS.maxX - BOUNDS.minX;
+      const spanZ = BOUNDS.maxZ - BOUNDS.minZ;
+      const scale = 150 / spanX;
+      const ox = 14, oy = 42;
+      doc.setLineWidth(0.8); doc.rect(ox, oy, spanX * scale, spanZ * scale);
+      doc.setDrawColor(199, 93, 63); doc.setLineWidth(0.4);
+      placedItems.forEach(item => {
+        const cx = ox + (item.position.x - BOUNDS.minX) * scale;
+        const cy = oy + (item.position.z - BOUNDS.minZ) * scale;
+        const dim = ITEM_CATALOG[item.type]?.dim ?? [0.6, 0.6];
+        const w = dim[0] * scale, h = dim[1] * scale;
+        if (item.type === 'chair' || item.type === 'stool') doc.circle(cx, cy, 2.2);
+        else doc.rect(cx - w / 2, cy - h / 2, w, h);
+      });
 
-    let y = 170;
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('Inventory', 14, y);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); y += 7;
-    placedItems.forEach(item => {
-      if (y > 278) return;
-      doc.text(`${item.name}  (${item.position.x.toFixed(1)}, ${item.position.z.toFixed(1)})`, 14, y);
-      doc.text(`$${item.price}`, 185, y, { align: 'right' }); y += 5;
-    });
-    y += 7; doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
-    doc.text(`Seats: ${seats}    Estimated total: $${total.toLocaleString()}`, 14, y);
-    doc.save('atelier-hq-floorplan.pdf'); setExportOpen(false); showToast('PDF exported');
+      let y = 170;
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('Inventory', 14, y);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9); y += 7;
+      placedItems.forEach(item => {
+        if (y > 278) return;
+        doc.text(`${item.name}  (${item.position.x.toFixed(1)}, ${item.position.z.toFixed(1)})`, 14, y);
+        doc.text(`$${item.price}`, 185, y, { align: 'right' }); y += 5;
+      });
+      y += 7; doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
+      doc.text(`Seats: ${seats}    Estimated total: $${total.toLocaleString()}`, 14, y);
+      doc.save('atelier-hq-floorplan.pdf'); setExportOpen(false); showToast('PDF exported');
+    } catch (err) {
+      console.error('PDF export failed', err);
+      showToast('Failed to load PDF exporter');
+    }
   };
 
   useEffect(() => {
@@ -711,14 +1045,51 @@ function App() {
     entry.count += 1; acc[i.name] = entry; return acc;
   }, {});
 
+const GATEWAY_FORENSICS_FN = (
+  _id: string,
+  _phase: 'mount' | 'update' | 'nested-update',
+  actualDuration: number,
+) => {
+  const w = window as unknown as {
+    __atelierReactForensics?: boolean;
+    __atelierReactCommits?: { count: number; totalActualMs: number; maxActualMs: number };
+  };
+  if (!w.__atelierReactForensics) return;
+  const stats = w.__atelierReactCommits ?? { count: 0, totalActualMs: 0, maxActualMs: 0 };
+  stats.count++;
+  stats.totalActualMs += actualDuration;
+  if (actualDuration > stats.maxActualMs) stats.maxActualMs = actualDuration;
+  w.__atelierReactCommits = stats;
+};
+
   return (
-    // Phase 13 G — full-bleed glass shell: the 3D office runs edge-to-edge,
-    // glass panels + HUD float above it. (The old flex-column shell crushed
-    // the stage and stretched the panels to the full window.)
+    <Profiler id="AtelierApp" onRender={GATEWAY_FORENSICS_FN}>
     <div className={`workspace-full ${viewMode === '2d' ? 'theme-pixel-2d' : ''} ${viewMode === '2d' && fullscreen2d ? 'fullscreen-2d-locked' : ''}`}>
       {/* 3D stage: NEVER unmounted — display:none only (unmount = engine
           dispose = state reset). Engine + simulation keep running in 2D mode. */}
       <div ref={containerRef} className={`blueprint-grid stage-full ${viewMode === '2d' ? 'stage-hidden' : ''}`} />
+      {!sceneReady && !webglContextLost && !engineError && viewMode === '3d' && (
+        <div
+          role="status"
+          data-testid="scene-loading-overlay"
+          className="absolute inset-0 z-[40] flex items-center justify-center p-6 pointer-events-none"
+        >
+          <div
+            className="px-5 py-3.5 rounded-xl border flex items-center gap-3 pointer-events-auto"
+            style={{ background: 'rgba(28, 23, 21, 0.92)', borderColor: 'var(--glass-border)', backdropFilter: 'blur(10px)' }}
+          >
+            <i className="fa-solid fa-circle-notch fa-spin text-[14px]" style={{ color: 'var(--accent)' }} />
+            <div>
+              <div className="text-[12px] font-semibold" style={{ color: 'var(--charcoal)' }}>
+                Preparing 3D Office Workspace…
+              </div>
+              <div className="text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>
+                {placedItems.length} objects · {placedItems.filter(i => Boolean(i.role)).length} staff ready
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
       {(webglContextLost || engineError) && viewMode === '3d' && (
         <div
           role="status"
@@ -745,8 +1116,9 @@ function App() {
           </div>
         </div>
       )}
-      {viewMode === '2d' && (
+      {(viewMode === '2d' || hasOpened2D) && (
         <Office2DCanvas
+          active={viewMode === '2d'}
           engineRef={engineRef}
           items={placedItems}
           selectedId={selectedId}
@@ -886,7 +1258,7 @@ function App() {
             <div className="w-px h-4" style={{ background: 'var(--line)' }}></div>
 
             <button className="btn btn-accent" title="Gather Team for Meeting" onClick={handleStartMeeting}>
-              <i className="fa-solid fa-users-medical text-[10px]"></i> Start Standup
+              <i className="fa-solid fa-users text-[10px]"></i> Start Standup
             </button>
 
             <div className="w-px h-4" style={{ background: 'var(--line)' }}></div>
@@ -907,7 +1279,7 @@ function App() {
             </div>
             {logs[selectedItem.id] && (
               <div className="mt-1 p-2 rounded-md text-[9px] font-mono max-h-24 overflow-y-auto scroll-thin" style={{ background: '#000', color: 'var(--success)', border: '1px solid var(--line)' }}>
-                {logs[selectedItem.id].map((l, i) => <div key={i}>{l}</div>)}
+                {logs[selectedItem.id].slice(-60).map((l, i) => <div key={i}>{l}</div>)}
               </div>
             )}
           </div>
@@ -1097,7 +1469,7 @@ function App() {
               <div className="text-[12px] font-semibold" style={{ color: 'var(--charcoal)' }}>{placedItems.length} items</div>
               <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>${total.toLocaleString()} · {seats} seats</div>
             </div>
-            <button className="btn btn-primary" onClick={handleExport}><i className="fa-solid fa-file-arrow-down text-[11px]"></i>Generate PDF</button>
+            <button className="btn btn-primary" onClick={() => void handleExport()}><i className="fa-solid fa-file-arrow-down text-[11px]"></i>Generate PDF</button>
           </div>
           <div className="flex items-center gap-3">
             {BRAND_SWATCHES.map(c => (
@@ -1143,20 +1515,74 @@ function App() {
                     <div className="text-[10px] font-mono break-all" style={{ color: 'var(--charcoal-3)' }}>
                       {desktopInfo ? `SQLite AppData · ${desktopInfo.appConfigDir}` : 'Runs offline in browser storage'}
                     </div>
+                    {isTauriDesktop() && (
+                      <div
+                        data-testid="settings-updater-status"
+                        className="text-[10px] font-mono mt-1"
+                        style={{
+                          color:
+                            updateStatus === 'error'
+                              ? '#fca5a5'
+                              : updateStatus === 'ready'
+                                ? '#86efac'
+                                : updateStatus === 'available' || updateStatus === 'downloading'
+                                  ? '#fed7aa'
+                                  : 'var(--charcoal-3)',
+                        }}
+                      >
+                        {updateStatus === 'checking'
+                          ? 'Checking for updates...'
+                          : updateStatus === 'downloading' && updateMetadata
+                            ? `Downloading v${updateMetadata.version} (${updateProgress.percent ?? 0}%)...`
+                            : updateStatus === 'ready' && updateMetadata
+                              ? `Update v${updateMetadata.version} ready to install`
+                              : updateStatus === 'available' && updateMetadata
+                                ? `Update v${updateMetadata.version} available`
+                                : updateStatus === 'up-to-date'
+                                  ? `Up to date · ${formatLastCheckedLabel(lastUpdateCheckAt)}`
+                                  : updateStatus === 'error'
+                                    ? updateError ?? 'Update check failed'
+                                    : formatLastCheckedLabel(lastUpdateCheckAt)}
+                      </div>
+                    )}
                   </div>
                   {isTauriDesktop() && (
-                    <button
-                      type="button"
-                      data-testid="desktop-backup-btn"
-                      className="btn shrink-0"
-                      onClick={() => {
-                        void createManualDatabaseBackup('manual')
-                          .then((path) => showToast(path ? 'SQLite database backup saved' : 'Database not initialized yet'))
-                          .catch(() => showToast('Failed to create database backup'));
-                      }}
-                    >
-                      <i className="fa-solid fa-shield-halved text-[11px]" /> Backup DB
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                      {updateStatus === 'ready' && updateMetadata ? (
+                        <button
+                          type="button"
+                          data-testid="settings-restart-update-btn"
+                          className="btn btn-accent shrink-0"
+                          onClick={() => void confirmRestartToUpdate()}
+                        >
+                          <i className="fa-solid fa-rotate text-[11px]" />
+                          Restart to Update
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid="check-updates-btn"
+                          className="btn shrink-0"
+                          disabled={updateStatus === 'checking' || updateStatus === 'downloading'}
+                          onClick={() => void runUpdateCheck(true)}
+                        >
+                          <i className={`fa-solid ${updateStatus === 'checking' ? 'fa-circle-notch fa-spin' : 'fa-arrows-rotate'} text-[11px]`} />
+                          {updateStatus === 'checking' ? 'Checking...' : 'Check for Updates'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        data-testid="desktop-backup-btn"
+                        className="btn shrink-0"
+                        onClick={() => {
+                          void createManualDatabaseBackup('manual')
+                            .then((path) => showToast(path ? 'SQLite database backup saved' : 'Database not initialized yet'))
+                            .catch(() => showToast('Failed to create database backup'));
+                        }}
+                      >
+                        <i className="fa-solid fa-shield-halved text-[11px]" /> Backup DB
+                      </button>
+                    </div>
                   )}
                 </div>
 
@@ -1298,9 +1724,10 @@ function App() {
 
             <div>
               <h4 className="text-[12px] font-semibold mb-2" style={{ color: 'var(--charcoal)' }}>Graphics & Environment Quality</h4>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {QUALITY_TIER_LIST.map(q => {
                   const selected = qualityTier === q.id;
+                  const isRecommended = hardwareGraphics?.recommendedTier === q.id;
                   return (
                     <button
                       key={q.id}
@@ -1309,6 +1736,8 @@ function App() {
                       onClick={() => {
                         setQualityTier(q.id);
                         engineRef.current?.setQualityTier(q.id);
+                        const gfx = engineRef.current?.getHardwareGraphicsStatus() ?? null;
+                        if (gfx) setHardwareGraphics(gfx);
                         appendAudit(`Graphics quality: ${q.label}`);
                         showToast(`Graphics quality: ${q.label}`);
                       }}
@@ -1318,12 +1747,36 @@ function App() {
                         background: selected ? 'rgba(212, 98, 43, 0.14)' : 'var(--surface-2)',
                       }}
                     >
-                      <div className="text-[11px] font-semibold" style={{ color: 'var(--charcoal)' }}>{q.label}</div>
-                      <div className="text-[9.5px] leading-tight mt-0.5" style={{ color: 'var(--charcoal-3)' }}>{q.description}</div>
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span className="text-[11px] font-semibold" style={{ color: 'var(--charcoal)' }}>{q.label}</span>
+                        {(q.badge || isRecommended) && (
+                          <span className="text-[8.5px] px-1.5 py-0.5 rounded font-mono shrink-0" style={{ background: selected ? 'var(--accent)' : 'var(--surface)', color: selected ? '#fff' : 'var(--charcoal-3)' }}>
+                            {isRecommended ? 'Best Fit' : q.badge}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[9.5px] leading-tight mt-1" style={{ color: 'var(--charcoal-3)' }}>{q.description}</div>
                     </button>
                   );
                 })}
               </div>
+              {hardwareGraphics && (
+                <div className="mt-2 text-[10px] font-mono px-2.5 py-1.5 rounded border space-y-0.5" style={{ borderColor: 'var(--line-soft)', background: 'var(--surface-2)', color: 'var(--charcoal-3)' }}>
+                  <div>
+                    {hardwareGraphics.isSoftwareRenderer
+                      ? 'Software WebGL -> Eco Safety Profile'
+                      : hardwareGraphics.gpuClass === 'integrated'
+                        ? `Integrated GPU (${hardwareGraphics.effectiveDpr}x DPR${hardwareGraphics.antialias ? ', AA' : ', No-MSAA'})`
+                        : hardwareGraphics.gpuClass === 'discrete'
+                          ? `Discrete GPU (${hardwareGraphics.effectiveDpr}x DPR${hardwareGraphics.antialias ? ', MSAA' : ''})`
+                          : `Hardware WebGL (${hardwareGraphics.effectiveDpr}x DPR)`}
+                    {' · Recommended: '}
+                    {QUALITY_TIER_CONFIGS[hardwareGraphics.recommendedTier].label}
+                    {hardwareGraphics.autoAdapted ? ' · Auto-Adapted' : ''}
+                  </div>
+                  <div className="truncate opacity-80">{hardwareGraphics.renderer}</div>
+                </div>
+              )}
             </div>
 
             <div>
@@ -1371,8 +1824,61 @@ function App() {
         </div>
       </div>
 
+      {shouldShowUpdateCard && updateMetadata && (
+        <UpdatePromptCard
+          status={updateStatus}
+          update={updateMetadata}
+          progress={updateProgress}
+          logs={updateLogs}
+          errorMessage={updateError}
+          onUpdateNow={() => void startDownloadUpdate(false)}
+          onRestartNow={() => void confirmRestartToUpdate()}
+          onRetry={() => void startDownloadUpdate(true)}
+          onRemindLater={() => {
+            setPendingAutoPrompt(false);
+            if (updateStatus === 'downloading') {
+              setShowUpdatePrompt(false);
+              showToast('Downloading update in the background...');
+            } else if (updateStatus === 'ready') {
+              setShowUpdatePrompt(false);
+            } else {
+              setDismissedUpdateVersion(updateMetadata.version);
+              setShowUpdatePrompt(false);
+            }
+          }}
+        />
+      )}
+
+      {updatingScreenActive && updateMetadata && (
+        <UpdatingScreen
+          status={updateStatus}
+          update={updateMetadata}
+          progress={updateProgress}
+          logs={updateLogs}
+          errorMessage={updateError}
+          onRetry={() => {
+            if (updateStagedVersion === updateMetadata.version) {
+              void confirmRestartToUpdate();
+            } else {
+              setUpdatingScreenActive(false);
+              void startDownloadUpdate(true);
+            }
+          }}
+          onCancelToWorkspace={() => {
+            setUpdatingScreenActive(false);
+            if (updateStagedVersion === updateMetadata.version) {
+              setUpdateStatus('ready');
+              setShowUpdatePrompt(true);
+            } else {
+              setUpdateStatus(updateHandleRef.current ? 'available' : 'idle');
+            }
+          }}
+        />
+      )}
+
       <div className={`toast ${toast ? 'show' : ''}`} data-testid="workspace-toast" role="status" aria-live="polite"><i className="fa-solid fa-circle-check"></i>{toast}</div>
     </div>
+    </Profiler>
   );
 }
 

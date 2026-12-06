@@ -67,11 +67,28 @@ jobs:
       - name: Run full verification gate before packaging
         run: |
           python scripts/validate-2d-layout.py
+          Push-Location python_engine
+          python test_security.py
+          python test_router.py
+          Pop-Location
           Push-Location client/atelier-planner
-          bun run test:starter
-          bun run test:voice
+          $tests = @(
+            'test:starter',
+            'test:voice',
+            'test:updater',
+            'test:scheduler',
+            'test:nav',
+            'test:rigs',
+            'test:2d-evict',
+            'test:gateway',
+            'test:simclock'
+          )
+          foreach ($t in $tests) {
+            bun run $t
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
           bun run typecheck
-          bun run lint
+          bunx eslint . --max-warnings 0
           Push-Location src-tauri
           cargo clippy --all-targets -- -D warnings
           cargo test
@@ -80,20 +97,46 @@ jobs:
 
       - name: Build Tauri NSIS and MSI Windows installers
         working-directory: client/atelier-planner
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: bun run tauri build
 
-      - name: Collect installers and generate SHA256SUMS.txt
+      - name: Collect installers, signatures, latest.json, and SHA256SUMS.txt
         run: |
           New-Item -ItemType Directory -Path release-artifacts -Force | Out-Null
           $nsis = Get-ChildItem 'client/atelier-planner/src-tauri/target/release/bundle/nsis/*-setup.exe' | Select-Object -First 1
+          $nsisSig = Get-ChildItem 'client/atelier-planner/src-tauri/target/release/bundle/nsis/*-setup.exe.sig' | Select-Object -First 1
           $msi = Get-ChildItem 'client/atelier-planner/src-tauri/target/release/bundle/msi/*.msi' | Select-Object -First 1
           if (-not $nsis -or -not $msi) {
             throw 'Expected NSIS .exe and MSI .msi installers were not generated.'
           }
           Copy-Item $nsis.FullName -Destination "release-artifacts/$($nsis.Name)"
           Copy-Item $msi.FullName -Destination "release-artifacts/$($msi.Name)"
+          $filesToHash = @($nsis.Name, $msi.Name)
+          if ($nsisSig) {
+            Copy-Item $nsisSig.FullName -Destination "release-artifacts/$($nsisSig.Name)"
+            $filesToHash += $nsisSig.Name
+            $tag = if ($env:RELEASE_TAG) { $env:RELEASE_TAG } else { "v$($env:RELEASE_VERSION)" }
+            $notesPath = "docs/release/RELEASE_NOTES_${tag}.md"
+            $notes = if (Test-Path $notesPath) { (Get-Content $notesPath -Raw).Trim() } else { "AtelierOS $tag Windows release" }
+            $sigText = (Get-Content $nsisSig.FullName -Raw).Trim()
+            $latestManifest = [ordered]@{
+              version = "$($env:RELEASE_VERSION)"
+              notes = $notes
+              pub_date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+              platforms = [ordered]@{
+                'windows-x86_64' = [ordered]@{
+                  signature = $sigText
+                  url = "https://github.com/${{ github.repository }}/releases/download/$tag/$($nsis.Name)"
+                }
+              }
+            }
+            $latestManifest | ConvertTo-Json -Depth 4 | Set-Content -Path 'release-artifacts/latest.json' -Encoding utf8
+            $filesToHash += 'latest.json'
+          }
           Push-Location release-artifacts
-          $sums = @($nsis.Name, $msi.Name) | ForEach-Object {
+          $sums = $filesToHash | ForEach-Object {
             $h = (Get-FileHash $_ -Algorithm SHA256).Hash.ToUpperInvariant()
             "$h  $_"
           }
@@ -131,8 +174,10 @@ jobs:
           name: AtelierOS ${{ env.RELEASE_TAG }} (Windows Desktop)
           body_path: docs/release/RELEASE_NOTES_${{ env.RELEASE_TAG }}.md
           draft: false
-          prerelease: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             release-artifacts/*-setup.exe
+            release-artifacts/*-setup.exe.sig
             release-artifacts/*.msi
+            release-artifacts/latest.json
             release-artifacts/SHA256SUMS.txt

@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { PlacedItemMeta } from '../../ai-agents/types';
 import type { RoomId, WorkstationSpec } from '../../simulation/types';
 import { AUTHORITATIVE_DOORS } from '../../simulation/doorGraph';
 import { BRAIN_ANCHOR, ROOM_ZONES } from '../architecture/SpatialConfig';
 import { WallSurfaceIndex } from '../architecture/WallSurfaceIndex';
 import { isAgentOnDuty } from '../../simulation/shiftSchedule';
+import { mergeStaticGroupByMaterial } from '../engine/StaticBatcher';
 
 interface WallProbeCandidate {
   probeX: number;
@@ -234,9 +236,19 @@ export class LightingZoneManager {
   private readonly porticoStripMat: THREE.MeshStandardMaterial;
   private readonly corridorSafetyMat: THREE.MeshStandardMaterial;
   private readonly housingMat: THREE.MeshStandardMaterial;
+  private readonly taskBarHousingGeo: THREE.BufferGeometry;
   private readonly taskLightsGroup = new THREE.Group();
   private readonly taskBars = new Map<string, TaskBarEntry>();
   private mountedSconcesCount = 0;
+
+  // Scratch collections reused in update() / syncWorkstationTaskLights() to eliminate per-tick allocations
+  private readonly roomZoneSet = new Set<RoomId>(ROOM_ZONES.map((z) => z.id));
+  private readonly activeByRoomScratch = new Map<RoomId, number>();
+  private readonly activeRoomsScratch: RoomId[] = [];
+  private readonly dimmedRoomsScratch: RoomId[] = [];
+  private readonly rankedCandidatesScratch: Array<{ lum: BuiltLuminaire; score: number; target: number }> = [];
+  private readonly activeDeskIdsScratch = new Set<string>();
+  private readonly agentByIdScratch = new Map<string, PlacedItemMeta>();
 
   private lastMetrics: LightingZoneMetrics = {
     isNightMode: false,
@@ -261,6 +273,19 @@ export class LightingZoneManager {
       roughness: 0.34,
       metalness: 0.72,
     });
+
+    const gVisor = new THREE.BoxGeometry(0.56, 0.024, 0.044);
+    gVisor.translate(0, 0.012, 0);
+    const gArm = new THREE.BoxGeometry(0.10, 0.036, 0.036);
+    gArm.translate(0, -0.008, -0.026);
+    const gJaw = new THREE.BoxGeometry(0.12, 0.042, 0.028);
+    gJaw.translate(0, -0.024, -0.036);
+    const mergedTaskHousing = mergeGeometries([gVisor, gArm, gJaw], false) ?? new THREE.BoxGeometry(0.56, 0.06, 0.06);
+    gVisor.dispose();
+    gArm.dispose();
+    gJaw.dispose();
+    mergedTaskHousing.userData.sharedAsset = true;
+    this.taskBarHousingGeo = mergedTaskHousing;
 
     this.wallSconcesGroup.name = 'WallMountedSconces';
     this.group.add(this.wallSconcesGroup);
@@ -305,6 +330,7 @@ export class LightingZoneManager {
     for (let i = 0; i < POOL_SIZE; i++) {
       const pl = new THREE.PointLight(0xFFE7C2, 0, 16.5, 1.65);
       pl.castShadow = false;
+      pl.visible = false;
       pl.name = `pooled_room_led_${i}`;
       pl.position.set(0, 2.28, 0);
       this.group.add(pl);
@@ -319,6 +345,7 @@ export class LightingZoneManager {
     const housing = new THREE.Mesh(new THREE.BoxGeometry(len, 0.056, 0.072), this.housingMat);
     const diffuser = new THREE.Mesh(new THREE.BoxGeometry(len - 0.10, 0.022, 0.058), diffuserMat);
     diffuser.position.set(0, -0.024, 0.008);
+    diffuser.userData.isLuminaireDiffuser = true;
     sconce.add(housing, diffuser);
     return sconce;
   }
@@ -483,6 +510,14 @@ export class LightingZoneManager {
     }
 
     this.mountedSconcesCount = mounted;
+
+    // Merge static sconce housings, corridor safety strips, and portico bezels into ~3 draw calls
+    mergeStaticGroupByMaterial(this.group, {
+      shouldSkipObject: (obj) =>
+        obj === this.taskLightsGroup ||
+        obj.userData.isLuminaireDiffuser === true ||
+        obj.userData.mergedFromStatic === true,
+    });
   }
 
   /** Aligns all architectural fixtures & pooled lights cleanly once building floorY resolves. */
@@ -498,8 +533,10 @@ export class LightingZoneManager {
     duskBoost: number,
     isNightMode: boolean,
   ): number {
-    const activeDeskIds = new Set<string>();
-    const agentById = new Map<string, PlacedItemMeta>();
+    const activeDeskIds = this.activeDeskIdsScratch;
+    activeDeskIds.clear();
+    const agentById = this.agentByIdScratch;
+    agentById.clear();
     for (const item of placedItems) {
       if (item.role) agentById.set(item.id, item);
     }
@@ -521,12 +558,7 @@ export class LightingZoneManager {
       if (!entry) {
         const g = new THREE.Group();
         g.name = `ws_task_bar_${ws.id}`;
-        const visor = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.024, 0.044), this.housingMat);
-        visor.position.y = 0.012;
-        const neckArm = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.036, 0.036), this.housingMat);
-        neckArm.position.set(0, -0.008, -0.026);
-        const clampJaw = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.042, 0.028), this.housingMat);
-        clampJaw.position.set(0, -0.024, -0.036);
+        const housing = new THREE.Mesh(this.taskBarHousingGeo, this.housingMat);
         const diffuserMat = new THREE.MeshStandardMaterial({
           color: 0xF5EFE6,
           emissive: 0xFFE3B3,
@@ -536,7 +568,7 @@ export class LightingZoneManager {
         });
         const bar = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.014, 0.030), diffuserMat);
         bar.position.y = -0.005;
-        g.add(visor, neckArm, clampJaw, bar);
+        g.add(housing, bar);
         this.taskLightsGroup.add(g);
         entry = { group: g, diffuserMat };
         this.taskBars.set(ws.id, entry);
@@ -582,7 +614,8 @@ export class LightingZoneManager {
     resolveRoomId: (x: number, z: number) => RoomId | null,
     workstations: WorkstationSpec[] = [],
   ): LightingZoneMetrics {
-    const activeByRoom = new Map<RoomId, number>();
+    const activeByRoom = this.activeByRoomScratch;
+    activeByRoom.clear();
     let nightWorkers = 0;
 
     for (const item of placedItems) {
@@ -597,9 +630,12 @@ export class LightingZoneManager {
     const duskBoost = THREE.MathUtils.clamp((nightFactor - 0.12) / 0.88, 0, 1);
     const smoothRate = Math.min(1, dt * 4.5);
 
-    const activeRooms: RoomId[] = [];
-    const dimmedRooms: RoomId[] = [];
-    const rankedCandidates: Array<{ lum: BuiltLuminaire; score: number; target: number }> = [];
+    const activeRooms = this.activeRoomsScratch;
+    activeRooms.length = 0;
+    const dimmedRooms = this.dimmedRoomsScratch;
+    dimmedRooms.length = 0;
+    const rankedCandidates = this.rankedCandidatesScratch;
+    rankedCandidates.length = 0;
 
     for (const lum of this.luminaires) {
       const rid = lum.spec.roomId;
@@ -620,9 +656,8 @@ export class LightingZoneManager {
         : duskBoost * (0.28 + lum.currentLevel * 1.55);
       lum.diffuserMat.emissiveIntensity = beamEmissive;
 
-      const zone = ROOM_ZONES.find((z) => z.id === rid);
       const occupiedFactor = onDutyCount > 0 ? 10 + onDutyCount * 3 : 0;
-      const score = (isLit ? 5 : 0) + occupiedFactor + lum.spec.priorityBoost + (zone ? 0.1 : 0);
+      const score = (isLit ? 5 : 0) + occupiedFactor + lum.spec.priorityBoost + (this.roomZoneSet.has(rid) ? 0.1 : 0);
       rankedCandidates.push({ lum, score, target: lum.currentLevel });
     }
 
@@ -644,18 +679,20 @@ export class LightingZoneManager {
       const cand = rankedCandidates[i];
       if (!cand || duskBoost < 0.08 || cand.target < 0.16) {
         pl.intensity = 0;
+        pl.visible = false;
         continue;
       }
       pl.position.set(cand.lum.spec.lightX, 2.28, cand.lum.spec.lightZ);
       pl.intensity = duskBoost * cand.target * 6.2;
+      pl.visible = pl.intensity > 0.001;
       lightsUsed++;
     }
 
     this.lastMetrics = {
       isNightMode,
       nightFactor: Number(nightFactor.toFixed(3)),
-      activeRoomIds: activeRooms,
-      dimmedRoomIds: dimmedRooms,
+      activeRoomIds: [...activeRooms],
+      dimmedRoomIds: [...dimmedRooms],
       pooledPointLightsUsed: lightsUsed,
       activeNightShiftAgents: nightWorkers,
       ledFixturesCount: this.mountedSconcesCount + this.porticoGroup.children.length,
@@ -677,12 +714,13 @@ export class LightingZoneManager {
   public dispose(): void {
     this.group.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
-        obj.geometry?.dispose();
+        if (!obj.geometry?.userData?.sharedAsset) obj.geometry?.dispose();
         const mat = obj.material;
         if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
         else mat?.dispose();
       }
     });
+    this.taskBarHousingGeo.dispose();
     this.taskBars.clear();
     this.group.parent?.remove(this.group);
   }

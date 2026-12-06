@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { AUTHORITATIVE_DOORS } from '../../simulation/doorGraph';
 import { glassLibrary } from '../materials/GlassPresets';
+import { mergeStaticGroupByMaterial } from '../engine/StaticBatcher';
 import { BRAIN_ANCHOR } from './SpatialConfig';
 import { WallSurfaceIndex } from './WallSurfaceIndex';
 
@@ -348,6 +349,8 @@ export class WallArtGallery {
       themes.add(c.theme);
       zones.push(c.zoneLabel);
     }
+
+    mergeStaticGroupByMaterial(this.group);
 
     this.metrics = {
       mountedCount: mountedPositions.length,

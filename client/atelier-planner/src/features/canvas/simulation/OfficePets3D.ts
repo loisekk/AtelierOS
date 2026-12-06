@@ -321,13 +321,14 @@ export class OfficePets3D {
     if (roll < 0.56) {
       const zoneId = pet.spec.roamZones[Math.floor(rand01(pet.rng) * pet.spec.roamZones.length)] ?? pet.spec.homeZone;
       const box = ZONE_BOUNDS_3D[zoneId];
-      for (let attempt = 0; attempt < 10; attempt++) {
+      // Cap per-decision pathfinding attempts cleanly to prevent multi-A* single-frame hitches
+      for (let attempt = 0; attempt < 2; attempt++) {
         const tx =
-          attempt < 8
+          attempt === 0
             ? box.minX + 1.0 + rand01(pet.rng) * Math.max(0.8, box.maxX - box.minX - 2.0)
             : ROOM_WAYPOINTS_3D[zoneId].x;
         const tz =
-          attempt < 8
+          attempt === 0
             ? box.minZ + 1.0 + rand01(pet.rng) * Math.max(0.8, box.maxZ - box.minZ - 2.0)
             : ROOM_WAYPOINTS_3D[zoneId].z;
         if (!unifiedNav3D.isPointWalkable(tx, tz, { ignoreClosedDoors: false, pad: 0.20 })) continue;

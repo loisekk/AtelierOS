@@ -1,34 +1,6 @@
 import assert from 'node:assert/strict';
 import type { StorageLike } from '../src/data/starter-workspace/workspacePersistence';
 
-// MaterialTheme initializes canvas textures at import time; install a minimal
-// non-DOM stub only when executed inside CLI Bun tests.
-if (typeof globalThis.document === 'undefined') {
-  const noop = () => {};
-  const stubCtx = new Proxy(
-    {
-      createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
-      createLinearGradient: () => ({ addColorStop: noop }),
-      createRadialGradient: () => ({ addColorStop: noop }),
-      fillRect: noop,
-      strokeRect: noop,
-      beginPath: noop,
-      moveTo: noop,
-      lineTo: noop,
-      arc: noop,
-      fill: noop,
-      stroke: noop,
-      putImageData: noop,
-      save: noop,
-      restore: noop,
-    },
-    { get: (target, prop) => (prop in target ? target[prop as keyof typeof target] : noop) },
-  );
-  (globalThis as Record<string, unknown>).document = {
-    createElement: () => ({ width: 0, height: 0, getContext: () => stubCtx }),
-  };
-}
-
 const { validateStarterWorkspaceManifest } = await import('../src/data/starter-workspace/assetManifest');
 const { STARTER_WORKSPACE_V1_MANIFEST, computeStarterCatalogTotals } = await import(
   '../src/data/starter-workspace/starterWorkspaceV1'

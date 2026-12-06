@@ -2,9 +2,9 @@ import * as THREE from 'three';
 
 // Premium Light Theme Materials
 const wallMat = new THREE.MeshStandardMaterial({ color: 0xFFFFFF, roughness: 0.9, metalness: 0.0 });
-const glassMat = new THREE.MeshPhysicalMaterial({ 
-  color: 0xFFFFFF, transparent: true, opacity: 0.25, roughness: 0.1, 
-  transmission: 0.9, side: THREE.DoubleSide, ior: 1.5 
+const glassMat = new THREE.MeshPhysicalMaterial({
+  color: 0xFFFFFF, transparent: true, opacity: 0.25, roughness: 0.1,
+  transmission: 0, side: THREE.DoubleSide, ior: 1.5
 });
 const metalMat = new THREE.MeshStandardMaterial({ color: 0x2A2A2A, roughness: 0.4, metalness: 0.8 });
 const concreteMat = new THREE.MeshStandardMaterial({ color: 0xE0CDA9, roughness: 0.8, metalness: 0.0 }); // Warm Oak Floor

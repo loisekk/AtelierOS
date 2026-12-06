@@ -31,9 +31,9 @@ def validate_layout(layout_path, public_assets_dir):
     warnings = []
     checks_passed = 0
 
-    # 1. Version and Root Structure
-    if data.get("version") != "2.0.0":
-        warnings.append(f"Expected version 2.0.0, got {data.get('version')}")
+    # 1. Version and Root Structure (scripts/build_p2_layout.py authoritatively generates schema 3.1.0)
+    if data.get("version") != "3.1.0":
+        warnings.append(f"Expected version 3.1.0, got {data.get('version')}")
     else:
         checks_passed += 1
 

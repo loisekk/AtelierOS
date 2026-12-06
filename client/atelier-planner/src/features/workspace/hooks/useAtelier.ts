@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { AtelierEngine } from '../../canvas/engine/AtelierEngine';
 import type { PlacedItemMeta } from '../../ai-agents/types';
+import type { QualityTier } from '../../simulation/qualitySettings';
+import { ITEM_CATALOG } from '../../furniture/catalog';
+import { loadOrInitializeWorkspace, resolveActiveWorkspaceId } from '../../../data/starter-workspace';
 
 declare global {
   interface Window {
@@ -10,49 +13,125 @@ declare global {
   }
 }
 
+function loadInitialPreviewStats(): PlacedItemMeta[] {
+  try {
+    const wsId = resolveActiveWorkspaceId();
+    const { record } = loadOrInitializeWorkspace(wsId);
+    return record.items.map((item) => {
+      const def = ITEM_CATALOG[item.type];
+      return {
+        id: item.id,
+        type: item.type,
+        name: item.config?.name ?? def?.name ?? item.type,
+        position: { x: item.x, y: item.dy ?? 0, z: item.z },
+        rotation: item.rotation ?? 0,
+        price: def?.price ?? 0,
+        seats: def?.seats ?? 0,
+        role: item.role,
+        ws: item.ws,
+        status: item.status,
+        config: item.config,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
 export function useAtelier(containerRef: RefObject<HTMLDivElement | null>) {
   const engineRef = useRef<AtelierEngine | null>(null);
-  const [placedItems, setPlacedItems] = useState<PlacedItemMeta[]>([]);
+  const [placedItems, setPlacedItems] = useState<PlacedItemMeta[]>(loadInitialPreviewStats);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [ghostDegrees, setGhostDegrees] = useState(0);
   const [webglContextLost, setWebglContextLost] = useState(false);
   const [engineError, setEngineError] = useState<string | null>(null);
+  const [sceneReady, setSceneReady] = useState(false);
+  const [qualityReport, setQualityReport] = useState<{
+    tier: QualityTier;
+    autoAdapted: boolean;
+    reason?: string;
+    nonce: number;
+  } | null>(null);
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    const container = containerRef.current;
+    if (!container) return;
 
-    let engine: AtelierEngine;
-    try {
-      engine = new AtelierEngine(containerRef.current, {
-        // Engine mutates its internal array in place — clone to trigger re-render.
-        onStatsUpdate: (items) => setPlacedItems([...items]),
-        onSelect: (id) => setSelectedId(id),
-        // Live ghost yaw for the rotation HUD (Customize Mode placement).
-        onGhostRotate: (degrees) => setGhostDegrees(degrees),
-        onContextLost: () => setWebglContextLost(true),
-        onContextRestored: () => setWebglContextLost(false),
-        onEngineError: (message) => setEngineError(message),
+    let disposed = false;
+    let engine: AtelierEngine | null = null;
+    let retryTimer: number | null = null;
+    let resizeRaf = 0;
+
+    const scheduleResize = () => {
+      if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = 0;
+        engine?.resize();
       });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to initialize 3D WebGL scene';
-      queueMicrotask(() => setEngineError(message));
-      return;
-    }
-    engineRef.current = engine;
+    };
 
-    // Quirk #5: expose engine for browser-console diagnostics
-    window.atelierEngine = engine;
+    const resizeObserver = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(scheduleResize)
+      : null;
 
-    const onResize = () => engine.resize();
-    window.addEventListener('resize', onResize);
+    const mountEngine = (attempt: number) => {
+      if (disposed) return;
+      try {
+        const created = new AtelierEngine(container, {
+          // Engine mutates its internal array in place — clone to trigger re-render.
+          onStatsUpdate: (items) => setPlacedItems([...items]),
+          onSelect: (id) => setSelectedId(id),
+          // Live ghost yaw for the rotation HUD (Customize Mode placement).
+          onGhostRotate: (degrees) => setGhostDegrees(degrees),
+          onContextLost: () => setWebglContextLost(true),
+          onContextRestored: () => setWebglContextLost(false),
+          onEngineError: (message) => setEngineError(message),
+          onSceneReady: () => setSceneReady(true),
+          onQualityTierChange: (tier, autoAdapted, reason) => {
+            setQualityReport((prev) => ({
+              tier,
+              autoAdapted,
+              reason,
+              nonce: (prev?.nonce ?? 0) + 1,
+            }));
+          },
+        });
+        engine = created;
+        engineRef.current = created;
+        window.atelierEngine = created;
+        setEngineError(null);
+        resizeObserver?.observe(container);
+        window.addEventListener('resize', scheduleResize);
+      } catch (err) {
+        if (attempt === 0) {
+          retryTimer = window.setTimeout(() => {
+            retryTimer = null;
+            mountEngine(1);
+          }, 180);
+          return;
+        }
+        const message = err instanceof Error ? err.message : 'Unable to initialize 3D WebGL scene';
+        queueMicrotask(() => setEngineError(message));
+      }
+    };
+
+    mountEngine(0);
 
     return () => {
-      window.removeEventListener('resize', onResize);
+      disposed = true;
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      resizeObserver?.disconnect();
+      window.removeEventListener('resize', scheduleResize);
       window.atelierEngine = undefined;
-      engine.dispose();
+      engine?.dispose();
+      engine = null;
       engineRef.current = null;
     };
   }, [containerRef]);
 
-  return { engineRef, placedItems, selectedId, ghostDegrees, webglContextLost, engineError };
+  return { engineRef, placedItems, selectedId, ghostDegrees, webglContextLost, engineError, sceneReady, qualityReport };
 }

@@ -1,0 +1,21 @@
+{
+  "hw": {
+    "isSoftwareRenderer": true,
+    "isIntegratedGpu": false,
+    "gpuClass": "software",
+    "recommendedTier": "eco",
+    "requestedTier": "eco",
+    "effectiveTier": "eco",
+    "autoAdapted": false,
+    "adaptiveReason": null,
+    "effectiveDpr": 0.5,
+    "antialias": false,
+    "isWebGL2": true,
+    "maxTextureSize": 8192,
+    "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "vendor": "Google Inc. (Google)"
+  },
+  "raf_fps": 21.67,
+  "webgl_submissions": 7,
+  "raf_callbacks": 7
+}

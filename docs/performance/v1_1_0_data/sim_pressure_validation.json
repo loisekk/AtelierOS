@@ -1,0 +1,471 @@
+{
+  "timestamp": "2026-12-06T02:26:07",
+  "adapters": {
+    "intel_uhd": {
+      "adapter": "intel_uhd",
+      "cases": {
+        "6": {
+          "baseline_clean": {
+            "wall_s": 8.025,
+            "sim_time_s": 8.266,
+            "sim_wall_ratio": 1.03,
+            "sim_steps": 329,
+            "game_minutes_delta": 3.3063,
+            "total_avatars": 7,
+            "walking_status_count": 6,
+            "active_paths_count": 6,
+            "sample_agent_displacements_m": [
+              0.0,
+              12.755,
+              11.148,
+              8.212,
+              12.448,
+              9.046,
+              7.824
+            ],
+            "nonzero_displaced_agents": 6,
+            "errors": [],
+            "render": {
+              "compositor_raf_fps": 102.71,
+              "compositor_p95_ms": 14.2,
+              "engine_tick_hz": 98.22,
+              "webgl_submit_fps": 29.08,
+              "gl_submissions": 233,
+              "fence_blocked_ticks": 554,
+              "frame_total_mean_ms": 10.9725,
+              "frame_total_p95_ms": 19.1
+            }
+          },
+          "under_gpu_cpu_cam_ws_pressure": {
+            "wall_s": 8.015,
+            "sim_time_s": 8.073,
+            "sim_wall_ratio": 1.0073,
+            "sim_steps": 265,
+            "game_minutes_delta": 3.2293,
+            "total_avatars": 7,
+            "walking_status_count": 6,
+            "active_paths_count": 6,
+            "sample_agent_displacements_m": [
+              0.0,
+              12.851,
+              11.496,
+              7.307,
+              12.743,
+              11.266,
+              2.85
+            ],
+            "nonzero_displaced_agents": 6,
+            "errors": [],
+            "render": {
+              "compositor_raf_fps": 92.84,
+              "compositor_p95_ms": 13.8,
+              "engine_tick_hz": 92.96,
+              "webgl_submit_fps": 7.49,
+              "gl_submissions": 59,
+              "fence_blocked_ticks": 673,
+              "frame_total_mean_ms": 10.7559,
+              "frame_total_p95_ms": 18.3
+            }
+          }
+        },
+        "24": {
+          "baseline_clean": {
+            "wall_s": 8.012,
+            "sim_time_s": 8.019,
+            "sim_wall_ratio": 1.0008,
+            "sim_steps": 336,
+            "game_minutes_delta": 3.2075,
+            "total_avatars": 25,
+            "walking_status_count": 24,
+            "active_paths_count": 24,
+            "sample_agent_displacements_m": [
+              0.0,
+              12.789,
+              1.605,
+              11.889,
+              12.002,
+              11.225,
+              10.678,
+              4.326,
+              4.606,
+              11.43,
+              11.523,
+              12.024
+            ],
+            "nonzero_displaced_agents": 11,
+            "errors": [],
+            "render": {
+              "compositor_raf_fps": 107.39,
+              "compositor_p95_ms": 14.1,
+              "engine_tick_hz": 107.76,
+              "webgl_submit_fps": 30.25,
+              "gl_submissions": 242,
+              "fence_blocked_ticks": 620,
+              "frame_total_mean_ms": 10.3058,
+              "frame_total_p95_ms": 17.6
+            }
+          },
+          "under_gpu_cpu_cam_ws_pressure": {
+            "wall_s": 8.015,
+            "sim_time_s": 8.009,
+            "sim_wall_ratio": 0.9991,
+            "sim_steps": 262,
+            "game_minutes_delta": 3.2034,
+            "total_avatars": 25,
+            "walking_status_count": 24,
+            "active_paths_count": 24,
+            "sample_agent_displacements_m": [
+              0.0,
+              9.995,
+              9.7,
+              2.483,
+              9.847,
+              10.027,
+              11.563,
+              11.837,
+              12.194,
+              11.05,
+              11.896,
+              12.017
+            ],
+            "nonzero_displaced_agents": 11,
+            "errors": [],
+            "render": {
+              "compositor_raf_fps": 84.69,
+              "compositor_p95_ms": 13.9,
+              "engine_tick_hz": 84.94,
+              "webgl_submit_fps": 6.87,
+              "gl_submissions": 55,
+              "fence_blocked_ticks": 625,
+              "frame_total_mean_ms": 12.74,
+              "frame_total_p95_ms": 21.6
+            }
+          }
+        },
+        "48": {
+          "baseline_clean": {
+            "wall_s": 8.022,
+            "sim_time_s": 8.067,
+            "sim_wall_ratio": 1.0057,
+            "sim_steps": 350,
+            "game_minutes_delta": 3.2268,
+            "total_avatars": 49,
+            "walking_status_count": 48,
+            "active_paths_count": 48,
+            "sample_agent_displacements_m": [
+              0.0,
+              12.396,
+              11.374,
+              12.545,
+              9.257,
+              11.239,
+              9.89,
+              12.084,
+              4.821,
+              7.658,
+              11.684,
+              11.911
+            ],
+            "nonzero_displaced_agents": 11,
+            "errors": [],
+            "render": {
+              "compositor_raf_fps": 96.01,
+              "compositor_p95_ms": 20.8,
+              "engine_tick_hz": 95.89,
+              "webgl_submit_fps": 27.01,
+              "gl_submissions": 211,
+              "fence_blocked_ticks": 538,
+              "frame_total_mean_ms": 15.5943,
+              "frame_total_p95_ms": 26.9
+            }
+          },
+          "under_gpu_cpu_cam_ws_pressure": {
+            "wall_s": 8.011,
+            "sim_time_s": 8.027,
+            "sim_wall_ratio": 1.0019,
+            "sim_steps": 259,
+            "game_minutes_delta": 3.2107,
+            "total_avatars": 49,
+            "walking_status_count": 48,
+            "active_paths_count": 48,
+            "sample_agent_displacements_m": [
+              0.0,
+              9.985,
+              9.447,
+              12.309,
+              12.54,
+              11.46,
+              2.811,
+              11.388,
+              11.797,
+              11.383,
+              10.81,
+              11.795
+            ],
+            "nonzero_displaced_agents": 11,
+            "errors": [],
+            "render": {
+              "compositor_raf_fps": 83.07,
+              "compositor_p95_ms": 14,
+              "engine_tick_hz": 83.2,
+              "webgl_submit_fps": 6.62,
+              "gl_submissions": 53,
+              "fence_blocked_ticks": 613,
+              "frame_total_mean_ms": 15.0849,
+              "frame_total_p95_ms": 24.7
+            }
+          }
+        }
+      },
+      "hw": {
+        "isSoftwareRenderer": false,
+        "isIntegratedGpu": true,
+        "gpuClass": "integrated",
+        "recommendedTier": "eco",
+        "requestedTier": "eco",
+        "effectiveTier": "eco",
+        "autoAdapted": false,
+        "adaptiveReason": null,
+        "effectiveDpr": 0.56,
+        "antialias": false,
+        "isWebGL2": true,
+        "maxTextureSize": 16384,
+        "renderer": "ANGLE (Intel, Intel(R) UHD Graphics (0x0000468B) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "vendor": "Google Inc. (Intel)"
+      }
+    },
+    "nvidia_rtx3050": {
+      "adapter": "nvidia_rtx3050",
+      "cases": {
+        "6": {
+          "baseline_clean": {
+            "wall_s": 8.03,
+            "sim_time_s": 8.029,
+            "sim_wall_ratio": 0.9999,
+            "sim_steps": 1043,
+            "game_minutes_delta": 3.2117,
+            "total_avatars": 7,
+            "walking_status_count": 6,
+            "active_paths_count": 6,
+            "sample_agent_displacements_m": [
+              0.0,
+              12.328,
+              11.253,
+              2.895,
+              11.862,
+              7.638,
+              11.463
+            ],
+            "nonzero_displaced_agents": 6,
+            "errors": [],
+            "render": {
+              "compositor_raf_fps": 131.78,
+              "compositor_p95_ms": 13.8,
+              "engine_tick_hz": 132.4,
+              "webgl_submit_fps": 129.53,
+              "gl_submissions": 1037,
+              "fence_blocked_ticks": 23,
+              "frame_total_mean_ms": 6.5043,
+              "frame_total_p95_ms": 9.2
+            }
+          },
+          "under_gpu_cpu_cam_ws_pressure": {
+            "wall_s": 8.02,
+            "sim_time_s": 8.02,
+            "sim_wall_ratio": 1.0,
+            "sim_steps": 528,
+            "game_minutes_delta": 3.2078,
+            "total_avatars": 7,
+            "walking_status_count": 6,
+            "active_paths_count": 6,
+            "sample_agent_displacements_m": [
+              0.0,
+              9.981,
+              10.621,
+              11.186,
+              12.721,
+              11.388,
+              11.547
+            ],
+            "nonzero_displaced_agents": 6,
+            "errors": [],
+            "render": {
+              "compositor_raf_fps": 131.66,
+              "compositor_p95_ms": 7.2,
+              "engine_tick_hz": 132.03,
+              "webgl_submit_fps": 62.95,
+              "gl_submissions": 504,
+              "fence_blocked_ticks": 553,
+              "frame_total_mean_ms": 6.7905,
+              "frame_total_p95_ms": 10.6
+            }
+          }
+        },
+        "24": {
+          "baseline_clean": {
+            "wall_s": 8.033,
+            "sim_time_s": 8.034,
+            "sim_wall_ratio": 1.0002,
+            "sim_steps": 992,
+            "game_minutes_delta": 3.2138,
+            "total_avatars": 25,
+            "walking_status_count": 24,
+            "active_paths_count": 24,
+            "sample_agent_displacements_m": [
+              0.0,
+              11.286,
+              11.877,
+              9.925,
+              6.732,
+              11.621,
+              11.602,
+              6.362,
+              11.904,
+              11.481,
+              12.074,
+              12.169
+            ],
+            "nonzero_displaced_agents": 11,
+            "errors": [],
+            "render": {
+              "compositor_raf_fps": 123.55,
+              "compositor_p95_ms": 13.9,
+              "engine_tick_hz": 124.17,
+              "webgl_submit_fps": 123.17,
+              "gl_submissions": 987,
+              "fence_blocked_ticks": 8,
+              "frame_total_mean_ms": 7.2655,
+              "frame_total_p95_ms": 10.2
+            }
+          },
+          "under_gpu_cpu_cam_ws_pressure": {
+            "wall_s": 8.021,
+            "sim_time_s": 8.02,
+            "sim_wall_ratio": 0.9999,
+            "sim_steps": 488,
+            "game_minutes_delta": 3.2079,
+            "total_avatars": 25,
+            "walking_status_count": 24,
+            "active_paths_count": 24,
+            "sample_agent_displacements_m": [
+              0.0,
+              10.94,
+              11.689,
+              4.72,
+              9.084,
+              6.879,
+              9.901,
+              11.838,
+              9.557,
+              7.681,
+              12.157,
+              12.115
+            ],
+            "nonzero_displaced_agents": 11,
+            "errors": [],
+            "render": {
+              "compositor_raf_fps": 128.16,
+              "compositor_p95_ms": 7.3,
+              "engine_tick_hz": 128.4,
+              "webgl_submit_fps": 57.21,
+              "gl_submissions": 458,
+              "fence_blocked_ticks": 570,
+              "frame_total_mean_ms": 8.5651,
+              "frame_total_p95_ms": 13.2
+            }
+          }
+        },
+        "48": {
+          "baseline_clean": {
+            "wall_s": 8.035,
+            "sim_time_s": 8.032,
+            "sim_wall_ratio": 0.9997,
+            "sim_steps": 933,
+            "game_minutes_delta": 3.213,
+            "total_avatars": 49,
+            "walking_status_count": 48,
+            "active_paths_count": 48,
+            "sample_agent_displacements_m": [
+              0.0,
+              10.777,
+              9.658,
+              10.689,
+              12.295,
+              9.573,
+              10.516,
+              11.942,
+              6.326,
+              6.876,
+              12.081,
+              12.148
+            ],
+            "nonzero_displaced_agents": 11,
+            "errors": [],
+            "render": {
+              "compositor_raf_fps": 116.86,
+              "compositor_p95_ms": 14,
+              "engine_tick_hz": 117.37,
+              "webgl_submit_fps": 116.74,
+              "gl_submissions": 924,
+              "fence_blocked_ticks": 5,
+              "frame_total_mean_ms": 7.9491,
+              "frame_total_p95_ms": 12.2
+            }
+          },
+          "under_gpu_cpu_cam_ws_pressure": {
+            "wall_s": 8.014,
+            "sim_time_s": 8.013,
+            "sim_wall_ratio": 0.9998,
+            "sim_steps": 414,
+            "game_minutes_delta": 3.2051,
+            "total_avatars": 49,
+            "walking_status_count": 48,
+            "active_paths_count": 48,
+            "sample_agent_displacements_m": [
+              0.0,
+              12.39,
+              5.247,
+              9.009,
+              11.188,
+              11.387,
+              10.224,
+              11.62,
+              11.879,
+              11.443,
+              11.959,
+              12.065
+            ],
+            "nonzero_displaced_agents": 11,
+            "errors": [],
+            "render": {
+              "compositor_raf_fps": 120.91,
+              "compositor_p95_ms": 13.9,
+              "engine_tick_hz": 121.16,
+              "webgl_submit_fps": 47.84,
+              "gl_submissions": 383,
+              "fence_blocked_ticks": 587,
+              "frame_total_mean_ms": 10.8922,
+              "frame_total_p95_ms": 16.2
+            }
+          }
+        }
+      },
+      "hw": {
+        "isSoftwareRenderer": false,
+        "isIntegratedGpu": false,
+        "gpuClass": "discrete",
+        "recommendedTier": "high",
+        "requestedTier": "high",
+        "effectiveTier": "high",
+        "autoAdapted": false,
+        "adaptiveReason": null,
+        "effectiveDpr": 1,
+        "antialias": false,
+        "isWebGL2": true,
+        "maxTextureSize": 16384,
+        "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3050 6GB Laptop GPU (0x000025EC) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "vendor": "Google Inc. (NVIDIA)"
+      }
+    }
+  }
+}

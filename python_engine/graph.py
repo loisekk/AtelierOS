@@ -18,6 +18,7 @@ Phase 12:
 
 import json
 import logging
+import os
 from typing import TypedDict, List, Dict, Any
 
 from langgraph.graph import StateGraph, END
@@ -35,7 +36,12 @@ logger = logging.getLogger("atelier.graph")
 # ==========================================
 
 # Redis: Episodic Working Memory (Fast state)
-redis_client = redis.Redis(host='localhost', port=6379, db=0, decode_responses=True)
+redis_client = redis.Redis(
+    host=os.environ.get("REDIS_HOST", "localhost"),
+    port=int(os.environ.get("REDIS_PORT", "6379")),
+    db=0,
+    decode_responses=True,
+)
 
 # Qdrant: Semantic Memory (Vector embeddings)
 try:
@@ -53,12 +59,23 @@ except Exception:
         qdrant_client = None
 
 # Neo4j: Graph Memory (Entity & Dependency Mapping)
-neo4j_driver = GraphDatabase.driver("bolt://localhost:7687", auth=("neo4j", "password"))
+NEO4J_URI = os.environ.get("NEO4J_URI", "bolt://localhost:7687")
+NEO4J_USER = os.environ.get("NEO4J_USER", "neo4j")
+NEO4J_PASSWORD = os.environ.get("NEO4J_PASSWORD", "").strip()
+neo4j_driver = (
+    GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USER, NEO4J_PASSWORD))
+    if NEO4J_PASSWORD
+    else None
+)
+if neo4j_driver is None:
+    logger.warning("NEO4J_PASSWORD env var not set; Neo4j graph persistence disabled.")
 
 
 def save_to_graph_memory(task_id: str, sub_task_id: str, role: str, task_name: str,
                          model_tier: str | None = None, model: str | None = None):
     """Saves task completion and relationships to the Neo4j Knowledge Graph."""
+    if neo4j_driver is None:
+        return
     try:
         with neo4j_driver.session() as session:
             session.run(
@@ -260,7 +277,10 @@ async def execute_sub_task(state: TaskState):
         sub_task["status"] = "completed"
 
         # 3. Save Episodic State to Redis (Fast retrieval for other agents)
-        redis_client.set(f"task:{state['task_id']}:state", json.dumps(state))
+        try:
+            redis_client.set(f"task:{state['task_id']}:state", json.dumps(state))
+        except Exception as exc:
+            logger.warning("Redis state save skipped (%s)", exc)
 
         # 4. Save to Neo4j Knowledge Graph (Dependency tracking)
         save_to_graph_memory(

@@ -369,16 +369,75 @@ function carveMeshGeometry(
   return carvedCount;
 }
 
+export const GLASS_PARTITION_NAV_SEGMENTS: ReadonlyArray<{ ax: number; az: number; bx: number; bz: number }> = [
+  { ax: -9.65, az: 6.35, bx: -9.65, bz: 10.47 },
+  { ax: -9.65, az: 12.33, bx: -9.65, bz: 17.05 },
+  { ax: -9.65, az: -17.75, bx: -9.65, bz: -12.93 },
+  { ax: -9.65, az: -11.07, bx: -9.65, bz: -7.15 },
+];
+
 /**
- * Carve architectural doorway openings, internal open archways, and remove unwanted
- * curved/raised floor steps in agent-build-v1.glb prior to material theming, then
- * slice post-carved chest-height wall geometry into UnifiedNavGrid.
+ * Shoots rays down from above open-top interior rooms to locate the main floor slab.
  */
-export function carveDoorwaysAndBakeWalls(
+export function detectFloorHeight(model: THREE.Object3D): number {
+  model.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+
+  const meshes: THREE.Mesh[] = [];
+  model.traverse((node) => {
+    if ((node as THREE.Mesh).isMesh) meshes.push(node as THREE.Mesh);
+  });
+
+  const probeOffsets: Array<[number, number]> = [
+    [0, 0],
+    [7.5, 0],
+    [-5.5, 11.5],
+    [-5.5, -11.5],
+    [8.0, 11.5],
+    [8.0, -11.5],
+    [16.5, 0],
+  ];
+
+  const samples: number[] = [];
+  const down = new THREE.Vector3(0, -1, 0);
+  const worldNormal = new THREE.Vector3();
+  const normalMatrix = new THREE.Matrix3();
+  const minValidFloorY = box.min.y + size.y * 0.35;
+  const maxValidFloorY = box.min.y + size.y * 0.72;
+
+  for (const [ox, oz] of probeOffsets) {
+    const rayPos = new THREE.Vector3(center.x + ox, box.max.y + 10, center.z + oz);
+    const raycaster = new THREE.Raycaster(rayPos, down);
+    const intersects = raycaster.intersectObjects(meshes, false);
+
+    for (const hit of intersects) {
+      if (!hit.face) continue;
+      normalMatrix.getNormalMatrix(hit.object.matrixWorld);
+      worldNormal.copy(hit.face.normal).applyMatrix3(normalMatrix).normalize();
+      if (worldNormal.y > 0.75 && hit.point.y >= minValidFloorY && hit.point.y <= maxValidFloorY) {
+        samples.push(hit.point.y);
+        break;
+      }
+    }
+  }
+
+  if (samples.length > 0) {
+    samples.sort((a, b) => a - b);
+    return samples[Math.floor(samples.length / 2)];
+  }
+  return box.min.y + size.y * 0.547;
+}
+
+/**
+ * Carve permanent 3D doorway openings & spine/reception slab reliefs in place.
+ */
+export function carveDoorwaysInPlace(
   buildingGroup: THREE.Object3D,
   floorY: number,
   doors: readonly DoorSpec[] = AUTHORITATIVE_DOORS,
-): { carvedTriangles: number; wallSegments: number } {
+): number {
   const worldCarveBoxes: CarveVolume3D[] = [];
   for (const d of doors) {
     if (d.pos3D.mode === 'carved_door' && d.pos3D.carveBoxes) {
@@ -396,7 +455,6 @@ export function carveDoorwaysAndBakeWalls(
   }
 
   // Unobstructed internal wing archways in NE (AI Club) & SE (Knowledge Hub) across X=11.0 divider
-  // SE archway shifted toward -Z (right of 13 ARCHIVE UNITS display) cleanly away from the wall screen
   worldCarveBoxes.push(
     { minX: 10.3, maxX: 11.75, minZ: -13.1, maxZ: -10.9, minYRel: floorY + 0.04, maxYRel: floorY + 2.38 },
     { minX: 10.3, maxX: 11.75, minZ: 8.30, maxZ: 10.50, minYRel: floorY + 0.04, maxYRel: floorY + 2.38 },
@@ -410,14 +468,12 @@ export function carveDoorwaysAndBakeWalls(
   );
 
   // Carve raised 0.34m floor steps & irregular chamfered corridor walls at North/South ends of Central Spine
-  // prior to reconstructing crisp 90-degree rectangular corridor ends in DoorMeshManager.
   worldCarveBoxes.push(
     { minX: -2.84, maxX: 1.24, minZ: 15.72, maxZ: 17.45, minYRel: floorY + 0.03, maxYRel: floorY + 3.85 },
     { minX: -2.84, maxX: 1.24, minZ: -18.05, maxZ: -15.72, minYRel: floorY + 0.03, maxYRel: floorY + 3.85 },
   );
 
-  // Completely remove unwanted curved raised floor steps & mound inside Reception while preserving
-  // the outer chamfered walnut/sandstone flank wall bases above floor lip so zero walls undercut.
+  // Completely remove unwanted curved raised floor steps & mound inside Reception
   worldCarveBoxes.push(
     { minX: 16.55, maxX: 22.45, minZ: -4.22, maxZ: 4.22, minYRel: floorY - 0.05, maxYRel: floorY + 4.8 },
     { minX: 20.55, maxX: 22.45, minZ: -5.45, maxZ: -4.22, minYRel: floorY - 0.05, maxYRel: floorY + 0.22 },
@@ -434,8 +490,16 @@ export function carveDoorwaysAndBakeWalls(
       carvedTriangles += carveMeshGeometry(mesh, worldCarveBoxes);
     }
   });
+  return carvedTriangles;
+}
 
-  // Bake low-to-chest wall segments into UnifiedNavGrid from post-carved GLB geometry
+/**
+ * Extract chest-height wall slice segments (+ glazed partitions) for UnifiedNavGrid baking.
+ */
+export function extractNavWallSegments(
+  buildingGroup: THREE.Object3D,
+  floorY: number,
+): Array<{ ax: number; az: number; bx: number; bz: number }> {
   const segments: Array<{ ax: number; az: number; bx: number; bz: number }> = [];
   const sliceYs = [floorY + 0.42, floorY + 0.92, floorY + 1.38];
   const a = new THREE.Vector3();
@@ -487,15 +551,22 @@ export function carveDoorwaysAndBakeWalls(
     }
   });
 
-  // Include full-span fixed glazed partition sidelights flanking Home Workspace (SW) & Showcase (NW) glass doors
-  // so both physical glazing and nav wall segments seal wall-to-wall with zero gaps.
-  segments.push(
-    { ax: -9.65, az: 6.35, bx: -9.65, bz: 10.47 },
-    { ax: -9.65, az: 12.33, bx: -9.65, bz: 17.05 },
-    { ax: -9.65, az: -17.75, bx: -9.65, bz: -12.93 },
-    { ax: -9.65, az: -11.07, bx: -9.65, bz: -7.15 },
-  );
+  segments.push(...GLASS_PARTITION_NAV_SEGMENTS);
+  return segments;
+}
 
+/**
+ * Carve architectural doorway openings, internal open archways, and remove unwanted
+ * curved/raised floor steps in agent-build-v1.glb prior to material theming, then
+ * slice post-carved chest-height wall geometry into UnifiedNavGrid.
+ */
+export function carveDoorwaysAndBakeWalls(
+  buildingGroup: THREE.Object3D,
+  floorY: number,
+  doors: readonly DoorSpec[] = AUTHORITATIVE_DOORS,
+): { carvedTriangles: number; wallSegments: number } {
+  const carvedTriangles = carveDoorwaysInPlace(buildingGroup, floorY, doors);
+  const segments = extractNavWallSegments(buildingGroup, floorY);
   unifiedNav3D.bakeWallMaskFromSegments(segments);
   return { carvedTriangles, wallSegments: segments.length };
 }
@@ -1599,6 +1670,7 @@ export class DoorMeshManager {
     );
     hitBox.position.set(0, h / 2, 0);
     hitBox.userData.doorId = door.id;
+    hitBox.userData.isDoorHitBox = true;
     dg.add(hitBox);
 
     this.group.add(dg);

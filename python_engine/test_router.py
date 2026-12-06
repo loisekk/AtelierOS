@@ -1,6 +1,7 @@
 """Atelier router smoke tests. Run from python_engine/: python test_router.py"""
 
 import asyncio
+import os
 
 from router import (
     ModelTier, classify, cost_tracker, get_router,
@@ -25,15 +26,11 @@ def test_scoring() -> None:
 
 def test_classify() -> None:
     result = classify("Summarize this changelog")
-    assert result["tier"] == "fast", result
+    assert result["model_tier"] == "fast", result
     print(f"[ok] classify — {result}")
 
 
-async def test_live_completion() -> None:
-    problems = verify_environment()
-    if problems:
-        print(f"[skip] live completion ({'; '.join(problems)})")
-        return
+async def _run_live_completion() -> None:
     result = await get_router("smoke-test").complete(
         messages=[{"role": "user", "content": "Reply with exactly: OK"}],
         step_id="smoke", tier=ModelTier.FAST, max_tokens=16,
@@ -43,8 +40,20 @@ async def test_live_completion() -> None:
     print(f"[ok] totals — {cost_tracker.totals('smoke-test')}")
 
 
+def test_live_completion() -> None:
+    problems = verify_environment()
+    if problems:
+        msg = f"live completion requires configured API credentials ({'; '.join(problems)})"
+        if os.environ.get("PYTEST_CURRENT_TEST"):
+            import pytest
+            pytest.skip(msg)
+        print(f"[skip] {msg}")
+        return
+    asyncio.run(_run_live_completion())
+
+
 if __name__ == "__main__":
     test_scoring()
     test_classify()
-    asyncio.run(test_live_completion())
+    test_live_completion()
     print("all router smoke tests passed")

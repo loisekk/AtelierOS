@@ -1,0 +1,711 @@
+{
+  "timestamp": "2026-12-05T11:30:28",
+  "scenario_a_simulated_streams": {
+    "1": {
+      "mode": "tauri_engine_direct",
+      "sent_events": 38,
+      "events_per_sec": 10.0,
+      "raf": {
+        "frames": 430,
+        "elapsed_s": 4.007,
+        "fps": 107.32,
+        "fps_1pct_low": 7.92,
+        "p50_ms": 7,
+        "p95_ms": 7.6,
+        "p99_ms": 103.9,
+        "max_ms": 153.1,
+        "webgl_frames": 135
+      },
+      "display_metrics": {
+        "totalScreens": 52,
+        "visibleScreens": 36,
+        "suspendedScreens": 16,
+        "occludedScreens": 2,
+        "activeWorkingScreens": 2,
+        "standbyScreens": 42,
+        "canvasRedraws": 41,
+        "textureUploads": 41,
+        "roomScreensTracked": 8
+      },
+      "smart_displays_timing": {
+        "count": 5,
+        "meanMs": 9.82,
+        "p50Ms": 8.2,
+        "p95Ms": 16.4,
+        "p99Ms": 16.4,
+        "maxMs": 16.4,
+        "totalMs": 49.1
+      },
+      "os": {
+        "ws_mb": 1258.35,
+        "priv_mb": 1008.31,
+        "cpu_pct": 2.6
+      }
+    },
+    "3": {
+      "mode": "tauri_engine_direct",
+      "sent_events": 114,
+      "events_per_sec": 30.0,
+      "raf": {
+        "frames": 406,
+        "elapsed_s": 4.007,
+        "fps": 101.32,
+        "fps_1pct_low": 6.6,
+        "p50_ms": 7,
+        "p95_ms": 8,
+        "p99_ms": 145.8,
+        "max_ms": 159.6,
+        "webgl_frames": 135
+      },
+      "display_metrics": {
+        "totalScreens": 52,
+        "visibleScreens": 36,
+        "suspendedScreens": 16,
+        "occludedScreens": 2,
+        "activeWorkingScreens": 6,
+        "standbyScreens": 38,
+        "canvasRedraws": 94,
+        "textureUploads": 94,
+        "roomScreensTracked": 8
+      },
+      "smart_displays_timing": {
+        "count": 6,
+        "meanMs": 8.4333,
+        "p50Ms": 6.5,
+        "p95Ms": 19.9,
+        "p99Ms": 19.9,
+        "maxMs": 19.9,
+        "totalMs": 50.6
+      },
+      "os": {
+        "ws_mb": 1256.57,
+        "priv_mb": 1005.04,
+        "cpu_pct": 0.0
+      }
+    },
+    "6": {
+      "mode": "tauri_engine_direct",
+      "sent_events": 222,
+      "events_per_sec": 58.4,
+      "raf": {
+        "frames": 401,
+        "elapsed_s": 4.006,
+        "fps": 100.09,
+        "fps_1pct_low": 5.54,
+        "p50_ms": 6.9,
+        "p95_ms": 7.5,
+        "p99_ms": 118.1,
+        "max_ms": 264,
+        "webgl_frames": 135
+      },
+      "display_metrics": {
+        "totalScreens": 52,
+        "visibleScreens": 36,
+        "suspendedScreens": 16,
+        "occludedScreens": 2,
+        "activeWorkingScreens": 13,
+        "standbyScreens": 31,
+        "canvasRedraws": 173,
+        "textureUploads": 173,
+        "roomScreensTracked": 8
+      },
+      "smart_displays_timing": {
+        "count": 6,
+        "meanMs": 8.7,
+        "p50Ms": 7.8,
+        "p95Ms": 18.1,
+        "p99Ms": 18.1,
+        "maxMs": 18.1,
+        "totalMs": 52.2
+      },
+      "os": {
+        "ws_mb": 1253.42,
+        "priv_mb": 1001.34,
+        "cpu_pct": 0.0
+      }
+    },
+    "12": {
+      "mode": "tauri_engine_direct",
+      "sent_events": 444,
+      "events_per_sec": 116.8,
+      "raf": {
+        "frames": 397,
+        "elapsed_s": 4.007,
+        "fps": 99.08,
+        "fps_1pct_low": 5.54,
+        "p50_ms": 6.9,
+        "p95_ms": 8,
+        "p99_ms": 166.5,
+        "max_ms": 194.6,
+        "webgl_frames": 150
+      },
+      "display_metrics": {
+        "totalScreens": 52,
+        "visibleScreens": 36,
+        "suspendedScreens": 16,
+        "occludedScreens": 2,
+        "activeWorkingScreens": 14,
+        "standbyScreens": 30,
+        "canvasRedraws": 268,
+        "textureUploads": 268,
+        "roomScreensTracked": 8
+      },
+      "smart_displays_timing": {
+        "count": 7,
+        "meanMs": 5.8857,
+        "p50Ms": 5.3,
+        "p95Ms": 8,
+        "p99Ms": 8,
+        "maxMs": 8,
+        "totalMs": 41.2
+      },
+      "os": {
+        "ws_mb": 1254.5,
+        "priv_mb": 1002.17,
+        "cpu_pct": 0.54
+      }
+    },
+    "24": {
+      "mode": "tauri_engine_direct",
+      "sent_events": 864,
+      "events_per_sec": 227.4,
+      "raf": {
+        "frames": 425,
+        "elapsed_s": 4.007,
+        "fps": 106.07,
+        "fps_1pct_low": 7.06,
+        "p50_ms": 6.9,
+        "p95_ms": 7.7,
+        "p99_ms": 131.8,
+        "max_ms": 166.7,
+        "webgl_frames": 135
+      },
+      "display_metrics": {
+        "totalScreens": 52,
+        "visibleScreens": 36,
+        "suspendedScreens": 16,
+        "occludedScreens": 2,
+        "activeWorkingScreens": 14,
+        "standbyScreens": 30,
+        "canvasRedraws": 334,
+        "textureUploads": 334,
+        "roomScreensTracked": 8
+      },
+      "smart_displays_timing": {
+        "count": 6,
+        "meanMs": 5.6,
+        "p50Ms": 5.7,
+        "p95Ms": 8.5,
+        "p99Ms": 8.5,
+        "maxMs": 8.5,
+        "totalMs": 33.6
+      },
+      "os": {
+        "ws_mb": 1266.11,
+        "priv_mb": 1004.02,
+        "cpu_pct": 0.27
+      }
+    }
+  },
+  "scenario_b_external_workers": {
+    "external_workers_count": 6,
+    "external_workers_machine_cpu_pct": 33.24,
+    "atelier_idle_under_load": {
+      "os": {
+        "pid_count": 7,
+        "total_ws_mb": 1266.02,
+        "total_private_mb": 1003.92,
+        "total_commit_vms_mb": 1003.92,
+        "total_cpu_machine_pct": 0.0,
+        "total_gpu_dedicated_mb": 0.0,
+        "total_gpu_shared_mb": 0.0,
+        "processes": [
+          {
+            "pid": 22260,
+            "ppid": 2604,
+            "exe": "atelier-os.exe",
+            "role": "main_rust",
+            "ws_mb": 35.34,
+            "private_mb": 7.77,
+            "commit_vms_mb": 7.77,
+            "peak_ws_mb": 45.25,
+            "cpu_machine_pct": 0.0,
+            "gpu_dedicated_mb": 0.0,
+            "gpu_shared_mb": 0.0,
+            "gpu_eng_pct": 0.0,
+            "uptime_s": 34.1
+          },
+          {
+            "pid": 26020,
+            "ppid": 22260,
+            "exe": "msedgewebview2.exe",
+            "role": "webview_browser",
+            "ws_mb": 132.46,
+            "private_mb": 38.06,
+            "commit_vms_mb": 38.06,
+            "peak_ws_mb": 132.57,
+            "cpu_machine_pct": 0.0,
+            "gpu_dedicated_mb": 0.0,
+            "gpu_shared_mb": 0.0,
+            "gpu_eng_pct": 0.0,
+            "uptime_s": 34.1
+          },
+          {
+            "pid": 24468,
+            "ppid": 26020,
+            "exe": "msedgewebview2.exe",
+            "role": "webview_crashpad",
+            "ws_mb": 19.16,
+            "private_mb": 3.75,
+            "commit_vms_mb": 3.75,
+            "peak_ws_mb": 19.2,
+            "cpu_machine_pct": 0.0,
+            "gpu_dedicated_mb": 0.0,
+            "gpu_shared_mb": 0.0,
+            "gpu_eng_pct": 0.0,
+            "uptime_s": 34.1
+          },
+          {
+            "pid": 18276,
+            "ppid": 26020,
+            "exe": "msedgewebview2.exe",
+            "role": "webview_gpu",
+            "ws_mb": 745.16,
+            "private_mb": 725.66,
+            "commit_vms_mb": 725.66,
+            "peak_ws_mb": 892.44,
+            "cpu_machine_pct": 0.0,
+            "gpu_dedicated_mb": 0.0,
+            "gpu_shared_mb": 0.0,
+            "gpu_eng_pct": 0.0,
+            "uptime_s": 34.0
+          },
+          {
+            "pid": 2596,
+            "ppid": 26020,
+            "exe": "msedgewebview2.exe",
+            "role": "webview_utility:network.mojom.networkservice",
+            "ws_mb": 41.41,
+            "private_mb": 13.52,
+            "commit_vms_mb": 13.52,
+            "peak_ws_mb": 41.52,
+            "cpu_machine_pct": 0.0,
+            "gpu_dedicated_mb": 0.0,
+            "gpu_shared_mb": 0.0,
+            "gpu_eng_pct": 0.0,
+            "uptime_s": 34.0
+          },
+          {
+            "pid": 6724,
+            "ppid": 26020,
+            "exe": "msedgewebview2.exe",
+            "role": "webview_utility:storage.mojom.storageservice",
+            "ws_mb": 20.5,
+            "private_mb": 7.84,
+            "commit_vms_mb": 7.84,
+            "peak_ws_mb": 20.53,
+            "cpu_machine_pct": 0.0,
+            "gpu_dedicated_mb": 0.0,
+            "gpu_shared_mb": 0.0,
+            "gpu_eng_pct": 0.0,
+            "uptime_s": 34.0
+          },
+          {
+            "pid": 1556,
+            "ppid": 26020,
+            "exe": "msedgewebview2.exe",
+            "role": "webview_renderer",
+            "ws_mb": 271.98,
+            "private_mb": 207.32,
+            "commit_vms_mb": 207.32,
+            "peak_ws_mb": 271.99,
+            "cpu_machine_pct": 0.0,
+            "gpu_dedicated_mb": 0.0,
+            "gpu_shared_mb": 0.0,
+            "gpu_eng_pct": 0.0,
+            "uptime_s": 34.0
+          }
+        ]
+      },
+      "raf": {
+        "frames": 396,
+        "elapsed_s": 3.006,
+        "fps": 131.72,
+        "fps_1pct_low": 14.03,
+        "p50_ms": 6.9,
+        "p95_ms": 7.1,
+        "p99_ms": 7.2,
+        "max_ms": 249.8,
+        "webgl_frames": 15
+      }
+    },
+    "atelier_standup_under_load": {
+      "os": {
+        "pid_count": 7,
+        "total_ws_mb": 1283.38,
+        "total_private_mb": 1022.11,
+        "total_commit_vms_mb": 1022.11,
+        "total_cpu_machine_pct": 8.11,
+        "total_gpu_dedicated_mb": 0.0,
+        "total_gpu_shared_mb": 0.0,
+        "processes": [
+          {
+            "pid": 22260,
+            "ppid": 2604,
+            "exe": "atelier-os.exe",
+            "role": "main_rust",
+            "ws_mb": 35.28,
+            "private_mb": 7.68,
+            "commit_vms_mb": 7.68,
+            "peak_ws_mb": 45.25,
+            "cpu_machine_pct": 0.0,
+            "gpu_dedicated_mb": 0.0,
+            "gpu_shared_mb": 0.0,
+            "gpu_eng_pct": 0.0,
+            "uptime_s": 42.5
+          },
+          {
+            "pid": 26020,
+            "ppid": 22260,
+            "exe": "msedgewebview2.exe",
+            "role": "webview_browser",
+            "ws_mb": 132.47,
+            "private_mb": 38.07,
+            "commit_vms_mb": 38.07,
+            "peak_ws_mb": 132.57,
+            "cpu_machine_pct": 0.0,
+            "gpu_dedicated_mb": 0.0,
+            "gpu_shared_mb": 0.0,
+            "gpu_eng_pct": 0.0,
+            "uptime_s": 42.4
+          },
+          {
+            "pid": 24468,
+            "ppid": 26020,
+            "exe": "msedgewebview2.exe",
+            "role": "webview_crashpad",
+            "ws_mb": 19.16,
+            "private_mb": 3.75,
+            "commit_vms_mb": 3.75,
+            "peak_ws_mb": 19.2,
+            "cpu_machine_pct": 0.0,
+            "gpu_dedicated_mb": 0.0,
+            "gpu_shared_mb": 0.0,
+            "gpu_eng_pct": 0.0,
+            "uptime_s": 42.4
+          },
+          {
+            "pid": 18276,
+            "ppid": 26020,
+            "exe": "msedgewebview2.exe",
+            "role": "webview_gpu",
+            "ws_mb": 760.38,
+            "private_mb": 741.39,
+            "commit_vms_mb": 741.39,
+            "peak_ws_mb": 892.44,
+            "cpu_machine_pct": 4.64,
+            "gpu_dedicated_mb": 0.0,
+            "gpu_shared_mb": 0.0,
+            "gpu_eng_pct": 0.0,
+            "uptime_s": 42.3
+          },
+          {
+            "pid": 2596,
+            "ppid": 26020,
+            "exe": "msedgewebview2.exe",
+            "role": "webview_utility:network.mojom.networkservice",
+            "ws_mb": 41.41,
+            "private_mb": 13.52,
+            "commit_vms_mb": 13.52,
+            "peak_ws_mb": 41.52,
+            "cpu_machine_pct": 0.0,
+            "gpu_dedicated_mb": 0.0,
+            "gpu_shared_mb": 0.0,
+            "gpu_eng_pct": 0.0,
+            "uptime_s": 42.4
+          },
+          {
+            "pid": 6724,
+            "ppid": 26020,
+            "exe": "msedgewebview2.exe",
+            "role": "webview_utility:storage.mojom.storageservice",
+            "ws_mb": 20.5,
+            "private_mb": 7.84,
+            "commit_vms_mb": 7.84,
+            "peak_ws_mb": 20.53,
+            "cpu_machine_pct": 0.0,
+            "gpu_dedicated_mb": 0.0,
+            "gpu_shared_mb": 0.0,
+            "gpu_eng_pct": 0.0,
+            "uptime_s": 42.4
+          },
+          {
+            "pid": 1556,
+            "ppid": 26020,
+            "exe": "msedgewebview2.exe",
+            "role": "webview_renderer",
+            "ws_mb": 274.18,
+            "private_mb": 209.87,
+            "commit_vms_mb": 209.87,
+            "peak_ws_mb": 276.77,
+            "cpu_machine_pct": 3.47,
+            "gpu_dedicated_mb": 0.0,
+            "gpu_shared_mb": 0.0,
+            "gpu_eng_pct": 0.0,
+            "uptime_s": 42.3
+          }
+        ]
+      },
+      "raf": {
+        "frames": 87,
+        "elapsed_s": 4.055,
+        "fps": 21.46,
+        "fps_1pct_low": 3.79,
+        "p50_ms": 62.6,
+        "p95_ms": 90.1,
+        "p99_ms": 263.7,
+        "max_ms": 263.7,
+        "webgl_frames": 660
+      }
+    }
+  },
+  "tauri_ws_csp_probe": {
+    "blocked": true,
+    "reason": "onerror_or_csp"
+  },
+  "scenario_a_real_ws_edge": {
+    "ws_connected": true,
+    "runs": {
+      "1": {
+        "sent_events": 38,
+        "events_per_sec": 10.0,
+        "raf": {
+          "frames": 369,
+          "elapsed_s": 3.937,
+          "fps": 93.73,
+          "fps_1pct_low": 5.82,
+          "p50_ms": 7,
+          "p95_ms": 7.4,
+          "p99_ms": 132.1,
+          "max_ms": 277.5,
+          "webgl_frames": 150
+        },
+        "react_commits": {
+          "count": 0,
+          "totalActualMs": 0,
+          "maxActualMs": 0
+        },
+        "dom": {
+          "documents": 2,
+          "nodes": 1161,
+          "jsEventListeners": 3156
+        },
+        "js_heap_mb": 51.04,
+        "display_metrics": {
+          "totalScreens": 52,
+          "visibleScreens": 36,
+          "suspendedScreens": 16,
+          "occludedScreens": 2,
+          "activeWorkingScreens": 2,
+          "standbyScreens": 42,
+          "canvasRedraws": 72,
+          "textureUploads": 72,
+          "roomScreensTracked": 8
+        },
+        "smart_displays_timing": {
+          "count": 7,
+          "meanMs": 9.4714,
+          "p50Ms": 10.4,
+          "p95Ms": 15.7,
+          "p99Ms": 15.7,
+          "maxMs": 15.7,
+          "totalMs": 66.3
+        }
+      },
+      "3": {
+        "sent_events": 114,
+        "events_per_sec": 30.0,
+        "raf": {
+          "frames": 325,
+          "elapsed_s": 3.999,
+          "fps": 81.26,
+          "fps_1pct_low": 6.47,
+          "p50_ms": 7,
+          "p95_ms": 21.1,
+          "p99_ms": 139,
+          "max_ms": 173.4,
+          "webgl_frames": 210
+        },
+        "react_commits": {
+          "count": 0,
+          "totalActualMs": 0,
+          "maxActualMs": 0
+        },
+        "dom": {
+          "documents": 2,
+          "nodes": 1158,
+          "jsEventListeners": 2466
+        },
+        "js_heap_mb": 67.13,
+        "display_metrics": {
+          "totalScreens": 52,
+          "visibleScreens": 36,
+          "suspendedScreens": 16,
+          "occludedScreens": 2,
+          "activeWorkingScreens": 6,
+          "standbyScreens": 38,
+          "canvasRedraws": 129,
+          "textureUploads": 129,
+          "roomScreensTracked": 8
+        },
+        "smart_displays_timing": {
+          "count": 8,
+          "meanMs": 6.3,
+          "p50Ms": 6.4,
+          "p95Ms": 10.7,
+          "p99Ms": 10.7,
+          "maxMs": 10.7,
+          "totalMs": 50.4
+        }
+      },
+      "6": {
+        "sent_events": 234,
+        "events_per_sec": 61.6,
+        "raf": {
+          "frames": 273,
+          "elapsed_s": 4.27,
+          "fps": 63.93,
+          "fps_1pct_low": 4.7,
+          "p50_ms": 7,
+          "p95_ms": 97.2,
+          "p99_ms": 152.6,
+          "max_ms": 298,
+          "webgl_frames": 300
+        },
+        "react_commits": {
+          "count": 0,
+          "totalActualMs": 0,
+          "maxActualMs": 0
+        },
+        "dom": {
+          "documents": 2,
+          "nodes": 1158,
+          "jsEventListeners": 8193
+        },
+        "js_heap_mb": 51.22,
+        "display_metrics": {
+          "totalScreens": 52,
+          "visibleScreens": 36,
+          "suspendedScreens": 16,
+          "occludedScreens": 2,
+          "activeWorkingScreens": 13,
+          "standbyScreens": 31,
+          "canvasRedraws": 268,
+          "textureUploads": 268,
+          "roomScreensTracked": 8
+        },
+        "smart_displays_timing": {
+          "count": 12,
+          "meanMs": 6.4833,
+          "p50Ms": 7,
+          "p95Ms": 8.7,
+          "p99Ms": 8.7,
+          "maxMs": 8.7,
+          "totalMs": 77.8
+        }
+      },
+      "12": {
+        "sent_events": 468,
+        "events_per_sec": 123.2,
+        "raf": {
+          "frames": 225,
+          "elapsed_s": 3.999,
+          "fps": 56.26,
+          "fps_1pct_low": 5.21,
+          "p50_ms": 7,
+          "p95_ms": 90.3,
+          "p99_ms": 159.5,
+          "max_ms": 242.9,
+          "webgl_frames": 300
+        },
+        "react_commits": {
+          "count": 0,
+          "totalActualMs": 0,
+          "maxActualMs": 0
+        },
+        "dom": {
+          "documents": 2,
+          "nodes": 1158,
+          "jsEventListeners": 14403
+        },
+        "js_heap_mb": 68.67,
+        "display_metrics": {
+          "totalScreens": 52,
+          "visibleScreens": 36,
+          "suspendedScreens": 16,
+          "occludedScreens": 2,
+          "activeWorkingScreens": 13,
+          "standbyScreens": 31,
+          "canvasRedraws": 407,
+          "textureUploads": 407,
+          "roomScreensTracked": 8
+        },
+        "smart_displays_timing": {
+          "count": 11,
+          "meanMs": 8.0182,
+          "p50Ms": 7.3,
+          "p95Ms": 16.1,
+          "p99Ms": 16.1,
+          "maxMs": 16.1,
+          "totalMs": 88.2
+        }
+      },
+      "24": {
+        "sent_events": 912,
+        "events_per_sec": 240.0,
+        "raf": {
+          "frames": 249,
+          "elapsed_s": 4.006,
+          "fps": 62.15,
+          "fps_1pct_low": 5.54,
+          "p50_ms": 7,
+          "p95_ms": 105.1,
+          "p99_ms": 166.5,
+          "max_ms": 208.4,
+          "webgl_frames": 270
+        },
+        "react_commits": {
+          "count": 0,
+          "totalActualMs": 0,
+          "maxActualMs": 0
+        },
+        "dom": {
+          "documents": 2,
+          "nodes": 1158,
+          "jsEventListeners": 3363
+        },
+        "js_heap_mb": 63.4,
+        "display_metrics": {
+          "totalScreens": 52,
+          "visibleScreens": 36,
+          "suspendedScreens": 16,
+          "occludedScreens": 2,
+          "activeWorkingScreens": 13,
+          "standbyScreens": 31,
+          "canvasRedraws": 535,
+          "textureUploads": 535,
+          "roomScreensTracked": 8
+        },
+        "smart_displays_timing": {
+          "count": 10,
+          "meanMs": 6.86,
+          "p50Ms": 7.2,
+          "p95Ms": 10.6,
+          "p99Ms": 10.6,
+          "maxMs": 10.6,
+          "totalMs": 68.6
+        }
+      }
+    }
+  }
+}

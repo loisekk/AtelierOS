@@ -1,0 +1,634 @@
+{
+  "timestamp": "2026-12-05T06:03:42.998Z",
+  "sourceCarvedTriangles": 1878665,
+  "optGlbTriangles": 271093,
+  "proxyTriangles": 26500,
+  "proxyVsFullCarved188M": {
+    "totalProbes": 630,
+    "bothHit": 510,
+    "bothMiss": 118,
+    "mismatchHitVsMiss": 2,
+    "errCm": {
+      "mean": 0.59,
+      "p50": 0.44,
+      "p95": 1.64,
+      "max": 5.62
+    },
+    "outlierCount": 5,
+    "byCategory": {
+      "cardinal_baseline": {
+        "count": 40,
+        "bothHit": 30,
+        "bothMiss": 10,
+        "mismatchHitVsMiss": 0,
+        "errCm": {
+          "mean": 0.6,
+          "p50": 0.51,
+          "p95": 1.52,
+          "max": 1.59
+        },
+        "minNormalDot": 0.927,
+        "outlierCount": 0,
+        "sampleOutliers": []
+      },
+      "oblique_room_rays": {
+        "count": 400,
+        "bothHit": 347,
+        "bothMiss": 53,
+        "mismatchHitVsMiss": 0,
+        "errCm": {
+          "mean": 0.61,
+          "p50": 0.44,
+          "p95": 1.74,
+          "max": 5.62
+        },
+        "minNormalDot": 0.708,
+        "outlierCount": 3,
+        "sampleOutliers": [
+          {
+            "category": "oblique_room_rays",
+            "label": "home_workspace@75deg_y+1.4",
+            "origin": [
+              -16.25,
+              12.09,
+              11.5
+            ],
+            "dir": [
+              0.259,
+              0.966
+            ],
+            "refDist": 1.0914,
+            "candDist": 1.0353,
+            "errCm": 5.62,
+            "normalDot": 1
+          },
+          {
+            "category": "oblique_room_rays",
+            "label": "brain_chamber@195deg_y+2.3",
+            "origin": [
+              -12.85,
+              12.99,
+              0
+            ],
+            "dir": [
+              -0.966,
+              -0.259
+            ],
+            "refDist": 4.6939,
+            "candDist": 4.6849,
+            "errCm": 0.91,
+            "normalDot": 0.848
+          },
+          {
+            "category": "oblique_room_rays",
+            "label": "ai_club@285deg_y+1.4",
+            "origin": [
+              11.95,
+              12.09,
+              -11.85
+            ],
+            "dir": [
+              0.259,
+              -0.966
+            ],
+            "refDist": 4.5937,
+            "candDist": 4.5968,
+            "errCm": 0.31,
+            "normalDot": 0.708
+          }
+        ]
+      },
+      "room_corners": {
+        "count": 80,
+        "bothHit": 66,
+        "bothMiss": 13,
+        "mismatchHitVsMiss": 1,
+        "errCm": {
+          "mean": 0.69,
+          "p50": 0.62,
+          "p95": 1.73,
+          "max": 2.37
+        },
+        "minNormalDot": 0.924,
+        "outlierCount": 1,
+        "sampleOutliers": [
+          {
+            "category": "room_corners",
+            "label": "brain_chamber_NW_y+1.2",
+            "origin": [
+              -12.85,
+              11.89,
+              0
+            ],
+            "dir": [
+              -9.65,
+              -6.5
+            ],
+            "refDist": null,
+            "candDist": 5.4284,
+            "errCm": null,
+            "mismatchType": "ref_miss_cand_hit"
+          }
+        ]
+      },
+      "window_heights": {
+        "count": 56,
+        "bothHit": 47,
+        "bothMiss": 8,
+        "mismatchHitVsMiss": 1,
+        "errCm": {
+          "mean": 0.44,
+          "p50": 0.4,
+          "p95": 1.22,
+          "max": 1.38
+        },
+        "minNormalDot": 0.943,
+        "outlierCount": 1,
+        "sampleOutliers": [
+          {
+            "category": "window_heights",
+            "label": "E_z=10_y+0.5",
+            "origin": [
+              14.5,
+              11.19,
+              10
+            ],
+            "dir": [
+              1,
+              0
+            ],
+            "refDist": null,
+            "candDist": 6.1628,
+            "errCm": null,
+            "mismatchType": "ref_miss_cand_hit"
+          }
+        ]
+      },
+      "doorway_openings": {
+        "count": 18,
+        "bothHit": 10,
+        "bothMiss": 8,
+        "mismatchHitVsMiss": 0,
+        "errCm": {
+          "mean": 0.49,
+          "p50": 0.31,
+          "p95": 1.87,
+          "max": 1.87
+        },
+        "minNormalDot": 0.914,
+        "outlierCount": 0,
+        "sampleOutliers": []
+      },
+      "doorway_jambs": {
+        "count": 36,
+        "bothHit": 10,
+        "bothMiss": 26,
+        "mismatchHitVsMiss": 0,
+        "errCm": {
+          "mean": 0.35,
+          "p50": 0.36,
+          "p95": 0.74,
+          "max": 0.74
+        },
+        "minNormalDot": 0.958,
+        "outlierCount": 0,
+        "sampleOutliers": []
+      }
+    },
+    "topOutliers": [
+      {
+        "category": "room_corners",
+        "label": "brain_chamber_NW_y+1.2",
+        "origin": [
+          -12.85,
+          11.89,
+          0
+        ],
+        "dir": [
+          -9.65,
+          -6.5
+        ],
+        "refDist": null,
+        "candDist": 5.4284,
+        "errCm": null,
+        "mismatchType": "ref_miss_cand_hit"
+      },
+      {
+        "category": "window_heights",
+        "label": "E_z=10_y+0.5",
+        "origin": [
+          14.5,
+          11.19,
+          10
+        ],
+        "dir": [
+          1,
+          0
+        ],
+        "refDist": null,
+        "candDist": 6.1628,
+        "errCm": null,
+        "mismatchType": "ref_miss_cand_hit"
+      },
+      {
+        "category": "oblique_room_rays",
+        "label": "home_workspace@75deg_y+1.4",
+        "origin": [
+          -16.25,
+          12.09,
+          11.5
+        ],
+        "dir": [
+          0.259,
+          0.966
+        ],
+        "refDist": 1.0914,
+        "candDist": 1.0353,
+        "errCm": 5.62,
+        "normalDot": 1
+      },
+      {
+        "category": "oblique_room_rays",
+        "label": "brain_chamber@195deg_y+2.3",
+        "origin": [
+          -12.85,
+          12.99,
+          0
+        ],
+        "dir": [
+          -0.966,
+          -0.259
+        ],
+        "refDist": 4.6939,
+        "candDist": 4.6849,
+        "errCm": 0.91,
+        "normalDot": 0.848
+      },
+      {
+        "category": "oblique_room_rays",
+        "label": "ai_club@285deg_y+1.4",
+        "origin": [
+          11.95,
+          12.09,
+          -11.85
+        ],
+        "dir": [
+          0.259,
+          -0.966
+        ],
+        "refDist": 4.5937,
+        "candDist": 4.5968,
+        "errCm": 0.31,
+        "normalDot": 0.708
+      }
+    ]
+  },
+  "optGlbVsFullCarved188M": {
+    "totalProbes": 630,
+    "bothHit": 510,
+    "bothMiss": 118,
+    "mismatchHitVsMiss": 2,
+    "errCm": {
+      "mean": 0.21,
+      "p50": 0.1,
+      "p95": 0.53,
+      "max": 15.96
+    },
+    "outlierCount": 7,
+    "byCategory": {
+      "cardinal_baseline": {
+        "count": 40,
+        "bothHit": 30,
+        "bothMiss": 10,
+        "mismatchHitVsMiss": 0,
+        "errCm": {
+          "mean": 0.23,
+          "p50": 0.11,
+          "p95": 0.73,
+          "max": 1.42
+        },
+        "minNormalDot": 0.952,
+        "outlierCount": 0,
+        "sampleOutliers": []
+      },
+      "oblique_room_rays": {
+        "count": 400,
+        "bothHit": 347,
+        "bothMiss": 53,
+        "mismatchHitVsMiss": 0,
+        "errCm": {
+          "mean": 0.2,
+          "p50": 0.09,
+          "p95": 0.52,
+          "max": 15.96
+        },
+        "minNormalDot": -0.098,
+        "outlierCount": 3,
+        "sampleOutliers": [
+          {
+            "category": "oblique_room_rays",
+            "label": "brain_chamber@195deg_y+2.3",
+            "origin": [
+              -12.85,
+              12.99,
+              0
+            ],
+            "dir": [
+              -0.966,
+              -0.259
+            ],
+            "refDist": 4.6939,
+            "candDist": 4.5344,
+            "errCm": 15.96,
+            "normalDot": -0.098
+          },
+          {
+            "category": "oblique_room_rays",
+            "label": "showcase@255deg_y+1.4",
+            "origin": [
+              -16.25,
+              12.09,
+              -11.85
+            ],
+            "dir": [
+              -0.259,
+              -0.966
+            ],
+            "refDist": 8.2839,
+            "candDist": 8.2829,
+            "errCm": 0.1,
+            "normalDot": 0.835
+          },
+          {
+            "category": "oblique_room_rays",
+            "label": "ai_club@285deg_y+1.4",
+            "origin": [
+              11.95,
+              12.09,
+              -11.85
+            ],
+            "dir": [
+              0.259,
+              -0.966
+            ],
+            "refDist": 4.5937,
+            "candDist": 4.593,
+            "errCm": 0.07,
+            "normalDot": 0.736
+          }
+        ]
+      },
+      "room_corners": {
+        "count": 80,
+        "bothHit": 66,
+        "bothMiss": 14,
+        "mismatchHitVsMiss": 0,
+        "errCm": {
+          "mean": 0.18,
+          "p50": 0.15,
+          "p95": 0.48,
+          "max": 0.9
+        },
+        "minNormalDot": 0.465,
+        "outlierCount": 1,
+        "sampleOutliers": [
+          {
+            "category": "room_corners",
+            "label": "ai_club_SW_y+1.2",
+            "origin": [
+              11.95,
+              11.89,
+              -11.85
+            ],
+            "dir": [
+              -10.55,
+              4.65
+            ],
+            "refDist": 10.995,
+            "candDist": 10.9964,
+            "errCm": 0.13,
+            "normalDot": 0.465
+          }
+        ]
+      },
+      "window_heights": {
+        "count": 56,
+        "bothHit": 47,
+        "bothMiss": 7,
+        "mismatchHitVsMiss": 2,
+        "errCm": {
+          "mean": 0.43,
+          "p50": 0.1,
+          "p95": 0.87,
+          "max": 11.22
+        },
+        "minNormalDot": 0.167,
+        "outlierCount": 3,
+        "sampleOutliers": [
+          {
+            "category": "window_heights",
+            "label": "E_z=-10_y+0.5",
+            "origin": [
+              14.5,
+              11.19,
+              -10
+            ],
+            "dir": [
+              1,
+              0
+            ],
+            "refDist": null,
+            "candDist": 6.275,
+            "errCm": null,
+            "mismatchType": "ref_miss_cand_hit"
+          },
+          {
+            "category": "window_heights",
+            "label": "E_z=10_y+0.5",
+            "origin": [
+              14.5,
+              11.19,
+              10
+            ],
+            "dir": [
+              1,
+              0
+            ],
+            "refDist": null,
+            "candDist": 6.1619,
+            "errCm": null,
+            "mismatchType": "ref_miss_cand_hit"
+          },
+          {
+            "category": "window_heights",
+            "label": "S_x=4_y+0.5",
+            "origin": [
+              4,
+              11.19,
+              12
+            ],
+            "dir": [
+              0,
+              1
+            ],
+            "refDist": 3.597,
+            "candDist": 3.7092,
+            "errCm": 11.22,
+            "normalDot": 0.167
+          }
+        ]
+      },
+      "doorway_openings": {
+        "count": 18,
+        "bothHit": 10,
+        "bothMiss": 8,
+        "mismatchHitVsMiss": 0,
+        "errCm": {
+          "mean": 0.12,
+          "p50": 0.05,
+          "p95": 0.66,
+          "max": 0.66
+        },
+        "minNormalDot": 0.996,
+        "outlierCount": 0,
+        "sampleOutliers": []
+      },
+      "doorway_jambs": {
+        "count": 36,
+        "bothHit": 10,
+        "bothMiss": 26,
+        "mismatchHitVsMiss": 0,
+        "errCm": {
+          "mean": 0.09,
+          "p50": 0.07,
+          "p95": 0.19,
+          "max": 0.19
+        },
+        "minNormalDot": 0.995,
+        "outlierCount": 0,
+        "sampleOutliers": []
+      }
+    },
+    "topOutliers": [
+      {
+        "category": "window_heights",
+        "label": "E_z=-10_y+0.5",
+        "origin": [
+          14.5,
+          11.19,
+          -10
+        ],
+        "dir": [
+          1,
+          0
+        ],
+        "refDist": null,
+        "candDist": 6.275,
+        "errCm": null,
+        "mismatchType": "ref_miss_cand_hit"
+      },
+      {
+        "category": "window_heights",
+        "label": "E_z=10_y+0.5",
+        "origin": [
+          14.5,
+          11.19,
+          10
+        ],
+        "dir": [
+          1,
+          0
+        ],
+        "refDist": null,
+        "candDist": 6.1619,
+        "errCm": null,
+        "mismatchType": "ref_miss_cand_hit"
+      },
+      {
+        "category": "oblique_room_rays",
+        "label": "brain_chamber@195deg_y+2.3",
+        "origin": [
+          -12.85,
+          12.99,
+          0
+        ],
+        "dir": [
+          -0.966,
+          -0.259
+        ],
+        "refDist": 4.6939,
+        "candDist": 4.5344,
+        "errCm": 15.96,
+        "normalDot": -0.098
+      },
+      {
+        "category": "window_heights",
+        "label": "S_x=4_y+0.5",
+        "origin": [
+          4,
+          11.19,
+          12
+        ],
+        "dir": [
+          0,
+          1
+        ],
+        "refDist": 3.597,
+        "candDist": 3.7092,
+        "errCm": 11.22,
+        "normalDot": 0.167
+      },
+      {
+        "category": "room_corners",
+        "label": "ai_club_SW_y+1.2",
+        "origin": [
+          11.95,
+          11.89,
+          -11.85
+        ],
+        "dir": [
+          -10.55,
+          4.65
+        ],
+        "refDist": 10.995,
+        "candDist": 10.9964,
+        "errCm": 0.13,
+        "normalDot": 0.465
+      },
+      {
+        "category": "oblique_room_rays",
+        "label": "showcase@255deg_y+1.4",
+        "origin": [
+          -16.25,
+          12.09,
+          -11.85
+        ],
+        "dir": [
+          -0.259,
+          -0.966
+        ],
+        "refDist": 8.2839,
+        "candDist": 8.2829,
+        "errCm": 0.1,
+        "normalDot": 0.835
+      },
+      {
+        "category": "oblique_room_rays",
+        "label": "ai_club@285deg_y+1.4",
+        "origin": [
+          11.95,
+          12.09,
+          -11.85
+        ],
+        "dir": [
+          0.259,
+          -0.966
+        ],
+        "refDist": 4.5937,
+        "candDist": 4.593,
+        "errCm": 0.07,
+        "normalDot": 0.736
+      }
+    ]
+  }
+}

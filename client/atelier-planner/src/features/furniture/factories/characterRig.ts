@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type CharacterClipName =
   | 'idle_stand'
@@ -415,24 +416,87 @@ export function getCharacterClips(): Record<CharacterClipName, THREE.AnimationCl
   return cachedClips;
 }
 
-function makePart(
-  geo: THREE.BufferGeometry,
-  mat: THREE.Material,
-  x: number,
-  y: number,
-  z: number,
+interface ColoredPieceSpec {
+  geo: THREE.BufferGeometry;
+  color: number;
+  x?: number;
+  y?: number;
+  z?: number;
+}
+
+const SHARED_CHARACTER_MATERIAL = new THREE.MeshStandardMaterial({
+  color: 0xffffff,
+  vertexColors: true,
+  roughness: 0.72,
+  metalness: 0.08,
+});
+SHARED_CHARACTER_MATERIAL.userData.sharedAsset = true;
+
+const mergedBoneGeoCache = new Map<string, THREE.BufferGeometry>();
+const linearColorScratch = new THREE.Color();
+
+function getCachedBoneGeometry(cacheKey: string, buildSpecs: () => ColoredPieceSpec[]): THREE.BufferGeometry {
+  const existing = mergedBoneGeoCache.get(cacheKey);
+  if (existing) return existing;
+
+  const specs = buildSpecs();
+  const prepared: THREE.BufferGeometry[] = [];
+  for (const spec of specs) {
+    const g = spec.geo.clone();
+    if (spec.x || spec.y || spec.z) {
+      g.translate(spec.x ?? 0, spec.y ?? 0, spec.z ?? 0);
+    }
+    const vertCount = g.attributes.position.count;
+    linearColorScratch.setHex(spec.color);
+    const colors = new Float32Array(vertCount * 3);
+    for (let i = 0; i < vertCount; i++) {
+      const off = i * 3;
+      colors[off] = linearColorScratch.r;
+      colors[off + 1] = linearColorScratch.g;
+      colors[off + 2] = linearColorScratch.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    prepared.push(g);
+    spec.geo.dispose();
+  }
+
+  const merged = mergeGeometries(prepared, false);
+  for (const g of prepared) g.dispose();
+  if (!merged) {
+    throw new Error(`Failed to merge character bone geometry for key=${cacheKey}`);
+  }
+  merged.computeBoundingSphere();
+  merged.userData.sharedAsset = true;
+  mergedBoneGeoCache.set(cacheKey, merged);
+  return merged;
+}
+
+function makeMergedBoneMesh(
+  cacheKey: string,
+  buildSpecs: () => ColoredPieceSpec[],
   castShadow = true,
 ): THREE.Mesh {
-  const m = new THREE.Mesh(geo, mat);
-  m.position.set(x, y, z);
-  m.castShadow = castShadow;
-  m.receiveShadow = true;
-  return m;
+  const mesh = new THREE.Mesh(getCachedBoneGeometry(cacheKey, buildSpecs), SHARED_CHARACTER_MATERIAL);
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+export function getCharacterRigResourceStats(): {
+  cachedBoneGeometries: number;
+  sharedMaterials: number;
+} {
+  return {
+    cachedBoneGeometries: mergedBoneGeoCache.size,
+    sharedMaterials: 1,
+  };
 }
 
 /**
  * Builds an articulated humanoid rig with hierarchical THREE.Bones rooted at
  * `Bone_Root` (exact foot-sole contact at y = 0). Forward faces +Z cleanly.
+ * Shares a single vertex-colored material and per-bone cached merged geometries
+ * across agents (14 draw calls per agent instead of 40 unshared meshes).
  */
 export function createCharacterRig(
   brandColor: string,
@@ -440,16 +504,7 @@ export function createCharacterRig(
   agentName?: string,
 ): THREE.Group {
   const palette = resolveAppearance(role, agentName);
-
-  const skinMat = new THREE.MeshStandardMaterial({ color: palette.skinColor, roughness: 0.62 });
-  const topMat = new THREE.MeshStandardMaterial({ color: palette.topColor, roughness: 0.86 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: palette.pantsColor, roughness: 0.78 });
-  const shoeMat = new THREE.MeshStandardMaterial({ color: palette.shoeColor, roughness: 0.42, metalness: 0.14 });
-  const soleMat = new THREE.MeshStandardMaterial({ color: 0xe6e0d6, roughness: 0.82 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: palette.hairColor, roughness: 0.72 });
-  const glassesMat = new THREE.MeshStandardMaterial({ color: brandColor, metalness: 0.82, roughness: 0.2 });
-  const accentMat = new THREE.MeshStandardMaterial({ color: palette.accentColor, roughness: 0.55 });
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.12, metalness: 0.5 });
+  const brandHex = new THREE.Color(brandColor).getHex();
 
   const root = new THREE.Group();
   root.name = 'CharacterRig';
@@ -463,71 +518,88 @@ export function createCharacterRig(
   boneHips.name = 'Bone_Hips';
   boneHips.position.set(0, STAND_HIP_Y, 0);
   boneRoot.add(boneHips);
-
-  // Pelvis geometry centered around hip pivot
-  boneHips.add(makePart(new THREE.BoxGeometry(0.34, 0.15, 0.24), pantsMat, 0, 0, 0));
-  // Belt trim
-  boneHips.add(makePart(new THREE.BoxGeometry(0.35, 0.04, 0.25), shoeMat, 0, 0.06, 0, false));
+  boneHips.add(
+    makeMergedBoneMesh(`hips:${palette.pantsColor}:${palette.shoeColor}`, () => [
+      { geo: new THREE.BoxGeometry(0.34, 0.15, 0.24), color: palette.pantsColor },
+      { geo: new THREE.BoxGeometry(0.35, 0.04, 0.25), color: palette.shoeColor, y: 0.06 },
+    ]),
+  );
 
   // Spine -> Chest -> Head
   const boneSpine = new THREE.Bone();
   boneSpine.name = 'Bone_Spine';
   boneSpine.position.set(0, 0.08, 0);
   boneHips.add(boneSpine);
-  boneSpine.add(makePart(new THREE.BoxGeometry(0.35, 0.22, 0.23), topMat, 0, 0.10, 0));
+  boneSpine.add(
+    makeMergedBoneMesh(`spine:${palette.topColor}`, () => [
+      { geo: new THREE.BoxGeometry(0.35, 0.22, 0.23), color: palette.topColor, y: 0.10 },
+    ]),
+  );
 
   const boneChest = new THREE.Bone();
   boneChest.name = 'Bone_Chest';
   boneChest.position.set(0, 0.22, 0);
   boneSpine.add(boneChest);
-  boneChest.add(makePart(new THREE.BoxGeometry(0.42, 0.26, 0.25), topMat, 0, 0.10, 0));
-  boneChest.add(makePart(new THREE.CylinderGeometry(0.085, 0.11, 0.06, 12), topMat, 0, 0.24, 0, false));
-
-  // Role badge / lanyard or executive tie
-  if (palette.hasTie) {
-    boneChest.add(makePart(new THREE.BoxGeometry(0.055, 0.24, 0.025), accentMat, 0, 0.08, 0.132, false));
-  } else {
-    boneChest.add(makePart(new THREE.BoxGeometry(0.08, 0.05, 0.015), accentMat, 0.10, 0.14, 0.13, false));
-  }
+  boneChest.add(
+    makeMergedBoneMesh(
+      `chest:${palette.topColor}:${palette.accentColor}:${palette.hasTie ? 1 : 0}`,
+      () => [
+        { geo: new THREE.BoxGeometry(0.42, 0.26, 0.25), color: palette.topColor, y: 0.10 },
+        { geo: new THREE.CylinderGeometry(0.085, 0.11, 0.06, 12), color: palette.topColor, y: 0.24 },
+        palette.hasTie
+          ? { geo: new THREE.BoxGeometry(0.055, 0.24, 0.025), color: palette.accentColor, y: 0.08, z: 0.132 }
+          : { geo: new THREE.BoxGeometry(0.08, 0.05, 0.015), color: palette.accentColor, x: 0.10, y: 0.14, z: 0.13 },
+      ],
+    ),
+  );
 
   const boneHead = new THREE.Bone();
   boneHead.name = 'Bone_Head';
   boneHead.position.set(0, 0.26, 0);
   boneChest.add(boneHead);
+  boneHead.add(
+    makeMergedBoneMesh(
+      `head:${palette.skinColor}:${palette.hairColor}:${brandHex}`,
+      () => [
+        { geo: new THREE.CylinderGeometry(0.062, 0.075, 0.10, 10), color: palette.skinColor, y: 0.01 },
+        { geo: new THREE.BoxGeometry(0.23, 0.26, 0.23), color: palette.skinColor, y: 0.16 },
+        { geo: new THREE.BoxGeometry(0.25, 0.11, 0.25), color: palette.hairColor, y: 0.30, z: -0.005 },
+        { geo: new THREE.BoxGeometry(0.235, 0.17, 0.07), color: palette.hairColor, y: 0.18, z: -0.105 },
+        { geo: new THREE.BoxGeometry(0.045, 0.13, 0.18), color: palette.hairColor, x: -0.12, y: 0.19, z: -0.01 },
+        { geo: new THREE.BoxGeometry(0.045, 0.13, 0.18), color: palette.hairColor, x: 0.12, y: 0.19, z: -0.01 },
+        { geo: new THREE.BoxGeometry(0.24, 0.022, 0.022), color: brandHex, y: 0.18, z: 0.118 },
+        { geo: new THREE.BoxGeometry(0.082, 0.062, 0.012), color: 0x18181b, x: -0.064, y: 0.18, z: 0.122 },
+        { geo: new THREE.BoxGeometry(0.082, 0.062, 0.012), color: 0x18181b, x: 0.064, y: 0.18, z: 0.122 },
+        { geo: new THREE.BoxGeometry(0.018, 0.018, 0.12), color: brandHex, x: -0.12, y: 0.18, z: 0.06 },
+        { geo: new THREE.BoxGeometry(0.018, 0.018, 0.12), color: brandHex, x: 0.12, y: 0.18, z: 0.06 },
+      ],
+    ),
+  );
 
-  // Neck + sculpted head + styled hair + glasses facing +Z
-  boneHead.add(makePart(new THREE.CylinderGeometry(0.062, 0.075, 0.10, 10), skinMat, 0, 0.01, 0, false));
-  boneHead.add(makePart(new THREE.BoxGeometry(0.23, 0.26, 0.23), skinMat, 0, 0.16, 0));
-  boneHead.add(makePart(new THREE.BoxGeometry(0.25, 0.11, 0.25), hairMat, 0, 0.30, -0.005));
-  boneHead.add(makePart(new THREE.BoxGeometry(0.235, 0.17, 0.07), hairMat, 0, 0.18, -0.105));
-  boneHead.add(makePart(new THREE.BoxGeometry(0.045, 0.13, 0.18), hairMat, -0.12, 0.19, -0.01));
-  boneHead.add(makePart(new THREE.BoxGeometry(0.045, 0.13, 0.18), hairMat, 0.12, 0.19, -0.01));
-  // Glasses & eyes on +Z face
-  boneHead.add(makePart(new THREE.BoxGeometry(0.24, 0.022, 0.022), glassesMat, 0, 0.18, 0.118, false));
-  boneHead.add(makePart(new THREE.BoxGeometry(0.082, 0.062, 0.012), eyeMat, -0.064, 0.18, 0.122, false));
-  boneHead.add(makePart(new THREE.BoxGeometry(0.082, 0.062, 0.012), eyeMat, 0.064, 0.18, 0.122, false));
-  boneHead.add(makePart(new THREE.BoxGeometry(0.018, 0.018, 0.12), glassesMat, -0.12, 0.18, 0.06, false));
-  boneHead.add(makePart(new THREE.BoxGeometry(0.018, 0.018, 0.12), glassesMat, 0.12, 0.18, 0.06, false));
-
-  // Articulated Arms
+  // Articulated Arms (left and right share symmetric cached bone geometries)
   const buildArm = (side: 'L' | 'R', xSign: number) => {
     const upper = new THREE.Bone();
     upper.name = `Bone_UpperArm${side}`;
     upper.position.set(xSign * 0.255, 0.18, 0);
     boneChest.add(upper);
-
-    // Shoulder joint sphere + sleeve
-    upper.add(makePart(new THREE.SphereGeometry(0.064, 10, 8), topMat, 0, 0, 0));
-    upper.add(makePart(new THREE.BoxGeometry(0.105, 0.24, 0.11), topMat, 0, -0.12, 0));
+    upper.add(
+      makeMergedBoneMesh(`upperArm:${palette.topColor}`, () => [
+        { geo: new THREE.SphereGeometry(0.064, 10, 8), color: palette.topColor },
+        { geo: new THREE.BoxGeometry(0.105, 0.24, 0.11), color: palette.topColor, y: -0.12 },
+      ]),
+    );
 
     const forearm = new THREE.Bone();
     forearm.name = `Bone_Forearm${side}`;
     forearm.position.set(0, -0.24, 0);
     upper.add(forearm);
-
-    forearm.add(makePart(new THREE.SphereGeometry(0.048, 8, 8), skinMat, 0, 0, 0, false));
-    forearm.add(makePart(new THREE.BoxGeometry(0.086, 0.22, 0.09), skinMat, 0, -0.11, 0));
-    forearm.add(makePart(new THREE.BoxGeometry(0.082, 0.08, 0.105), skinMat, 0, -0.24, 0.01));
+    forearm.add(
+      makeMergedBoneMesh(`forearm:${palette.skinColor}`, () => [
+        { geo: new THREE.SphereGeometry(0.048, 8, 8), color: palette.skinColor },
+        { geo: new THREE.BoxGeometry(0.086, 0.22, 0.09), color: palette.skinColor, y: -0.11 },
+        { geo: new THREE.BoxGeometry(0.082, 0.08, 0.105), color: palette.skinColor, y: -0.24, z: 0.01 },
+      ]),
+    );
 
     return { upper, forearm };
   };
@@ -541,28 +613,39 @@ export function createCharacterRig(
     thigh.name = `Bone_Thigh${side}`;
     thigh.position.set(xSign * 0.102, HIP_TO_THIGH_Y, 0);
     boneHips.add(thigh);
-
-    thigh.add(makePart(new THREE.SphereGeometry(0.08, 10, 8), pantsMat, 0, 0, 0));
-    thigh.add(makePart(new THREE.BoxGeometry(0.155, THIGH_LEN, 0.16), pantsMat, 0, -THIGH_LEN / 2, 0));
+    thigh.add(
+      makeMergedBoneMesh(`thigh:${palette.pantsColor}`, () => [
+        { geo: new THREE.SphereGeometry(0.08, 10, 8), color: palette.pantsColor },
+        { geo: new THREE.BoxGeometry(0.155, THIGH_LEN, 0.16), color: palette.pantsColor, y: -THIGH_LEN / 2 },
+      ]),
+    );
 
     const shin = new THREE.Bone();
     shin.name = `Bone_Shin${side}`;
     shin.position.set(0, -THIGH_LEN, 0);
     thigh.add(shin);
-
-    // Knee cap ensures seamless bend in seated & stride poses
-    shin.add(makePart(new THREE.SphereGeometry(0.072, 10, 8), pantsMat, 0, 0, 0));
-    shin.add(makePart(new THREE.BoxGeometry(0.14, SHIN_LEN, 0.145), pantsMat, 0, -SHIN_LEN / 2, 0));
+    shin.add(
+      makeMergedBoneMesh(`shin:${palette.pantsColor}`, () => [
+        { geo: new THREE.SphereGeometry(0.072, 10, 8), color: palette.pantsColor },
+        { geo: new THREE.BoxGeometry(0.14, SHIN_LEN, 0.145), color: palette.pantsColor, y: -SHIN_LEN / 2 },
+      ]),
+    );
 
     const foot = new THREE.Bone();
     foot.name = `Bone_Foot${side}`;
     foot.position.set(0, -SHIN_LEN, 0);
     shin.add(foot);
-
-    // Ankle sphere + shoe body + sneaker sole flush at y = -SOLE_OFFSET (-0.09)
-    foot.add(makePart(new THREE.SphereGeometry(0.056, 8, 8), shoeMat, 0, -0.01, 0, false));
-    foot.add(makePart(new THREE.BoxGeometry(0.145, 0.062, 0.25), shoeMat, 0, -0.044, 0.048));
-    foot.add(makePart(new THREE.BoxGeometry(0.15, 0.025, 0.26), soleMat, 0, -SOLE_OFFSET + 0.0125, 0.048, false));
+    foot.add(
+      makeMergedBoneMesh(
+        `foot:${palette.shoeColor}`,
+        () => [
+          { geo: new THREE.SphereGeometry(0.056, 8, 8), color: palette.shoeColor, y: -0.01 },
+          { geo: new THREE.BoxGeometry(0.145, 0.062, 0.25), color: palette.shoeColor, y: -0.044, z: 0.048 },
+          { geo: new THREE.BoxGeometry(0.15, 0.025, 0.26), color: 0xe6e0d6, y: -SOLE_OFFSET + 0.0125, z: 0.048 },
+        ],
+        false,
+      ),
+    );
 
     return { thigh, shin, foot };
   };

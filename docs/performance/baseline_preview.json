@@ -1,0 +1,188 @@
+{
+  "url": "http://127.0.0.1:4173/",
+  "cold_scene_ready_ms": 5375.2,
+  "warm_scene_ready_ms": 3448.7,
+  "telemetry_3d": {
+    "isSoftwareRenderer": false,
+    "qualityTier": "balanced",
+    "unmaskedVendor": "Google Inc. (NVIDIA)",
+    "unmaskedRenderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3050 6GB Laptop GPU (0x000025EC) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "mainSceneRenderPass": {
+      "frame": 185,
+      "calls": 1677,
+      "triangles": 2005879,
+      "points": 1700,
+      "lines": 4580
+    },
+    "memory": {
+      "geometries": 1521,
+      "textures": 127
+    },
+    "programs": 77,
+    "resourceCount": 17,
+    "totalTransferBytes": 15539284,
+    "totalEncodedBytes": 15534184,
+    "jsEncodedBytes": 627208,
+    "atelierPerf": null,
+    "marks": [],
+    "measures": []
+  },
+  "fps_3d_idle": {
+    "frames": 432,
+    "elapsed_s": 3.01,
+    "fps": 143.69,
+    "fps_1pct_low": 112.36,
+    "frame_p50_ms": 6.9,
+    "frame_p95_ms": 7.1,
+    "frame_p99_ms": 7.6,
+    "frame_max_ms": 13.8,
+    "jank_gt_16ms": 0,
+    "jank_gt_33ms": 0,
+    "webgl_frames_rendered": 0
+  },
+  "fps_3d_drag": {
+    "frames": 14,
+    "elapsed_s": 4.12,
+    "fps": 3.39,
+    "fps_1pct_low": 0.77,
+    "frame_p50_ms": 138.6,
+    "frame_p95_ms": 1305.4,
+    "frame_p99_ms": 1305.4,
+    "frame_max_ms": 1305.4,
+    "jank_gt_16ms": 12,
+    "jank_gt_33ms": 11,
+    "webgl_frames_rendered": 2205,
+    "input_dispatch_wall_ms": 50601.5,
+    "input_step_ms": [
+      288.2,
+      915.3,
+      2550.2,
+      9167.4,
+      11911.8,
+      18711.7
+    ]
+  },
+  "fps_3d_active_agents": {
+    "frames": 133,
+    "elapsed_s": 3.01,
+    "fps": 44.13,
+    "fps_1pct_low": 9.94,
+    "frame_p50_ms": 20.9,
+    "frame_p95_ms": 27.9,
+    "frame_p99_ms": 76.4,
+    "frame_max_ms": 124.9,
+    "jank_gt_16ms": 121,
+    "jank_gt_33ms": 4,
+    "webgl_frames_rendered": 1830
+  },
+  "fps_2d_idle": {
+    "frames": 431,
+    "elapsed_s": 3,
+    "fps": 143.68,
+    "fps_1pct_low": 114.16,
+    "frame_p50_ms": 6.9,
+    "frame_p95_ms": 7.1,
+    "frame_p99_ms": 7.4,
+    "frame_max_ms": 13.9,
+    "jank_gt_16ms": 0,
+    "jank_gt_33ms": 0,
+    "webgl_frames_rendered": 0
+  },
+  "switch_stress_10x": [
+    {
+      "switch_index": 1,
+      "target_mode": "2d",
+      "transition_ms": 1146.1,
+      "nodes": 2220,
+      "js_event_listeners": 3828,
+      "js_heap_used_mb": 156.31,
+      "canvases": 3
+    },
+    {
+      "switch_index": 2,
+      "target_mode": "3d",
+      "transition_ms": 1023.4,
+      "nodes": 2474,
+      "js_event_listeners": 4764,
+      "js_heap_used_mb": 187.34,
+      "canvases": 2
+    },
+    {
+      "switch_index": 3,
+      "target_mode": "2d",
+      "transition_ms": 1257.5,
+      "nodes": 2852,
+      "js_event_listeners": 6711,
+      "js_heap_used_mb": 152.45,
+      "canvases": 3
+    },
+    {
+      "switch_index": 4,
+      "target_mode": "3d",
+      "transition_ms": 1031.0,
+      "nodes": 2557,
+      "js_event_listeners": 3938,
+      "js_heap_used_mb": 155.1,
+      "canvases": 2
+    },
+    {
+      "switch_index": 5,
+      "target_mode": "2d",
+      "transition_ms": 1261.6,
+      "nodes": 2960,
+      "js_event_listeners": 5954,
+      "js_heap_used_mb": 163.51,
+      "canvases": 3
+    },
+    {
+      "switch_index": 6,
+      "target_mode": "3d",
+      "transition_ms": 1052.4,
+      "nodes": 2939,
+      "js_event_listeners": 4879,
+      "js_heap_used_mb": 149.45,
+      "canvases": 2
+    },
+    {
+      "switch_index": 7,
+      "target_mode": "2d",
+      "transition_ms": 1331.4,
+      "nodes": 3352,
+      "js_event_listeners": 7055,
+      "js_heap_used_mb": 176.94,
+      "canvases": 3
+    },
+    {
+      "switch_index": 8,
+      "target_mode": "3d",
+      "transition_ms": 1120.6,
+      "nodes": 2953,
+      "js_event_listeners": 4881,
+      "js_heap_used_mb": 165.97,
+      "canvases": 2
+    },
+    {
+      "switch_index": 9,
+      "target_mode": "2d",
+      "transition_ms": 1252.1,
+      "nodes": 3339,
+      "js_event_listeners": 6797,
+      "js_heap_used_mb": 153.24,
+      "canvases": 3
+    },
+    {
+      "switch_index": 10,
+      "target_mode": "3d",
+      "transition_ms": 1091.5,
+      "nodes": 2956,
+      "js_event_listeners": 4883,
+      "js_heap_used_mb": 156.04,
+      "canvases": 2
+    }
+  ],
+  "switch_stress_post_gc": {
+    "nodes": 2452,
+    "js_event_listeners": 3506,
+    "js_heap_used_mb": 151.46
+  }
+}

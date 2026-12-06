@@ -16,14 +16,14 @@ export interface GlassMetrics {
 }
 
 interface PresetPair {
-  high: THREE.Material;
-  medium: THREE.Material;
+  ultra: THREE.Material;
+  standard: THREE.Material;
 }
 
 /**
  * Shared architectural glass and anodized bronze-metal material library.
- * Keeps expensive `MeshPhysicalMaterial` transmission strictly limited to a tiny
- * set of shared instances (4 presets) with automatic lightweight fallbacks on `'medium'` tier.
+ * Keeps `MeshPhysicalMaterial` strictly limited to Ultra tier without multi-pass
+ * transmission FBO overhead, with crisp shared `MeshStandardMaterial` presets for Eco & Balanced.
  */
 class SharedGlassLibrary {
   readonly bronzeFrameMat = new THREE.MeshStandardMaterial({
@@ -49,14 +49,13 @@ class SharedGlassLibrary {
 
   private readonly presets: Record<GlassPresetKind, PresetPair> = {
     clear: {
-      high: new THREE.MeshPhysicalMaterial({
+      ultra: new THREE.MeshPhysicalMaterial({
         color: 0xdff2ff,
         transparent: true,
-        opacity: 0.32,
+        opacity: 0.24,
         roughness: 0.08,
         metalness: 0.04,
-        transmission: 0.62,
-        thickness: 0.14,
+        transmission: 0,
         ior: 1.5,
         reflectivity: 0.88,
         clearcoat: 0.92,
@@ -65,10 +64,10 @@ class SharedGlassLibrary {
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
-      medium: new THREE.MeshStandardMaterial({
+      standard: new THREE.MeshStandardMaterial({
         color: 0xbfe2f7,
         transparent: true,
-        opacity: 0.34,
+        opacity: 0.30,
         roughness: 0.14,
         metalness: 0.28,
         envMapIntensity: 0.72,
@@ -77,7 +76,7 @@ class SharedGlassLibrary {
       }),
     },
     tinted: {
-      high: new THREE.MeshPhysicalMaterial({
+      ultra: new THREE.MeshPhysicalMaterial({
         color: 0x7db3cf,
         transparent: true,
         opacity: 0.42,
@@ -92,7 +91,7 @@ class SharedGlassLibrary {
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
-      medium: new THREE.MeshStandardMaterial({
+      standard: new THREE.MeshStandardMaterial({
         color: 0x6b9ebb,
         transparent: true,
         opacity: 0.44,
@@ -104,7 +103,7 @@ class SharedGlassLibrary {
       }),
     },
     frosted: {
-      high: new THREE.MeshPhysicalMaterial({
+      ultra: new THREE.MeshPhysicalMaterial({
         color: 0xe9eff5,
         transparent: true,
         opacity: 0.50,
@@ -116,7 +115,7 @@ class SharedGlassLibrary {
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
-      medium: new THREE.MeshStandardMaterial({
+      standard: new THREE.MeshStandardMaterial({
         color: 0xdde5ed,
         transparent: true,
         opacity: 0.52,
@@ -128,7 +127,7 @@ class SharedGlassLibrary {
       }),
     },
     brain: {
-      high: new THREE.MeshPhysicalMaterial({
+      ultra: new THREE.MeshPhysicalMaterial({
         color: 0xa6cff2,
         transparent: true,
         opacity: 0.30,
@@ -143,7 +142,7 @@ class SharedGlassLibrary {
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
-      medium: new THREE.MeshStandardMaterial({
+      standard: new THREE.MeshStandardMaterial({
         color: 0x8bb6df,
         transparent: true,
         opacity: 0.32,
@@ -157,22 +156,19 @@ class SharedGlassLibrary {
   };
 
   private meshes = new Set<THREE.Mesh>();
-  private tier: QualityTier = 'high';
+  private tier: QualityTier = 'balanced';
   private softwareRenderer = false;
   private counts = { windows: 0, brainArcs: 0, doors: 0 };
 
   setSoftwareRenderer(isSoftware: boolean): void {
     this.softwareRenderer = isSoftware;
-    // Keep physical clear glass crisp without multi-pass transmission FBO occlusion of animated agents/props behind panes
-    const clearHigh = this.presets.clear.high as THREE.MeshPhysicalMaterial;
-    clearHigh.transmission = 0;
-    clearHigh.thickness = 0;
-    clearHigh.opacity = 0.24;
-    clearHigh.needsUpdate = true;
+    if (isSoftware) this.applyQualityTier('eco');
   }
 
   getMaterial(preset: GlassPresetKind): THREE.Material {
-    return this.presets[preset][this.tier];
+    return this.tier === 'ultra' && !this.softwareRenderer
+      ? this.presets[preset].ultra
+      : this.presets[preset].standard;
   }
 
   registerGlassMesh(mesh: THREE.Mesh, preset: GlassPresetKind): void {
@@ -180,6 +176,11 @@ class SharedGlassLibrary {
     mesh.material = this.getMaterial(preset);
     mesh.renderOrder = 4;
     this.meshes.add(mesh);
+  }
+
+  replaceGlassMeshes(removed: readonly THREE.Mesh[], added: THREE.Mesh, preset: GlassPresetKind): void {
+    for (const r of removed) this.meshes.delete(r);
+    this.registerGlassMesh(added, preset);
   }
 
   setCounts(partial: Partial<{ windows: number; brainArcs: number; doors: number }>): void {
@@ -203,10 +204,11 @@ class SharedGlassLibrary {
   }
 
   getMetrics(): GlassMetrics {
+    const physical = this.tier === 'ultra' && !this.softwareRenderer;
     return {
       qualityTier: this.tier,
-      usingPhysicalMaterial: this.tier === 'high',
-      usingPhysicalTransmission: this.tier === 'high' && !this.softwareRenderer,
+      usingPhysicalMaterial: physical,
+      usingPhysicalTransmission: false,
       isSoftwareRenderer: this.softwareRenderer,
       registeredGlassMeshes: this.meshes.size,
       windowAssemblies: this.counts.windows,

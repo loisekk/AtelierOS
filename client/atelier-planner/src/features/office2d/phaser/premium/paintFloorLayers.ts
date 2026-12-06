@@ -257,11 +257,13 @@ function expandedBounds(r: RoomZone, pad = 0.14): { minX: number; maxX: number; 
   };
 }
 
-/** Builds all 5 independently managed floor layers for Phaser & static composite */
-export function buildFloorLayers(ppu: number, world: WorldRect): FloorLayerCanvas[] {
+function paintLogicalFloorLayers(world: WorldRect): Array<{
+  id: FloorLayerId;
+  label: string;
+  depth: number;
+  canvas: HTMLCanvasElement;
+}> {
   const plan = computePlanGeometry();
-  const targetW = Math.round(world.w * ppu);
-  const targetH = Math.round(world.h * ppu);
 
   const l1 = makeLogicalCanvas(world);
   const l2 = makeLogicalCanvas(world);
@@ -573,48 +575,69 @@ export function buildFloorLayers(ppu: number, world: WorldRect): FloorLayerCanva
       id: 'floor_layer_01_base',
       label: 'Layer 01 — Base Material',
       depth: 0.10,
-      canvas: upscaleLogicalLayer(l1.canvas, targetW, targetH),
+      canvas: l1.canvas,
     },
     {
       id: 'floor_layer_02_tiles',
       label: 'Layer 02 — Structural Tile Construction',
       depth: 0.15,
-      canvas: upscaleLogicalLayer(l2.canvas, targetW, targetH),
+      canvas: l2.canvas,
     },
     {
       id: 'floor_layer_03_variations',
       label: 'Layer 03 — Surface Variations',
       depth: 0.20,
-      canvas: upscaleLogicalLayer(l3.canvas, targetW, targetH),
+      canvas: l3.canvas,
     },
     {
       id: 'floor_layer_04_transitions',
       label: 'Layer 04 — Floor Transitions',
       depth: 0.25,
-      canvas: upscaleLogicalLayer(l4.canvas, targetW, targetH),
+      canvas: l4.canvas,
     },
     {
       id: 'floor_layer_05_shading',
       label: 'Layer 05 — Surface Shading',
       depth: 0.30,
-      canvas: upscaleLogicalLayer(l5.canvas, targetW, targetH),
+      canvas: l5.canvas,
     },
   ];
 }
 
-/** Composites all 5 floor layers onto an existing target 2D canvas context */
+/** Builds all 5 independently managed floor layers upscaled to target PPU. */
+export function buildFloorLayers(ppu: number, world: WorldRect): FloorLayerCanvas[] {
+  const targetW = Math.round(world.w * ppu);
+  const targetH = Math.round(world.h * ppu);
+  const logical = paintLogicalFloorLayers(world);
+  return logical.map((layer) => {
+    const upscaled = upscaleLogicalLayer(layer.canvas, targetW, targetH);
+    layer.canvas.width = 0;
+    layer.canvas.height = 0;
+    return {
+      id: layer.id,
+      label: layer.label,
+      depth: layer.depth,
+      canvas: upscaled,
+    };
+  });
+}
+
+/** Composites all 5 logical floor layers directly onto a target 2D canvas without allocating 5 full-world buffers. */
 export function compositeFloorLayersToContext(
   ctx: CanvasRenderingContext2D,
   ppu: number,
   world: WorldRect,
-): FloorLayerCanvas[] {
-  const layers = buildFloorLayers(ppu, world);
+): void {
+  const layers = paintLogicalFloorLayers(world);
+  const targetW = Math.round(world.w * ppu);
+  const targetH = Math.round(world.h * ppu);
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.imageSmoothingEnabled = false;
   for (const layer of layers) {
-    ctx.drawImage(layer.canvas, 0, 0);
+    ctx.drawImage(layer.canvas, 0, 0, targetW, targetH);
+    layer.canvas.width = 0;
+    layer.canvas.height = 0;
   }
   ctx.restore();
-  return layers;
 }

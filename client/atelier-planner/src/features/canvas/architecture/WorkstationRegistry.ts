@@ -16,6 +16,7 @@ export interface WorkstationAnchor {
 
 export class WorkstationRegistry {
   private anchors: WorkstationAnchor[] = [];
+  private cachedSpecs: WorkstationSpec[] | null = null;
   private desksGroup: THREE.Group;
 
   constructor(_buildingRoot: THREE.Object3D, floorGroup: THREE.Group) {
@@ -65,11 +66,15 @@ export class WorkstationRegistry {
       manual: opts?.manual ?? true,
     });
     this.anchors.push(this.toAnchor(spec));
+    this.cachedSpecs = null;
     return id;
   }
 
   getAllWorkstations(): WorkstationSpec[] {
-    return this.anchors.map((a) => a.spec);
+    if (!this.cachedSpecs) {
+      this.cachedSpecs = this.anchors.map((a) => a.spec);
+    }
+    return this.cachedSpecs;
   }
 
   getAllAnchors(): WorkstationAnchor[] {
@@ -128,6 +133,7 @@ export class WorkstationRegistry {
     target.occupied = true;
     target.spec.occupied = true;
     target.spec.occupiedByAgentId = agentId;
+    this.cachedSpecs = null;
     return target;
   }
 
@@ -138,6 +144,7 @@ export class WorkstationRegistry {
       a.spec.occupied = false;
       a.spec.occupiedByAgentId = null;
       a.spec.sitAnimationState = 'seated_idle';
+      this.cachedSpecs = null;
     }
   }
 
@@ -148,6 +155,7 @@ export class WorkstationRegistry {
         a.spec.occupied = false;
         a.spec.occupiedByAgentId = null;
         a.spec.sitAnimationState = 'walking_away';
+        this.cachedSpecs = null;
       }
     }
   }
@@ -162,7 +170,10 @@ export class WorkstationRegistry {
 
   removeWorkstation(id: string): void {
     const idx = this.anchors.findIndex((a) => a.id === id);
-    if (idx !== -1) this.anchors.splice(idx, 1);
+    if (idx !== -1) {
+      this.anchors.splice(idx, 1);
+      this.cachedSpecs = null;
+    }
   }
 
   setRotByDesk(deskItemId: string, rotY: number): void {
@@ -187,6 +198,7 @@ export class WorkstationRegistry {
       sitAnimationState: prevSit,
     });
     a.spec = rebuilt;
+    this.cachedSpecs = null;
   }
 
   updateDeskTransform(deskItemId: string, position: THREE.Vector3, rotY: number): void {
@@ -208,11 +220,15 @@ export class WorkstationRegistry {
       manual: a.manual,
       sitAnimationState: a.spec.sitAnimationState,
     });
+    this.cachedSpecs = null;
   }
 
   removeByDesk(deskItemId: string): void {
     const idx = this.anchors.findIndex((anchor) => anchor.deskItemId === deskItemId);
-    if (idx !== -1) this.anchors.splice(idx, 1);
+    if (idx !== -1) {
+      this.anchors.splice(idx, 1);
+      this.cachedSpecs = null;
+    }
   }
 
   getCollisionFootprints(): Array<{ id: string; box: BoxXZ; roomId: RoomId }> {
@@ -225,5 +241,6 @@ export class WorkstationRegistry {
 
   dispose(): void {
     this.anchors = [];
+    this.cachedSpecs = null;
   }
 }

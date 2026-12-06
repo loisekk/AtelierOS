@@ -56,7 +56,29 @@ function createMaterialRegistry() {
   };
 }
 
-export const AtelierWarmMaterials = createMaterialRegistry();
+let cachedMaterials: ReturnType<typeof createMaterialRegistry> | null = null;
+
+/** Lazily instantiate shared PBR material presets on first 3D scene usage. */
+export function getAtelierWarmMaterials() {
+  if (!cachedMaterials) {
+    cachedMaterials = createMaterialRegistry();
+  }
+  return cachedMaterials;
+}
+
+export function hasAtelierWarmMaterials(): boolean {
+  return cachedMaterials !== null;
+}
+
+export function disposeAtelierWarmMaterials(): void {
+  if (!cachedMaterials) return;
+  for (const mat of Object.values(cachedMaterials)) {
+    mat.dispose();
+  }
+  cachedMaterials = null;
+}
+
+export type AtelierMaterialRegistry = ReturnType<typeof createMaterialRegistry>;
 
 const BOOK_MATS = [0x824334, 0x5D3E2D, 0x4E6851, 0x3D5573, 0xA67546, 0x6F4660].map(c => M(c, 0.82));
 
@@ -102,6 +124,7 @@ function createBuildingPBRMaterial(
   floorY: number,
   brainCenter: THREE.Vector3,
   brainRadius: number,
+  options?: MaterialThemeOptions,
 ): THREE.MeshStandardMaterial {
   const pbr = getPBRTextures();
   const aiClub = ROOM_ZONES.find(z => z.id === 'ai_club');
@@ -132,6 +155,7 @@ function createBuildingPBRMaterial(
       value: new THREE.Vector4(reception?.minX ?? 15, reception?.maxX ?? 22.5, reception?.minZ ?? -7.5, reception?.maxZ ?? 7.5),
     };
     shader.uniforms.uHasTripoMap = { value: origMap ? 1.0 : 0.0 };
+    shader.uniforms.uEnableNormalDetail = mat.userData.uEnableNormalDetail as THREE.IUniform<number>;
     shader.uniforms.uSandMap = { value: pbr.sandstone.map };
     shader.uniforms.uSandNorm = { value: pbr.sandstone.normalMap };
     shader.uniforms.uCopingMap = { value: pbr.coping.map };
@@ -169,6 +193,7 @@ uniform float uBrainRadius;
 uniform vec4 uAiClubBounds;
 uniform vec4 uRecBounds;
 uniform float uHasTripoMap;
+uniform float uEnableNormalDetail;
 uniform sampler2D uSandMap;
 uniform sampler2D uSandNorm;
 uniform sampler2D uCopingMap;
@@ -213,19 +238,32 @@ if (aNorm.y > 0.58) {
   normUv = aPos.xz * 0.28;
   if (yRel < 1.05) {
     sampleOakNorm = true;
-    vec3 floorMat = texture2D(uOakMap, normUv).rgb;
-    if (inAiClub > 0.01) floorMat = mix(floorMat, texture2D(uWalnutMap, normUv).rgb, inAiClub);
-    if (inRec > 0.01) floorMat = mix(floorMat, texture2D(uStonePathMap, aPos.xz * 0.30).rgb, inRec);
-    if (inBrain > 0.01) floorMat = mix(floorMat, texture2D(uBrainMap, aPos.xz * 0.22).rgb, inBrain);
+    vec3 floorMat;
+    if (inBrain > 0.99) {
+      floorMat = texture2D(uBrainMap, aPos.xz * 0.22).rgb;
+    } else if (inAiClub > 0.99) {
+      floorMat = texture2D(uWalnutMap, normUv).rgb;
+    } else if (inRec > 0.99) {
+      floorMat = texture2D(uStonePathMap, aPos.xz * 0.30).rgb;
+    } else {
+      floorMat = texture2D(uOakMap, normUv).rgb;
+      if (inAiClub > 0.01) floorMat = mix(floorMat, texture2D(uWalnutMap, normUv).rgb, inAiClub);
+      if (inRec > 0.01) floorMat = mix(floorMat, texture2D(uStonePathMap, aPos.xz * 0.30).rgb, inRec);
+      if (inBrain > 0.01) floorMat = mix(floorMat, texture2D(uBrainMap, aPos.xz * 0.22).rgb, inBrain);
+    }
     float daisMask = smoothstep(0.45, 0.65, yRel) * (1.0 - smoothstep(0.88, 1.05, yRel));
     floorMat = mix(floorMat, floorMat * vec3(1.12, 1.02, 1.24), daisMask * inBrain);
     matCol = floorMat;
     zoneRough = mix(0.60, 0.72, max(inBrain, inRec));
   } else if (yRel > 2.2) {
-    vec3 copingCol = texture2D(uCopingMap, aPos.xz * 0.22).rgb;
-    matCol = inBrain > 0.01
-      ? mix(copingCol, texture2D(uBrainMap, aPos.xz * 0.22).rgb * 1.15, inBrain * 0.7)
-      : copingCol;
+    if (inBrain > 0.99) {
+      matCol = texture2D(uBrainMap, aPos.xz * 0.22).rgb * 1.15 * 0.7 + texture2D(uCopingMap, aPos.xz * 0.22).rgb * 0.3;
+    } else {
+      vec3 copingCol = texture2D(uCopingMap, aPos.xz * 0.22).rgb;
+      matCol = inBrain > 0.01
+        ? mix(copingCol, texture2D(uBrainMap, aPos.xz * 0.22).rgb * 1.15, inBrain * 0.7)
+        : copingCol;
+    }
     zoneRough = 0.80;
   } else {
     matCol = texture2D(uCopingMap, aPos.xz * 0.22).rgb * 0.94;
@@ -235,27 +273,38 @@ if (aNorm.y > 0.58) {
   matCol = texture2D(uStoneDarkMap, aPos.xz * 0.20).rgb * 1.15;
   zoneRough = 0.90;
 } else {
-  vec3 sandCol = texture2D(uSandMap, wallUv).rgb;
   if (yRel < -0.35) {
     float baseBand = 1.0 - smoothstep(1.2, 2.6, aPos.y);
-    matCol = baseBand > 0.01
-      ? mix(sandCol * 0.95, texture2D(uStoneDarkMap, pickPlanarUV(aPos, aNorm, 0.20)).rgb, baseBand)
-      : sandCol * 0.95;
+    if (baseBand >= 0.99) {
+      matCol = texture2D(uStoneDarkMap, pickPlanarUV(aPos, aNorm, 0.20)).rgb;
+    } else {
+      vec3 sandCol = texture2D(uSandMap, wallUv).rgb * 0.95;
+      matCol = baseBand > 0.01
+        ? mix(sandCol, texture2D(uStoneDarkMap, pickPlanarUV(aPos, aNorm, 0.20)).rgb, baseBand)
+        : sandCol;
+    }
     float corniceBand = 1.0 - smoothstep(0.0, 0.55, abs(yRel + 0.55));
     if (corniceBand > 0.01) {
       matCol = mix(matCol, texture2D(uCopingMap, pickPlanarUV(aPos, aNorm, 0.22)).rgb, corniceBand * 0.75);
     }
     zoneRough = mix(0.84, 0.88, baseBand);
   } else if (yRel < 0.72) {
-    vec3 wainscot = texture2D(uWalnutMap, wallUv).rgb * 1.05;
-    matCol = inBrain > 0.01
-      ? mix(wainscot, texture2D(uBrainMap, pickPlanarUV(aPos, aNorm, 0.22)).rgb, inBrain)
-      : wainscot;
+    if (inBrain > 0.99) {
+      matCol = texture2D(uBrainMap, pickPlanarUV(aPos, aNorm, 0.22)).rgb;
+    } else {
+      vec3 wainscot = texture2D(uWalnutMap, wallUv).rgb * 1.05;
+      matCol = inBrain > 0.01
+        ? mix(wainscot, texture2D(uBrainMap, pickPlanarUV(aPos, aNorm, 0.22)).rgb, inBrain)
+        : wainscot;
+    }
     zoneRough = 0.68;
   } else {
-    matCol = inBrain > 0.01
-      ? mix(sandCol, texture2D(uBrainMap, pickPlanarUV(aPos, aNorm, 0.22)).rgb * 1.25, inBrain * 0.78)
-      : sandCol;
+    if (inBrain > 0.01) {
+      vec3 sandCol = texture2D(uSandMap, wallUv).rgb;
+      matCol = mix(sandCol, texture2D(uBrainMap, pickPlanarUV(aPos, aNorm, 0.22)).rgb * 1.25, inBrain * 0.78);
+    } else {
+      matCol = texture2D(uSandMap, wallUv).rgb;
+    }
     zoneRough = mix(0.86, 0.74, inBrain);
   }
 
@@ -279,20 +328,38 @@ roughnessFactor = clamp(zoneRough, 0.18, 0.96);`,
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-vec3 triNormSample = (sampleOakNorm
-  ? texture2D(uOakNorm, normUv).rgb
-  : texture2D(uSandNorm, wallUv).rgb) * 2.0 - 1.0;
-vec3 worldPerturb = vec3(triNormSample.x * 0.16, 0.0, triNormSample.y * 0.16);
-normal = normalize(normal + (viewMatrix * vec4(worldPerturb, 0.0)).xyz);`,
+if (uEnableNormalDetail > 0.5) {
+  vec3 triNormSample = (sampleOakNorm
+    ? texture2D(uOakNorm, normUv).rgb
+    : texture2D(uSandNorm, wallUv).rgb) * 2.0 - 1.0;
+  vec3 worldPerturb = vec3(triNormSample.x * 0.16, 0.0, triNormSample.y * 0.16);
+  normal = normalize(normal + (viewMatrix * vec4(worldPerturb, 0.0)).xyz);
+}`,
       );
   };
 
-  mat.customProgramCacheKey = () => `atelier-building-pbr-v5-${floorY.toFixed(2)}`;
+    const enableNorm = { value: options?.fastPBR ? 0.0 : 1.0 };
+    mat.userData.uEnableNormalDetail = enableNorm;
+    const shaderTimeoutKey = `atelier-building-pbr-v7-${floorY.toFixed(2)}`;
+    mat.customProgramCacheKey = () => shaderTimeoutKey;
   return mat;
 }
 
 export interface MaterialThemeOptions {
   softwareRenderer?: boolean;
+  fastPBR?: boolean;
+}
+
+export function setBuildingNormalDetailEnabled(root: THREE.Object3D, enabled: boolean): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) {
+      const u = m?.userData?.uEnableNormalDetail as { value: number } | undefined;
+      if (u) u.value = enabled ? 1.0 : 0.0;
+    }
+  });
 }
 
 export function applyMaterialTheme(
@@ -338,7 +405,7 @@ export function applyMaterialTheme(
           mesh.receiveShadow = false;
           return;
         }
-        mesh.material = createBuildingPBRMaterial(origMap, floorY, brainC, brainR);
+        mesh.material = createBuildingPBRMaterial(origMap, floorY, brainC, brainR, options);
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         return;
@@ -357,7 +424,7 @@ export function applyMaterialTheme(
 
     mesh.material = role === 'book'
       ? BOOK_MATS[hash(mesh.name) % BOOK_MATS.length]
-      : (AtelierWarmMaterials as Record<string, THREE.Material>)[role];
+      : (getAtelierWarmMaterials() as Record<string, THREE.Material>)[role];
     const [cast, recv] = options?.softwareRenderer ? [false, false] : (SHADOW_POLICY[role] ?? [true, true]);
     mesh.castShadow = cast; mesh.receiveShadow = recv;
   });

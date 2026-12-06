@@ -3,7 +3,8 @@ import { BOUNDS } from '../../features/canvas/architecture/SpatialConfig';
 import type { StarterWorkspaceManifest } from './types';
 
 export const STARTER_V1_REQUIRED_PUBLIC_ASSETS = [
-  'models/agent-build-v1.glb',
+  'models/agent-build-v1-opt.glb',
+  'models/agent-build-v1-opt.meta.json',
   'data/atelieros-2d-layout.json',
 ] as const;
 

@@ -1,0 +1,643 @@
+{
+  "timestamp": "2026-12-05T20:38:55",
+  "soak_3d_idle": [
+    {
+      "t_s": 0.0,
+      "ws_mb": 922.92,
+      "priv_mb": 677.71,
+      "dom": {
+        "documents": 2,
+        "nodes": 1208,
+        "jsEventListeners": 482
+      },
+      "js": {
+        "usedMB": 40.57,
+        "geoms": 422,
+        "textures": 114,
+        "programs": 44,
+        "has2dCanvas": false
+      }
+    },
+    {
+      "t_s": 23.0,
+      "ws_mb": 1011.57,
+      "priv_mb": 744.97,
+      "dom": {
+        "documents": 2,
+        "nodes": 1208,
+        "jsEventListeners": 704
+      },
+      "js": {
+        "usedMB": 47.73,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": false
+      }
+    },
+    {
+      "t_s": 43.5,
+      "ws_mb": 992.8,
+      "priv_mb": 718.23,
+      "dom": {
+        "documents": 2,
+        "nodes": 1160,
+        "jsEventListeners": 405
+      },
+      "js": {
+        "usedMB": 39.05,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": false
+      }
+    },
+    {
+      "t_s": 64.2,
+      "ws_mb": 974.21,
+      "priv_mb": 696.63,
+      "dom": {
+        "documents": 2,
+        "nodes": 1160,
+        "jsEventListeners": 479
+      },
+      "js": {
+        "usedMB": 39.55,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": false
+      }
+    },
+    {
+      "t_s": 84.7,
+      "ws_mb": 993.0,
+      "priv_mb": 717.62,
+      "dom": {
+        "documents": 2,
+        "nodes": 1160,
+        "jsEventListeners": 627
+      },
+      "js": {
+        "usedMB": 39.5,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": false
+      }
+    },
+    {
+      "t_s": 105.3,
+      "ws_mb": 976.57,
+      "priv_mb": 698.36,
+      "dom": {
+        "documents": 2,
+        "nodes": 1160,
+        "jsEventListeners": 701
+      },
+      "js": {
+        "usedMB": 39.86,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": false
+      }
+    },
+    {
+      "t_s": 120.6,
+      "ws_mb": 980.75,
+      "priv_mb": 700.67,
+      "dom": {
+        "documents": 2,
+        "nodes": 1160,
+        "jsEventListeners": 775
+      },
+      "js": {
+        "usedMB": 40.31,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": false
+      }
+    }
+  ],
+  "soak_2d_idle": [
+    {
+      "t_s": 0.0,
+      "ws_mb": 1547.77,
+      "priv_mb": 1661.37,
+      "dom": {
+        "documents": 2,
+        "nodes": 1536,
+        "jsEventListeners": 1087
+      },
+      "js": {
+        "usedMB": 72.7,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": true
+      }
+    },
+    {
+      "t_s": 20.6,
+      "ws_mb": 1295.13,
+      "priv_mb": 1314.95,
+      "dom": {
+        "documents": 2,
+        "nodes": 1525,
+        "jsEventListeners": 943
+      },
+      "js": {
+        "usedMB": 69.23,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": true
+      }
+    },
+    {
+      "t_s": 41.2,
+      "ws_mb": 1280.83,
+      "priv_mb": 1300.3,
+      "dom": {
+        "documents": 2,
+        "nodes": 1525,
+        "jsEventListeners": 1015
+      },
+      "js": {
+        "usedMB": 69.45,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": true
+      }
+    },
+    {
+      "t_s": 61.8,
+      "ws_mb": 1286.75,
+      "priv_mb": 1306.68,
+      "dom": {
+        "documents": 2,
+        "nodes": 1525,
+        "jsEventListeners": 1159
+      },
+      "js": {
+        "usedMB": 69.79,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": true
+      }
+    },
+    {
+      "t_s": 82.4,
+      "ws_mb": 1272.99,
+      "priv_mb": 1293.05,
+      "dom": {
+        "documents": 2,
+        "nodes": 1525,
+        "jsEventListeners": 1231
+      },
+      "js": {
+        "usedMB": 69.97,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": true
+      }
+    },
+    {
+      "t_s": 103.1,
+      "ws_mb": 1287.1,
+      "priv_mb": 1308.54,
+      "dom": {
+        "documents": 2,
+        "nodes": 1525,
+        "jsEventListeners": 1375
+      },
+      "js": {
+        "usedMB": 69.72,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": true
+      }
+    },
+    {
+      "t_s": 120.6,
+      "ws_mb": 1288.89,
+      "priv_mb": 1309.26,
+      "dom": {
+        "documents": 2,
+        "nodes": 1525,
+        "jsEventListeners": 1447
+      },
+      "js": {
+        "usedMB": 69.88,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": true
+      }
+    }
+  ],
+  "soak_active_agents": [
+    {
+      "t_s": 0.0,
+      "ws_mb": 1364.72,
+      "priv_mb": 1383.33,
+      "dom": {
+        "documents": 2,
+        "nodes": 1650,
+        "jsEventListeners": 1746
+      },
+      "js": {
+        "usedMB": 72.8,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": true
+      }
+    },
+    {
+      "t_s": 15.6,
+      "ws_mb": 1352.67,
+      "priv_mb": 1370.78,
+      "dom": {
+        "documents": 2,
+        "nodes": 1650,
+        "jsEventListeners": 2338
+      },
+      "js": {
+        "usedMB": 74.77,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": true
+      }
+    },
+    {
+      "t_s": 31.2,
+      "ws_mb": 1281.27,
+      "priv_mb": 1126.38,
+      "dom": {
+        "documents": 2,
+        "nodes": 1540,
+        "jsEventListeners": 1538
+      },
+      "js": {
+        "usedMB": 71.58,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": true
+      }
+    },
+    {
+      "t_s": 46.8,
+      "ws_mb": 1169.38,
+      "priv_mb": 846.42,
+      "dom": {
+        "documents": 2,
+        "nodes": 1540,
+        "jsEventListeners": 2204
+      },
+      "js": {
+        "usedMB": 74,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": true
+      }
+    },
+    {
+      "t_s": 62.4,
+      "ws_mb": 1179.27,
+      "priv_mb": 843.02,
+      "dom": {
+        "documents": 2,
+        "nodes": 1536,
+        "jsEventListeners": 1160
+      },
+      "js": {
+        "usedMB": 59.5,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": true
+      }
+    },
+    {
+      "t_s": 78.0,
+      "ws_mb": 1173.67,
+      "priv_mb": 836.92,
+      "dom": {
+        "documents": 2,
+        "nodes": 1536,
+        "jsEventListeners": 1900
+      },
+      "js": {
+        "usedMB": 61.16,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": true
+      }
+    },
+    {
+      "t_s": 90.7,
+      "ws_mb": 1176.21,
+      "priv_mb": 838.99,
+      "dom": {
+        "documents": 2,
+        "nodes": 1536,
+        "jsEventListeners": 2640
+      },
+      "js": {
+        "usedMB": 59.8,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": true
+      }
+    }
+  ],
+  "switch_100_cycles": [
+    {
+      "cycle": 0,
+      "t_s": 0,
+      "ws_mb": 1159.76,
+      "priv_mb": 822.79,
+      "dom": {
+        "documents": 2,
+        "nodes": 1536,
+        "jsEventListeners": 938
+      },
+      "js": {
+        "usedMB": 54.1,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": true
+      }
+    },
+    {
+      "cycle": 10,
+      "pre_gc": {
+        "t_s": 4.3,
+        "ws_mb": 1231.68,
+        "priv_mb": 889.58,
+        "dom": {
+          "documents": 2,
+          "nodes": 1537,
+          "jsEventListeners": 1160
+        },
+        "js": {
+          "usedMB": 59.16,
+          "geoms": 424,
+          "textures": 114,
+          "programs": 47,
+          "has2dCanvas": true
+        }
+      },
+      "post_gc": {
+        "t_s": 5.2,
+        "ws_mb": 1214.86,
+        "priv_mb": 872.21,
+        "dom": {
+          "documents": 2,
+          "nodes": 1536,
+          "jsEventListeners": 938
+        },
+        "js": {
+          "usedMB": 53.59,
+          "geoms": 424,
+          "textures": 114,
+          "programs": 47,
+          "has2dCanvas": true
+        }
+      }
+    },
+    {
+      "cycle": 25,
+      "pre_gc": {
+        "t_s": 12.0,
+        "ws_mb": 1244.68,
+        "priv_mb": 897.72,
+        "dom": {
+          "documents": 2,
+          "nodes": 1537,
+          "jsEventListeners": 1382
+        },
+        "js": {
+          "usedMB": 56.12,
+          "geoms": 424,
+          "textures": 114,
+          "programs": 47,
+          "has2dCanvas": true
+        }
+      },
+      "post_gc": {
+        "t_s": 12.9,
+        "ws_mb": 1233.76,
+        "priv_mb": 886.31,
+        "dom": {
+          "documents": 2,
+          "nodes": 1536,
+          "jsEventListeners": 938
+        },
+        "js": {
+          "usedMB": 54.06,
+          "geoms": 424,
+          "textures": 114,
+          "programs": 47,
+          "has2dCanvas": true
+        }
+      }
+    },
+    {
+      "cycle": 50,
+      "pre_gc": {
+        "t_s": 23.4,
+        "ws_mb": 1241.07,
+        "priv_mb": 893.15,
+        "dom": {
+          "documents": 2,
+          "nodes": 1537,
+          "jsEventListeners": 1382
+        },
+        "js": {
+          "usedMB": 55.57,
+          "geoms": 424,
+          "textures": 114,
+          "programs": 47,
+          "has2dCanvas": true
+        }
+      },
+      "post_gc": {
+        "t_s": 24.4,
+        "ws_mb": 1219.63,
+        "priv_mb": 871.43,
+        "dom": {
+          "documents": 2,
+          "nodes": 1536,
+          "jsEventListeners": 938
+        },
+        "js": {
+          "usedMB": 54.29,
+          "geoms": 424,
+          "textures": 114,
+          "programs": 47,
+          "has2dCanvas": true
+        }
+      }
+    },
+    {
+      "cycle": 75,
+      "pre_gc": {
+        "t_s": 35.0,
+        "ws_mb": 1214.09,
+        "priv_mb": 865.07,
+        "dom": {
+          "documents": 2,
+          "nodes": 1537,
+          "jsEventListeners": 2492
+        },
+        "js": {
+          "usedMB": 57.25,
+          "geoms": 424,
+          "textures": 114,
+          "programs": 47,
+          "has2dCanvas": true
+        }
+      },
+      "post_gc": {
+        "t_s": 36.0,
+        "ws_mb": 1203.0,
+        "priv_mb": 853.89,
+        "dom": {
+          "documents": 2,
+          "nodes": 1536,
+          "jsEventListeners": 938
+        },
+        "js": {
+          "usedMB": 53.46,
+          "geoms": 424,
+          "textures": 114,
+          "programs": 47,
+          "has2dCanvas": true
+        }
+      }
+    },
+    {
+      "cycle": 100,
+      "pre_gc": {
+        "t_s": 46.7,
+        "ws_mb": 1210.45,
+        "priv_mb": 861.75,
+        "dom": {
+          "documents": 2,
+          "nodes": 1537,
+          "jsEventListeners": 2418
+        },
+        "js": {
+          "usedMB": 58.82,
+          "geoms": 424,
+          "textures": 114,
+          "programs": 47,
+          "has2dCanvas": true
+        }
+      },
+      "post_gc": {
+        "t_s": 47.7,
+        "ws_mb": 1199.61,
+        "priv_mb": 849.94,
+        "dom": {
+          "documents": 2,
+          "nodes": 1536,
+          "jsEventListeners": 938
+        },
+        "js": {
+          "usedMB": 53.47,
+          "geoms": 424,
+          "textures": 114,
+          "programs": 47,
+          "has2dCanvas": true
+        }
+      }
+    }
+  ],
+  "furniture_20_edit_cycles": {
+    "before": {
+      "t_s": 0,
+      "ws_mb": 1199.21,
+      "priv_mb": 849.56,
+      "dom": {
+        "documents": 2,
+        "nodes": 1536,
+        "jsEventListeners": 938
+      },
+      "js": {
+        "usedMB": 53.47,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": true
+      }
+    },
+    "after": {
+      "t_s": 1,
+      "ws_mb": 1170.55,
+      "priv_mb": 821.27,
+      "dom": {
+        "documents": 2,
+        "nodes": 1536,
+        "jsEventListeners": 938
+      },
+      "js": {
+        "usedMB": 59.57,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": true
+      }
+    }
+  },
+  "panels_15_min_10_cycles": {
+    "before": {
+      "t_s": 0,
+      "ws_mb": 1163.8,
+      "priv_mb": 814.29,
+      "dom": {
+        "documents": 2,
+        "nodes": 1536,
+        "jsEventListeners": 938
+      },
+      "js": {
+        "usedMB": 53.89,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": true
+      }
+    },
+    "after": {
+      "t_s": 1,
+      "ws_mb": 1220.47,
+      "priv_mb": 870.06,
+      "dom": {
+        "documents": 2,
+        "nodes": 1536,
+        "jsEventListeners": 938
+      },
+      "js": {
+        "usedMB": 53.83,
+        "geoms": 424,
+        "textures": 114,
+        "programs": 47,
+        "has2dCanvas": true
+      }
+    }
+  }
+}

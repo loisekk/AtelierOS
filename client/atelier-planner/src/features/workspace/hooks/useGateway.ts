@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { syncDesktopSetting } from '../../../platform/desktopBridge';
 
 export interface GatewayMessage {
-  type: 'agent_status' | 'terminal_log' | 'cognitive_step' | 'cognitive_complete' | 'approval_required';
+  type: 'agent_status' | 'terminal_log' | 'cognitive_step' | 'cognitive_complete' | 'approval_required' | 'auth_ok';
   task_id: string;
   agent_id?: string;
   status?: string;
@@ -17,6 +17,7 @@ export interface GatewayMessage {
 export const DEFAULT_GATEWAY_URL = 'ws://127.0.0.1:8000/ws/cognitive';
 const GATEWAY_ENABLED_KEY = 'atelier.gatewayEnabled.v1';
 const GATEWAY_URL_KEY = 'atelier.gatewayUrl.v1';
+const GATEWAY_TOKEN_KEY = 'atelier.gatewayToken.v1';
 const GATEWAY_CONFIG_EVENT = 'atelier:gateway-config';
 
 export function sanitizeGatewayUrl(raw?: string | null): string | null {
@@ -29,12 +30,18 @@ export function sanitizeGatewayUrl(raw?: string | null): string | null {
       parsed.hostname === 'localhost' ||
       parsed.hostname === '::1';
     if (parsed.protocol === 'wss:' || (parsed.protocol === 'ws:' && isLocalHost)) {
+      // Never retain bearer tokens inside URL query strings (access logs / history / telemetry).
+      parsed.searchParams.delete('token');
       return parsed.toString();
     }
   } catch {
     return null;
   }
   return null;
+}
+
+export function stripGatewayTokenFromUrl(rawUrl: string): string {
+  return sanitizeGatewayUrl(rawUrl) ?? rawUrl.split('?')[0];
 }
 
 function closeWebSocketSafely(socket: WebSocket | null): void {
@@ -44,7 +51,7 @@ function closeWebSocketSafely(socket: WebSocket | null): void {
   socket.onmessage = null;
   if (socket.readyState === WebSocket.CONNECTING) {
     // Closing synchronously while CONNECTING emits Chromium's "WebSocket is closed before the connection is established" warning.
-    socket.onerror = () => {};
+    socket.onerror = () => { };
     socket.addEventListener('open', () => socket.close(), { once: true });
     return;
   }
@@ -54,42 +61,77 @@ function closeWebSocketSafely(socket: WebSocket | null): void {
   }
 }
 
-export function getGatewayConfig(): { enabled: boolean; url: string } {
+export function getGatewayConfig(): { enabled: boolean; url: string; token: string } {
   let storedEnabled: string | null = null;
   let storedUrl: string | null = null;
+  let storedToken: string | null = null;
   let queryGateway: string | null = null;
+  let queryToken: string | null = null;
   try {
     if (typeof window !== 'undefined') {
       storedEnabled = window.localStorage?.getItem(GATEWAY_ENABLED_KEY) ?? null;
       storedUrl = window.localStorage?.getItem(GATEWAY_URL_KEY) ?? null;
+      // Migrate any legacy localStorage token into session-only memory and clear disk persistence.
+      const legacyToken = window.localStorage?.getItem(GATEWAY_TOKEN_KEY) ?? null;
+      if (legacyToken !== null) {
+        window.localStorage?.removeItem(GATEWAY_TOKEN_KEY);
+        if (legacyToken.trim()) {
+          window.sessionStorage?.setItem(GATEWAY_TOKEN_KEY, legacyToken.trim());
+        }
+      }
+      storedToken = window.sessionStorage?.getItem(GATEWAY_TOKEN_KEY) ?? null;
       if (window.location?.search) {
-        queryGateway = new URLSearchParams(window.location.search).get('gateway');
+        const qs = new URLSearchParams(window.location.search);
+        queryGateway = qs.get('gateway');
+        queryToken = qs.get('token');
+        if (queryToken !== null) {
+          if (queryToken.trim()) {
+            window.sessionStorage?.setItem(GATEWAY_TOKEN_KEY, queryToken.trim());
+          }
+          // Scrub token out of address bar / history immediately.
+          qs.delete('token');
+          const nextSearch = qs.toString();
+          const cleanLoc = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+          window.history?.replaceState?.(null, '', cleanLoc);
+        }
       }
     }
   } catch {
     // Ignore storage read failures
   }
 
+  const token = (queryToken ?? storedToken ?? '').trim();
+
   if (queryGateway === 'off') {
-    return { enabled: false, url: sanitizeGatewayUrl(storedUrl) ?? DEFAULT_GATEWAY_URL };
+    return { enabled: false, url: sanitizeGatewayUrl(storedUrl) ?? DEFAULT_GATEWAY_URL, token };
   }
 
   const queryValid = sanitizeGatewayUrl(queryGateway);
   if (queryValid) {
-    return { enabled: true, url: queryValid };
+    return { enabled: true, url: queryValid, token };
   }
 
   const url = sanitizeGatewayUrl(storedUrl) ?? DEFAULT_GATEWAY_URL;
   // Standalone local workspace mode stays offline unless explicitly enabled via Settings or ?gateway=<ws-url>.
   const enabled = storedEnabled === 'true';
-  return { enabled, url };
+  return { enabled, url, token };
 }
 
-export function setGatewayConfig(enabled: boolean, url?: string): void {
+export function setGatewayConfig(enabled: boolean, url?: string, token?: string): void {
   syncDesktopSetting(GATEWAY_ENABLED_KEY, enabled ? 'true' : 'false');
   if (url !== undefined) {
     const valid = sanitizeGatewayUrl(url) ?? DEFAULT_GATEWAY_URL;
     syncDesktopSetting(GATEWAY_URL_KEY, valid);
+  }
+  if (token !== undefined) {
+    try {
+      const cleaned = token.trim();
+      window.localStorage?.removeItem(GATEWAY_TOKEN_KEY);
+      if (cleaned) window.sessionStorage?.setItem(GATEWAY_TOKEN_KEY, cleaned);
+      else window.sessionStorage?.removeItem(GATEWAY_TOKEN_KEY);
+    } catch {
+      // Ignore storage failures in restricted webviews
+    }
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(GATEWAY_CONFIG_EVENT));
@@ -111,7 +153,8 @@ export const useGateway = (onMessage: (msg: GatewayMessage) => void) => {
     return () => window.removeEventListener(GATEWAY_CONFIG_EVENT, onConfigChange);
   }, []);
 
-  const { enabled: gatewayEnabled, url: gatewayUrl } = getGatewayConfig();
+  const { enabled: gatewayEnabled, url: gatewayUrl, token: gatewayToken } = getGatewayConfig();
+  const connectUrl = stripGatewayTokenFromUrl(gatewayUrl);
 
   useEffect(() => {
     if (!gatewayEnabled) {
@@ -129,7 +172,7 @@ export const useGateway = (onMessage: (msg: GatewayMessage) => void) => {
     const connect = () => {
       if (disposed) return;
       try {
-        ws = new WebSocket(gatewayUrl);
+        ws = new WebSocket(connectUrl);
       } catch {
         setSocketConnected(false);
         return;
@@ -139,6 +182,10 @@ export const useGateway = (onMessage: (msg: GatewayMessage) => void) => {
         if (disposed) {
           closeWebSocketSafely(ws);
           return;
+        }
+        // Deliver token over the established socket frame rather than URL query parameters.
+        if (gatewayToken && ws?.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'auth', token: gatewayToken }));
         }
         retry = 0;
         setSocketConnected(true);
@@ -157,9 +204,11 @@ export const useGateway = (onMessage: (msg: GatewayMessage) => void) => {
       };
       ws.onmessage = (e) => {
         try {
-          cbRef.current(JSON.parse(e.data) as GatewayMessage);
+          const msg = JSON.parse(e.data) as GatewayMessage;
+          if (msg.type === 'auth_ok') return;
+          cbRef.current(msg);
         } catch (err) {
-          console.error('WS parse error', err);
+          console.error('WS parse error:', err instanceof Error ? err.message : 'invalid payload');
         }
       };
     };
@@ -172,7 +221,7 @@ export const useGateway = (onMessage: (msg: GatewayMessage) => void) => {
       closeWebSocketSafely(ws);
       wsRef.current = null;
     };
-  }, [gatewayEnabled, gatewayUrl, configVersion]);
+  }, [gatewayEnabled, connectUrl, gatewayToken, configVersion]);
 
   const sendMessage = useCallback((msg: unknown) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
