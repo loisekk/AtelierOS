@@ -4,7 +4,7 @@
 
 <br/>
 
-![Version](https://img.shields.io/badge/Version-v1.0.0-D4622B?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v1.1.0-D4622B?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D4?style=for-the-badge&logo=windows&logoColor=white)
 ![Tauri](https://img.shields.io/badge/Tauri_2-Rust-FFC131?style=for-the-badge&logo=tauri&logoColor=141110)
 ![Three.js](https://img.shields.io/badge/Three.js-000000?style=for-the-badge&logo=three.js&logoColor=white)
@@ -22,7 +22,7 @@
 
 ## 🏛️ What Is AtelierOS?
 
-**AtelierOS** (`v1.0.0`, `com.atelieros.desktop`) is a local-first **Windows desktop workspace** that turns multi-agent company operations into an inspectable **3D Three.js architectural headquarters** and **2D Phaser 3 pixel-art office**.
+**AtelierOS** (`v1.1.0`, `com.atelieros.desktop`) is a local-first **Windows desktop workspace** that turns multi-agent company operations into an inspectable **3D Three.js architectural headquarters** and **2D Phaser 3 pixel-art office**.
 
 End users launch AtelierOS like any standard Windows application—complete with the bundled **Starter Workspace v1** (`291` placed objects across `10` rooms, `139` seats, `$116,610` layout catalog value), offline bundled typography/icons, persistent AppData SQLite storage, and zero requirement to install Node.js, Bun, Python, Rust, Docker, or run a `localhost` server.
 
@@ -32,12 +32,12 @@ End users launch AtelierOS like any standard Windows application—complete with
 
 ### Option 1 — Download Official Windows Installer *(Recommended)*
 
-1. Visit **[GitHub Releases (`v1.0.0`)](https://github.com/loisekk/AtelierOS/releases/tag/v1.0.0)**.
-2. Download **`AtelierOS_1.0.0_x64-setup.exe`** (`20.04 MiB`, per-user NSIS setup — no Admin privileges required) or **`AtelierOS_1.0.0_x64_en-US.msi`** (`20.62 MiB`, Windows Installer package).
+1. Visit **[GitHub Releases (`v1.1.0`)](https://github.com/loisekk/AtelierOS/releases/tag/v1.1.0)**.
+2. Download **`AtelierOS_1.1.0_x64-setup.exe`** (`10.96 MiB`, per-user NSIS setup — no Admin privileges required) or **`AtelierOS_1.1.0_x64_en-US.msi`** (`12.69 MiB`, Windows Installer package).
 3. *(Recommended)* Verify the SHA-256 digest before running:
    ```powershell
-   (Get-FileHash .\AtelierOS_1.0.0_x64-setup.exe -Algorithm SHA256).Hash
-   # Expected: 96074A8B5E699660C60C0BAF799AD77F959DBD6B75D34FC8761121AD7504912F
+   (Get-FileHash .\AtelierOS_1.1.0_x64-setup.exe -Algorithm SHA256).Hash
+   # Expected: 1B2C4E97A987EFBFB276D91393D07746EFC6417D0DF7617533F4122A464B5D06
    ```
 4. Double-click the installer, then open **AtelierOS** from your Desktop or Start Menu shortcut.
 
@@ -92,7 +92,7 @@ irm https://raw.githubusercontent.com/loisekk/AtelierOS/main/scripts/install-win
 
 ## 🧱 Windows Desktop Architecture & Stack
 
-AtelierOS v1.0 ships compiled production assets directly inside a native **Tauri 2 + Rust** binary over Tauri's internal protocol—no external HTTP localhost server is spawned at runtime for end users.
+AtelierOS v1.1 ships compiled production assets directly inside a native **Tauri 2 + Rust** binary over Tauri's internal protocol—no external HTTP localhost server is spawned at runtime for end users, and adaptive 4-tier graphics scaling (`Eco` / `Balanced` / `High` / `Ultra`) automatically adapts to integrated or dedicated GPUs.
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'primaryColor':'#F1E7D8','primaryTextColor':'#3B2A1E','primaryBorderColor':'#B96D3D','lineColor':'#B96D3D'}}}%%
@@ -180,9 +180,9 @@ cargo test
 ```
 
 <details>
-<summary><b>Optional Developer Cognitive Backend (`python_engine/`) — Not Required for Desktop v1.0</b></summary>
+<summary><b>Optional Developer Cognitive Backend (`python_engine/`) — Not Required for Desktop v1.1</b></summary>
 
-`python_engine/` provides an experimental **FastAPI + LangGraph + LiteLLM + Docker Alpine** orchestration server (`ws://127.0.0.1:8000/ws/cognitive`) backed by `docker-compose.yml` (`Redis`, `Qdrant`, `Neo4j`). It is **excluded from the v1.0 Windows installer** and remains disabled unless explicitly toggled inside Settings -> Desktop Storage & Runtime -> Optional Developer Gateway.
+`python_engine/` provides an experimental **FastAPI + LangGraph + LiteLLM + Docker Alpine** orchestration server (`ws://127.0.0.1:8000/ws/cognitive`) backed by `docker-compose.yml` (`Redis`, `Qdrant`, `Neo4j`). It is **excluded from the v1.1 Windows installer** and remains disabled unless explicitly toggled inside Settings -> Desktop Storage & Runtime -> Optional Developer Gateway.
 
 ```bash
 docker compose up -d
@@ -200,6 +200,7 @@ uvicorn main:app --reload --port 8000
 ## 🗺️ Roadmap
 
 - [x] **v1.0.0 Windows Desktop Release:** Tauri 2 + Rust shell, AppData SQLite persistence & corrupt recovery, bundled Starter Workspace v1 (`291` objects), NSIS & MSI installers, CI/release workflows, offline CSP/security hardening, verified SHA-256 PowerShell install & WinGet manifests
+- [x] **v1.1.0 Universal Hardware & Performance Release:** Adaptive 4-tier GPU engine (`Eco`/`Balanced`/`High`/`Ultra` + `AdaptiveQualityController`), `37.4–43.0` WebGL FPS on Intel UHD (`0.00` idle), decoupled `SimulationClock`, offline prebaked GLB/PBR assets, 2D eviction lifecycle, typed `rusqlite` SQLite commands, and Minisign-signed NSIS/MSI bundles (`10.96 MiB`)
 - [ ] **WinGet & Code Signing:** Merge validated `loisekk.AtelierOS` manifest into `microsoft/winget-pkgs` (`winget install AtelierOS`) and add EV/OV Authenticode signing for SmartScreen reputation
 - [ ] **Phase 13 · Real Agent CLI & Gateway Integration:** Wire live coding CLI runners (`opencode`, `claude`), workspace MCP tools, and multi-provider routing into desktop Settings
 - [ ] **Phase 14 · Navmesh & Cross-Platform Releases:** Crowd pathfinding upgrades plus signed `macOS` (`.dmg`) & `Linux` (`.AppImage`/`.deb`) desktop builds
