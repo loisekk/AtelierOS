@@ -37,7 +37,7 @@ End users launch AtelierOS like any standard Windows application—complete with
 3. *(Recommended)* Verify the SHA-256 digest before running:
    ```powershell
    (Get-FileHash .\AtelierOS_1.1.0_x64-setup.exe -Algorithm SHA256).Hash
-   # Expected: 1B2C4E97A987EFBFB276D91393D07746EFC6417D0DF7617533F4122A464B5D06
+   # Expected: 88693BAA43EA65E0045F4CB269D05253362B0CFE2E96D9FDF4A83DA80E0F7224
    ```
 4. Double-click the installer, then open **AtelierOS** from your Desktop or Start Menu shortcut.
 
