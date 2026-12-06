@@ -1,11 +1,19 @@
 import assert from 'node:assert/strict';
 import {
+  checkForDesktopUpdate,
   classifyUpdaterError,
   compareSemver,
   createProgressTracker,
+  downloadDesktopUpdate,
+  formatLastCheckedLabel,
   formatUpdaterBytesMb,
   getDismissedUpdateVersion,
+  getLastUpdateCheckAt,
+  installDownloadedUpdate,
+  releaseUpdateHandle,
   setDismissedUpdateVersion,
+  setLastUpdateCheckAt,
+  type UpdaterStatus,
 } from '../src/platform/updaterService';
 import {
   AdaptiveQualityController,
@@ -256,5 +264,107 @@ assert.equal(adaptive.recordActiveSample(t + 5500, 60, 'balanced', false), null)
 // At eco floor, never degrades further
 assert.equal(adaptive.recordActiveSample(t + 30000, 95, 'eco', false), null);
 
-console.log('✓ SemVer, real updater progress tracker, error classification & dismiss state verified');
+// 8. Two-phase updater lifecycle, Minisign rejection gate, backup hook & handle cleanup
+assert.equal(getLastUpdateCheckAt(), null);
+assert.equal(formatLastCheckedLabel(null), 'Never checked');
+const ts = setLastUpdateCheckAt('2026-12-06T10:15:00.000Z');
+assert.equal(getLastUpdateCheckAt(), ts);
+assert.ok(formatLastCheckedLabel(ts).startsWith('Last checked '));
+
+assert.equal((await checkForDesktopUpdate()).kind, 'unavailable');
+
+let closedCount = 0;
+await releaseUpdateHandle({
+  async close() {
+    closedCount += 1;
+  },
+} as never);
+await releaseUpdateHandle({
+  async close() {
+    throw new Error('already released');
+  },
+} as never);
+assert.equal(closedCount, 1);
+
+// Phase 1 happy path: download verifies signature and transitions to 'ready' without calling install()
+const phase1Statuses: UpdaterStatus[] = [];
+const phase1Logs: string[] = [];
+let phase1ProgressPercent: number | null = 0;
+let phase1BackupCalls = 0;
+let installCalls = 0;
+
+const mockValidUpdate = {
+  version: '1.2.0',
+  currentVersion: '1.1.0',
+  date: '2026-12-10T00:00:00Z',
+  body: 'Performance and desktop stability update',
+  async download(onEvent?: (ev: { event: 'Started' | 'Progress' | 'Finished'; data?: unknown }) => void) {
+    onEvent?.({ event: 'Started', data: { contentLength: 4096 } });
+    onEvent?.({ event: 'Progress', data: { chunkLength: 2048 } });
+    onEvent?.({ event: 'Progress', data: { chunkLength: 2048 } });
+    onEvent?.({ event: 'Finished' });
+  },
+  async install() {
+    installCalls += 1;
+  },
+  async downloadAndInstall() {
+    throw new Error('two-phase updater must not auto-install inside download phase');
+  },
+  async close() { },
+};
+
+await downloadDesktopUpdate(mockValidUpdate as never, {
+  onStatus: (s) => phase1Statuses.push(s),
+  onProgress: (p) => { phase1ProgressPercent = p.percent; },
+  onLog: (m) => phase1Logs.push(m),
+  onBeforeInstall: async () => {
+    phase1BackupCalls += 1;
+    return 'backup/pre-update-v1.2.0.db';
+  },
+});
+
+assert.deepEqual(phase1Statuses, ['downloading', 'ready']);
+assert.equal(phase1ProgressPercent, 100);
+assert.equal(phase1BackupCalls, 1);
+assert.equal(installCalls, 0, 'download phase must stop at ready and wait for user Restart confirmation');
+assert.ok(phase1Logs.some((m) => m.includes('verified with Minisign and ready to install')));
+
+// Phase 1 security rejection: forged/invalid Minisign signature must fail before reaching 'ready'
+const forgedStatuses: UpdaterStatus[] = [];
+await assert.rejects(
+  () =>
+    downloadDesktopUpdate(
+      {
+        ...mockValidUpdate,
+        async download() {
+          throw new Error('invalid minisign signature for windows-x86_64 bundle');
+        },
+      } as never,
+      {
+        onStatus: (s) => forgedStatuses.push(s),
+        onProgress: () => { },
+        onLog: () => { },
+      },
+    ),
+  (err) => classifyUpdaterError(err).code === 'signature',
+);
+assert.ok(!forgedStatuses.includes('ready'), 'forged signature must never transition to ready');
+assert.equal(installCalls, 0);
+
+// Phase 2 explicit restart: flushes SQLite again and invokes handle.install()
+const phase2Statuses: UpdaterStatus[] = [];
+let phase2BackupCalls = 0;
+await installDownloadedUpdate(mockValidUpdate as never, {
+  onStatus: (s) => phase2Statuses.push(s),
+  onLog: () => { },
+  onBeforeInstall: async () => {
+    phase2BackupCalls += 1;
+    return null;
+  },
+});
+assert.deepEqual(phase2Statuses, ['installing', 'restarting']);
+assert.equal(phase2BackupCalls, 1);
+assert.equal(installCalls, 1);
+
+console.log('✓ SemVer, two-phase updater lifecycle, Minisign gate, error classification & dismiss state verified');
 console.log('✓ 4-tier Eco/Balanced/High/Ultra quality settings, GPU profiler & adaptive hysteresis verified');
