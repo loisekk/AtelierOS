@@ -11,6 +11,11 @@ import {
   saveTargetFps,
 } from '../src/features/simulation/qualitySettings';
 import { classifyHardwareCapabilitiesFromSignals } from '../src/features/canvas/engine/softwareRenderer';
+import {
+  attachCanvasWheelListener,
+  teardownPhaserGameSafely,
+  type WheelTargetElement,
+} from '../src/features/office2d/evictionController';
 
 // Ensure browser localStorage shim for headless test run
 const store = new Map<string, string>();
@@ -131,4 +136,104 @@ assert.equal(loadSavedTargetFps(), 30);
   assert.equal(rtx.recommendedTier, 'high');
 }
 
-console.log('✓ v1.2 stabilization regression checks passed (4/4 suites)');
+// 5. Passive-wheel safety: non-passive canvas wheel listener, clean removal & zero preventDefault on UI overlays
+{
+  const listeners = new Map<(ev: WheelEvent) => void, AddEventListenerOptions>();
+  const canvasMock: WheelTargetElement = {
+    addEventListener(_type, fn, options) {
+      listeners.set(fn, options ?? { passive: true });
+    },
+    removeEventListener(_type, fn, options) {
+      const reg = listeners.get(fn);
+      assert.ok(reg, 'Expected listener to be registered before removal');
+      assert.equal(Boolean(reg.capture), Boolean(options?.capture), 'Cleanup capture option must match registration');
+      listeners.delete(fn);
+    },
+  };
+
+  let handled = 0;
+  let active2D = true;
+  const detach = attachCanvasWheelListener(canvasMock, () => active2D, () => { handled++; });
+  assert.equal(listeners.size, 1, 'Expected single canvas wheel listener');
+  const [[fn, opts]] = Array.from(listeners.entries());
+  assert.equal(opts.passive, false, 'Canvas wheel listener must explicitly register { passive: false }');
+
+  // Calling over an HTML modal/panel target must NOT call preventDefault() or zoom
+  let modalPrevented = 0;
+  fn({
+    target: { id: 'settings-sheet' } as unknown as EventTarget,
+    cancelable: true,
+    preventDefault: () => { modalPrevented++; },
+  } as unknown as WheelEvent);
+  assert.equal(modalPrevented, 0);
+  assert.equal(handled, 0);
+
+  // Calling on the canvas target calls preventDefault safely only when registered { passive: false }
+  let canvasPrevented = 0;
+  fn({
+    target: canvasMock as unknown as EventTarget,
+    cancelable: true,
+    preventDefault: () => {
+      assert.equal(opts.passive, false, 'Unable to preventDefault inside passive event listener!');
+      canvasPrevented++;
+    },
+  } as unknown as WheelEvent);
+  assert.equal(canvasPrevented, 1);
+  assert.equal(handled, 1);
+
+  active2D = false;
+  fn({
+    target: canvasMock as unknown as EventTarget,
+    cancelable: true,
+    preventDefault: () => { canvasPrevented++; },
+  } as unknown as WheelEvent);
+  assert.equal(handled, 1, 'Inactive 2D canvas must not consume wheel events');
+
+  detach();
+  assert.equal(listeners.size, 0, 'Detach must remove the wheel listener cleanly');
+}
+
+// 6. Synchronous Phaser teardown ordering before WEBGL_lose_context prevents "Renderer disabled" warning
+{
+  const order: string[] = [];
+  const fakeCanvas = {
+    width: 1280,
+    height: 720,
+    getContext: () => ({
+      getExtension: (name: string) => (name === 'WEBGL_lose_context' ? {
+        loseContext: () => { order.push('loseContext'); },
+      } : null),
+    }),
+  } as unknown as HTMLCanvasElement;
+  const intentional = new WeakSet<HTMLCanvasElement>();
+  const fakeGame = {
+    canvas: fakeCanvas,
+    pendingDestroy: false,
+    destroy() {
+      order.push('game.destroy');
+      this.pendingDestroy = true;
+    },
+    runDestroy() {
+      order.push('game.runDestroy(renderer.destroy)');
+      this.pendingDestroy = false;
+    },
+  };
+  const fakeScene = {
+    cleanupLifecycle() {
+      order.push('scene.cleanupLifecycle');
+    },
+  };
+  const released = teardownPhaserGameSafely(fakeGame, fakeScene, intentional, true);
+  assert.equal(released, true);
+  assert.equal(intentional.has(fakeCanvas), true);
+  assert.deepEqual(order, [
+    'scene.cleanupLifecycle',
+    'game.destroy',
+    'game.runDestroy(renderer.destroy)',
+    'loseContext',
+  ]);
+  assert.equal(fakeCanvas.width, 0);
+  assert.equal(fakeCanvas.height, 0);
+}
+
+console.log('✓ v1.2 stabilization regression checks passed (6/6 suites)');
