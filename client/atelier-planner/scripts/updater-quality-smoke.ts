@@ -10,6 +10,7 @@ import {
   getDismissedUpdateVersion,
   getLastUpdateCheckAt,
   installDownloadedUpdate,
+  isStoreManagedChannel,
   releaseUpdateHandle,
   setDismissedUpdateVersion,
   setLastUpdateCheckAt,
@@ -365,6 +366,21 @@ await installDownloadedUpdate(mockValidUpdate as never, {
 assert.deepEqual(phase2Statuses, ['installing', 'restarting']);
 assert.equal(phase2BackupCalls, 1);
 assert.equal(installCalls, 1);
+
+// Distribution channel gating: Microsoft Store MSIX builds disable GitHub self-updater
+assert.equal(isStoreManagedChannel(null), false);
+assert.equal(isStoreManagedChannel({ distributionChannel: 'github' }), false);
+assert.equal(isStoreManagedChannel({ distributionChannel: 'microsoft-store' }), true);
+
+(globalThis as unknown as { window?: { __TAURI_INTERNALS__?: object } }).window = {
+  ...(globalThis as unknown as { window?: object }).window,
+  __TAURI_INTERNALS__: {},
+};
+assert.deepEqual(
+  await checkForDesktopUpdate({ distributionChannel: 'microsoft-store' }),
+  { kind: 'unavailable' },
+);
+delete (globalThis as unknown as { window?: { __TAURI_INTERNALS__?: object } }).window?.__TAURI_INTERNALS__;
 
 console.log('✓ SemVer, two-phase updater lifecycle, Minisign gate, error classification & dismiss state verified');
 console.log('✓ 4-tier Eco/Balanced/High/Ultra quality settings, GPU profiler & adaptive hysteresis verified');
