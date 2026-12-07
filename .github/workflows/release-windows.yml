@@ -199,7 +199,7 @@ jobs:
             $filesToHash += $nsisSig.Name
             $tag = if ($env:RELEASE_TAG) { $env:RELEASE_TAG } else { "v$($env:RELEASE_VERSION)" }
             $notesPath = "docs/release/RELEASE_NOTES_${tag}.md"
-            $notes = if (Test-Path $notesPath) { (Get-Content $notesPath -Raw).Trim() } else { "AtelierOS $tag Windows release" }
+            $notes = if (Test-Path $notesPath) { (Get-Content $notesPath -Raw -Encoding utf8).Trim() } else { "AtelierOS $tag Windows release" }
             $sigText = (Get-Content $nsisSig.FullName -Raw).Trim()
             $latestManifest = [ordered]@{
               version = "$($env:RELEASE_VERSION)"
@@ -236,8 +236,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $null = gh release view "${{ env.RELEASE_TAG }}" --repo "${{ github.repository }}" 2>$null
-          if ($LASTEXITCODE -eq 0) {
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
+          try {
+            $null = gh release view "${{ env.RELEASE_TAG }}" --repo "${{ github.repository }}" 2>$null
+            $found = ($LASTEXITCODE -eq 0)
+          } finally {
+            $ErrorActionPreference = $prevEap
+          }
+          if ($found) {
             Write-Host "Release ${{ env.RELEASE_TAG }} already exists; skipping publish step so existing release assets are never overwritten."
             "exists=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           } else {
