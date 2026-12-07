@@ -59,6 +59,7 @@ export interface OfficeSceneDeps {
   onAgentRuntimeUpdate?: (agents: AgentRuntimeState2D[]) => void;
   onHelperBotsUpdate?: (bots: HelperBotSnapshot[]) => void;
   onNavigationNotice?: (message: string) => void;
+  onReady?: () => void;
   softwareRenderer?: boolean;
 }
 
@@ -451,6 +452,14 @@ export class OfficeScene extends Phaser.Scene {
     this.fitCamera();
     this.lastCamW = cam.width;
     this.lastCamH = cam.height;
+    let readyEmitted = false;
+    this.game?.events?.once('postrender', () => {
+      if (!readyEmitted) {
+        readyEmitted = true;
+        this.deps.onReady?.();
+      }
+    });
+    this.wakeLoop(14);
 
     if (this.input.keyboard) {
       this.panKeys = {
@@ -703,11 +712,19 @@ export class OfficeScene extends Phaser.Scene {
     });
 
     this.input.on('wheel', (p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
-      if (this.camMode === 'full_campus') return;
+      const domEv = (p as unknown as { event?: WheelEvent }).event;
+      const canvasEl = this.game?.canvas;
+      if (!domEv || (canvasEl && domEv.target !== canvasEl)) return;
+      domEv.preventDefault();
+      if (this.camMode === 'full_campus') {
+        this.camMode = 'default';
+        this.recomputeOverviewZoom();
+      }
       const safe = this.getSafeViewport(cam);
       const curZoom = this.camTargetZoom;
+      const sensitivity = domEv.ctrlKey ? 0.0065 : 0.0014;
       const nextZoom = Phaser.Math.Clamp(
-        curZoom * Math.exp(-dy * 0.0014),
+        curZoom * Math.exp(-dy * sensitivity),
         this.camMinZoom,
         ZOOM_MAX,
       );
@@ -719,6 +736,7 @@ export class OfficeScene extends Phaser.Scene {
       this.camTargetFocusX = before.x - (p.x - safe.safeCx) / nextZoom;
       this.camTargetFocusZ = before.z - (p.y - safe.safeCy) / nextZoom;
       this.clampCameraTargets();
+      this.wakeLoop(18);
     });
 
     this.doorUnsub2D = doorRegistry.subscribe((doorId, isOpen) => {
@@ -1263,7 +1281,11 @@ export class OfficeScene extends Phaser.Scene {
   }
 
   public zoomByStep(factor: number): void {
-    if (!this.created || this.camMode === 'full_campus') return;
+    if (!this.created) return;
+    if (this.camMode === 'full_campus') {
+      this.camMode = 'default';
+      this.recomputeOverviewZoom();
+    }
     this.camTargetZoom = Phaser.Math.Clamp(this.camTargetZoom * factor, this.camMinZoom, ZOOM_MAX);
     this.clampCameraTargets();
     this.wakeLoop(24);
@@ -2882,7 +2904,8 @@ export class OfficeScene extends Phaser.Scene {
     const targetH = this.fullscreenLocked ? 48.0 : CAMPUS_WORLD.h + 1.0;
     const safeFit = Math.min(safe.availW / targetW, safe.availH / targetH);
     this.camOverviewZoom = Phaser.Math.Clamp(Math.max(safeFit, extMinZoom), ZOOM_MIN, ZOOM_MAX);
-    this.camMinZoom = this.camOverviewZoom;
+    // Allow zooming cleanly out to the full extended campus envelope instead of locking at overview zoom
+    this.camMinZoom = Phaser.Math.Clamp(extMinZoom, ZOOM_MIN, this.camOverviewZoom);
   }
 
   private clampCameraTargets(): void {
