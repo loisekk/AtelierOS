@@ -67,7 +67,8 @@ jobs:
             'test:rigs',
             'test:2d-evict',
             'test:gateway',
-            'test:simclock'
+            'test:simclock',
+            'test:stabilization'
           )
           foreach ($t in $tests) {
             bun run $t
