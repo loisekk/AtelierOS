@@ -40,6 +40,7 @@ export interface DesktopRuntimeInfo {
   os: string;
   arch: string;
   debugBuild: boolean;
+  distributionChannel?: 'github' | 'microsoft-store';
 }
 
 export interface DesktopRecoveryNotice {
