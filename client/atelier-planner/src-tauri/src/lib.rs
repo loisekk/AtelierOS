@@ -70,6 +70,35 @@ pub struct DesktopRuntimeInfo {
     pub os: String,
     pub arch: String,
     pub debug_build: bool,
+    pub distribution_channel: String,
+}
+
+#[cfg(target_os = "windows")]
+pub fn is_msix_packaged_runtime() -> bool {
+    const ERROR_INSUFFICIENT_BUFFER: i32 = 122;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentPackageFullName(
+            package_full_name_length: *mut u32,
+            package_full_name: *mut u16,
+        ) -> i32;
+    }
+    let mut len: u32 = 0;
+    // Returns ERROR_INSUFFICIENT_BUFFER only when running inside a Windows MSIX package container.
+    unsafe { GetCurrentPackageFullName(&mut len, std::ptr::null_mut()) == ERROR_INSUFFICIENT_BUFFER }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn is_msix_packaged_runtime() -> bool {
+    false
+}
+
+pub fn resolve_distribution_channel() -> &'static str {
+    if cfg!(feature = "microsoft-store") || is_msix_packaged_runtime() {
+        "microsoft-store"
+    } else {
+        "github"
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -489,6 +518,7 @@ fn get_desktop_runtime_info(app: tauri::AppHandle) -> Result<DesktopRuntimeInfo,
         os: std::env::consts::OS.to_string(),
         arch: std::env::consts::ARCH.to_string(),
         debug_build: cfg!(debug_assertions),
+        distribution_channel: resolve_distribution_channel().to_string(),
     })
 }
 
@@ -606,9 +636,11 @@ pub fn run() {
         );
     }
 
+    if resolve_distribution_channel() != "microsoft-store" {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
     builder
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri::plugin::Builder::<tauri::Wry, ()>::new("navigation-guard")
                 .on_navigation(|_window, url| {
@@ -955,5 +987,16 @@ mod tests {
         assert!(upstream_pubkey.verify(b"tampered", &valid_sig, false).is_err());
         // Wrong signer key (AtelierOS pubkey vs foreign signature) is rejected
         assert!(atelier_pubkey.verify(b"test", &valid_sig, false).is_err());
+    }
+
+    #[test]
+    fn distribution_channel_matches_build_and_packaging_mode() {
+        assert!(!is_msix_packaged_runtime());
+        let expected = if cfg!(feature = "microsoft-store") {
+            "microsoft-store"
+        } else {
+            "github"
+        };
+        assert_eq!(resolve_distribution_channel(), expected);
     }
 }
