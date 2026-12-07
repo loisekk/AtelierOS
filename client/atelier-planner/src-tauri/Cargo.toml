@@ -9,6 +9,7 @@ edition = "2021"
 [features]
 default = []
 test-isolation = []
+microsoft-store = []
 
 [lib]
 name = "atelier_os_lib"
