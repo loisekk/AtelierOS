@@ -1,7 +1,9 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FC, RefObject } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import type { AtelierEngine } from '../canvas/engine/AtelierEngine';
 import { detectSoftwareWebGL } from '../canvas/engine/softwareRenderer';
+import { isTauriDesktop } from '../../platform/desktopBridge';
 import { InactivityEvictionController } from './evictionController';
 import type { PlacedItemMeta } from '../ai-agents/types';
 import type { BrainColorPresetId } from '../simulation/brainPresets';
@@ -76,6 +78,7 @@ interface Office2DCanvasProps {
   onAgentRuntimeUpdate?: (snapshot: AgentRuntimeState2D[]) => void;
   onHelperBotsUpdate?: (snapshot: HelperBotSnapshot[]) => void;
   onNavigationNotice?: (message: string) => void;
+  onSceneReady?: (ready: boolean) => void;
 }
 
 const ROOM_SUBTITLES: Record<string, string> = {
@@ -197,11 +200,15 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   onAgentRuntimeUpdate,
   onHelperBotsUpdate,
   onNavigationNotice,
+  onSceneReady,
 }) => {
   const hostRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<import('phaser').Game | null>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
   const evictionRef = useRef<InactivityEvictionController | null>(null);
+  const firstFramePaintedRef = useRef(false);
+  const onSceneReadyRef = useRef(onSceneReady);
+  useEffect(() => { onSceneReadyRef.current = onSceneReady; }, [onSceneReady]);
   const activeRef = useRef(active);
   useEffect(() => { activeRef.current = active; }, [active]);
   const [evictedSinceLeave, setEvictedSinceLeave] = useState(!active);
@@ -300,9 +307,16 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!shouldMountPhaser) return;
+    if (!shouldMountPhaser) {
+      firstFramePaintedRef.current = false;
+      onSceneReadyRef.current?.(false);
+      return;
+    }
     let disposed = false;
     let game: import('phaser').Game | null = null;
+    let unlistenVis: (() => void) | null = null;
+    firstFramePaintedRef.current = false;
+    onSceneReadyRef.current?.(false);
     Promise.all([import('phaser'), import('./phaser/OfficeScene')])
       .then(([phaserMod, { OfficeScene: Scene }]) => {
         const parent = hostRef.current;
@@ -318,6 +332,11 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
           onAgentRuntimeUpdate: (snap) => onRuntimeRef.current?.(snap),
           onHelperBotsUpdate: (bots) => onBotsRef.current?.(bots),
           onNavigationNotice: (msg) => onNoticeRef.current?.(msg),
+          onReady: () => {
+            if (disposed) return;
+            firstFramePaintedRef.current = true;
+            onSceneReadyRef.current?.(true);
+          },
           softwareRenderer,
         });
         game = new Phaser.Game({
@@ -325,7 +344,8 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
           parent,
           backgroundColor: '#201F2B',
           scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
-          render: { antialias: false, pixelArt: true, roundPixels: true, preserveDrawingBuffer: false },
+          input: { mouse: { preventDefaultWheel: false } },
+          render: { antialias: false, pixelArt: true, roundPixels: true, preserveDrawingBuffer: true },
           fps: softwareRenderer
             ? { target: 10, limit: 10, forceSetTimeOut: true }
             : { target: 30, limit: 30 },
@@ -339,9 +359,9 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
         setMode('phaser');
       })
       .catch(() => { if (!disposed) setMode('fallback'); });
-    const onVisibilityChange = () => {
+    const applyPauseState = (hiddenOrMinimized: boolean) => {
       if (!game) return;
-      if (document.hidden || !activeRef.current) {
+      if (hiddenOrMinimized || !activeRef.current) {
         sceneRef.current?.setPausedByView(true);
         game.loop?.sleep();
       } else {
@@ -349,10 +369,26 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
         sceneRef.current?.wakeLoop(10);
       }
     };
+    const onVisibilityChange = () => {
+      applyPauseState(document.hidden || window.innerWidth === 0 || window.innerHeight === 0 || window.screenX <= -30000);
+    };
     document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('resize', onVisibilityChange);
+    if (isTauriDesktop()) {
+      void listen<boolean>('atelier://window-visibility', (ev) => {
+        if (!disposed) applyPauseState(Boolean(ev.payload));
+      }).then((fn) => {
+        if (disposed) fn();
+        else unlistenVis = fn;
+      }).catch(() => { });
+    }
     return () => {
       disposed = true;
+      firstFramePaintedRef.current = false;
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('resize', onVisibilityChange);
+      unlistenVis?.();
+      unlistenVis = null;
       const curScene = sceneRef.current;
       sceneRef.current = null;
       gameRef.current = null;
@@ -373,6 +409,16 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
     const m = measureViewportInsets(hostRef.current, fullscreenRef.current);
     scene.setViewportInsets(m.insets, m.fullscreen);
     scene.setAppState(latestAppStateRef.current);
+    scene.wakeLoop(10);
+    if (!firstFramePaintedRef.current) {
+      return;
+    }
+    const raf = window.requestAnimationFrame(() => {
+      if (firstFramePaintedRef.current) {
+        onSceneReadyRef.current?.(true);
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [active, shouldMountPhaser, mode]);
 
   // Forward engine walk commands (RightPanel / Start Standup / Voice) directly to 2D A* nav
