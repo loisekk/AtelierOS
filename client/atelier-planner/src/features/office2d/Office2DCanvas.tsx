@@ -404,7 +404,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
           backgroundColor: '#201F2B',
           scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
           input: { mouse: { preventDefaultWheel: false } },
-          render: { antialias: false, pixelArt: true, roundPixels: true, preserveDrawingBuffer: true },
+          render: { antialias: false, pixelArt: true, roundPixels: true, preserveDrawingBuffer: false },
           fps: softwareRenderer
             ? { target: 10, limit: 10, forceSetTimeOut: true }
             : { target: 30, limit: 30 },
