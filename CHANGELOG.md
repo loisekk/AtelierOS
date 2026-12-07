@@ -2,6 +2,25 @@
 
 All notable changes to **AtelierOS Desktop** (`com.atelieros.desktop`) are documented in this file.
 
+## [1.2.0] - 2026-12-07 (Unreleased)
+
+### Added
+- **Auto vs. Manual Graphics Modes & Target FPS Cap (`qualitySettings.ts`, `SingleFrameScheduler.ts`, `App.tsx`):** Separated explicit `Auto (Recommended)` (`auto`) and `Manual` (`manual`) graphics modes alongside configurable VSync-aligned frame pacing (`60` default, `30`, `Native`) in Settings. Manual tier selection never auto-downgrades silently and displays only a non-intrusive advisory toast under sustained lag (`checkManualLagAdvisory`).
+- **Tauri Win32 Minimize Pause Event (`src-tauri/src/lib.rs`, `useAtelier.ts`, `AtelierEngine.ts`, `Office2DCanvas.tsx`):** Listens to Tauri window resize/focus events and emits `atelier://window-visibility` (`{ minimized }`), halting 3D WebGL submits and 2D Phaser loops immediately even when WebView2 reports `document.hidden === false`.
+- **v1.2 Stabilization Verification Suite (`scripts/test-v12-stabilization.ts`):** Added `bun run test:stabilization` (4 regression suites covering scheduler FPS pacing, GPU/Auto-Manual heuristics, zoom/transition/minimize contracts, and Settings CSS overflow/overscroll guarantees).
+
+### Changed
+- **GPU Load, Shader Pre-Warm & Offscreen PostFX Lifecycle (`PostFX.ts`, `AtelierEngine.ts`, `MaterialTheme.ts`, `SpatialConfig.ts`):**
+  - Lazily allocates and releases `EffectComposer` / `UnrealBloomPass` / `OutputPass` only when bloom is active, reducing shared GPU memory on Intel UHD `0x468B` from `~423–426 MB` to `~315–320 MB`.
+  - Pre-warms shadow shaders asynchronously via `compileAsync`, culls shadow casting on small non-role props (`891` casters), sets `environmentIntensity = 0` in `fastPBR`, and yields under >`8 ms` backpressure — cutting the peak `gpu_render_shadow` compile stall from `5,841.88 ms` (`5.84 s`) to `4.50–13.99 ms` on RTX 3050 during active movement (`4.74–8.83 ms` settled, one `94.27 ms` cold first-orbit compile on forced profile).
+  - Verified desktop throughput at `60 FPS` target cap: **RTX 3050** runs `56.87–59.21 WebGL FPS` at `22.49%–23.60%` GPU 3D engine (`0.0%` CPU / `0.0%` GPU 3D engine after DevTools-closed 26s idle); **Intel UHD `0x468B`** (`Auto Eco`) runs `31.96–32.64 WebGL FPS` (`26.73–27.29 ms` direct frame GPU) across `6–48` walkers.
+- **3D & 2D Camera Zoom-Out, Pinch & Keyboard Controls (`SpatialConfig.ts`, `AtelierEngine.ts`, `OfficeScene.ts`, `App.tsx`):** Expanded 3D perspective `CAMERA_LIMITS.maxDistance` (`88 -> 136`), broadened orthographic zoom `[0.28, 4.0]` (`1.0 -> 0.416` tested), decoupled 2D `camMinZoom` from `camOverviewZoom` (`17.224 -> 13.714`), unlocked zoom in `full_campus`, added trackpad `ctrlKey` pinch scaling, and bound uniform `+`/`=`/`-`/`R`/`0` camera controls.
+- **2D Chunk Preload & Warm Transition Veil (`PixelTransitionOverlay.tsx`, `Office2DCanvas.tsx`, `OfficeScene.ts`, `App.tsx`):** Replaced the dark-purple checkerboard transition grid with a `#171312` crossfade veil (`Preparing 2D Top View...`) gated on `OfficeScene`'s actual first `postrender` emission (`firstFramePaintedRef`), enabled `preserveDrawingBuffer: true`, and background-preloaded the `OfficeScene` chunk after `sceneReady`.
+
+### Fixed
+- **Discrete GPU Mis-Tiering & SQLite Settings Persistence (`softwareRenderer.ts`, `qualitySettings.ts`, `desktopBridge.ts`, `src-tauri/src/lib.rs`):** Kept discrete RTX GPUs defaulting to `Auto (High)` instead of `Eco`/`Balanced`, fixed `applyQualityConfiguration` overwriting `qualityMode` back to `'manual'`, and persisted `atelier.qualityTier.migratedV2`, `atelier.qualityMode.v1`, and `atelier.targetFps.v1` through `syncDesktopSetting` and `ALLOWED_SETTING_KEYS` so manual graphics/FPS selections survive full restarts.
+- **UI Panel Wheel Scroll & Zero Canvas Zoom Leakage (`styles/index.css`, `AtelierEngine.ts`, `OfficeScene.ts`):** Restored visible thin scrollbars with `overscroll-behavior: contain` and `min-height: 0`, disabled Phaser's global `preventDefaultWheel`, and gated canvas wheel listeners strictly to canvas targets (`e.target === domElement` / `canvasEl`), restoring independent `1280x720` panel scrolling (`left +376 px`, `right +78 px`, `settings +613 px`, `customize +960 px`, `agent modal +16 px`) with `0.0` camera drift.
+
 ## [1.1.0] - 2026-12-06
 
 ### Added
