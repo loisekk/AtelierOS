@@ -25,6 +25,7 @@ import {
   formatUpdaterTimestamp,
   getLastUpdateCheckAt,
   installDownloadedUpdate,
+  isStoreManagedChannel,
   releaseUpdateHandle,
   setDismissedUpdateVersion,
   setLastUpdateCheckAt as persistLastUpdateCheckAt,
@@ -110,6 +111,10 @@ function App() {
   const toastTimer = useRef<number | null>(null);
   const dagStepsRef = useRef<DagStep[]>([]);
   const [desktopInfo, setDesktopInfo] = useState<DesktopRuntimeInfo | null>(null);
+  const desktopInfoRef = useRef<DesktopRuntimeInfo | null>(null);
+  useEffect(() => {
+    desktopInfoRef.current = desktopInfo;
+  }, [desktopInfo]);
   const [gatewayEnabled, setGatewayEnabled] = useState<boolean>(() => getGatewayConfig().enabled);
 
   const [view, setView] = useState<'office' | 'ceo' | 'command' | 'knowledge' | 'top'>('office');
@@ -278,6 +283,12 @@ function App() {
   const runUpdateCheck = useCallback(async (manual: boolean) => {
     if (!isTauriDesktop() || updateCheckingRef.current || updatingScreenActiveRef.current) return;
 
+    const runtimeInfo = desktopInfoRef.current ?? (await getDesktopRuntimeInfo().catch(() => null));
+    if (isStoreManagedChannel(runtimeInfo)) {
+      setUpdateStatus('idle');
+      return;
+    }
+
     const currentStatus = updateStatusRef.current;
     if (currentStatus === 'downloading' || currentStatus === 'installing' || currentStatus === 'restarting') {
       if (manual) setShowUpdatePrompt(true);
@@ -291,7 +302,10 @@ function App() {
     updateCheckingRef.current = true;
     setUpdateStatus('checking');
     try {
-      const outcome = await checkForDesktopUpdate({ ignoreDismissed: manual });
+      const outcome = await checkForDesktopUpdate({
+        ignoreDismissed: manual,
+        distributionChannel: runtimeInfo?.distributionChannel,
+      });
       setLastUpdateCheckAt(persistLastUpdateCheckAt());
 
       if (outcome.kind === 'available') {
@@ -427,8 +441,10 @@ function App() {
     }
   }, [appendUpdateLog, makePreUpdateBackupHook, startDownloadUpdate]);
 
+  const storeManagedUpdates = isStoreManagedChannel(desktopInfo);
+
   useEffect(() => {
-    if (!isTauriDesktop()) return;
+    if (!isTauriDesktop() || storeManagedUpdates) return;
     const initialTimer = window.setTimeout(() => {
       void runUpdateCheck(false);
     }, 4500);
@@ -439,7 +455,7 @@ function App() {
       window.clearTimeout(initialTimer);
       window.clearInterval(intervalId);
     };
-  }, [runUpdateCheck]);
+  }, [runUpdateCheck, storeManagedUpdates]);
 
   useEffect(() => {
     const notice = getDesktopRecoveryNotice();
@@ -1569,8 +1585,9 @@ function App() {
                           data-testid="settings-updater-status"
                           className="text-[10px] font-mono mt-1"
                           style={{
-                            color:
-                              updateStatus === 'error'
+                            color: storeManagedUpdates
+                              ? 'var(--charcoal-3)'
+                              : updateStatus === 'error'
                                 ? '#fca5a5'
                                 : updateStatus === 'ready'
                                   ? '#86efac'
@@ -1579,25 +1596,38 @@ function App() {
                                     : 'var(--charcoal-3)',
                           }}
                         >
-                          {updateStatus === 'checking'
-                            ? 'Checking for updates...'
-                            : updateStatus === 'downloading' && updateMetadata
-                              ? `Downloading v${updateMetadata.version} (${updateProgress.percent ?? 0}%)...`
-                              : updateStatus === 'ready' && updateMetadata
-                                ? `Update v${updateMetadata.version} ready to install`
-                                : updateStatus === 'available' && updateMetadata
-                                  ? `Update v${updateMetadata.version} available`
-                                  : updateStatus === 'up-to-date'
-                                    ? `Up to date · ${formatLastCheckedLabel(lastUpdateCheckAt)}`
-                                    : updateStatus === 'error'
-                                      ? updateError ?? 'Update check failed'
-                                      : formatLastCheckedLabel(lastUpdateCheckAt)}
+                          {storeManagedUpdates
+                            ? 'Updates are managed automatically by Microsoft Store'
+                            : updateStatus === 'checking'
+                              ? 'Checking for updates...'
+                              : updateStatus === 'downloading' && updateMetadata
+                                ? `Downloading v${updateMetadata.version} (${updateProgress.percent ?? 0}%)...`
+                                : updateStatus === 'ready' && updateMetadata
+                                  ? `Update v${updateMetadata.version} ready to install`
+                                  : updateStatus === 'available' && updateMetadata
+                                    ? `Update v${updateMetadata.version} available`
+                                    : updateStatus === 'up-to-date'
+                                      ? `Up to date · ${formatLastCheckedLabel(lastUpdateCheckAt)}`
+                                      : updateStatus === 'error'
+                                        ? updateError ?? 'Update check failed'
+                                        : formatLastCheckedLabel(lastUpdateCheckAt)}
                         </div>
                       )}
                     </div>
                     {isTauriDesktop() && (
                       <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
-                        {updateStatus === 'ready' && updateMetadata ? (
+                        {storeManagedUpdates ? (
+                          <button
+                            type="button"
+                            data-testid="check-updates-btn"
+                            className="btn shrink-0"
+                            disabled
+                            title="Updates are handled automatically by the Microsoft Store"
+                          >
+                            <i className="fa-solid fa-bag-shopping text-[11px]" />
+                            Managed by Store
+                          </button>
+                        ) : updateStatus === 'ready' && updateMetadata ? (
                           <button
                             type="button"
                             data-testid="settings-restart-update-btn"
