@@ -117,9 +117,15 @@ body { font-family: 'Manrope', sans-serif; background: var(--bg); color: var(--c
 .stat-label { font-size: 11.5px; color: var(--charcoal-3); font-weight: 500; }
 .stat-value { font-family: 'Archivo', sans-serif; font-weight: 700; color: var(--charcoal); font-size: 13px; }
 
-.scroll-thin::-webkit-scrollbar { width: 4px; }
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(168, 150, 136, 0.42) transparent;
+  overscroll-behavior: contain;
+}
+.scroll-thin::-webkit-scrollbar { width: 5px; height: 5px; }
 .scroll-thin::-webkit-scrollbar-track { background: transparent; }
-.scroll-thin::-webkit-scrollbar-thumb { background: rgba(168, 150, 136, 0.4); border-radius: 2px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: rgba(168, 150, 136, 0.42); border-radius: 3px; }
+.scroll-thin::-webkit-scrollbar-thumb:hover { background: rgba(212, 98, 43, 0.65); }
 
 .item-card {
   display: flex; align-items: center; gap: 10px; padding: 9px 10px;
@@ -135,9 +141,12 @@ body { font-family: 'Manrope', sans-serif; background: var(--bg); color: var(--c
 .template-card:hover { border-color: #7c5848; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35); }
 .template-card.active { border-color: var(--accent); background: var(--accent-soft); }
 
-.export-modal { position: fixed; inset: 0; background: rgba(10, 8, 7, 0.72); backdrop-filter: blur(12px); display: none; align-items: center; justify-content: center; z-index: 100; opacity: 0; transition: opacity 0.3s; }
+.export-modal { position: fixed; inset: 0; background: rgba(10, 8, 7, 0.72); backdrop-filter: blur(12px); display: none; align-items: center; justify-content: center; z-index: 100; opacity: 0; transition: opacity 0.3s; overscroll-behavior: contain; }
 .export-modal.open { display: flex; opacity: 1; }
-.export-sheet { background: rgba(24, 19, 18, 0.96); color: var(--charcoal); border: 1px solid var(--glass-border); border-radius: 14px; padding: 28px; width: 540px; max-width: 92vw; max-height: 92vh; overflow: auto; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6); }
+.export-sheet { background: rgba(24, 19, 18, 0.96); color: var(--charcoal); border: 1px solid var(--glass-border); border-radius: 14px; padding: 28px; width: 540px; max-width: 92vw; max-height: 92vh; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(168, 150, 136, 0.42) transparent; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6); }
+.export-sheet::-webkit-scrollbar { width: 5px; }
+.export-sheet::-webkit-scrollbar-track { background: transparent; }
+.export-sheet::-webkit-scrollbar-thumb { background: rgba(168, 150, 136, 0.42); border-radius: 3px; }
 .export-sheet select option { background: #1c1715; color: #f5ede4; }
 
 .toast { position: fixed; bottom: 74px; left: 50%; transform: translateX(-50%) translateY(calc(100% + 90px)); background: rgba(24, 19, 18, 0.94); color: var(--charcoal); border: 1px solid var(--glass-border); padding: 11px 18px; border-radius: 10px; font-size: 12px; font-weight: 500; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55); z-index: 200; transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease; opacity: 0; pointer-events: none; display: flex; align-items: center; gap: 8px; }
@@ -297,14 +306,21 @@ body { font-family: 'Manrope', sans-serif; background: var(--bg); color: var(--c
 .floating-left, .floating-right {
   position: absolute; top: 64px; bottom: 14px; z-index: 40;
   display: flex; flex-direction: column; gap: 10px;
-  overflow-y: auto; overflow-x: hidden; padding: 2px;
-  scrollbar-width: none; -ms-overflow-style: none;
+  min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 2px 4px 2px 2px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: rgba(168, 150, 136, 0.38) transparent;
 }
 .floating-left::-webkit-scrollbar,
-.floating-right::-webkit-scrollbar { display: none; }
-.floating-left { left: 14px; width: 240px; }
-.floating-right { right: 14px; width: 300px; }
-.floating-left > *, .floating-right > * { width: 100%; }
+.floating-right::-webkit-scrollbar { width: 5px; }
+.floating-left::-webkit-scrollbar-track,
+.floating-right::-webkit-scrollbar-track { background: transparent; }
+.floating-left::-webkit-scrollbar-thumb,
+.floating-right::-webkit-scrollbar-thumb { background: rgba(168, 150, 136, 0.38); border-radius: 3px; }
+.floating-left::-webkit-scrollbar-thumb:hover,
+.floating-right::-webkit-scrollbar-thumb:hover { background: rgba(212, 98, 43, 0.65); }
+.floating-left { left: 14px; width: 244px; }
+.floating-right { right: 14px; width: 304px; }
+.floating-left > *, .floating-right > * { width: 100%; min-height: 0; }
 
 @media (max-width: 1380px) {
   .topbar-glass { padding: 0 10px; gap: 6px; }

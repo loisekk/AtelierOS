@@ -95,7 +95,8 @@ jobs:
             'test:rigs',
             'test:2d-evict',
             'test:gateway',
-            'test:simclock'
+            'test:simclock',
+            'test:stabilization'
           )
           foreach ($t in $tests) {
             bun run $t
@@ -118,21 +119,63 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+          WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
+          WINDOWS_SIGNING_TIMESTAMP_URL: ${{ secrets.WINDOWS_SIGNING_TIMESTAMP_URL }}
         run: |
+          $extraCfg = @{}
+          $pfxPath = Join-Path $env:RUNNER_TEMP 'authenticode-cert.pfx'
+          $signScript = Join-Path $env:RUNNER_TEMP 'sign-binary.cmd'
+          $hasAuthenticode = (-not [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_PFX_BASE64)) -and (-not [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_PFX_PASSWORD))
+          if ($hasAuthenticode) {
+            [System.IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX_BASE64))
+            $tsUrl = if ([string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_TIMESTAMP_URL)) { 'http://timestamp.digicert.com' } else { $env:WINDOWS_SIGNING_TIMESTAMP_URL }
+            $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+            if (-not $signtool) { throw 'signtool.exe not found in Windows Kits 10 bin directory.' }
+            "@echo off`r`n`"$($signtool.FullName)`" sign /f `"$pfxPath`" /p `"%WINDOWS_SIGNING_PFX_PASSWORD%`" /fd sha256 /tr `"$tsUrl`" /td sha256 %1`r`n" | Set-Content -Path $signScript -Encoding ascii
+            $extraCfg['bundle'] = @{ windows = @{ signCommand = @{ cmd = 'cmd.exe'; args = @('/c', $signScript, '%1') } } }
+          } else {
+            Write-Host 'Windows Authenticode certificate secrets not configured (external blocker); installers remain unsigned while Minisign updater .sig verification remains active when TAURI_SIGNING_PRIVATE_KEY is set.'
+          }
+
           if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
             Write-Host "TAURI_SIGNING_PRIVATE_KEY not configured; building installers with updater artifact signing disabled."
             Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY -ErrorAction SilentlyContinue
             Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
-            $noUpdaterCfg = Join-Path $env:RUNNER_TEMP 'tauri-no-updater.json'
-            '{"bundle":{"createUpdaterArtifacts":false}}' | Set-Content -Path $noUpdaterCfg -Encoding utf8
-            bun run tauri build --config $noUpdaterCfg
+            if (-not $extraCfg.ContainsKey('bundle')) { $extraCfg['bundle'] = @{} }
+            $extraCfg['bundle']['createUpdaterArtifacts'] = $false
           } else {
             if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) {
               Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
             }
-            bun run tauri build
           }
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          try {
+            if ($extraCfg.Count -gt 0) {
+              $overlayCfg = Join-Path $env:RUNNER_TEMP 'tauri-ci-overlay.json'
+              $extraCfg | ConvertTo-Json -Depth 6 | Set-Content -Path $overlayCfg -Encoding utf8
+              bun run tauri build --config $overlayCfg
+            } else {
+              bun run tauri build
+            }
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item $pfxPath,$signScript -Force -ErrorAction SilentlyContinue
+          }
+
+          if ($hasAuthenticode) {
+            $appExe = Get-Item 'src-tauri/target/release/atelier-os.exe'
+            $nsis = Get-ChildItem 'src-tauri/target/release/bundle/nsis/*-setup.exe' | Select-Object -First 1
+            $msi = Get-ChildItem 'src-tauri/target/release/bundle/msi/*.msi' | Select-Object -First 1
+            foreach ($bin in @($appExe, $nsis, $msi)) {
+              if (-not $bin) { throw 'Expected release binary missing for Authenticode verification.' }
+              $sig = Get-AuthenticodeSignature -FilePath $bin.FullName
+              if ($sig.Status -ne 'Valid') {
+                throw "Authenticode signature invalid for $($bin.Name): $($sig.Status) ($($sig.StatusMessage))"
+              }
+              Write-Host "Verified Authenticode publisher for $($bin.Name): $($sig.SignerCertificate.Subject)"
+            }
+          }
 
       - name: Collect installers, signatures, latest.json, and SHA256SUMS.txt
         run: |

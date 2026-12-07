@@ -20,6 +20,9 @@ export const DESKTOP_SCHEMA_VERSION = 1;
 const DESKTOP_SETTING_KEYS = [
   ACTIVE_WORKSPACE_KEY,
   'atelier.qualityTier.v1',
+  'atelier.qualityTier.migratedV2',
+  'atelier.qualityMode.v1',
+  'atelier.targetFps.v1',
   'atelier.brainPreset.v1',
   'atelier.simTime.v1',
   'atelier.gatewayEnabled.v1',

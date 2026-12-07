@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
-use tauri::Manager;
+use tauri::{Emitter, Manager, WindowEvent};
 
 const DB_URL: &str = "sqlite:atelieros.db";
 const DB_FILENAME: &str = "atelieros.db";
@@ -14,6 +14,9 @@ const ALLOWED_SETTING_KEYS: &[&str] = &[
     "atelier.activeWorkspaceId.v1",
     "atelier.activeWorkspace.v1",
     "atelier.qualityTier.v1",
+    "atelier.qualityTier.migratedV2",
+    "atelier.qualityMode.v1",
+    "atelier.targetFps.v1",
     "atelier.brainPreset.v1",
     "atelier.simTime.v1",
     "atelier.gatewayEnabled.v1",
@@ -622,6 +625,16 @@ pub fn run() {
             backup_workspace_database,
             set_window_fullscreen,
         ])
+        .on_window_event(|window, event| {
+            if matches!(event, WindowEvent::Resized(_) | WindowEvent::Moved(_) | WindowEvent::Focused(_)) {
+                let minimized = window.is_minimized().unwrap_or(false)
+                    || window
+                        .inner_size()
+                        .map(|sz| sz.width == 0 || sz.height == 0)
+                        .unwrap_or(false);
+                let _ = window.emit("atelier://window-visibility", minimized);
+            }
+        })
         .setup(|app| {
             if let Ok(db_dir) = resolve_db_directory(app.handle()) {
                 let db_path = db_dir.join(DB_FILENAME);

@@ -85,9 +85,7 @@ export function classifyHardwareCapabilitiesFromSignals(signals: {
       ? 'balanced'
       : 'eco';
   } else if (gpuClass === 'discrete') {
-    recommendedTier = signals.maxSamples >= 4 && signals.maxTextureSize >= 16384
-      ? 'high'
-      : 'balanced';
+    recommendedTier = signals.maxTextureSize >= 8192 ? 'high' : 'balanced';
   } else {
     // Unknown / masked renderer string: start safely without requiring a dedicated GPU
     recommendedTier = signals.maxTextureSize >= 8192 && cores >= 6 ? 'balanced' : 'eco';

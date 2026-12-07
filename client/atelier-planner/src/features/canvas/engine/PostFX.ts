@@ -40,8 +40,11 @@ export class PostFX {
   private renderPass: RenderPass | null = null;
   private bloom: UnrealBloomPass | null = null;
   private outputPass: OutputPass | null = null;
-  private bloomEnabled = true;
+  private bloomEnabled = false;
+  private bloomStrength = 0.16;
+  private bloomThreshold = 1.06;
   private outputEnabled = true;
+  private disabled = false;
   private profiler: ForensicProfiler | null = null;
   private passWrapped = false;
   private lastFrameShadowDirty = false;
@@ -58,28 +61,41 @@ export class PostFX {
     this.renderer = renderer;
     this.scene = scene;
     this.camera = camera;
-    if (options?.disabled) {
-      this.bloomEnabled = false;
-      return;
-    }
+    this.disabled = Boolean(options?.disabled);
+  }
 
-    this.composer = new EffectComposer(renderer);
-    this.renderPass = new RenderPass(scene, camera);
+  private ensureComposer(): void {
+    if (this.disabled || this.composer) return;
+    this.composer = new EffectComposer(this.renderer);
+    this.renderPass = new RenderPass(this.scene, this.camera);
     this.composer.addPass(this.renderPass);
 
     this.bloom = new UnrealBloomPass(
       new THREE.Vector2(
-        Math.max(1, Math.floor(renderer.domElement.width / 2)),
-        Math.max(1, Math.floor(renderer.domElement.height / 2)),
+        Math.max(1, Math.floor(this.renderer.domElement.width / 2)),
+        Math.max(1, Math.floor(this.renderer.domElement.height / 2)),
       ),
-      0.16,  // subtle glow on true emissive beacons without blooming walls
-      0.45,  // crisp falloff
-      1.06,  // strictly above diffuse daytime surfaces
+      this.bloomStrength,
+      0.45,
+      this.bloomThreshold,
     );
+    this.bloom.enabled = this.bloomEnabled;
     this.composer.addPass(this.bloom);
 
     this.outputPass = new OutputPass(); // tone mapping + color space (r150+ pattern)
+    this.outputPass.enabled = this.outputEnabled;
     this.composer.addPass(this.outputPass);
+    this.passWrapped = false;
+  }
+
+  private releaseComposer(): void {
+    this.bloom?.dispose();
+    this.bloom = null;
+    this.composer?.dispose();
+    this.composer = null;
+    this.renderPass = null;
+    this.outputPass = null;
+    this.passWrapped = false;
   }
 
   public setProfiler(profiler: ForensicProfiler | null): void {
@@ -122,12 +138,20 @@ export class PostFX {
   }
 
   public setBloomEnabled(enabled: boolean): void {
-    this.bloomEnabled = enabled && this.composer !== null;
-    if (this.bloom) this.bloom.enabled = this.bloomEnabled;
+    if (this.disabled || !enabled) {
+      this.bloomEnabled = false;
+      this.releaseComposer();
+      return;
+    }
+    this.bloomEnabled = true;
+    this.ensureComposer();
+    if (this.bloom) this.bloom.enabled = true;
   }
 
   /** Adjust subtle bloom strength / threshold across day, dusk and night phases. */
   public setBloomParams(strength: number, threshold = 1.06): void {
+    this.bloomStrength = strength;
+    this.bloomThreshold = threshold;
     if (!this.bloom) return;
     this.bloom.strength = strength;
     this.bloom.threshold = threshold;

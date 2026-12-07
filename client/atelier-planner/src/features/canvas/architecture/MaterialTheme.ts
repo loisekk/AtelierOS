@@ -82,9 +82,15 @@ export type AtelierMaterialRegistry = ReturnType<typeof createMaterialRegistry>;
 
 const BOOK_MATS = [0x824334, 0x5D3E2D, 0x4E6851, 0x3D5573, 0xA67546, 0x6F4660].map(c => M(c, 0.82));
 
-// [castShadow, receiveShadow] per role — glass/screens/floors never cast solid shadows
+// [castShadow, receiveShadow] per role — glass/screens/floors/tiny props never cast solid shadows
 const SHADOW_POLICY: Record<string, [boolean, boolean]> = {
-  glass: [false, false], screen: [false, true], floor: [false, true], floorDark: [false, true],
+  glass: [false, false],
+  screen: [false, true],
+  floor: [false, true],
+  floorDark: [false, true],
+  book: [false, true],
+  pot: [false, true],
+  plant: [false, true],
 };
 
 const hash = (s: string) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); };
