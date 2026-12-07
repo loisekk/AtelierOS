@@ -2,11 +2,12 @@
 
 All notable changes to **AtelierOS Desktop** (`com.atelieros.desktop`) are documented in this file.
 
-## [1.2.0] - 2026-12-07 (Unreleased)
+## [1.2.0] - 2026-12-07
 
 ### Added
 - **Auto vs. Manual Graphics Modes & Target FPS Cap (`qualitySettings.ts`, `SingleFrameScheduler.ts`, `App.tsx`):** Separated explicit `Auto (Recommended)` (`auto`) and `Manual` (`manual`) graphics modes alongside configurable VSync-aligned frame pacing (`60` default, `30`, `Native`) in Settings. Manual tier selection never auto-downgrades silently and displays only a non-intrusive advisory toast under sustained lag (`checkManualLagAdvisory`).
 - **Tauri Win32 Minimize Pause Event (`src-tauri/src/lib.rs`, `useAtelier.ts`, `AtelierEngine.ts`, `Office2DCanvas.tsx`):** Listens to Tauri window resize/focus events and emits `atelier://window-visibility` (`{ minimized }`), halting 3D WebGL submits and 2D Phaser loops immediately even when WebView2 reports `document.hidden === false`.
+- **Microsoft Store MSIX Channel Separation (`src-tauri/Cargo.toml`, `src-tauri/src/lib.rs`, `updaterService.ts`, `App.tsx`, `packaging/msix/AppxManifest.xml`):** Added the `microsoft-store` Cargo feature (`tauri.microsoftstore.conf.json` + runtime Win32 `GetCurrentPackageFullName` detection) so Store MSIX packages disable the GitHub self-updater and show Store-managed update status while standard GitHub desktop installers preserve Minisign auto-updates.
 - **v1.2 Stabilization Verification Suite (`scripts/test-v12-stabilization.ts`, `.github/workflows/{ci.yml,release-windows.yml}`):** Added `bun run test:stabilization` (`6/6` suites covering scheduler FPS pacing, GPU/Auto-Manual heuristics, passive-wheel non-cancellation on overlays, and synchronous Phaser eviction teardown order) and wired it into CI and release verification gates alongside optional CA-issued `WINDOWS_SIGNING_PFX_BASE64` Authenticode pre-Minisign signing support.
 
 ### Changed
