@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import { AtelierEngine } from '../../canvas/engine/AtelierEngine';
 import type { PlacedItemMeta } from '../../ai-agents/types';
-import type { QualityTier } from '../../simulation/qualitySettings';
+import type { QualityMode, QualityTier } from '../../simulation/qualitySettings';
+import { isTauriDesktop } from '../../../platform/desktopBridge';
 import { ITEM_CATALOG } from '../../furniture/catalog';
 import { loadOrInitializeWorkspace, resolveActiveWorkspaceId } from '../../../data/starter-workspace';
 
@@ -50,6 +52,8 @@ export function useAtelier(containerRef: RefObject<HTMLDivElement | null>) {
     tier: QualityTier;
     autoAdapted: boolean;
     reason?: string;
+    mode?: QualityMode;
+    manualAdvisory?: boolean;
     nonce: number;
   } | null>(null);
 
@@ -61,6 +65,7 @@ export function useAtelier(containerRef: RefObject<HTMLDivElement | null>) {
     let engine: AtelierEngine | null = null;
     let retryTimer: number | null = null;
     let resizeRaf = 0;
+    let unlistenVisibility: (() => void) | null = null;
 
     const scheduleResize = () => {
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
@@ -87,11 +92,13 @@ export function useAtelier(containerRef: RefObject<HTMLDivElement | null>) {
           onContextRestored: () => setWebglContextLost(false),
           onEngineError: (message) => setEngineError(message),
           onSceneReady: () => setSceneReady(true),
-          onQualityTierChange: (tier, autoAdapted, reason) => {
+          onQualityTierChange: (tier, autoAdapted, reason, mode, manualAdvisory) => {
             setQualityReport((prev) => ({
               tier,
               autoAdapted,
               reason,
+              mode,
+              manualAdvisory,
               nonce: (prev?.nonce ?? 0) + 1,
             }));
           },
@@ -102,6 +109,14 @@ export function useAtelier(containerRef: RefObject<HTMLDivElement | null>) {
         setEngineError(null);
         resizeObserver?.observe(container);
         window.addEventListener('resize', scheduleResize);
+        if (isTauriDesktop()) {
+          void listen<boolean>('atelier://window-visibility', (event) => {
+            if (!disposed) engine?.setWindowMinimized(Boolean(event.payload));
+          }).then((fn) => {
+            if (disposed) fn();
+            else unlistenVisibility = fn;
+          }).catch(() => { });
+        }
       } catch (err) {
         if (attempt === 0) {
           retryTimer = window.setTimeout(() => {
@@ -124,6 +139,8 @@ export function useAtelier(containerRef: RefObject<HTMLDivElement | null>) {
         retryTimer = null;
       }
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      unlistenVisibility?.();
+      unlistenVisibility = null;
       resizeObserver?.disconnect();
       window.removeEventListener('resize', scheduleResize);
       window.atelierEngine = undefined;
