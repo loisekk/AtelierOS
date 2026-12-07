@@ -60,11 +60,19 @@ import { simulationTime, type DayPhaseId, type SimulationTimeState } from '../..
 import {
   AdaptiveQualityController,
   hasSavedQualityTier,
+  loadSavedQualityMode,
   loadSavedQualityTier,
+  loadSavedTargetFps,
+  normalizeQualityMode,
   normalizeQualityTier,
+  normalizeTargetFps,
   QUALITY_TIER_CONFIGS,
+  saveQualityMode,
   saveQualityTier,
+  saveTargetFps,
+  type QualityMode,
   type QualityTier,
+  type TargetFpsOption,
 } from '../../simulation/qualitySettings';
 import {
   getAtelierWarmMaterials,
@@ -138,7 +146,13 @@ interface EngineCallbacks {
   onContextRestored?: () => void;
   onEngineError?: (message: string) => void;
   onSceneReady?: () => void;
-  onQualityTierChange?: (tier: QualityTier, autoAdapted: boolean, reason?: string) => void;
+  onQualityTierChange?: (
+    tier: QualityTier,
+    autoAdapted: boolean,
+    reason?: string,
+    mode?: QualityMode,
+    manualAdvisory?: boolean,
+  ) => void;
 }
 
 export interface WalkCommandEvent {
@@ -157,11 +171,15 @@ export class AtelierEngine {
   private atmosphericSky?: AtmosphericSky;
   private lightingZones?: LightingZoneManager;
   private hardwareProfile!: HardwareCapabilityProfile;
+  private qualityMode: QualityMode = loadSavedQualityMode();
   private qualityTier: QualityTier = loadSavedQualityTier();
+  private targetFps: TargetFpsOption = loadSavedTargetFps();
   private adaptiveQuality = new AdaptiveQualityController();
   private adaptiveDowngradeReason: string | null = null;
+  private manualLagAdvisory = false;
   private lastActiveRenderAt = 0;
   private lastSunShadowMinutes = simulationTime.getState().minutesOfDay;
+  private windowMinimized = false;
   private orthoCamera: THREE.OrthographicCamera;
   private activeCamera: THREE.Camera;
   /** Idle-turntable switch (default = ALLOW_IDLE_SPIN). Off: the world is
@@ -319,6 +337,7 @@ export class AtelierEngine {
   private onKeyDown!: (e: KeyboardEvent) => void;
   private onWebGLContextLost!: (e: Event) => void;
   private onWebGLContextRestored!: () => void;
+  private onWindowFocusResize!: () => void;
 
   calibrationActive = false;
   private calibQueue: string[] = [];
@@ -346,7 +365,14 @@ export class AtelierEngine {
     this.activeCamera = this.camera;
 
     const preflightCaps = detectHardwareCapabilities();
-    let usedAntialias = preflightCaps.preferAntialias;
+    const initialPlanTier: QualityTier = this.qualityMode === 'auto'
+      ? preflightCaps.recommendedTier
+      : loadSavedQualityTier(preflightCaps.recommendedTier);
+    const willUseBloomPreflight =
+      !preflightCaps.isSoftwareRenderer &&
+      QUALITY_TIER_CONFIGS[initialPlanTier].bloomEnabled &&
+      !(preflightCaps.isIntegratedGpu && initialPlanTier !== 'ultra');
+    let usedAntialias = preflightCaps.preferAntialias && !willUseBloomPreflight;
     try {
       this.renderer = new THREE.WebGLRenderer({ antialias: usedAntialias, powerPreference: 'high-performance' });
     } catch {
@@ -364,8 +390,9 @@ export class AtelierEngine {
     this.renderer.transmissionResolutionScale = 0.25;
     container.appendChild(this.renderer.domElement);
 
-    this.frameScheduler = new SingleFrameScheduler(() => this.animateTick());
-    if (this.tabHidden) this.frameScheduler.setBlocked(true);
+    this.frameScheduler = new SingleFrameScheduler(() => this.animateTick(), undefined, this.targetFps);
+    this.windowMinimized = this.isViewportMinimized();
+    if (this.tabHidden || this.windowMinimized) this.frameScheduler.setBlocked(true);
 
     this.onWebGLContextLost = (e: Event) => {
       e.preventDefault();
@@ -379,7 +406,7 @@ export class AtelierEngine {
     };
     this.onWebGLContextRestored = () => {
       this.contextLost = false;
-      this.frameScheduler.setBlocked(this.tabHidden);
+      this.frameScheduler.setBlocked(this.isRenderBlocked());
       this.forensic.counters.contextRestored++;
       this.forensic.attachWebGLContext(this.renderer.getContext());
       this.markShadowsDirty();
@@ -396,9 +423,11 @@ export class AtelierEngine {
     this.hardwareProfile = detectHardwareCapabilities(glCtx);
     this.isSoftwareRenderer = this.hardwareProfile.isSoftwareRenderer || detectSoftwareWebGL(glCtx);
     this.isIntegratedGpu = this.hardwareProfile.isIntegratedGpu || detectIntegratedWebGL(glCtx);
-    this.qualityTier = hasSavedQualityTier()
-      ? loadSavedQualityTier(this.hardwareProfile.recommendedTier)
-      : this.hardwareProfile.recommendedTier;
+    this.qualityTier = this.qualityMode === 'auto'
+      ? this.hardwareProfile.recommendedTier
+      : hasSavedQualityTier()
+        ? loadSavedQualityTier(this.hardwareProfile.recommendedTier)
+        : this.hardwareProfile.recommendedTier;
     const effectiveInitTier: QualityTier = this.isSoftwareRenderer ? 'eco' : normalizeQualityTier(this.qualityTier);
     const initTierCfg = QUALITY_TIER_CONFIGS[effectiveInitTier];
     this.renderer.shadowMap.enabled = !this.isSoftwareRenderer && initTierCfg.shadowsEnabled;
@@ -448,14 +477,24 @@ export class AtelierEngine {
 
     this.onVisibilityChange = () => {
       this.tabHidden = document.hidden;
-      this.frameScheduler.setBlocked(this.tabHidden || this.contextLost);
-      if (!this.tabHidden && !this.contextLost) {
+      this.windowMinimized = this.windowMinimized || this.isViewportMinimized();
+      this.frameScheduler.setBlocked(this.isRenderBlocked());
+      if (!this.isRenderBlocked()) {
         this.lastFrameTime = performance.now();
         this.simClock.reset(this.lastFrameTime);
         this.invalidateRender(3);
       }
     };
+    this.onWindowFocusResize = () => {
+      const nextMin = this.isViewportMinimized();
+      if (nextMin !== this.windowMinimized) {
+        this.setWindowMinimized(nextMin);
+      }
+    };
     document.addEventListener('visibilitychange', this.onVisibilityChange);
+    window.addEventListener('resize', this.onWindowFocusResize);
+    window.addEventListener('blur', this.onWindowFocusResize);
+    window.addEventListener('focus', this.onWindowFocusResize);
 
     if (!this.isSoftwareRenderer) {
       const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
@@ -619,11 +658,16 @@ export class AtelierEngine {
       this.sceneReady = true;
       this.callbacks.onSceneReady?.();
       this.invalidateRender(4);
-      // Warm remaining off-screen shaders in background without stalling interactive startup
+      // Warm shaders + initial shadow pass off-startup-critical-path so walking never stalls mid-session
       if (!this.isSoftwareRenderer && typeof this.renderer.compileAsync === 'function') {
         window.setTimeout(() => {
-          if (!this.disposed) {
-            void this.renderer.compileAsync(this.scene, this.activeCamera).catch(() => { });
+          if (!this.disposed && !this.isRenderBlocked()) {
+            void this.renderer.compileAsync(this.scene, this.activeCamera).then(() => {
+              if (!this.disposed && !this.isRenderBlocked() && this.renderer.shadowMap.enabled) {
+                this.markShadowsDirty();
+                this.invalidateRender(1);
+              }
+            }).catch(() => { });
           }
         }, 120);
       }
@@ -1544,6 +1588,28 @@ export class AtelierEngine {
     if (!paused) this.invalidateRender(3);
   }
 
+  private isViewportMinimized(): boolean {
+    if (typeof window === 'undefined') return false;
+    return window.innerWidth === 0 || window.innerHeight === 0 || window.screenX <= -30000;
+  }
+
+  private isRenderBlocked(): boolean {
+    const docHidden = typeof document !== 'undefined' && document.hidden;
+    return this.disposed || this.tabHidden || docHidden || this.windowMinimized || this.contextLost;
+  }
+
+  public setWindowMinimized(minimized: boolean): void {
+    const next = Boolean(minimized);
+    if (this.windowMinimized === next) return;
+    this.windowMinimized = next;
+    this.frameScheduler.setBlocked(this.isRenderBlocked());
+    if (!this.isRenderBlocked() && !this.renderingPaused) {
+      this.lastFrameTime = performance.now();
+      this.simClock.reset(this.lastFrameTime);
+      this.invalidateRender(3);
+    }
+  }
+
   public isSceneReady(): boolean {
     return this.sceneReady;
   }
@@ -1553,10 +1619,13 @@ export class AtelierEngine {
     isIntegratedGpu: boolean;
     gpuClass: HardwareCapabilityProfile['gpuClass'];
     recommendedTier: QualityTier;
+    qualityMode: QualityMode;
+    targetFps: TargetFpsOption;
     requestedTier: QualityTier;
     effectiveTier: QualityTier;
     autoAdapted: boolean;
     adaptiveReason: string | null;
+    manualLagAdvisory: boolean;
     effectiveDpr: number;
     antialias: boolean;
     isWebGL2: boolean;
@@ -1571,10 +1640,13 @@ export class AtelierEngine {
       isIntegratedGpu: this.isIntegratedGpu,
       gpuClass: this.hardwareProfile.gpuClass,
       recommendedTier: this.hardwareProfile.recommendedTier,
+      qualityMode: this.qualityMode,
+      targetFps: this.targetFps,
       requestedTier,
       effectiveTier,
-      autoAdapted: this.adaptiveDowngradeReason !== null,
+      autoAdapted: this.qualityMode === 'auto' && this.adaptiveDowngradeReason !== null,
       adaptiveReason: this.adaptiveDowngradeReason,
+      manualLagAdvisory: this.manualLagAdvisory,
       effectiveDpr: Number(this.effectivePixelRatio(effectiveTier).toFixed(2)),
       antialias: this.rendererAntialias,
       isWebGL2: this.hardwareProfile.isWebGL2,
@@ -1600,6 +1672,7 @@ export class AtelierEngine {
   }
 
   public invalidateRender(frames = 2): void {
+    if (this.isRenderBlocked()) return;
     this.dirtyFramesRemaining = Math.max(this.dirtyFramesRemaining, frames);
     this.softwareRenderDirty = true;
     this.scheduleAnimateFrame();
@@ -1614,9 +1687,7 @@ export class AtelierEngine {
     // Lightweight 1.5s simulation check only while window is visible and WebGL rAF is asleep
     this.idleHeartbeatTimer = window.setInterval(() => {
       if (
-        this.disposed ||
-        this.tabHidden ||
-        this.contextLost ||
+        this.isRenderBlocked() ||
         this.frameScheduler.isScheduled() ||
         this.frameScheduler.isRunningTick()
       ) {
@@ -1874,18 +1945,65 @@ export class AtelierEngine {
     return !(this.isIntegratedGpu && tier !== 'ultra');
   }
 
+  public setTargetFps(fps: TargetFpsOption): void {
+    const normalized = normalizeTargetFps(fps);
+    this.targetFps = normalized;
+    this.frameScheduler.setTargetFps(normalized);
+    saveTargetFps(normalized);
+    this.adaptiveQuality.reset(performance.now());
+  }
+
+  public setQualityMode(mode: QualityMode): void {
+    const normalized = normalizeQualityMode(mode);
+    this.qualityMode = normalized;
+    saveQualityMode(normalized);
+    if (normalized === 'auto') {
+      this.manualLagAdvisory = false;
+      this.adaptiveDowngradeReason = null;
+      this.adaptiveQuality.reset(performance.now());
+      this.applyQualityConfiguration(this.hardwareProfile.recommendedTier, 'auto', false);
+    } else {
+      this.adaptiveQuality.reset(performance.now());
+      this.callbacks.onQualityTierChange?.(
+        normalizeQualityTier(this.qualityTier),
+        false,
+        undefined,
+        this.qualityMode,
+        this.manualLagAdvisory,
+      );
+    }
+  }
+
   public setQualityTier(
     tier: QualityTier,
     options?: { autoAdapted?: boolean; reason?: string },
   ): void {
+    const isAutoAdapted = Boolean(options?.autoAdapted);
+    if (isAutoAdapted && this.qualityMode !== 'auto') {
+      return;
+    }
+    this.applyQualityConfiguration(tier, isAutoAdapted ? 'auto' : 'manual', isAutoAdapted, options?.reason);
+  }
+
+  private applyQualityConfiguration(
+    tier: QualityTier,
+    targetMode: QualityMode,
+    autoAdapted: boolean,
+    reason?: string,
+  ): void {
     const normalized = normalizeQualityTier(tier);
     this.qualityTier = normalized;
-    if (options?.autoAdapted) {
-      this.adaptiveDowngradeReason = options.reason ?? 'Sustained GPU frame budget exceeded';
+    this.manualLagAdvisory = false;
+    this.qualityMode = targetMode;
+    saveQualityMode(targetMode);
+    if (autoAdapted) {
+      this.adaptiveDowngradeReason = reason ?? 'Sustained GPU frame budget exceeded';
     } else {
       this.adaptiveDowngradeReason = null;
       this.adaptiveQuality.reset(performance.now());
-      saveQualityTier(normalized);
+      if (targetMode === 'manual') {
+        saveQualityTier(normalized);
+      }
     }
     const effectiveTier: QualityTier = this.isSoftwareRenderer ? 'eco' : normalized;
     const cfg = QUALITY_TIER_CONFIGS[effectiveTier];
@@ -1908,7 +2026,7 @@ export class AtelierEngine {
     this.atmosphericSky?.setCloudsEnabled(cfg.cloudsEnabled);
     this.campus?.setQualityTier(effectiveTier);
     glassLibrary.applyQualityTier(effectiveTier);
-    this.callbacks.onQualityTierChange?.(normalized, Boolean(options?.autoAdapted), options?.reason);
+    this.callbacks.onQualityTierChange?.(normalized, autoAdapted, reason, this.qualityMode, this.manualLagAdvisory);
     this.invalidateRender(3);
   }
 
@@ -1976,8 +2094,12 @@ export class AtelierEngine {
       this.scene.fog.near = env.fogNear;
       this.scene.fog.far = env.fogFar;
     }
+    const effectiveTierForEnv: QualityTier = this.isSoftwareRenderer ? 'eco' : normalizeQualityTier(this.qualityTier);
     this.renderer.toneMappingExposure = env.exposure;
-    this.scene.environmentIntensity = this.isSoftwareRenderer ? 0 : env.envIntensity;
+    this.scene.environmentIntensity =
+      this.isSoftwareRenderer || QUALITY_TIER_CONFIGS[effectiveTierForEnv].fastPBR
+        ? 0
+        : env.envIntensity;
     this.postfx.setBloomParams(env.bloomStrength);
     const prof = this.forensic.enabled ? this.forensic : null;
     const tSky0 = prof ? performance.now() : 0;
@@ -2601,7 +2723,7 @@ export class AtelierEngine {
     };
 
     this.onWheel = (e) => {
-      if (this.isCeoFirstPerson) return;
+      if (this.isCeoFirstPerson || e.target !== this.renderer.domElement) return;
       if (this.selectedItemType && this.ghostItem) {
         e.preventDefault();
         this.rotateGhost((e.deltaY > 0 ? -1 : 1) * ROT_FINE);
@@ -2610,6 +2732,11 @@ export class AtelierEngine {
         // disabled for the selection (see setSelected) so the two never fight.
         e.preventDefault();
         this.rotateSelected((e.deltaY > 0 ? -1 : 1) * ROT_FINE);
+      } else if (e.ctrlKey) {
+        // Trackpad pinch gestures emit ctrlKey wheel events; map smoothly to zoom without page zoom
+        e.preventDefault();
+        const factor = Math.exp(THREE.MathUtils.clamp(e.deltaY, -160, 160) * 0.0045);
+        this.zoomBy(factor);
       }
     };
 
@@ -2731,6 +2858,23 @@ export class AtelierEngine {
     }
     this.scene.add(mesh);
     this.meshes.set(id, mesh);
+
+    if (!item.role) {
+      const box = new THREE.Box3();
+      const size = new THREE.Vector3();
+      mesh.traverse((child) => {
+        if (child instanceof THREE.Mesh && child.castShadow) {
+          const verts = child.geometry?.attributes?.position?.count ?? 0;
+          if (verts > 0 && verts < 140) {
+            box.setFromObject(child);
+            box.getSize(size);
+            if (Math.max(size.x, size.y, size.z) < 0.75) {
+              child.castShadow = false;
+            }
+          }
+        }
+      });
+    }
 
     let terminalSlot = 0;
     mesh.traverse(c => {
@@ -3227,11 +3371,9 @@ export class AtelierEngine {
     this.lastInteraction = performance.now();
     this.controls.autoRotate = false;
     this.cancelCameraTween();
-    this.unsubPbrLoaded?.();
-    this.unsubPbrLoaded = null;
 
     if (this.activeCamera === this.orthoCamera) {
-      this.orthoCamera.zoom = THREE.MathUtils.clamp(this.orthoCamera.zoom / factor, 0.55, 3.0);
+      this.orthoCamera.zoom = THREE.MathUtils.clamp(this.orthoCamera.zoom / factor, 0.28, 4.0);
       this.orthoCamera.updateProjectionMatrix();
       this.controls.update();
       this.invalidateRender(3);
@@ -3332,7 +3474,7 @@ export class AtelierEngine {
   }
 
   private animateTick(): TickScheduleResult {
-    if (this.disposed || this.tabHidden || this.contextLost) {
+    if (this.isRenderBlocked()) {
       return { continueLoop: false };
     }
     const frameStart = performance.now();
@@ -3375,19 +3517,26 @@ export class AtelierEngine {
         }
       }
       if (hasInteractiveMotion && !prof?.overrides.disableYieldThrottle) {
-        const bpDecision = this.adaptiveQuality.recordActiveSample(
-          now,
-          FIXED_SIM_STEP_S * 1000,
-          normalizeQualityTier(this.qualityTier),
-          true,
-        );
-        if (bpDecision) {
-          this.setQualityTier(bpDecision.nextTier, { autoAdapted: true, reason: bpDecision.reason });
+        const currentTier = normalizeQualityTier(this.qualityTier);
+        if (this.qualityMode === 'auto') {
+          const bpDecision = this.adaptiveQuality.recordActiveSample(
+            now,
+            FIXED_SIM_STEP_S * 1000,
+            currentTier,
+            true,
+            this.hardwareProfile.recommendedTier,
+          );
+          if (bpDecision) {
+            this.setQualityTier(bpDecision.nextTier, { autoAdapted: true, reason: bpDecision.reason });
+          }
+        } else if (!this.manualLagAdvisory && this.adaptiveQuality.checkManualLagAdvisory(now, 46, currentTier, true)) {
+          this.manualLagAdvisory = true;
+          this.callbacks.onQualityTierChange?.(currentTier, false, undefined, this.qualityMode, true);
         }
       }
       this.lastFrameTime = now;
       this.dirtyFramesRemaining = Math.max(this.dirtyFramesRemaining, 1);
-      return { continueLoop: true };
+      return { continueLoop: true, delayMs: 8 };
     }
 
     const simSteps = this.simClock.consumeSteps(now, 0);
@@ -3559,7 +3708,7 @@ export class AtelierEngine {
         } else {
           this.updateSmartDisplays(false);
           let shadowDirtyThisFrame = false;
-          const shadowIntervalMs = this.isIntegratedGpu ? 1000 : 480;
+          const shadowIntervalMs = this.isIntegratedGpu ? 2400 : 900;
           if (
             this.renderer.shadowMap.enabled &&
             !prof?.overrides.disableShadows &&
@@ -3599,7 +3748,7 @@ export class AtelierEngine {
       Boolean(this.simAudioOverride) ||
       Boolean(this.idleSpinEnabled && this.controls.autoRotate);
 
-    if (!continueLoop || this.disposed || this.tabHidden || this.contextLost) {
+    if (!continueLoop || this.isRenderBlocked()) {
       this.lastActiveRenderAt = 0;
       return { continueLoop: false };
     }
@@ -3616,14 +3765,23 @@ export class AtelierEngine {
     ) {
       const activeIntervalMs = now - prevRenderAt;
       if (activeIntervalMs < 500) {
-        const decision = this.adaptiveQuality.recordActiveSample(
-          now,
-          Math.max(elapsedMs, activeIntervalMs),
-          normalizeQualityTier(this.qualityTier),
-          false,
-        );
-        if (decision) {
-          this.setQualityTier(decision.nextTier, { autoAdapted: true, reason: decision.reason });
+        // Do not penalize intentional 30/60 FPS limiter waits as GPU slowness
+        const sampleWorkMs = this.targetFps > 0 ? elapsedMs : Math.max(elapsedMs, activeIntervalMs);
+        const currentTier = normalizeQualityTier(this.qualityTier);
+        if (this.qualityMode === 'auto') {
+          const decision = this.adaptiveQuality.recordActiveSample(
+            now,
+            sampleWorkMs,
+            currentTier,
+            false,
+            this.hardwareProfile.recommendedTier,
+          );
+          if (decision) {
+            this.setQualityTier(decision.nextTier, { autoAdapted: true, reason: decision.reason });
+          }
+        } else if (!this.manualLagAdvisory && this.adaptiveQuality.checkManualLagAdvisory(now, sampleWorkMs, currentTier, false)) {
+          this.manualLagAdvisory = true;
+          this.callbacks.onQualityTierChange?.(currentTier, false, undefined, this.qualityMode, true);
         }
       }
     }
@@ -3672,6 +3830,9 @@ export class AtelierEngine {
       this.idleHeartbeatTimer = null;
     }
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    window.removeEventListener('resize', this.onWindowFocusResize);
+    window.removeEventListener('blur', this.onWindowFocusResize);
+    window.removeEventListener('focus', this.onWindowFocusResize);
     this.staticBatcher.dispose();
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
     this.renderer.domElement.removeEventListener('pointermove', this.onPointerMove);
