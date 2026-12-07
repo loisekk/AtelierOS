@@ -83,3 +83,8 @@ research/munder-difflin/
 
 # TestSprite failure artifacts
 .testsprite/
+
+release/**/*.exe
+release/**/*.msi
+release/**/*.msix
+release/**/*.sig
