@@ -41,6 +41,7 @@ import {
   type PathResult2D,
   type WorldPoint2D,
 } from './navigation2d';
+import { attachCanvasWheelListener } from '../evictionController';
 import type {
   Agent2D,
   AgentRuntimeState2D,
@@ -711,34 +712,6 @@ export class OfficeScene extends Phaser.Scene {
       this.deps.onHover(null, { x: -1, y: -1 });
     });
 
-    this.input.on('wheel', (p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
-      const domEv = (p as unknown as { event?: WheelEvent }).event;
-      const canvasEl = this.game?.canvas;
-      if (!domEv || (canvasEl && domEv.target !== canvasEl)) return;
-      domEv.preventDefault();
-      if (this.camMode === 'full_campus') {
-        this.camMode = 'default';
-        this.recomputeOverviewZoom();
-      }
-      const safe = this.getSafeViewport(cam);
-      const curZoom = this.camTargetZoom;
-      const sensitivity = domEv.ctrlKey ? 0.0065 : 0.0014;
-      const nextZoom = Phaser.Math.Clamp(
-        curZoom * Math.exp(-dy * sensitivity),
-        this.camMinZoom,
-        ZOOM_MAX,
-      );
-      if (Math.abs(nextZoom - curZoom) < 1e-4) return;
-
-      // Pin the world point under cursor while smoothly zooming toward pointer
-      const before = this.screenToWorldAt(p.x, p.y, this.camTargetFocusX, this.camTargetFocusZ, curZoom, cam);
-      this.camTargetZoom = nextZoom;
-      this.camTargetFocusX = before.x - (p.x - safe.safeCx) / nextZoom;
-      this.camTargetFocusZ = before.z - (p.y - safe.safeCy) / nextZoom;
-      this.clampCameraTargets();
-      this.wakeLoop(18);
-    });
-
     this.doorUnsub2D = doorRegistry.subscribe((doorId, isOpen) => {
       if (!this.created || this.syncingDoorFromRegistry) return;
       if (this.openDoorIds.has(doorId) !== isOpen) {
@@ -775,10 +748,42 @@ export class OfficeScene extends Phaser.Scene {
       }
     };
     const onResizeWake = () => this.wakeLoop(10);
+    this.detachWakeListeners?.();
+    let detachCanvasWheel: (() => void) | null = null;
     if (canvasEl) {
       canvasEl.addEventListener('pointerdown', onWake, { passive: true });
       canvasEl.addEventListener('pointermove', onWakeHover, { passive: true });
-      canvasEl.addEventListener('wheel', onWake, { passive: true });
+      detachCanvasWheel = attachCanvasWheelListener(
+        canvasEl,
+        () => this.created && !this.pausedByView,
+        (domEv) => {
+          const rect = canvasEl.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return;
+          const px = (domEv.clientX - rect.left) * (this.scale.width / rect.width);
+          const py = (domEv.clientY - rect.top) * (this.scale.height / rect.height);
+          if (this.camMode === 'full_campus') {
+            this.camMode = 'default';
+            this.recomputeOverviewZoom();
+          }
+          const safe = this.getSafeViewport(cam);
+          const curZoom = this.camTargetZoom;
+          const sensitivity = domEv.ctrlKey ? 0.0065 : 0.0014;
+          const nextZoom = Phaser.Math.Clamp(
+            curZoom * Math.exp(-domEv.deltaY * sensitivity),
+            this.camMinZoom,
+            ZOOM_MAX,
+          );
+          if (Math.abs(nextZoom - curZoom) < 1e-4) return;
+
+          // Pin the world point under cursor while smoothly zooming toward pointer
+          const before = this.screenToWorldAt(px, py, this.camTargetFocusX, this.camTargetFocusZ, curZoom, cam);
+          this.camTargetZoom = nextZoom;
+          this.camTargetFocusX = before.x - (px - safe.safeCx) / nextZoom;
+          this.camTargetFocusZ = before.z - (py - safe.safeCy) / nextZoom;
+          this.clampCameraTargets();
+          this.wakeLoop(18);
+        },
+      );
     }
     let keyListenerAttached = false;
     this.attachGlobalWakeKey = () => {
@@ -796,10 +801,11 @@ export class OfficeScene extends Phaser.Scene {
     }
     this.scale.on('resize', onResizeWake);
     this.detachWakeListeners = () => {
+      detachCanvasWheel?.();
+      detachCanvasWheel = null;
       if (canvasEl) {
         canvasEl.removeEventListener('pointerdown', onWake);
         canvasEl.removeEventListener('pointermove', onWakeHover);
-        canvasEl.removeEventListener('wheel', onWake);
       }
       this.detachGlobalWakeKey?.();
       this.scale.off('resize', onResizeWake);
@@ -1342,7 +1348,6 @@ export class OfficeScene extends Phaser.Scene {
       this.input.off('pointerup');
       this.input.off('pointermove');
       this.input.off('pointerout');
-      this.input.off('wheel');
       this.input.keyboard?.removeAllKeys(true);
     }
     this.panKeys = undefined;
