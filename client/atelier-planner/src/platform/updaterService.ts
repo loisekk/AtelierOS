@@ -4,6 +4,19 @@ import { relaunch } from '@tauri-apps/plugin-process';
 const DISMISSED_VERSION_KEY = 'atelier.updater.dismissedVersion.v1';
 const LAST_CHECKED_AT_KEY = 'atelier.updater.lastCheckedAt.v1';
 
+export type DistributionChannel = 'github' | 'microsoft-store';
+
+export function isStoreManagedChannel(
+  desktopInfo?: { distributionChannel?: string } | null,
+): boolean {
+  const buildChannel = (import.meta as unknown as { env?: Record<string, string | undefined> })?.env
+    ?.VITE_ATELIER_DISTRIBUTION_CHANNEL;
+  return (
+    desktopInfo?.distributionChannel === 'microsoft-store' ||
+    buildChannel === 'microsoft-store'
+  );
+}
+
 function hasTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
@@ -282,8 +295,14 @@ export type CheckUpdateOutcome =
 
 export async function checkForDesktopUpdate(options?: {
   ignoreDismissed?: boolean;
+  distributionChannel?: string;
 }): Promise<CheckUpdateOutcome> {
-  if (!hasTauriRuntime()) return { kind: 'unavailable' };
+  if (
+    !hasTauriRuntime() ||
+    isStoreManagedChannel({ distributionChannel: options?.distributionChannel })
+  ) {
+    return { kind: 'unavailable' };
+  }
 
   try {
     const update = await check({ timeout: 15000 });
