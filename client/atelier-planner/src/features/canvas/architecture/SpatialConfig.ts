@@ -51,7 +51,7 @@ export const DAG_SCREEN_MOUNT = {
 /** Camera boundary v1 — underside & void unreachable, dollhouse top view preserved. */
 export const CAMERA_LIMITS = {
   minDistance: 6,              // close-in character/desk inspection stays usable
-  maxDistance: 88,             // zoom-out stops at a full exterior campus frame
+  maxDistance: 136,            // zoom-out frames the entire extended outdoor campus without clamping early
   minPolarAngle: 0,            // exact top-down dollhouse preserved (phi=0 legal)
   maxPolarAngle: Math.PI * 0.455, // stops well above horizon -> zero underground clipping
   minCameraYOverFloor: 1.3,    // per-frame hard clamp above building floor / campus lawn
