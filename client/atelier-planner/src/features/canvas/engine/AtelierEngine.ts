@@ -658,19 +658,8 @@ export class AtelierEngine {
       this.sceneReady = true;
       this.callbacks.onSceneReady?.();
       this.invalidateRender(4);
-      // Warm shaders + initial shadow pass off-startup-critical-path so walking never stalls mid-session
-      if (!this.isSoftwareRenderer && typeof this.renderer.compileAsync === 'function') {
-        window.setTimeout(() => {
-          if (!this.disposed && !this.isRenderBlocked()) {
-            void this.renderer.compileAsync(this.scene, this.activeCamera).then(() => {
-              if (!this.disposed && !this.isRenderBlocked() && this.renderer.shadowMap.enabled) {
-                this.markShadowsDirty();
-                this.invalidateRender(1);
-              }
-            }).catch(() => { });
-          }
-        }, 120);
-      }
+      // Warm shaders + shadow depth programs off-startup-critical-path so walking never stalls mid-session
+      this.scheduleWarmupCompile();
     }).catch((err: unknown) => {
       console.error('Failed to load building GLB', err);
       const detail = err instanceof Error ? err.message : 'Unable to load 3D office building model';
@@ -2011,12 +2000,14 @@ export class AtelierEngine {
     this.renderer.setPixelRatio(this.effectivePixelRatio(effectiveTier));
     this.renderer.setSize(Math.max(1, this.container.clientWidth), Math.max(1, this.container.clientHeight));
     this.renderer.shadowMap.enabled = !this.isSoftwareRenderer && cfg.shadowsEnabled;
+    let shadowConfigChanged = false;
     if (this.sunLight) {
       this.sunLight.castShadow = !this.isSoftwareRenderer && cfg.shadowsEnabled;
       if (this.sunLight.shadow.mapSize.x !== targetShadowSize) {
         this.sunLight.shadow.mapSize.set(targetShadowSize, targetShadowSize);
         this.sunLight.shadow.map?.dispose();
         this.sunLight.shadow.map = null;
+        shadowConfigChanged = true;
       }
       this.renderer.shadowMap.needsUpdate = true;
     }
@@ -2028,6 +2019,26 @@ export class AtelierEngine {
     glassLibrary.applyQualityTier(effectiveTier);
     this.callbacks.onQualityTierChange?.(normalized, autoAdapted, reason, this.qualityMode, this.manualLagAdvisory);
     this.invalidateRender(3);
+    if (shadowConfigChanged) {
+      this.scheduleWarmupCompile();
+    }
+  }
+
+  private scheduleWarmupCompile(): void {
+    if (this.isSoftwareRenderer || typeof this.renderer.compileAsync !== 'function') return;
+    window.setTimeout(() => {
+      if (this.disposed || this.isRenderBlocked()) return;
+      const tasks: Promise<unknown>[] = [this.renderer.compileAsync(this.scene, this.activeCamera)];
+      if (this.renderer.shadowMap.enabled && this.sunLight?.shadow?.camera) {
+        tasks.push(this.renderer.compileAsync(this.scene, this.sunLight.shadow.camera));
+      }
+      void Promise.all(tasks).then(() => {
+        if (!this.disposed && !this.isRenderBlocked() && this.renderer.shadowMap.enabled) {
+          this.markShadowsDirty();
+          this.invalidateRender(2);
+        }
+      }).catch(() => { });
+    }, 120);
   }
 
   public getGlassMetrics(): GlassMetrics {
@@ -3836,7 +3847,7 @@ export class AtelierEngine {
     this.staticBatcher.dispose();
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
     this.renderer.domElement.removeEventListener('pointermove', this.onPointerMove);
-    this.renderer.domElement.removeEventListener('wheel', this.onWheel);
+    this.renderer.domElement.removeEventListener('wheel', this.onWheel, { capture: false });
     this.renderer.domElement.removeEventListener('pointerdown', this.onCalibDown);
     this.renderer.domElement.removeEventListener('click', this.onCalibClick);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onWebGLContextLost);
