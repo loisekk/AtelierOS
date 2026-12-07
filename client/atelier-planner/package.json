@@ -1,7 +1,7 @@
 {
   "name": "atelier-planner",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -19,6 +19,7 @@
     "test:2d-evict": "bun scripts/test-2d-eviction-stage4.ts",
     "test:gateway": "bun scripts/test-gateway-batcher-stage5.ts",
     "test:simclock": "bun scripts/test-sim-clock-stage31.ts",
+    "test:stabilization": "bun scripts/test-v12-stabilization.ts",
     "tauri": "tauri"
   },
   "dependencies": {
