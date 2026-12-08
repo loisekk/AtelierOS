@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AtelierOS Desktop — Privacy Policy</title>
+  <style>
+    :root {
+      --bg: #171312;
+      --card: #211c1a;
+      --border: #3a312d;
+      --text: #f3ece7;
+      --muted: #b9aca4;
+      --accent: #c75d3f;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      padding: 40px 20px 64px;
+    }
+    main {
+      max-width: 820px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 36px 40px;
+    }
+    h1 { margin: 0 0 8px; font-size: 1.85rem; }
+    h2 { margin-top: 28px; font-size: 1.2rem; color: #f6b89e; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+    p, li { color: var(--muted); }
+    strong, code { color: var(--text); }
+    code { background: #14100f; padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }
+    a { color: #f18c6e; }
+    .meta { font-size: 0.92rem; color: var(--muted); margin-bottom: 24px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>AtelierOS Desktop — Privacy Policy</h1>
+    <div class="meta">
+      <strong>Last Updated:</strong> December 8, 2026<br />
+      <strong>Product:</strong> AtelierOS Desktop (<code>Loisekk.AtelierOS</code> · Microsoft Store ID <code>9MSPJGC54T24</code>)<br />
+      <strong>Repository &amp; Support:</strong> <a href="https://github.com/loisekk/AtelierOS">github.com/loisekk/AtelierOS</a> · <a href="https://github.com/loisekk/AtelierOS/issues">Support Issues</a>
+    </div>
+
+    <p>AtelierOS Desktop is built as a local-first Windows spatial workspace. This policy states the exact data stored and transmitted based on verified application behavior.</p>
+
+    <h2>1. Data Stored Locally on Your Device</h2>
+    <ul>
+      <li><strong>SQLite Workspace &amp; Settings Database (<code>atelieros.db</code>):</strong> Office layouts, placed objects, agent states, simulation clock preferences, graphics settings, and active workspace ID are persisted locally on your device inside <code>%APPDATA%\com.atelieros.desktop\atelieros.db</code> (or the Windows MSIX app-data container on Microsoft Store installs).</li>
+      <li><strong>Local Database Backups:</strong> Clicking <em>Backup DB</em> or installing GitHub desktop updates saves local snapshot files (<code>backups/*.db</code>) exclusively on your machine.</li>
+      <li><strong>WebView2 Storage:</strong> Browser storage keeps UI preferences locally. Optional local developer gateway tokens are stored only in session memory (<code>sessionStorage</code>) and stripped from URL query parameters.</li>
+    </ul>
+    <p>AtelierOS does <strong>not</strong> collect, harvest, or upload your workspaces, settings, or backups to any remote developer server.</p>
+
+    <h2>2. Zero Analytics or Telemetry Beacons</h2>
+    <p>AtelierOS contains no analytics SDKs, crash telemetry reporters, ad trackers, or profiling endpoints. Runtime diagnostics stay strictly in local memory on your device.</p>
+
+    <h2>3. Software Updates (Store vs. GitHub Editions)</h2>
+    <ul>
+      <li><strong>Microsoft Store Edition:</strong> Built without the GitHub self-updater plugin. External update URL checks are completely disabled; updates are managed solely by Microsoft Store.</li>
+      <li><strong>Direct GitHub Installer Edition (<code>.exe</code> / <code>.msi</code>):</strong> Checks <code>https://github.com/loisekk/AtelierOS/releases/latest/download/latest.json</code> over HTTPS for signed update metadata, subject to GitHub's privacy policy.</li>
+    </ul>
+
+    <h2>4. Optional User-Initiated Features</h2>
+    <ul>
+      <li><strong>Voice Commands (<em>Speak</em> button):</strong> Microphone access is requested only when you click <em>Speak</em> and uses Windows / Microsoft Edge WebView2 Web Speech APIs. Stopping voice immediately releases the microphone track. AtelierOS does not store or upload voice recordings to its own servers; browser speech recognition relies on your Windows / WebView2 speech settings.</li>
+      <li><strong>Optional Local AI Gateway &amp; BYO LLM Keys (<code>python_engine</code>):</strong> AtelierOS runs offline by default. Enabling the developer gateway connects only to loopback (<code>ws://127.0.0.1:8000</code> or <code>localhost:8000</code>). If you separately run the optional local Python engine with your own <code>OPENAI_API_KEY</code> or <code>ANTHROPIC_API_KEY</code>, tasks you dispatch are sent directly from your local backend to your selected provider under your own account terms.</li>
+      <li><strong>Local PDF Export:</strong> Floorplan PDFs are generated in memory and saved only to your chosen local file path.</li>
+    </ul>
+
+    <h2>5. User Control &amp; Data Deletion</h2>
+    <p>You can inspect, export, reset, or delete your local workspace database at any time, or uninstall AtelierOS from Windows Settings to remove Store-packaged app data.</p>
+
+    <h2>6. Contact</h2>
+    <p>Questions or privacy requests can be submitted via <a href="https://github.com/loisekk/AtelierOS/issues">https://github.com/loisekk/AtelierOS/issues</a>.</p>
+  </main>
+</body>
+</html>
+
