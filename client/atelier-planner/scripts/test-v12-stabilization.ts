@@ -16,6 +16,10 @@ import {
   teardownPhaserGameSafely,
   type WheelTargetElement,
 } from '../src/features/office2d/evictionController';
+import {
+  isEditableKeyboardTarget,
+  ORTHO_ZOOM_LIMITS,
+} from '../src/platform/keyboardUtils';
 
 // Ensure browser localStorage shim for headless test run
 const store = new Map<string, string>();
@@ -236,4 +240,16 @@ assert.equal(loadSavedTargetFps(), 30);
   assert.equal(fakeCanvas.height, 0);
 }
 
-console.log('✓ v1.2 stabilization regression checks passed (6/6 suites)');
+// 7. Keyboard target protection avoids hijacking text/select/contentEditable fields & sets ortho zoom bounds
+{
+  assert.equal(ORTHO_ZOOM_LIMITS.min, 0.28);
+  assert.equal(ORTHO_ZOOM_LIMITS.max, 4.0);
+  assert.equal(isEditableKeyboardTarget({ target: { tagName: 'INPUT' } as unknown as EventTarget }), true);
+  assert.equal(isEditableKeyboardTarget({ target: { tagName: 'textarea' } as unknown as EventTarget }), true);
+  assert.equal(isEditableKeyboardTarget({ target: { tagName: 'SELECT' } as unknown as EventTarget }), true);
+  assert.equal(isEditableKeyboardTarget({ target: { tagName: 'DIV', isContentEditable: true } as unknown as EventTarget }), true);
+  assert.equal(isEditableKeyboardTarget({ target: { tagName: 'DIV', contentEditable: 'true' } as unknown as EventTarget }), true);
+  assert.equal(isEditableKeyboardTarget({ target: { tagName: 'CANVAS' } as unknown as EventTarget }), false);
+}
+
+console.log('✓ v1.2 stabilization regression checks passed (7/7 suites)');
