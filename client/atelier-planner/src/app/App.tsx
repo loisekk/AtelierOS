@@ -7,6 +7,9 @@ import type { GatewayMessage } from '../features/workspace/hooks/useGateway';
 import { appendCappedLogs, GatewayStreamBatcher } from '../features/workspace/gatewayStreamBuffer';
 import type { Update } from '@tauri-apps/plugin-updater';
 import {
+  isEditableKeyboardTarget,
+} from '../platform/keyboardUtils';
+import {
   clearDesktopRecoveryNotice,
   createManualDatabaseBackup,
   flushDesktopPersistence,
@@ -1049,8 +1052,7 @@ function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (ceoViewActive) return;
-      const tag = (document.activeElement as HTMLElement | null)?.tagName ?? '';
-      const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      const inInput = isEditableKeyboardTarget(e);
       const anyModalOpen = helpOpen || settingsOpen || agentModalOpen || dispatchModalOpen || exportOpen || Boolean(offboardTarget);
       if (e.key === 'Escape') {
         if (fullscreen2d) {
@@ -1093,10 +1095,13 @@ function App() {
           return;
         }
       }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && !anyModalOpen) {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !inInput && !anyModalOpen) {
         engineRef.current?.deleteSelected(); return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); engineRef.current?.undo(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !inInput && !anyModalOpen) {
+        e.preventDefault();
+        engineRef.current?.undo();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
