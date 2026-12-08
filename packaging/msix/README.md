@@ -37,7 +37,7 @@ Copy-Item 'client\atelier-planner\src-tauri\icons\StoreLogo.png' (Join-Path $sta
 
 # 3. Pack MSIX with Windows SDK makeappx.exe
 $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" | Sort-Object FullName -Descending | Select-Object -First 1
-& $makeappx.FullName pack /d $stage /p 'AtelierOS_1.2.0_x64.msix' /o
+& $makeappx.FullName pack /d $stage /p 'AtelierOS_1.2.1_x64.msix' /o
 ```
 
 ## Partner Center Submission Checklist
@@ -45,4 +45,4 @@ $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\ma
 1. Register an **Individual** (free) or **Company** account in Microsoft Partner Center (account type cannot be changed later).
 2. Reserve the app name (`AtelierOS`) and copy exact `Package/Identity/Name`, `Package/Identity/Publisher`, and `PublisherDisplayName` into `AppxManifest.xml`.
 3. Run Windows App Certification Kit (`appcert.exe` / Store WACK) locally against the packed MSIX (requires signing with a temporary test cert imported to `LocalMachine\TrustedPeople` only for local WACK/sideloading, never committed to git).
-4. Upload the unsigned `AtelierOS_1.2.0_x64.msix` (or `.msixupload`) to Partner Center; Microsoft re-signs the final Store package during certification.
+4. Upload the unsigned `AtelierOS_1.2.1_x64.msix` (or `.msixupload`) to Partner Center; Microsoft re-signs the final Store package during certification.
