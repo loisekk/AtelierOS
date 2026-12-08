@@ -5,20 +5,15 @@
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   IgnorableNamespaces="uap rescap">
 
-  <!--
-    Before Store upload, replace Name and Publisher with the exact Package/Identity values
-    assigned to AtelierOS in Microsoft Partner Center -> Product Management -> Product Identity.
-    Do NOT change PublisherDisplayName to an unverified name; match your Partner Center account.
-  -->
   <Identity
-    Name="OpenMLFlow.AtelierOS"
-    Publisher="CN=00000000-0000-0000-0000-000000000000"
-    Version="1.2.0.0"
+    Name="Loisekk.AtelierOS"
+    Publisher="CN=B9C07C94-6A23-44C4-A8ED-170ED2203BC3"
+    Version="1.2.1.0"
     ProcessorArchitecture="x64" />
 
   <Properties>
     <DisplayName>AtelierOS</DisplayName>
-    <PublisherDisplayName>OpenML Flow Contributors</PublisherDisplayName>
+    <PublisherDisplayName>Loisekk</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
 
