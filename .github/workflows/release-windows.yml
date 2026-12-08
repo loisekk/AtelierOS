@@ -242,6 +242,7 @@ jobs:
             $null = gh release view "${{ env.RELEASE_TAG }}" --repo "${{ github.repository }}" 2>$null
             $found = ($LASTEXITCODE -eq 0)
           } finally {
+            $global:LASTEXITCODE = 0
             $ErrorActionPreference = $prevEap
           }
           if ($found) {
