@@ -68,13 +68,13 @@ irm https://raw.githubusercontent.com/loisekk/AtelierOS/main/scripts/install-win
 <div align="center">
 
 ### 🧭 2D Pixel Headquarters
-<img src="assets/AtelierOS Pixel 2d.png" alt="AtelierOS 2D Pixel Office View" width="92%" />
+<img src="assets/2d-AtelierOS.png" alt="AtelierOS 2D Pixel Office View" width="92%" />
 <br/><sub>Top-down Phaser 3 office across 10 rooms, 18 doors, interactive desks, animated agents, roaming pets, and fullscreen lock (`F`).</sub>
 
 <br/><br/>
 
 ### 🏢 3D Cinematic Headquarters
-<img src="assets/3d-model-atelierOS.png" alt="AtelierOS 3D Architectural View" width="92%" />
+<img src="assets/3d-AtelierOS.png" alt="AtelierOS 3D Architectural View" width="92%" />
 <br/><sub>Interactive Meshopt GLB 3D headquarters with PBR lighting, dynamic day/night time simulation, CEO First-Person Mode, and customizable layout placement.</sub>
 
 </div>
