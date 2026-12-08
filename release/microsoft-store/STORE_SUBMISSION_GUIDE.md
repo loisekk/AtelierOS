@@ -1,19 +1,20 @@
-# AtelierOS — Microsoft Store Manual Submission Guide (`v1.2.0`)
+# AtelierOS — Microsoft Store Submission Guide (`v1.2.1`)
 
-Follow these exact steps after completing Partner Center registration (do **not** upload until `Identity/@Name`, `Identity/@Publisher`, and `PublisherDisplayName` match Partner Center verbatim).
+All Partner Center Product Identity attributes for **AtelierOS** (`Store ID: 9MSPJGC54T24`) are already configured in `AppxManifest.xml`.
 
-## 1. Account Setup & Product Identity (Partner Center)
+## 1. Reserved Partner Center Product Identity (Active)
 
-1. Sign up at Microsoft Partner Center (free **Individual** developer onboarding or **Company** account — **cannot be converted later**).
-2. Reserve the app name **`AtelierOS`** under **Apps and games**.
-3. Open **Product management -> Product Identity** and copy:
-   - `Package/Identity/Name`
-   - `Package/Identity/Publisher` (`CN=...`)
-   - `PublisherDisplayName`
+- **Store ID / Product ID:** `9MSPJGC54T24`
+- **Partner Center URL:** `https://partner.microsoft.com/en-us/dashboard/products/9MSPJGC54T24/overview`
+- **Package / Identity Name:** `Loisekk.AtelierOS`
+- **Package / Identity Publisher:** `CN=B9C07C94-6A23-44C4-A8ED-170ED2203BC3`
+- **Publisher Display Name:** `Loisekk`
+- **Package Family Name (PFN):** `Loisekk.AtelierOS_25h00r23592d4`
+- **Public Privacy Policy URL:** `https://loisekk.github.io/AtelierOS/privacy.html`
 
-## 2. Update `AppxManifest.xml` & Rebuild `.msix`
+## 2. Build & Pack `AtelierOS_1.2.1_x64.msix`
 
-Replace the placeholder identity attributes in both `packaging/msix/AppxManifest.xml` and `release/microsoft-store/AppxManifest.xml` with your real Partner Center values, build the Store binary cleanly (already disables GitHub self-updater via `--features microsoft-store`), stage assets, and repack with Windows SDK `makeappx.exe`:
+`packaging/msix/AppxManifest.xml` and `release/microsoft-store/AppxManifest.xml` both target `Version="1.2.1.0"` and embed `Loisekk.AtelierOS` / `CN=B9C07C94-6A23-44C4-A8ED-170ED2203BC3`. Build cleanly (suppresses GitHub self-updater via `--features microsoft-store`) and pack via Windows SDK `makeappx.exe`:
 
 ```powershell
 Push-Location client\atelier-planner
@@ -32,7 +33,7 @@ foreach ($icon in @('Square44x44Logo.png','Square71x71Logo.png','Square150x150Lo
 }
 
 $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" | Sort-Object FullName -Descending | Select-Object -First 1
-& $makeappx.FullName pack /d $stage /p 'release\microsoft-store\AtelierOS_1.2.0_x64.msix' /o
+& $makeappx.FullName pack /d $stage /p 'release\microsoft-store\AtelierOS_1.2.1_x64.msix' /o
 ```
 
 *(Note: Do **not** sign the uploaded Partner Center `.msix` with a commercial CA cert — Microsoft Store automatically re-signs your `.msix` free of charge during certification.)*
@@ -43,6 +44,6 @@ $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\ma
 
 ## 4. Partner Center Submission Form
 
-1. **Packages:** Upload `AtelierOS_1.2.0_x64.msix` (`x64` checked).
-2. **Store Listings -> English (en-US):** Paste text from `release/microsoft-store/LISTING_COPY.md`, upload desktop screenshots from `release/microsoft-store/screenshots/` (`1920x1080` PNG), and upload `release/microsoft-store/Assets/StoreListingLogo300x300.png` (`300x300` PNG logo).
-3. **Properties & Declarations:** Set Primary category **Developer tools**, Secondary **Productivity**, upload/link your hosted **Privacy Policy URL**, complete **Age Rating (IARC)**, and explain `runFullTrust` usage (local SQLite DB + optional localhost AI Gateway) in **Notes for certification** along with notice that no login credentials are required (`Starter Workspace v1` opens offline immediately).
+1. **Packages:** Upload `AtelierOS_1.2.1_x64.msix` (`x64` checked).
+2. **Store Listings -> English (en-US):** Paste text from `release/microsoft-store/LISTING_COPY.md`, upload `1920x1080` PNG desktop screenshots from `release/microsoft-store/screenshots/`, and upload `release/microsoft-store/Assets/StoreListingLogo300x300.png` (`300x300` PNG logo).
+3. **Properties & Declarations:** Set Primary category **Developer tools**, Secondary **Productivity**, Privacy Policy URL `https://loisekk.github.io/AtelierOS/privacy.html`, complete **Age Rating (IARC)**, and explain `runFullTrust` usage (local SQLite DB + optional loopback AI Gateway) plus offline `Starter Workspace v1` testing in **Notes for certification**.
