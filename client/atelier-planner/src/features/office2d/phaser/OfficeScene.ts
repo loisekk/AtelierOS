@@ -42,6 +42,7 @@ import {
   type WorldPoint2D,
 } from './navigation2d';
 import { attachCanvasWheelListener } from '../evictionController';
+import { isEditableKeyboardTarget } from '../../../platform/keyboardUtils';
 import type {
   Agent2D,
   AgentRuntimeState2D,
@@ -742,8 +743,9 @@ export class OfficeScene extends Phaser.Scene {
       }
     };
     const onWakeKey = (ev: KeyboardEvent) => {
+      if (isEditableKeyboardTarget(ev)) return;
       const k = ev.key.toLowerCase();
-      if (k === 'w' || k === 'a' || k === 's' || k === 'd' || k.startsWith('arrow') || k === 'r' || k === 'f' || k === '0') {
+      if (k === 'w' || k === 'a' || k === 's' || k === 'd' || k.startsWith('arrow') || k === 'r' || k === 'f' || k === '0' || k === '=' || k === '+' || k === '-') {
         this.wakeLoop(18);
       }
     };
@@ -1925,8 +1927,7 @@ export class OfficeScene extends Phaser.Scene {
       cam.centerOn(this.camFocusX, this.camFocusZ);
     } else {
       // Optional keyboard panning (WASD / Arrows when not typing in an input field)
-      const activeTag = document.activeElement?.tagName ?? '';
-      const typingInInput = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
+      const typingInInput = isEditableKeyboardTarget();
       if (!typingInInput && this.panKeys) {
         const panSpeedWorld = 24.0 * (this.camOverviewZoom / Math.max(1, cam.zoom)) * dtSec;
         let panDx = 0;
