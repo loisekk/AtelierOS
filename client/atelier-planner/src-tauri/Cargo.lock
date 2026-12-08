@@ -180,7 +180,7 @@ dependencies = [
 
 [[package]]
 name = "atelier-os"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "minisign-verify",
  "rusqlite",
