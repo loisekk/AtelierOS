@@ -1,6 +1,6 @@
 [package]
 name = "atelier-os"
-version = "1.2.0"
+version = "1.2.1"
 description = "AtelierOS - Spatial AI Company OS Desktop Application"
 authors = ["OpenML Flow Contributors"]
 license = "MIT"
