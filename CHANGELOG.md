@@ -2,6 +2,15 @@
 
 All notable changes to **AtelierOS Desktop** (`com.atelieros.desktop`) are documented in this file.
 
+## [1.2.1] - 2026-12-08
+
+### Added
+- **Orthographic 3D Zoom Bounds & Text Input Shortcut Protection (`keyboardUtils.ts`, `AtelierEngine.ts`, `App.tsx`, `OfficeScene.ts`, `test-v12-stabilization.ts`):** Extracted shared `isEditableKeyboardTarget` and `ORTHO_ZOOM_LIMITS` (`0.28–4.0`) helpers so Three.js `OrbitControls` enforces consistent `[0.28, 4.0]` bounds in orthographic `Top Dollhouse View` mouse-wheel zoom and global `Delete`/`Backspace`/`Ctrl+Z`/`+`/`=`/`-`/`R`/`0`/WASD shortcuts never fire while typing inside inputs, textareas, selects, or `contentEditable` elements (`7/7` stabilization tests).
+- **Microsoft Store Partner Center Identity & Public Privacy Policy (`AppxManifest.xml`, `PRIVACY.md`, `docs/pages/`):** Configured verified Partner Center identity (`Loisekk.AtelierOS`, `CN=B9C07C94-6A23-44C4-A8ED-170ED2203BC3`, `Loisekk`, Store ID `9MSPJGC54T24`) alongside a public GitHub Pages Privacy Policy and verified Store screenshots/assets.
+
+### Fixed
+- **Release Workflow Tag Existence Check (`.github/workflows/release-windows.yml`):** Wrapped `gh release view` inside `ErrorActionPreference = 'Continue'` so pushing a brand-new `v*.*.*` tag never fails step 14 before reaching `softprops/action-gh-release`, and ensured UTF-8 encoding when loading `RELEASE_NOTES_*.md`.
+
 ## [1.2.0] - 2026-12-07
 
 ### Added
