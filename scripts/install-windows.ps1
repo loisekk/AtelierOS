@@ -15,7 +15,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = '1.2.0',
+    [string]$Version = '1.2.1',
     [string]$Repository = 'loisekk/AtelierOS',
     [string]$ExpectedSha256 = '',
     [switch]$Interactive,
