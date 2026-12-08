@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { isEditableKeyboardTarget, ORTHO_ZOOM_LIMITS } from '../../../platform/keyboardUtils';
 import {
   detectHardwareCapabilities,
   detectIntegratedWebGL,
@@ -2752,9 +2753,7 @@ export class AtelierEngine {
     };
 
     this.onKeyDown = (e) => {
-      if (this.isCeoFirstPerson) return;
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (this.isCeoFirstPerson || isEditableKeyboardTarget(e)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return; // leave Ctrl+Z etc. to App
       const delta =
         e.key === 'r' || e.key === 'R' ? (e.shiftKey ? -ROT_SNAP : ROT_SNAP) :
@@ -3201,6 +3200,8 @@ export class AtelierEngine {
   private applyOrbitLimits(): void {
     this.controls.minDistance = ORBIT_LIMITS.minDistance;
     this.controls.maxDistance = ORBIT_LIMITS.maxDistance;
+    this.controls.minZoom = ORTHO_ZOOM_LIMITS.min;
+    this.controls.maxZoom = ORTHO_ZOOM_LIMITS.max;
     this.controls.minPolarAngle = ORBIT_LIMITS.minPolarAngle;
     this.controls.maxPolarAngle = ORBIT_LIMITS.maxPolarAngle;
     this.controls.minAzimuthAngle = ORBIT_LIMITS.minAzimuthAngle;
@@ -3213,6 +3214,8 @@ export class AtelierEngine {
   private relaxOrbitLimits(): void {
     this.controls.minDistance = CAMERA_LIMITS.minDistance;
     this.controls.maxDistance = ORBIT_LIMITS.maxDistance;
+    this.controls.minZoom = ORTHO_ZOOM_LIMITS.min;
+    this.controls.maxZoom = ORTHO_ZOOM_LIMITS.max;
     this.controls.minPolarAngle = CAMERA_LIMITS.minPolarAngle;
     // v4.2.5 — was Math.PI (a full hemisphere BELOW the target): top view and
     // CEO close-up could be hard-dragged under the slab and stare at the
@@ -3384,7 +3387,11 @@ export class AtelierEngine {
     this.cancelCameraTween();
 
     if (this.activeCamera === this.orthoCamera) {
-      this.orthoCamera.zoom = THREE.MathUtils.clamp(this.orthoCamera.zoom / factor, 0.28, 4.0);
+      this.orthoCamera.zoom = THREE.MathUtils.clamp(
+        this.orthoCamera.zoom / factor,
+        ORTHO_ZOOM_LIMITS.min,
+        ORTHO_ZOOM_LIMITS.max,
+      );
       this.orthoCamera.updateProjectionMatrix();
       this.controls.update();
       this.invalidateRender(3);
