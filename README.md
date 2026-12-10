@@ -28,6 +28,19 @@ End users launch AtelierOS like any standard Windows application—complete with
 
 <br/>
 
+## 🔄 Latest Versions by Distribution Channel
+
+| Distribution | Latest version | Package | Status | Link |
+|---|---|---|---|---|
+| **GitHub** | `v1.2.1` | Windows EXE / MSI | Published | [GitHub `v1.2.1` Release](https://github.com/loisekk/AtelierOS/releases/tag/v1.2.1) |
+| **Microsoft Store** | `v1.2.2` (`1.2.2.0`) | Windows MSIX (`9MSPJGC54T24`) | Pending certification | [Microsoft Store Listing](https://apps.microsoft.com/detail/9MSPJGC54T24) |
+
+- The GitHub and Microsoft Store distribution channels are packaged independently and can carry separate release versions.
+- **Microsoft Store `v1.2.2`** (currently pending certification) is a Store-specific MSIX hotfix addressing hybrid-GPU WebView2 adapter selection on Windows laptops.
+- **GitHub `v1.2.1`** remains the latest GitHub EXE/MSI release; **GitHub `v1.2.2` has not been released**.
+
+<br/>
+
 ## 📦 Windows Installation
 
 ### Option 1 — Download Official Windows Installer *(Recommended)*
