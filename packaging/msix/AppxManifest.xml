@@ -8,7 +8,7 @@
   <Identity
     Name="Loisekk.AtelierOS"
     Publisher="CN=B9C07C94-6A23-44C4-A8ED-170ED2203BC3"
-    Version="1.2.1.0"
+    Version="1.2.2.0"
     ProcessorArchitecture="x64" />
 
   <Properties>

@@ -603,8 +603,46 @@ fn set_window_fullscreen(window: tauri::WebviewWindow, fullscreen: bool) -> Resu
     Ok(())
 }
 
+const HIGH_PERF_GPU_FLAG: &str = "--force-high-performance-gpu";
+
+#[cfg(any(target_os = "windows", test))]
+pub fn merge_high_performance_gpu_browser_args(existing: Option<&str>) -> Option<String> {
+    let trimmed = existing.unwrap_or("").trim();
+    let has_explicit_gpu_flag = trimmed.split_whitespace().any(|tok| {
+        let lower = tok.to_ascii_lowercase();
+        lower == HIGH_PERF_GPU_FLAG
+            || lower == "--force_high_performance_gpu"
+            || lower == "--force-low-power-gpu"
+            || lower == "--force_low_power_gpu"
+            || lower == "--disable-gpu"
+            || lower.starts_with("--use-adapter-luid")
+            || lower.starts_with("--use-angle")
+            || lower.starts_with("--use-gl")
+    });
+    if has_explicit_gpu_flag {
+        return None;
+    }
+    if trimmed.is_empty() {
+        Some(HIGH_PERF_GPU_FLAG.to_string())
+    } else {
+        Some(format!("{trimmed} {HIGH_PERF_GPU_FLAG}"))
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn configure_windows_webview2_gpu_preference() {
+    // Request the discrete GPU on Windows hybrid systems when WebView2 runs inside MSIX or without Graphics Settings overrides.
+    let current = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").ok();
+    if let Some(updated) = merge_high_performance_gpu_browser_args(current.as_deref()) {
+        std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", updated);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "windows")]
+    configure_windows_webview2_gpu_preference();
+
     let mut builder = tauri::Builder::default();
 
     #[cfg(desktop)]
@@ -998,5 +1036,37 @@ mod tests {
             "github"
         };
         assert_eq!(resolve_distribution_channel(), expected);
+    }
+
+    #[test]
+    fn webview2_gpu_preference_appends_high_performance_without_clobbering_overrides() {
+        assert_eq!(
+            merge_high_performance_gpu_browser_args(None),
+            Some("--force-high-performance-gpu".to_string())
+        );
+        assert_eq!(
+            merge_high_performance_gpu_browser_args(Some("   ")),
+            Some("--force-high-performance-gpu".to_string())
+        );
+        assert_eq!(
+            merge_high_performance_gpu_browser_args(Some("--remote-debugging-port=9277")),
+            Some("--remote-debugging-port=9277 --force-high-performance-gpu".to_string())
+        );
+        assert_eq!(
+            merge_high_performance_gpu_browser_args(Some("--force-high-performance-gpu")),
+            None
+        );
+        assert_eq!(
+            merge_high_performance_gpu_browser_args(Some("--use-angle=swiftshader --remote-debugging-port=9277")),
+            None
+        );
+        assert_eq!(
+            merge_high_performance_gpu_browser_args(Some("--use-adapter-luid=0,1")),
+            None
+        );
+        assert_eq!(
+            merge_high_performance_gpu_browser_args(Some("--disable-gpu")),
+            None
+        );
     }
 }
