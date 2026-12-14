@@ -1,4 +1,5 @@
 mod migrations;
+mod runtime_supervisor;
 mod sidecar;
 mod vault;
 
@@ -10,6 +11,8 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, WindowEvent};
 use migrations::{ProviderConfigRecord, UpsertProviderConfigInput};
+use runtime_supervisor::discovery::RuntimeInstallation;
+use runtime_supervisor::{CanonicalWorkspaceResponse, RuntimeSupervisor};
 use sidecar::{SidecarManager, SidecarStatus, UiWsCredentials};
 use vault::VaultSecretStatus;
 
@@ -538,10 +541,12 @@ fn get_desktop_runtime_info(app: tauri::AppHandle) -> Result<DesktopRuntimeInfo,
 #[tauri::command]
 fn db_bootstrap(
     app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
     app_schema_version: String,
     now_iso: String,
 ) -> Result<DbBootstrapSnapshot, String> {
     let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
     let conn = open_workspace_connection(&db_path)?;
     let app_version = app.package_info().version.to_string();
     bootstrap_conn(&conn, &app_schema_version, &app_version, &now_iso)
@@ -720,11 +725,14 @@ async fn sidecar_status(
 #[tauri::command]
 async fn sidecar_ensure_running(
     app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
     mgr: tauri::State<'_, Arc<SidecarManager>>,
 ) -> Result<SidecarStatus, String> {
     let mgr_arc = Arc::clone(&mgr);
+    let sup_arc = Arc::clone(&sup);
     let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
     tauri::async_runtime::spawn_blocking(move || -> Result<SidecarStatus, String> {
+        sup_arc.attach_db_path(db_path.clone());
         let status = mgr_arc.ensure_running()?;
         let conn = open_workspace_connection(&db_path)?;
         let configs = migrations::list_provider_configs_conn(&conn)?;
@@ -889,6 +897,611 @@ async fn gateway_discover_models(
 }
 
 #[tauri::command]
+async fn supervisor_probe_clis(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    refresh: Option<bool>,
+) -> Result<Vec<RuntimeInstallation>, String> {
+    let sup_arc = Arc::clone(&sup);
+    if let Ok(db_dir) = resolve_db_directory(&app) {
+        sup_arc.attach_db_path(db_dir.join(DB_FILENAME));
+    }
+    let do_refresh = refresh.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || sup_arc.probe_clis(do_refresh))
+        .await
+        .map_err(|e| format!("Supervisor CLI discovery join failed: {e}"))?
+}
+
+#[tauri::command]
+async fn supervisor_set_cli_override(
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    adapter_id: String,
+    executable_path: Option<String>,
+) -> Result<RuntimeInstallation, String> {
+    let sup_arc = Arc::clone(&sup);
+    tauri::async_runtime::spawn_blocking(move || {
+        sup_arc.set_cli_override(&adapter_id, executable_path.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Supervisor override update join failed: {e}"))?
+}
+
+#[tauri::command]
+async fn supervisor_canonicalize_workspace(
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    workspace_root: String,
+    target_path: Option<String>,
+) -> Result<CanonicalWorkspaceResponse, String> {
+    sup.canonicalize_workspace(&workspace_root, target_path.as_deref())
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StartTerminalSessionInput {
+    #[serde(default)]
+    session_id: Option<String>,
+    agent_id: String,
+    #[serde(default)]
+    agent_name: Option<String>,
+    adapter_id: String,
+    workspace_root: String,
+    #[serde(default)]
+    args: Vec<String>,
+    #[serde(default)]
+    isolation_class: Option<runtime_supervisor::process::IsolationClass>,
+    #[serde(default)]
+    cols: Option<u16>,
+    #[serde(default)]
+    rows: Option<u16>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StartedTerminalSessionResponse {
+    session_info: runtime_supervisor::process::SupervisedSessionInfo,
+    session_record: migrations::AgentSessionRecord,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PersistedSessionHistoryResponse {
+    session: migrations::AgentSessionRecord,
+    events: Vec<migrations::ExecutionEventRecord>,
+    transcript_text: String,
+    transcript_truncated: bool,
+    live_active: bool,
+}
+
+fn generate_runtime_id(prefix: &str) -> String {
+    let suffix = sidecar::generate_entropy_hex_256()
+        .map(|h| h.chars().take(12).collect::<String>())
+        .unwrap_or_else(|_| {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos().to_string())
+                .unwrap_or_else(|_| "0".to_string())
+        });
+    format!("{prefix}-{suffix}")
+}
+
+fn read_bounded_transcript_tail(
+    transcript_dir: &Path,
+    transcript_path_str: Option<&str>,
+    max_bytes: usize,
+) -> (String, bool) {
+    let Some(raw_path) = transcript_path_str.map(str::trim).filter(|s| !s.is_empty()) else {
+        return (String::new(), false);
+    };
+    let Ok(canon_dir) = fs::canonicalize(transcript_dir) else {
+        return (String::new(), false);
+    };
+    let Ok(canon_file) = fs::canonicalize(Path::new(raw_path)) else {
+        return (String::new(), false);
+    };
+    // Enforce transcript containment inside the app's transcripts directory.
+    if !canon_file.starts_with(&canon_dir) || !canon_file.is_file() {
+        return (String::new(), false);
+    }
+    let Ok(bytes) = fs::read(&canon_file) else {
+        return (String::new(), false);
+    };
+    if bytes.len() <= max_bytes {
+        return (String::from_utf8_lossy(&bytes).into_owned(), false);
+    }
+    let start = bytes.len() - max_bytes;
+    let slice = &bytes[start..];
+    // Align to first newline when trimmed so we don't start mid-escape or mid-UTF8 sequence.
+    let aligned = slice
+        .iter()
+        .position(|&b| b == b'\n')
+        .map(|idx| &slice[idx + 1..])
+        .unwrap_or(slice);
+    (String::from_utf8_lossy(aligned).into_owned(), true)
+}
+
+#[tauri::command]
+async fn runtime_start_terminal_session(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    input: StartTerminalSessionInput,
+) -> Result<StartedTerminalSessionResponse, String> {
+    let sup_arc = Arc::clone(&sup);
+    let db_dir = resolve_db_directory(&app)?;
+    let db_path = db_dir.join(DB_FILENAME);
+    let transcript_dir = db_dir.join("transcripts");
+
+    tauri::async_runtime::spawn_blocking(move || -> Result<StartedTerminalSessionResponse, String> {
+        sup_arc.attach_db_path(db_path.clone());
+        let session_id = match input.session_id.as_deref().filter(|s| !s.trim().is_empty()) {
+            Some(raw) => runtime_supervisor::validate_session_id(raw)?,
+            None => generate_runtime_id("term"),
+        };
+        let agent_id = migrations::sanitize_runtime_id("agentId", &input.agent_id)?;
+        let isolation = input
+            .isolation_class
+            .unwrap_or(runtime_supervisor::process::IsolationClass::HostSupervised);
+
+        let info = sup_arc.spawn_process(runtime_supervisor::SpawnProcessRequest {
+            session_id: session_id.clone(),
+            adapter_id: input.adapter_id.clone(),
+            executable_override: None,
+            args: input.args.clone(),
+            workspace_root: input.workspace_root.clone(),
+            transport_mode: runtime_supervisor::process::TransportMode::Conpty,
+            isolation_class: isolation,
+            extra_env: None,
+            job_memory_limit_bytes: None,
+            cols: input.cols,
+            rows: input.rows,
+            known_secrets: None,
+            transcript_dir: Some(transcript_dir.to_string_lossy().to_string()),
+        })?;
+
+        let now_iso = migrations::current_utc_iso();
+        let isolation_str = match info.isolation_class {
+            runtime_supervisor::process::IsolationClass::HostSupervised => "host_supervised",
+            runtime_supervisor::process::IsolationClass::CliSandbox => "cli_sandbox",
+            runtime_supervisor::process::IsolationClass::ContainerSandbox => "container_sandbox",
+        };
+        let transcript_file = transcript_dir.join(format!("{session_id}.log"));
+        let session_record = migrations::AgentSessionRecord {
+            id: session_id.clone(),
+            agent_id: agent_id.clone(),
+            adapter: info.adapter_id.clone(),
+            transport_mode: "conpty".to_string(),
+            upstream_session_id: None,
+            process_id: Some(i64::from(info.pid)),
+            working_directory: info.workspace_root.clone(),
+            model_resolved: None,
+            auth_mode: "cli_native".to_string(),
+            isolation_mode: isolation_str.to_string(),
+            status: "active".to_string(),
+            exit_code: info.exit_code,
+            last_event_cursor: 0,
+            transcript_path: Some(transcript_file.to_string_lossy().to_string()),
+            capabilities_json: serde_json::json!({
+                "interactivePty": true,
+                "isolation": isolation_str,
+            })
+            .to_string(),
+            started_at: info.started_at.clone(),
+            ended_at: None,
+        };
+
+        let run_id = format!("run-{session_id}");
+        let secrets = sup_arc.collected_runtime_secrets();
+        let conn = open_workspace_connection(&db_path)?;
+        if let Some(ref display_name) = input.agent_name {
+            let trimmed = display_name.trim();
+            if !trimmed.is_empty() {
+                migrations::upsert_runtime_agent_conn(
+                    &conn,
+                    &migrations::RuntimeAgentRecord {
+                        id: agent_id.clone(),
+                        display_name: trimmed.to_string(),
+                        role: "coding_agent".to_string(),
+                        goal: String::new(),
+                        department: None,
+                        runtime_adapter: info.adapter_id.clone(),
+                        provider_id: None,
+                        model_preference: None,
+                        effort_preference: None,
+                        workspace_root: info.workspace_root.clone(),
+                        isolation_mode: isolation_str.to_string(),
+                        state: "working".to_string(),
+                        desk_item_id: None,
+                        created_at: now_iso.clone(),
+                        updated_at: now_iso.clone(),
+                    },
+                )?;
+            }
+        }
+        migrations::upsert_agent_session_conn(&conn, &session_record)?;
+        migrations::upsert_process_run_conn(
+            &conn,
+            &migrations::ProcessRunRecord {
+                id: run_id.clone(),
+                agent_id: agent_id.clone(),
+                session_id: Some(session_id.clone()),
+                task_id: None,
+                adapter_id: info.adapter_id.clone(),
+                executable_path: info.executable_path.clone(),
+                executable_version: None,
+                isolation_mode: isolation_str.to_string(),
+                transport_mode: "conpty".to_string(),
+                process_id: Some(i64::from(info.pid)),
+                lifecycle_state: "running".to_string(),
+                exit_code: None,
+                error_code: None,
+                resource_summary: None,
+                started_at: info.started_at.clone(),
+                ended_at: None,
+            },
+        )?;
+        let _ = migrations::append_execution_event_conn(
+            &conn,
+            &migrations::ExecutionEventInput {
+                event_id: format!("ev-created-{session_id}"),
+                schema_version: 1,
+                correlation_id: session_id.clone(),
+                agent_id,
+                run_id: Some(run_id),
+                session_id: Some(session_id.clone()),
+                task_id: None,
+                event_type: "session.created".to_string(),
+                source: "rust_supervisor".to_string(),
+                occurred_at: now_iso,
+                payload_json: serde_json::json!({
+                    "adapter": info.adapter_id,
+                    "transportMode": "conpty",
+                    "isolationClass": isolation_str,
+                    "pid": info.pid,
+                    "workingDirectory": info.workspace_root,
+                })
+                .to_string(),
+                redacted: false,
+            },
+            &secrets,
+        )?;
+
+        Ok(StartedTerminalSessionResponse {
+            session_info: info,
+            session_record,
+        })
+    })
+    .await
+    .map_err(|e| format!("Start ConPTY terminal task join failed: {e}"))?
+}
+
+#[tauri::command]
+async fn runtime_poll_terminal_output(
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    session_id: String,
+    after_seq: Option<u64>,
+    wait_ms: Option<u64>,
+) -> Result<runtime_supervisor::process::ProcessEventsPage, String> {
+    let sup_arc = Arc::clone(&sup);
+    let seq = after_seq.unwrap_or(0);
+    let wait = wait_ms.unwrap_or(0).min(1000);
+    tauri::async_runtime::spawn_blocking(move || sup_arc.poll_session_events(&session_id, seq, wait))
+        .await
+        .map_err(|e| format!("Poll ConPTY terminal output join failed: {e}"))?
+}
+
+#[tauri::command]
+async fn runtime_write_terminal_input(
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    session_id: String,
+    data: String,
+    sensitive: Option<bool>,
+) -> Result<(), String> {
+    let sup_arc = Arc::clone(&sup);
+    let is_sensitive = sensitive.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        sup_arc.write_session_stdin_with_options(&session_id, data.as_bytes(), is_sensitive)
+    })
+    .await
+    .map_err(|e| format!("Write ConPTY terminal input join failed: {e}"))?
+}
+
+#[tauri::command]
+async fn runtime_resize_terminal(
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    session_id: String,
+    cols: u16,
+    rows: u16,
+) -> Result<(), String> {
+    sup.resize_session(&session_id, cols, rows)
+}
+
+#[tauri::command]
+async fn runtime_interrupt_terminal(
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    session_id: String,
+) -> Result<(), String> {
+    sup.interrupt_session(&session_id)
+}
+
+#[tauri::command]
+async fn runtime_terminate_terminal(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    session_id: String,
+    grace_ms: Option<u64>,
+) -> Result<runtime_supervisor::process::SupervisedSessionInfo, String> {
+    let sup_arc = Arc::clone(&sup);
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    let grace = grace_ms.unwrap_or(500).min(5000);
+    tauri::async_runtime::spawn_blocking(
+        move || -> Result<runtime_supervisor::process::SupervisedSessionInfo, String> {
+            sup_arc.attach_db_path(db_path.clone());
+            let info = sup_arc.terminate_session(&session_id, grace)?;
+            let conn = open_workspace_connection(&db_path)?;
+            let now_iso = migrations::current_utc_iso();
+            let secrets = sup_arc.collected_runtime_secrets();
+            let _ = migrations::append_execution_event_conn(
+                &conn,
+                &migrations::ExecutionEventInput {
+                    event_id: format!("ev-terminated-{session_id}"),
+                    schema_version: 1,
+                    correlation_id: session_id.clone(),
+                    agent_id: migrations::get_agent_session_conn(&conn, &session_id)?
+                        .map(|s| s.agent_id)
+                        .unwrap_or_else(|| "unknown".to_string()),
+                    run_id: Some(format!("run-{session_id}")),
+                    session_id: Some(session_id),
+                    task_id: None,
+                    event_type: "session.closed".to_string(),
+                    source: "rust_supervisor".to_string(),
+                    occurred_at: now_iso,
+                    payload_json: serde_json::json!({
+                        "reason": "user_terminated",
+                        "exitCode": info.exit_code,
+                    })
+                    .to_string(),
+                    redacted: false,
+                },
+                &secrets,
+            );
+            Ok(info)
+        },
+    )
+    .await
+    .map_err(|e| format!("Terminate ConPTY terminal join failed: {e}"))?
+}
+
+#[tauri::command]
+fn db_list_runtime_sessions(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    agent_id: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<migrations::AgentSessionRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    migrations::list_agent_sessions_conn(&conn, agent_id.as_deref(), limit.unwrap_or(50))
+}
+
+#[tauri::command]
+fn db_get_session_history(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    session_id: String,
+) -> Result<PersistedSessionHistoryResponse, String> {
+    let db_dir = resolve_db_directory(&app)?;
+    let db_path = db_dir.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    let session = migrations::get_agent_session_conn(&conn, &session_id)?
+        .ok_or_else(|| format!("Session '{session_id}' not found in SQLite"))?;
+    let events = migrations::list_session_events_conn(&conn, &session_id, 0, 200)?;
+    let (transcript_text, transcript_truncated) = read_bounded_transcript_tail(
+        &db_dir.join("transcripts"),
+        session.transcript_path.as_deref(),
+        256 * 1024,
+    );
+    let live_active = sup
+        .session_info(&session_id)
+        .map(|i| {
+            matches!(
+                i.state,
+                runtime_supervisor::process::ProcessLifecycleState::Starting
+                    | runtime_supervisor::process::ProcessLifecycleState::Running
+                    | runtime_supervisor::process::ProcessLifecycleState::Stopping
+            )
+        })
+        .unwrap_or(false);
+    Ok(PersistedSessionHistoryResponse {
+        session,
+        events,
+        transcript_text,
+        transcript_truncated,
+        live_active,
+    })
+}
+
+fn call_sidecar_runtime_json(
+    app: &tauri::AppHandle,
+    sup: &Arc<RuntimeSupervisor>,
+    mgr: &Arc<SidecarManager>,
+    method: &str,
+    path: &str,
+    body: Option<&serde_json::Value>,
+    timeout: Duration,
+) -> Result<serde_json::Value, String> {
+    let db_path = resolve_db_directory(app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path);
+    let (status, resp) = mgr.call_master_api(method, path, body, timeout)?;
+    if status >= 400 {
+        let msg = resp["detail"]
+            .as_str()
+            .or_else(|| resp["error"].as_str())
+            .unwrap_or("Runtime sidecar request failed");
+        return Err(format!("{msg} (HTTP {status})"));
+    }
+    Ok(resp)
+}
+
+#[tauri::command]
+async fn runtime_acp_capabilities(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+) -> Result<serde_json::Value, String> {
+    let sup_arc = Arc::clone(&sup);
+    let mgr_arc = Arc::clone(&mgr);
+    tauri::async_runtime::spawn_blocking(move || {
+        call_sidecar_runtime_json(
+            &app,
+            &sup_arc,
+            &mgr_arc,
+            "GET",
+            "/api/runtimes/capabilities",
+            None,
+            Duration::from_secs(20),
+        )
+    })
+    .await
+    .map_err(|e| format!("Runtime capabilities join failed: {e}"))?
+}
+
+#[tauri::command]
+async fn runtime_acp_start_session(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    request: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let sup_arc = Arc::clone(&sup);
+    let mgr_arc = Arc::clone(&mgr);
+    tauri::async_runtime::spawn_blocking(move || {
+        call_sidecar_runtime_json(
+            &app,
+            &sup_arc,
+            &mgr_arc,
+            "POST",
+            "/api/runtimes/sessions/start",
+            Some(&request),
+            Duration::from_secs(90),
+        )
+    })
+    .await
+    .map_err(|e| format!("Runtime ACP start join failed: {e}"))?
+}
+
+#[tauri::command]
+async fn runtime_acp_send_prompt(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    session_id: String,
+    prompt: String,
+    wait: Option<bool>,
+) -> Result<serde_json::Value, String> {
+    let valid_sid = runtime_supervisor::validate_session_id(&session_id)?;
+    let sup_arc = Arc::clone(&sup);
+    let mgr_arc = Arc::clone(&mgr);
+    let body = serde_json::json!({ "prompt": prompt, "wait": wait.unwrap_or(false) });
+    let path = format!("/api/runtimes/sessions/{valid_sid}/prompt");
+    tauri::async_runtime::spawn_blocking(move || {
+        call_sidecar_runtime_json(
+            &app,
+            &sup_arc,
+            &mgr_arc,
+            "POST",
+            &path,
+            Some(&body),
+            Duration::from_secs(180),
+        )
+    })
+    .await
+    .map_err(|e| format!("Runtime ACP prompt join failed: {e}"))?
+}
+
+#[tauri::command]
+async fn runtime_acp_poll_events(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    session_id: String,
+    after_cursor: Option<u64>,
+) -> Result<serde_json::Value, String> {
+    let valid_sid = runtime_supervisor::validate_session_id(&session_id)?;
+    let sup_arc = Arc::clone(&sup);
+    let mgr_arc = Arc::clone(&mgr);
+    let path = format!(
+        "/api/runtimes/sessions/{valid_sid}/events?afterCursor={}",
+        after_cursor.unwrap_or(0)
+    );
+    tauri::async_runtime::spawn_blocking(move || {
+        call_sidecar_runtime_json(
+            &app,
+            &sup_arc,
+            &mgr_arc,
+            "GET",
+            &path,
+            None,
+            Duration::from_secs(10),
+        )
+    })
+    .await
+    .map_err(|e| format!("Runtime ACP poll join failed: {e}"))?
+}
+
+#[tauri::command]
+async fn runtime_acp_interrupt(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    session_id: String,
+) -> Result<serde_json::Value, String> {
+    let valid_sid = runtime_supervisor::validate_session_id(&session_id)?;
+    let sup_arc = Arc::clone(&sup);
+    let mgr_arc = Arc::clone(&mgr);
+    let path = format!("/api/runtimes/sessions/{valid_sid}/interrupt");
+    tauri::async_runtime::spawn_blocking(move || {
+        call_sidecar_runtime_json(
+            &app,
+            &sup_arc,
+            &mgr_arc,
+            "POST",
+            &path,
+            Some(&serde_json::json!({})),
+            Duration::from_secs(10),
+        )
+    })
+    .await
+    .map_err(|e| format!("Runtime ACP interrupt join failed: {e}"))?
+}
+
+#[tauri::command]
+async fn runtime_acp_stop(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    session_id: String,
+) -> Result<serde_json::Value, String> {
+    let valid_sid = runtime_supervisor::validate_session_id(&session_id)?;
+    let sup_arc = Arc::clone(&sup);
+    let mgr_arc = Arc::clone(&mgr);
+    let path = format!("/api/runtimes/sessions/{valid_sid}/stop");
+    tauri::async_runtime::spawn_blocking(move || {
+        call_sidecar_runtime_json(
+            &app,
+            &sup_arc,
+            &mgr_arc,
+            "POST",
+            &path,
+            Some(&serde_json::json!({})),
+            Duration::from_secs(15),
+        )
+    })
+    .await
+    .map_err(|e| format!("Runtime ACP stop join failed: {e}"))?
+}
+
+#[tauri::command]
 async fn gateway_complete(
     app: tauri::AppHandle,
     mgr: tauri::State<'_, Arc<SidecarManager>>,
@@ -1011,8 +1624,12 @@ pub fn run() {
     if resolve_distribution_channel() != "microsoft-store" {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
+    let supervisor = Arc::new(RuntimeSupervisor::new());
+    let sidecar_mgr = Arc::new(SidecarManager::new());
+    sidecar_mgr.attach_supervisor(Arc::clone(&supervisor));
     builder
-        .manage(Arc::new(SidecarManager::new()))
+        .manage(supervisor)
+        .manage(sidecar_mgr)
         .plugin(tauri_plugin_process::init())
         .plugin(
             tauri::plugin::Builder::<tauri::Wry, ()>::new("navigation-guard")
@@ -1043,6 +1660,23 @@ pub fn run() {
             gateway_test_provider,
             gateway_discover_models,
             gateway_complete,
+            supervisor_probe_clis,
+            supervisor_set_cli_override,
+            supervisor_canonicalize_workspace,
+            runtime_start_terminal_session,
+            runtime_poll_terminal_output,
+            runtime_write_terminal_input,
+            runtime_resize_terminal,
+            runtime_interrupt_terminal,
+            runtime_terminate_terminal,
+            db_list_runtime_sessions,
+            db_get_session_history,
+            runtime_acp_capabilities,
+            runtime_acp_start_session,
+            runtime_acp_send_prompt,
+            runtime_acp_poll_events,
+            runtime_acp_interrupt,
+            runtime_acp_stop,
         ])
         .on_window_event(|window, event| {
             if matches!(event, WindowEvent::Resized(_) | WindowEvent::Moved(_) | WindowEvent::Focused(_)) {
@@ -1088,6 +1722,9 @@ pub fn run() {
             if matches!(event, tauri::RunEvent::Exit) {
                 if let Some(mgr) = app_handle.try_state::<Arc<SidecarManager>>() {
                     mgr.shutdown_on_exit();
+                }
+                if let Some(sup) = app_handle.try_state::<Arc<RuntimeSupervisor>>() {
+                    sup.shutdown_all();
                 }
             }
         });
@@ -1493,7 +2130,7 @@ mod tests {
             .expect("idempotent second migration run");
         assert!(report2.applied_versions.is_empty());
         assert!(report2.pre_migration_backup.is_none());
-        assert_eq!(report2.current_version, 2);
+        assert_eq!(report2.current_version, migrations::LATEST_SCHEMA_VERSION);
 
         // Verify all 293 items & 8 settings survived verbatim.
         let snap = bootstrap_conn(&conn, "2", "1.2.2", "2026-12-13T12:00:00Z").expect("bootstrap v2");
@@ -1601,6 +2238,220 @@ mod tests {
         );
 
         let _ = vault::delete_provider_secret(&provider_id);
+        drop(conn);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn p2_05_v3_migration_crash_recovery_redaction_and_bounded_transcript_read() {
+        let dir = std::env::temp_dir().join(format!(
+            "atelier_p2_05_v3_recovery_{}_{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = fs::create_dir_all(&dir);
+        let db_path = dir.join(DB_FILENAME);
+        let tdir = dir.join("transcripts");
+        let _ = fs::create_dir_all(&tdir);
+
+        let mut conn = open_workspace_connection(&db_path).expect("open v3 db");
+
+        // Verify v3 migration version
+        let report = migrations::apply_pending_migrations(&db_path, &mut conn, "2026-12-14T00:00:00Z")
+            .expect("idempotent v3 check");
+        assert_eq!(report.current_version, migrations::LATEST_SCHEMA_VERSION);
+
+        // Seed active + idle stale sessions tied to a simulated crashed previous process
+        migrations::upsert_runtime_agent_conn(
+            &conn,
+            &migrations::RuntimeAgentRecord {
+                id: "agent-alpha".to_string(),
+                display_name: "Alpha Coder".to_string(),
+                role: "coding_agent".to_string(),
+                goal: "Refactor parser".to_string(),
+                department: Some("Engineering".to_string()),
+                runtime_adapter: "opencode".to_string(),
+                provider_id: None,
+                model_preference: Some("google/gemini-3-flash-preview".to_string()),
+                effort_preference: None,
+                workspace_root: dir.to_string_lossy().to_string(),
+                isolation_mode: "host_supervised".to_string(),
+                state: "working".to_string(),
+                desk_item_id: None,
+                created_at: "2026-12-14T00:00:00Z".to_string(),
+                updated_at: "2026-12-14T00:00:00Z".to_string(),
+            },
+        )
+        .expect("upsert agent");
+
+        migrations::upsert_agent_session_conn(
+            &conn,
+            &migrations::AgentSessionRecord {
+                id: "sess-stale-active".to_string(),
+                agent_id: "agent-alpha".to_string(),
+                adapter: "opencode".to_string(),
+                transport_mode: "stdio_structured".to_string(),
+                upstream_session_id: Some("ses_up_1".to_string()),
+                process_id: Some(999_999),
+                working_directory: dir.to_string_lossy().to_string(),
+                model_resolved: None,
+                auth_mode: "cli_native".to_string(),
+                isolation_mode: "host_supervised".to_string(),
+                status: "active".to_string(),
+                exit_code: None,
+                last_event_cursor: 0,
+                transcript_path: None,
+                capabilities_json: "{}".to_string(),
+                started_at: "2026-12-14T00:00:00Z".to_string(),
+                ended_at: None,
+            },
+        )
+        .expect("upsert active session");
+
+        migrations::upsert_agent_session_conn(
+            &conn,
+            &migrations::AgentSessionRecord {
+                id: "sess-stale-idle".to_string(),
+                agent_id: "agent-alpha".to_string(),
+                adapter: "agy".to_string(),
+                transport_mode: "conpty".to_string(),
+                upstream_session_id: None,
+                process_id: None,
+                working_directory: dir.to_string_lossy().to_string(),
+                model_resolved: None,
+                auth_mode: "cli_native".to_string(),
+                isolation_mode: "host_supervised".to_string(),
+                status: "idle".to_string(),
+                exit_code: None,
+                last_event_cursor: 0,
+                transcript_path: None,
+                capabilities_json: "{}".to_string(),
+                started_at: "2026-12-14T00:00:01Z".to_string(),
+                ended_at: None,
+            },
+        )
+        .expect("upsert idle session");
+
+        migrations::upsert_process_run_conn(
+            &conn,
+            &migrations::ProcessRunRecord {
+                id: "run-stale-1".to_string(),
+                agent_id: "agent-alpha".to_string(),
+                session_id: Some("sess-stale-active".to_string()),
+                task_id: None,
+                adapter_id: "opencode".to_string(),
+                executable_path: "C:\\opencode.exe".to_string(),
+                executable_version: Some("1.19.6".to_string()),
+                isolation_mode: "host_supervised".to_string(),
+                transport_mode: "stdio_structured".to_string(),
+                process_id: Some(999_999),
+                lifecycle_state: "running".to_string(),
+                exit_code: None,
+                error_code: None,
+                resource_summary: None,
+                started_at: "2026-12-14T00:00:00Z".to_string(),
+                ended_at: None,
+            },
+        )
+        .expect("upsert process run");
+
+        // Reconcile against empty live supervisor PIDs (cold app restart)
+        let rec = migrations::reconcile_stale_runtime_state_conn(
+            &mut conn,
+            &std::collections::HashSet::new(),
+            "2026-12-14T01:00:00Z",
+            &["top-secret-vault-val".to_string()],
+        )
+        .expect("reconcile stale state");
+        assert_eq!(rec.sessions_reconciled, 2);
+        assert_eq!(rec.runs_reconciled, 1);
+        assert_eq!(rec.agents_reconciled, 1);
+
+        let s_act = migrations::get_agent_session_conn(&conn, "sess-stale-active")
+            .expect("get active")
+            .expect("exists");
+        assert_eq!(s_act.status, "crashed");
+        assert!(s_act.ended_at.is_some());
+
+        let s_idle = migrations::get_agent_session_conn(&conn, "sess-stale-idle")
+            .expect("get idle")
+            .expect("exists");
+        assert_eq!(s_idle.status, "closed");
+
+        let agents = migrations::list_runtime_agents_conn(&conn).expect("list agents");
+        assert_eq!(agents[0].state, "stopped");
+
+        // Event secret redaction + dedupe + 16 KiB payload cap
+        let huge_payload = serde_json::json!({
+            "secret": "top-secret-vault-val",
+            "api": "sk-test-token-1234567890",
+            "blob": "X".repeat(25_000),
+        })
+        .to_string();
+        let inserted = migrations::append_execution_event_conn(
+            &conn,
+            &migrations::ExecutionEventInput {
+                event_id: "ev-cap-1".to_string(),
+                schema_version: 1,
+                correlation_id: "corr-1".to_string(),
+                agent_id: "agent-alpha".to_string(),
+                run_id: Some("run-stale-1".to_string()),
+                session_id: Some("sess-stale-active".to_string()),
+                task_id: None,
+                event_type: "terminal.output".to_string(),
+                source: "test".to_string(),
+                occurred_at: "2026-12-14T01:00:01Z".to_string(),
+                payload_json: huge_payload.clone(),
+                redacted: false,
+            },
+            &["top-secret-vault-val".to_string()],
+        )
+        .expect("insert event")
+        .expect("first insert must succeed");
+        assert!(inserted.redacted);
+        assert!(inserted.payload_json.len() <= migrations::MAX_EXECUTION_EVENT_PAYLOAD_BYTES);
+        assert!(!inserted.payload_json.contains("top-secret-vault-val"));
+        assert!(!inserted.payload_json.contains("sk-test-token-1234567890"));
+
+        // Duplicate event_id is ignored cleanly
+        let dup = migrations::append_execution_event_conn(
+            &conn,
+            &migrations::ExecutionEventInput {
+                event_id: "ev-cap-1".to_string(),
+                schema_version: 1,
+                correlation_id: "corr-1".to_string(),
+                agent_id: "agent-alpha".to_string(),
+                run_id: None,
+                session_id: Some("sess-stale-active".to_string()),
+                task_id: None,
+                event_type: "terminal.output".to_string(),
+                source: "test".to_string(),
+                occurred_at: "2026-12-14T01:00:01Z".to_string(),
+                payload_json: huge_payload,
+                redacted: false,
+            },
+            &[],
+        )
+        .expect("dedup check");
+        assert!(dup.is_none());
+
+        // Transcript reader enforces transcripts/ containment
+        let outside = dir.join("outside.log");
+        fs::write(&outside, "DO_NOT_READ").expect("write outside");
+        let (out_text, _) =
+            read_bounded_transcript_tail(&tdir, Some(&outside.to_string_lossy()), 1024);
+        assert!(out_text.is_empty());
+
+        let good_log = tdir.join("sess-stale-active.log");
+        fs::write(&good_log, "line1\nline2\nline3\n").expect("write good log");
+        let (tail, truncated) =
+            read_bounded_transcript_tail(&tdir, Some(&good_log.to_string_lossy()), 1024);
+        assert!(!truncated);
+        assert!(tail.contains("line3"));
+
         drop(conn);
         let _ = fs::remove_dir_all(&dir);
     }

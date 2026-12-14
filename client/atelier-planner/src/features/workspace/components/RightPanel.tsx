@@ -19,6 +19,7 @@ interface RightPanelProps {
   openCost: () => void;
   onStatusChange: (id: string, status: AgentStatus) => void;
   onConfigure: (id: string) => void;
+  onOpenTerminal?: (id: string) => void;
   onWalkTo: (id: string, destination: string) => void;
   onDeactivate?: (id: string) => void;
   onReactivate?: (id: string) => void;
@@ -141,6 +142,7 @@ export const RightPanel: FC<RightPanelProps> = ({
   openCost,
   onStatusChange,
   onConfigure,
+  onOpenTerminal,
   onWalkTo,
   onDeactivate,
   onReactivate,
@@ -438,6 +440,16 @@ export const RightPanel: FC<RightPanelProps> = ({
                   <button type="button" className="btn btn-primary justify-center text-[10px]" onClick={() => onConfigure(selectedEmployee.id)}>
                     <i className="fa-solid fa-sliders text-[10px]"></i> Config
                   </button>
+                  {onOpenTerminal && (
+                    <button
+                      type="button"
+                      data-testid="open-agent-terminal-btn"
+                      className="btn justify-center text-[10px]"
+                      onClick={() => onOpenTerminal(selectedEmployee.id)}
+                    >
+                      <i className="fa-solid fa-terminal text-[10px]"></i> Terminal
+                    </button>
+                  )}
                   {(onDeactivate || onReactivate) && (
                     <button
                       type="button"
@@ -620,6 +632,17 @@ export const RightPanel: FC<RightPanelProps> = ({
               <button className="btn btn-primary w-full justify-center" onClick={() => onConfigure(selectedEmployee.id)}>
                 <i className="fa-solid fa-sliders text-[11px]"></i>Configure Agent
               </button>
+
+              {onOpenTerminal && (
+                <button
+                  type="button"
+                  data-testid="open-agent-terminal-btn-3d"
+                  className="btn w-full justify-center"
+                  onClick={() => onOpenTerminal(selectedEmployee.id)}
+                >
+                  <i className="fa-solid fa-terminal text-[11px]"></i>Open Runtime Terminal
+                </button>
+              )}
 
               {(onDeactivate || onReactivate || onOffboardRequest) && (
                 <div className="grid grid-cols-2 gap-1.5">

@@ -108,58 +108,45 @@ CREATE TABLE IF NOT EXISTS provider_configs (
 );
 ```
 
-Future migrations (`v3+`, **Phases 2–3 scope only — do NOT create in Phase 1**) will introduce:
+Future migrations (`v3+`, **Phases 2–3 scope**, amended per [ADR-0006](decisions/ADR-0006-supervisor-rpc-acp-isolation-and-v3-v4-migrations.md) to enforce clean foreign-key ordering across phases):
+
+### Migration `v3` (`core_engine_v3_runtime_sessions` — Phase 2 Scope)
 
 ```sql
 CREATE TABLE IF NOT EXISTS agents (
   id                TEXT PRIMARY KEY,
   display_name      TEXT NOT NULL,
   role              TEXT NOT NULL,
-  goal              TEXT NOT NULL,
+  goal              TEXT NOT NULL DEFAULT '',
   department        TEXT,
   runtime_adapter   TEXT NOT NULL,     -- 'opencode' | 'gemini_cli' | 'antigravity_cli' | 'gateway_api'
   provider_id       TEXT REFERENCES provider_configs(id),
   model_preference  TEXT,
   effort_preference TEXT,
   workspace_root    TEXT NOT NULL,
-  parent_agent_id   TEXT REFERENCES agents(id),
-  state             TEXT NOT NULL,     -- 'draft'|'ready'|'starting'|'idle'|'working'|'waiting_approval'|'waiting_input'|'blocked'|'stopping'|'stopped'|'completed'|'failed'|'sleeping'|'archived'
-  policy_profile    TEXT NOT NULL,     -- JSON permission scope + safety bounds
-  budget_profile    TEXT NOT NULL,     -- JSON token/time/concurrency ceiling
+  isolation_mode    TEXT NOT NULL DEFAULT 'host_supervised',
+  state             TEXT NOT NULL DEFAULT 'ready',
   desk_item_id      TEXT,              -- Optional link to PlacedItemMeta in workspaces
   created_at        TEXT NOT NULL,
   updated_at        TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS tasks (
-  id                  TEXT PRIMARY KEY,
-  description         TEXT NOT NULL,
-  acceptance_criteria TEXT,
-  owner_agent_id      TEXT REFERENCES agents(id),
-  parent_task_id      TEXT REFERENCES tasks(id),
-  priority            INTEGER NOT NULL DEFAULT 2,
-  status              TEXT NOT NULL,   -- 'todo'|'queued'|'doing'|'blocked'|'review'|'done'|'failed'|'cancelled'
-  dependencies_json   TEXT NOT NULL DEFAULT '[]',
-  artifacts_json      TEXT NOT NULL DEFAULT '[]',
-  result_summary      TEXT,
-  created_at          TEXT NOT NULL,
-  updated_at          TEXT NOT NULL,
-  completed_at        TEXT
 );
 
 CREATE TABLE IF NOT EXISTS agent_sessions (
   id                    TEXT PRIMARY KEY,
   agent_id              TEXT NOT NULL REFERENCES agents(id),
   adapter               TEXT NOT NULL,
+  transport_mode        TEXT NOT NULL DEFAULT 'stdio_structured', -- 'stdio_structured' | 'conpty' | 'headless_json'
   upstream_session_id   TEXT,
   process_id            INTEGER,
   working_directory     TEXT NOT NULL,
   model_resolved        TEXT,
   auth_mode             TEXT NOT NULL, -- 'cli_native' | 'gateway_bridge'
-  status                TEXT NOT NULL, -- 'active' | 'idle' | 'closed' | 'crashed'
+  isolation_mode        TEXT NOT NULL DEFAULT 'host_supervised',
+  status                TEXT NOT NULL, -- 'starting' | 'active' | 'idle' | 'closed' | 'crashed'
   exit_code             INTEGER,
   last_event_cursor     INTEGER NOT NULL DEFAULT 0,
   transcript_path       TEXT,
+  capabilities_json     TEXT NOT NULL DEFAULT '{}',
   started_at            TEXT NOT NULL,
   ended_at              TEXT
 );
@@ -168,34 +155,19 @@ CREATE TABLE IF NOT EXISTS process_runs (
   id                  TEXT PRIMARY KEY,
   agent_id            TEXT NOT NULL REFERENCES agents(id),
   session_id          TEXT REFERENCES agent_sessions(id),
-  task_id             TEXT REFERENCES tasks(id),
+  task_id             TEXT,
   adapter_id          TEXT NOT NULL,
   executable_path     TEXT NOT NULL,
   executable_version  TEXT,
   isolation_mode      TEXT NOT NULL,   -- 'host_supervised' | 'cli_sandbox' | 'container_sandbox'
+  transport_mode      TEXT NOT NULL DEFAULT 'stdio_structured',
+  process_id          INTEGER,
   lifecycle_state     TEXT NOT NULL,   -- 'spawning'|'running'|'interrupting'|'exited'|'killed'|'failed'
   exit_code           INTEGER,
   error_code          TEXT,
   resource_summary    TEXT,            -- JSON peak RSS / duration / tokens if known
   started_at          TEXT NOT NULL,
   ended_at            TEXT
-);
-
-CREATE TABLE IF NOT EXISTS approval_requests (
-  id                TEXT PRIMARY KEY,
-  agent_id          TEXT NOT NULL REFERENCES agents(id),
-  run_id            TEXT REFERENCES process_runs(id),
-  task_id           TEXT REFERENCES tasks(id),
-  action_type       TEXT NOT NULL,     -- 'fs_write' | 'shell_exec' | 'acp_permission' | 'network' | 'mcp_tool'
-  workspace_root    TEXT NOT NULL,
-  request_summary   TEXT NOT NULL,
-  action_digest     TEXT NOT NULL,     -- SHA-256 of canonical target path / exact argv; single-use binding
-  risk_class        TEXT NOT NULL,     -- 'low' | 'medium' | 'high' | 'critical'
-  decision          TEXT NOT NULL DEFAULT 'pending', -- 'pending'|'approved'|'denied'|'expired'
-  decided_by        TEXT,
-  created_at        TEXT NOT NULL,
-  expires_at        TEXT,
-  decided_at        TEXT
 );
 
 CREATE TABLE IF NOT EXISTS execution_events (
@@ -215,12 +187,64 @@ CREATE TABLE IF NOT EXISTS execution_events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_agents_state ON agents(state);
-CREATE INDEX IF NOT EXISTS idx_tasks_owner_status ON tasks(owner_agent_id, status);
 CREATE INDEX IF NOT EXISTS idx_sessions_agent ON agent_sessions(agent_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_runs_session ON process_runs(session_id, started_at DESC);
-CREATE INDEX IF NOT EXISTS idx_approvals_decision ON approval_requests(decision, created_at);
 CREATE INDEX IF NOT EXISTS idx_events_agent_seq ON execution_events(agent_id, seq DESC);
+CREATE INDEX IF NOT EXISTS idx_events_session_seq ON execution_events(session_id, seq DESC);
 CREATE INDEX IF NOT EXISTS idx_events_corr ON execution_events(correlation_id);
+```
+
+### Migration `v4` (`core_engine_v4_orchestration_approvals` — Phase 3 Scope)
+
+```sql
+ALTER TABLE agents ADD COLUMN parent_agent_id TEXT REFERENCES agents(id);
+ALTER TABLE agents ADD COLUMN policy_profile TEXT NOT NULL DEFAULT '{"profile":"workspace_approve_writes"}';
+ALTER TABLE agents ADD COLUMN budget_profile TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE agents ADD COLUMN last_transition_reason TEXT;
+
+CREATE TABLE IF NOT EXISTS tasks (
+  id                  TEXT PRIMARY KEY,
+  title               TEXT NOT NULL DEFAULT '',
+  description         TEXT NOT NULL,
+  acceptance_criteria TEXT,
+  owner_agent_id      TEXT REFERENCES agents(id),
+  parent_task_id      TEXT REFERENCES tasks(id),
+  priority            INTEGER NOT NULL DEFAULT 2,
+  status              TEXT NOT NULL,   -- 'todo'|'queued'|'doing'|'blocked'|'review'|'done'|'failed'|'cancelled'
+  execution_mode      TEXT NOT NULL DEFAULT 'direct', -- 'direct' | 'langgraph'
+  dependencies_json   TEXT NOT NULL DEFAULT '[]',
+  artifacts_json      TEXT NOT NULL DEFAULT '[]',
+  verification_json   TEXT NOT NULL DEFAULT '{}',
+  result_summary      TEXT,
+  created_at          TEXT NOT NULL,
+  updated_at          TEXT NOT NULL,
+  completed_at        TEXT
+);
+
+CREATE TABLE IF NOT EXISTS approval_requests (
+  id                   TEXT PRIMARY KEY,
+  agent_id             TEXT NOT NULL REFERENCES agents(id),
+  run_id               TEXT REFERENCES process_runs(id),
+  session_id           TEXT REFERENCES agent_sessions(id),
+  task_id              TEXT REFERENCES tasks(id),
+  action_type          TEXT NOT NULL,     -- 'fs_write' | 'shell_exec' | 'acp_permission' | 'network' | 'mcp_tool'
+  workspace_root       TEXT NOT NULL,
+  canonical_paths_json TEXT NOT NULL DEFAULT '[]',
+  command_digest       TEXT,
+  request_summary      TEXT NOT NULL,
+  action_digest        TEXT NOT NULL,     -- SHA-256 of exact operation + workspaceRoot + agent/run/session; single-use
+  risk_class           TEXT NOT NULL,     -- 'low' | 'medium' | 'high' | 'critical'
+  decision             TEXT NOT NULL DEFAULT 'pending', -- 'pending'|'approved'|'denied'|'expired'
+  decided_by           TEXT,
+  consumed_at          TEXT,
+  created_at           TEXT NOT NULL,
+  expires_at           TEXT NOT NULL,
+  decided_at           TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_tasks_owner_status ON tasks(owner_agent_id, status);
+CREATE INDEX IF NOT EXISTS idx_approvals_decision ON approval_requests(decision, created_at);
+CREATE INDEX IF NOT EXISTS idx_approvals_agent ON approval_requests(agent_id, decision);
 ```
 
 ### Existing Integrity Fixes Paired with Migration `v2` (Phase 1)

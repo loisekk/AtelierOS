@@ -2,13 +2,15 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
 use crate::migrations::{current_utc_iso, sanitize_provider_id, ProviderConfigRecord};
+use crate::runtime_supervisor::job::{bind_child_kill_on_close, JobHandle};
+use crate::runtime_supervisor::RuntimeSupervisor;
 use crate::vault::ZeroizingSecret;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -37,119 +39,6 @@ pub struct SidecarStatus {
 pub struct UiWsCredentials {
     pub ws_url: String,
     pub ui_ws_token: String,
-}
-
-#[cfg(target_os = "windows")]
-mod job_object {
-    use std::ffi::c_void;
-    use std::os::windows::io::AsRawHandle;
-    use std::process::Child;
-
-    const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS: i32 = 9;
-    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
-
-    #[repr(C)]
-    #[derive(Default)]
-    struct IoCounters {
-        read_operation_count: u64,
-        write_operation_count: u64,
-        other_operation_count: u64,
-        read_transfer_count: u64,
-        write_transfer_count: u64,
-        other_transfer_count: u64,
-    }
-
-    #[repr(C)]
-    #[derive(Default)]
-    struct JobObjectBasicLimitInformation {
-        per_process_user_time_limit: i64,
-        per_job_user_time_limit: i64,
-        limit_flags: u32,
-        minimum_working_set_size: usize,
-        maximum_working_set_size: usize,
-        active_process_limit: u32,
-        affinity: usize,
-        priority_class: u32,
-        scheduling_class: u32,
-    }
-
-    #[repr(C)]
-    #[derive(Default)]
-    struct JobObjectExtendedLimitInformation {
-        basic_limit_information: JobObjectBasicLimitInformation,
-        io_info: IoCounters,
-        process_memory_limit: usize,
-        job_memory_limit: usize,
-        peak_process_memory_used: usize,
-        peak_job_memory_used: usize,
-    }
-
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn CreateJobObjectW(lp_job_attributes: *mut c_void, lp_name: *const u16) -> *mut c_void;
-        fn SetInformationJobObject(
-            h_job: *mut c_void,
-            info_class: i32,
-            info: *const c_void,
-            info_len: u32,
-        ) -> i32;
-        fn AssignProcessToJobObject(h_job: *mut c_void, h_process: *mut c_void) -> i32;
-        fn TerminateJobObject(h_job: *mut c_void, exit_code: u32) -> i32;
-        fn CloseHandle(h_object: *mut c_void) -> i32;
-    }
-
-    pub struct JobHandle(*mut c_void);
-
-    // SAFETY: Windows kernel HANDLEs can be sent and closed cleanly across threads under Mutex control.
-    unsafe impl Send for JobHandle {}
-
-    impl Drop for JobHandle {
-        fn drop(&mut self) {
-            if !self.0.is_null() {
-                unsafe {
-                    TerminateJobObject(self.0, 1);
-                    CloseHandle(self.0);
-                }
-                self.0 = std::ptr::null_mut();
-            }
-        }
-    }
-
-    pub fn bind_child_kill_on_close(child: &Child) -> Option<JobHandle> {
-        let handle = unsafe { CreateJobObjectW(std::ptr::null_mut(), std::ptr::null()) };
-        if handle.is_null() {
-            return None;
-        }
-        let mut info = JobObjectExtendedLimitInformation::default();
-        info.basic_limit_information.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        let ok = unsafe {
-            SetInformationJobObject(
-                handle,
-                JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
-                &info as *const _ as *const c_void,
-                std::mem::size_of::<JobObjectExtendedLimitInformation>() as u32,
-            )
-        };
-        if ok == 0 {
-            unsafe { CloseHandle(handle) };
-            return None;
-        }
-        let assigned = unsafe { AssignProcessToJobObject(handle, child.as_raw_handle()) };
-        if assigned == 0 {
-            unsafe { CloseHandle(handle) };
-            return None;
-        }
-        Some(JobHandle(handle))
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-mod job_object {
-    use std::process::Child;
-    pub struct JobHandle;
-    pub fn bind_child_kill_on_close(_child: &Child) -> Option<JobHandle> {
-        None
-    }
 }
 
 #[cfg(target_os = "windows")]
@@ -246,9 +135,11 @@ pub fn resolve_python_engine_paths() -> Option<(PathBuf, PathBuf)> {
         python_candidates.push(PathBuf::from(env_py));
     }
     if cfg!(target_os = "windows") {
+        python_candidates.push(engine_dir.join("runtime").join("python.exe"));
         python_candidates.push(engine_dir.join("venv").join("Scripts").join("python.exe"));
         python_candidates.push(engine_dir.join(".venv").join("Scripts").join("python.exe"));
     } else {
+        python_candidates.push(engine_dir.join("runtime").join("bin").join("python3"));
         python_candidates.push(engine_dir.join("venv").join("bin").join("python"));
         python_candidates.push(engine_dir.join(".venv").join("bin").join("python"));
     }
@@ -274,7 +165,7 @@ fn resolve_executable_on_path(binary_name: &str) -> Option<PathBuf> {
 
 struct RunningSidecar {
     child: Child,
-    _job: Option<job_object::JobHandle>,
+    _job: Option<JobHandle>,
     port: u16,
     master_token: ZeroizingSecret,
     ui_ws_token: ZeroizingSecret,
@@ -283,6 +174,7 @@ struct RunningSidecar {
 
 pub struct SidecarManager {
     inner: Mutex<SidecarInner>,
+    supervisor: Mutex<Option<Arc<RuntimeSupervisor>>>,
 }
 
 struct SidecarInner {
@@ -313,6 +205,25 @@ impl SidecarManager {
                 diagnostic: None,
                 last_health_check_at: None,
             }),
+            supervisor: Mutex::new(None),
+        }
+    }
+
+    pub fn attach_supervisor(&self, supervisor: Arc<RuntimeSupervisor>) {
+        if let Ok(mut guard) = self.supervisor.lock() {
+            *guard = Some(supervisor);
+        }
+    }
+
+    fn supervisor_rpc_credentials(&self) -> Result<Option<(String, ZeroizingSecret)>, String> {
+        let sup_opt = self
+            .supervisor
+            .lock()
+            .map_err(|_| "Sidecar supervisor lock poisoned".to_string())?
+            .clone();
+        match sup_opt {
+            Some(sup) => Ok(Some(sup.ensure_rpc_started()?)),
+            None => Ok(None),
         }
     }
 
@@ -393,6 +304,7 @@ impl SidecarManager {
         let port = pick_ephemeral_loopback_port()?;
         let master_token = ZeroizingSecret::new(generate_entropy_hex_256()?);
         let ui_ws_token = ZeroizingSecret::new(generate_entropy_hex_256()?);
+        let supervisor_creds = self.supervisor_rpc_credentials()?;
 
         {
             let mut guard = self
@@ -416,7 +328,7 @@ impl SidecarManager {
                 "--log-level",
                 "warning",
             ])
-            // Master supervisor token and scoped UI token travel ONLY via child env, never CLI args.
+            // Master, UI, and supervisor tokens travel ONLY via child env to python_engine, never CLI args or CLI child envs.
             .env("ATELIER_GATEWAY_TOKEN", master_token.as_str())
             .env("ATELIER_UI_WS_TOKEN", ui_ws_token.as_str())
             .env("PYTHONUTF8", "1")
@@ -424,6 +336,11 @@ impl SidecarManager {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
+
+        if let Some((ref sup_url, ref sup_tok)) = supervisor_creds {
+            cmd.env("ATELIER_SUPERVISOR_URL", sup_url)
+                .env("ATELIER_SUPERVISOR_TOKEN", sup_tok.as_str());
+        }
 
         #[cfg(target_os = "windows")]
         {
@@ -441,7 +358,7 @@ impl SidecarManager {
             msg
         })?;
 
-        let job = job_object::bind_child_kill_on_close(&child);
+        let job = bind_child_kill_on_close(&child);
 
         let deadline = Instant::now() + Duration::from_secs(18);
         let mut ready = false;

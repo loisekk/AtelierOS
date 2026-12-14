@@ -1,4 +1,4 @@
-import { Profiler, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Profiler, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { ITEM_CATALOG } from '../features/furniture/catalog';
 import { AtelierEngine } from '../features/canvas/engine/AtelierEngine';
 import { useAtelier } from '../features/workspace/hooks/useAtelier';
@@ -46,6 +46,14 @@ import { RightPanel } from '../features/workspace/components/RightPanel';
 import { AgentModal } from '../features/workspace/components/AgentModal';
 import type { WorkstationChoice } from '../features/workspace/components/AgentModal';
 import { ProviderSettingsSection } from '../features/workspace/components/ProviderSettingsSection';
+import { RuntimeSettingsSection } from '../features/workspace/components/RuntimeSettingsSection';
+import type { LinkedRuntimeAgent } from '../features/workspace/components/RuntimeTerminalWorkspace';
+
+const RuntimeTerminalWorkspace = lazy(() =>
+  import('../features/workspace/components/RuntimeTerminalWorkspace').then((mod) => ({
+    default: mod.RuntimeTerminalWorkspace,
+  })),
+);
 import {
   getSidecarStatus,
   listProvidersWithVault,
@@ -220,6 +228,8 @@ function App() {
   const [hiringType, setHiringType] = useState<string | null>(null);
   const [availableWorkstations, setAvailableWorkstations] = useState<WorkstationChoice[]>([]);
   const [offboardTarget, setOffboardTarget] = useState<PlacedItemMeta | null>(null);
+  const [terminalAgent, setTerminalAgent] = useState<LinkedRuntimeAgent | null>(null);
+  const [terminalOpen, setTerminalOpen] = useState(false);
   const [auditLog, setAuditLog] = useState<Array<{ id: string; text: string; time: string }>>([]);
   const [agentRuntimeMap, setAgentRuntimeMap] = useState<Record<string, AgentRuntimeState2D>>({});
   const [helperBots, setHelperBots] = useState<HelperBotSnapshot[]>([]);
@@ -1130,8 +1140,10 @@ function App() {
     const onKey = (e: KeyboardEvent) => {
       if (ceoViewActive) return;
       const inInput = isEditableKeyboardTarget(e);
-      const anyModalOpen = helpOpen || settingsOpen || agentModalOpen || dispatchModalOpen || exportOpen || Boolean(offboardTarget);
+      const inXterm = e.target instanceof HTMLElement && Boolean(e.target.closest('[data-testid="xterm-conpty-container"]'));
+      const anyModalOpen = helpOpen || settingsOpen || agentModalOpen || dispatchModalOpen || exportOpen || terminalOpen || Boolean(offboardTarget);
       if (e.key === 'Escape') {
+        if (inXterm) return;
         if (fullscreen2d) {
           setFullscreen2d(false);
           if (isTauriDesktop()) void setNativeDesktopFullscreen(false);
@@ -1139,7 +1151,7 @@ function App() {
           return;
         }
         setExportOpen(false); setHelpOpen(false); setSettingsOpen(false);
-        setAgentModalOpen(false); setDispatchModalOpen(false); setSelectedType(null);
+        setAgentModalOpen(false); setDispatchModalOpen(false); setTerminalOpen(false); setSelectedType(null);
         engineRef.current?.setSelectedItemType(null);
         if (isCustomizing) handleExitCustomize();
         return;
@@ -1182,7 +1194,7 @@ function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [ceoViewActive, helpOpen, settingsOpen, agentModalOpen, dispatchModalOpen, exportOpen, offboardTarget, engineRef, isCustomizing, handleExitCustomize, fullscreen2d, viewMode, toggleFullscreen2d, sendCameraCmd]);
+  }, [ceoViewActive, helpOpen, settingsOpen, agentModalOpen, dispatchModalOpen, exportOpen, terminalOpen, offboardTarget, engineRef, isCustomizing, handleExitCustomize, fullscreen2d, viewMode, toggleFullscreen2d, sendCameraCmd]);
 
   const selectedItem = placedItems.find(i => i.id === selectedId);
   const breakdown = placedItems.reduce<Record<string, { count: number; unit: number }>>((acc, i) => {
@@ -1455,6 +1467,16 @@ function App() {
             openCost={() => setSettingsOpen(true)}
             onStatusChange={handleStatusChange}
             onConfigure={handleConfigure}
+            onOpenTerminal={(id) => {
+              const target = placedItems.find((i) => i.id === id);
+              setTerminalAgent({
+                id,
+                name: target?.config?.name || target?.name || id,
+                harness: target?.config?.harness,
+                model: target?.config?.model,
+              });
+              setTerminalOpen(true);
+            }}
             onWalkTo={(id, dest) => {
               const targetItem = placedItems.find(i => i.id === id);
               if (targetItem?.status === 'on_leave') {
@@ -1827,6 +1849,25 @@ function App() {
                 </div>
               </div>
 
+              <RuntimeSettingsSection
+                onNotify={showToast}
+                onOpenRuntimeWorkspace={() => {
+                  const selectedEmp = placedItems.find((i) => i.id === selectedId && isStaffEmployee(i));
+                  setTerminalAgent(
+                    selectedEmp
+                      ? {
+                          id: selectedEmp.id,
+                          name: selectedEmp.config?.name || selectedEmp.name,
+                          harness: selectedEmp.config?.harness,
+                          model: selectedEmp.config?.model,
+                        }
+                      : null,
+                  );
+                  setSettingsOpen(false);
+                  setTerminalOpen(true);
+                }}
+              />
+
               <div>
                 <h4 className="text-[12px] font-semibold mb-2" style={{ color: 'var(--charcoal)' }}>Brain Core Neural Theme</h4>
                 <div className="grid grid-cols-3 gap-2">
@@ -2147,6 +2188,18 @@ function App() {
               }
             }}
           />
+        )}
+
+        {terminalOpen && (
+          <Suspense fallback={null}>
+            <RuntimeTerminalWorkspace
+              key={terminalAgent?.id ?? 'workspace'}
+              open={terminalOpen}
+              onClose={() => setTerminalOpen(false)}
+              linkedAgent={terminalAgent}
+              onNotify={showToast}
+            />
+          </Suspense>
         )}
 
         <div className={`toast ${toast ? 'show' : ''}`} data-testid="workspace-toast" role="status" aria-live="polite"><i className="fa-solid fa-circle-check"></i>{toast}</div>

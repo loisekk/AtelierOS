@@ -13,6 +13,7 @@ for _stream in (sys.stdout, sys.stderr):
     _reconfigure = getattr(_stream, "reconfigure", None)
     if callable(_reconfigure) and getattr(_stream, "encoding", "").lower() != "utf-8":
         _reconfigure(encoding="utf-8", errors="replace")
+from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -40,7 +41,18 @@ try:
 except ImportError:
     pass
 
-app = FastAPI()
+@asynccontextmanager
+async def _app_lifespan(_app: FastAPI):
+    try:
+        yield
+    finally:
+        if "runtime_service" in sys.modules:
+            from runtime_service import runtime_manager
+
+            await runtime_manager.shutdown()
+
+
+app = FastAPI(lifespan=_app_lifespan)
 
 _docker_client: Any = None
 _docker_checked = False
@@ -637,3 +649,113 @@ async def analytics_costs():
     tasks = cost_tracker.all_totals()
     total = sum(task["cost_usd"] for task in tasks.values())
     return {"total_cost_usd": round(total, 6), "tasks": tasks}
+
+
+def _runtime_manager():
+    from runtime_service import runtime_manager
+
+    return runtime_manager
+
+
+@app.get("/api/runtimes/detect", dependencies=[Depends(require_master_auth)])
+async def api_runtime_detect(refresh: bool = False) -> dict[str, Any]:
+    mgr = _runtime_manager()
+    try:
+        runtimes = await mgr.detect_runtimes(refresh=refresh)
+        return {"runtimes": runtimes}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/api/runtimes/capabilities", dependencies=[Depends(require_master_auth)])
+async def api_runtime_capabilities() -> dict[str, Any]:
+    mgr = _runtime_manager()
+    try:
+        caps = await mgr.get_capabilities()
+        return {"capabilities": caps}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/api/runtimes/sessions", dependencies=[Depends(require_master_auth)])
+async def api_runtime_list_sessions(
+    agentId: str | None = None, limit: int = 50
+) -> dict[str, Any]:
+    mgr = _runtime_manager()
+    try:
+        sessions = await mgr.list_sessions(agent_id=agentId, limit=min(max(limit, 1), 200))
+        return {"sessions": sessions}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post("/api/runtimes/sessions/start", dependencies=[Depends(require_master_auth)])
+async def api_runtime_start_session(payload: dict[str, Any]) -> dict[str, Any]:
+    from runtime_service import StartRuntimeSessionRequest
+
+    mgr = _runtime_manager()
+    try:
+        req = StartRuntimeSessionRequest.model_validate(payload)
+        return await mgr.start_session(req)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/runtimes/sessions/{session_id}/prompt", dependencies=[Depends(require_master_auth)])
+async def api_runtime_prompt(session_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    from runtime_service import PromptRuntimeSessionRequest
+
+    mgr = _runtime_manager()
+    try:
+        req = PromptRuntimeSessionRequest.model_validate(payload)
+        return await mgr.send_prompt(session_id, req)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/api/runtimes/sessions/{session_id}/events", dependencies=[Depends(require_master_auth)])
+async def api_runtime_events(session_id: str, afterCursor: int = 0) -> dict[str, Any]:
+    mgr = _runtime_manager()
+    try:
+        return await mgr.poll_events(session_id, after_cursor=max(afterCursor, 0))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/runtimes/sessions/{session_id}/interrupt", dependencies=[Depends(require_master_auth)])
+async def api_runtime_interrupt(session_id: str) -> dict[str, Any]:
+    mgr = _runtime_manager()
+    try:
+        return await mgr.interrupt_session(session_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/runtimes/sessions/{session_id}/stop", dependencies=[Depends(require_master_auth)])
+async def api_runtime_stop(session_id: str) -> dict[str, Any]:
+    mgr = _runtime_manager()
+    try:
+        return await mgr.stop_session(session_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/api/runtimes/sessions/{session_id}/status", dependencies=[Depends(require_master_auth)])
+async def api_runtime_status(session_id: str) -> dict[str, Any]:
+    mgr = _runtime_manager()
+    try:
+        return await mgr.get_status(session_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc

@@ -81,3 +81,15 @@ Profiling `import main` inside `python_engine\venv\Scripts\python.exe` showed ea
 | **Python Sidecar Working Set RSS (Gateway Idle)** | `419.52 MB` (`5.67 + 413.85 MB`) | **`61.75 MB`** (`5.70 + 56.05 MB`) | **`-357.77 MB` (`-85.3%`)** |
 | **Python Sidecar Private Commit (Gateway Idle)** | `738.27 MB` | **`45.35 MB`** | **`-692.92 MB` (`-93.9%`)** |
 | **Rust `cargo test --locked` (`17` tests incl. live sidecar launch)** | `17.19 s` | **`1.93 s`** | **`-15.26 s` (`8.9x` faster)** |
+
+---
+
+## 5. Pre-Phase 2 FPS Parity Reproduction (`96.01 FPS / 7.75 ms` Investigation — `2026-12-14`)
+
+Before beginning Phase 2 edits, the Phase 1 `96.01 WebGL FPS / 7.75 ms` report was reproduced and audited against Store `v1.2.2` (`ab346fa`) under isolated host DB conditions (`ultra`, `manual`, `targetFps = 0`, RTX 3050 6GB):
+
+- **Code Diff Check (`ab346fa` vs `76f3726`):** `0` files modified in `src/features/canvas`, `src/features/office2d`, `src/features/simulation`, or `src/styles`, and zero WebGL/GPU changes in `src-tauri/src/lib.rs`.
+- **Root Cause of Reported Discrepancy (`2` measurement differences, zero code regression):**
+  1. **Metric Mismatch (`7.75 ms` vs `5.55 ms`):** Phase 1's `bench_phase1_desktop.py` reported `raf_mean_ms` (144 Hz compositor VSync interval = `7.75 ms` at `129.06 Hz`), whereas Store `v1.2.2`'s `5.55 ms` was Three.js CPU+WebGL render work (`frame_total_mean_ms`). Re-measuring `frame_total_mean_ms` on the Phase 1 binary (`atelier-os-iso.exe`) produced **`4.96 ms` mean (`6.8 ms` p95)** during continuous Win32 `SendInput` orbit drag (`134.89 Hz` compositor rAF, `127.5 Hz` engine ticks, `107.31` WebGL submits/s with `101` GPU fence skips under ~75% host memory load).
+  2. **Input Harness Difference (`96.01` vs `117.13`):** Phase 1's `bench_phase1_desktop.py` sent `14` sparse CDP `Input.dispatchMouseEvent` steps over `2.8s` inside a `3.21s` window (leaving `~0.41s` post-release settle time inside the denominator), whereas Store `v1.2.2` used continuous Win32 `SendInput` drag in a focused foreground window over `5.0s`.
+- **Standardized Phase 2/3 Gate Rule:** All future desktop FPS checks must measure continuous `5.0s` Win32 `SendInput` orbit drag in a focused window and report **both** `frame_total_mean_ms` and `raf_mean_ms` separately.

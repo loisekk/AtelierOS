@@ -1,9 +1,16 @@
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
+
+use crate::runtime_supervisor::redactor::StreamRedactor;
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub const LATEST_SCHEMA_VERSION: i64 = 3;
+pub const MAX_EXECUTION_EVENT_PAYLOAD_BYTES: usize = 16 * 1024;
 
 pub const ALLOWED_PROVIDER_TYPES: &[&str] = &[
     "openai",
@@ -45,17 +52,106 @@ const MIGRATION_V2_SQL: &str = "
         ON provider_configs (provider_type, enabled);
 ";
 
+const MIGRATION_V3_SQL: &str = "
+    CREATE TABLE IF NOT EXISTS agents (
+        id                TEXT PRIMARY KEY,
+        display_name      TEXT NOT NULL,
+        role              TEXT NOT NULL,
+        goal              TEXT NOT NULL DEFAULT '',
+        department        TEXT,
+        runtime_adapter   TEXT NOT NULL,
+        provider_id       TEXT REFERENCES provider_configs(id),
+        model_preference  TEXT,
+        effort_preference TEXT,
+        workspace_root    TEXT NOT NULL,
+        isolation_mode    TEXT NOT NULL DEFAULT 'host_supervised',
+        state             TEXT NOT NULL DEFAULT 'ready',
+        desk_item_id      TEXT,
+        created_at        TEXT NOT NULL,
+        updated_at        TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS agent_sessions (
+        id                    TEXT PRIMARY KEY,
+        agent_id              TEXT NOT NULL REFERENCES agents(id),
+        adapter               TEXT NOT NULL,
+        transport_mode        TEXT NOT NULL DEFAULT 'stdio_structured',
+        upstream_session_id   TEXT,
+        process_id            INTEGER,
+        working_directory     TEXT NOT NULL,
+        model_resolved        TEXT,
+        auth_mode             TEXT NOT NULL,
+        isolation_mode        TEXT NOT NULL DEFAULT 'host_supervised',
+        status                TEXT NOT NULL,
+        exit_code             INTEGER,
+        last_event_cursor     INTEGER NOT NULL DEFAULT 0,
+        transcript_path       TEXT,
+        capabilities_json     TEXT NOT NULL DEFAULT '{}',
+        started_at            TEXT NOT NULL,
+        ended_at              TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS process_runs (
+        id                  TEXT PRIMARY KEY,
+        agent_id            TEXT NOT NULL REFERENCES agents(id),
+        session_id          TEXT REFERENCES agent_sessions(id),
+        task_id             TEXT,
+        adapter_id          TEXT NOT NULL,
+        executable_path     TEXT NOT NULL,
+        executable_version  TEXT,
+        isolation_mode      TEXT NOT NULL,
+        transport_mode      TEXT NOT NULL DEFAULT 'stdio_structured',
+        process_id          INTEGER,
+        lifecycle_state     TEXT NOT NULL,
+        exit_code           INTEGER,
+        error_code          TEXT,
+        resource_summary    TEXT,
+        started_at          TEXT NOT NULL,
+        ended_at            TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS execution_events (
+        seq               INTEGER PRIMARY KEY AUTOINCREMENT,
+        event_id          TEXT NOT NULL UNIQUE,
+        schema_version    INTEGER NOT NULL,
+        correlation_id    TEXT NOT NULL,
+        agent_id          TEXT NOT NULL,
+        run_id            TEXT,
+        session_id        TEXT,
+        task_id           TEXT,
+        event_type        TEXT NOT NULL,
+        source            TEXT NOT NULL,
+        occurred_at       TEXT NOT NULL,
+        payload_json      TEXT NOT NULL,
+        redacted          INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_agents_state ON agents(state);
+    CREATE INDEX IF NOT EXISTS idx_sessions_agent ON agent_sessions(agent_id, started_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_runs_session ON process_runs(session_id, started_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_events_agent_seq ON execution_events(agent_id, seq DESC);
+    CREATE INDEX IF NOT EXISTS idx_events_session_seq ON execution_events(session_id, seq DESC);
+    CREATE INDEX IF NOT EXISTS idx_events_corr ON execution_events(correlation_id);
+";
+
 struct MigrationSpec {
     version: i64,
     name: &'static str,
     sql: &'static str,
 }
 
-const MIGRATIONS: &[MigrationSpec] = &[MigrationSpec {
-    version: 2,
-    name: "core_engine_v2_provider_configs",
-    sql: MIGRATION_V2_SQL,
-}];
+const MIGRATIONS: &[MigrationSpec] = &[
+    MigrationSpec {
+        version: 2,
+        name: "core_engine_v2_provider_configs",
+        sql: MIGRATION_V2_SQL,
+    },
+    MigrationSpec {
+        version: 3,
+        name: "core_engine_v3_runtime_sessions",
+        sql: MIGRATION_V3_SQL,
+    },
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -515,4 +611,949 @@ fn map_provider_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProviderConfigR
         created_at: row.get(12)?,
         updated_at: row.get(13)?,
     })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeAgentRecord {
+    pub id: String,
+    pub display_name: String,
+    #[serde(default = "default_agent_role")]
+    pub role: String,
+    #[serde(default)]
+    pub goal: String,
+    #[serde(default)]
+    pub department: Option<String>,
+    pub runtime_adapter: String,
+    #[serde(default)]
+    pub provider_id: Option<String>,
+    #[serde(default)]
+    pub model_preference: Option<String>,
+    #[serde(default)]
+    pub effort_preference: Option<String>,
+    #[serde(default)]
+    pub workspace_root: String,
+    #[serde(default = "default_isolation_mode")]
+    pub isolation_mode: String,
+    #[serde(default = "default_agent_state")]
+    pub state: String,
+    #[serde(default)]
+    pub desk_item_id: Option<String>,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSessionRecord {
+    pub id: String,
+    pub agent_id: String,
+    pub adapter: String,
+    #[serde(default = "default_transport_mode")]
+    pub transport_mode: String,
+    #[serde(default)]
+    pub upstream_session_id: Option<String>,
+    #[serde(default)]
+    pub process_id: Option<i64>,
+    pub working_directory: String,
+    #[serde(default)]
+    pub model_resolved: Option<String>,
+    #[serde(default = "default_auth_mode")]
+    pub auth_mode: String,
+    #[serde(default = "default_isolation_mode")]
+    pub isolation_mode: String,
+    #[serde(default = "default_session_status")]
+    pub status: String,
+    #[serde(default)]
+    pub exit_code: Option<i32>,
+    #[serde(default)]
+    pub last_event_cursor: i64,
+    #[serde(default)]
+    pub transcript_path: Option<String>,
+    #[serde(default = "default_empty_json_obj")]
+    pub capabilities_json: String,
+    #[serde(default)]
+    pub started_at: String,
+    #[serde(default)]
+    pub ended_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessRunRecord {
+    pub id: String,
+    pub agent_id: String,
+    #[serde(default)]
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub task_id: Option<String>,
+    pub adapter_id: String,
+    pub executable_path: String,
+    #[serde(default)]
+    pub executable_version: Option<String>,
+    #[serde(default = "default_isolation_mode")]
+    pub isolation_mode: String,
+    #[serde(default = "default_transport_mode")]
+    pub transport_mode: String,
+    #[serde(default)]
+    pub process_id: Option<i64>,
+    pub lifecycle_state: String,
+    #[serde(default)]
+    pub exit_code: Option<i32>,
+    #[serde(default)]
+    pub error_code: Option<String>,
+    #[serde(default)]
+    pub resource_summary: Option<String>,
+    #[serde(default)]
+    pub started_at: String,
+    #[serde(default)]
+    pub ended_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutionEventInput {
+    pub event_id: String,
+    #[serde(default = "default_schema_version_one")]
+    pub schema_version: i64,
+    pub correlation_id: String,
+    pub agent_id: String,
+    #[serde(default)]
+    pub run_id: Option<String>,
+    #[serde(default)]
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub task_id: Option<String>,
+    pub event_type: String,
+    pub source: String,
+    #[serde(default)]
+    pub occurred_at: String,
+    #[serde(default = "default_empty_json_obj")]
+    pub payload_json: String,
+    #[serde(default)]
+    pub redacted: bool,
+}
+
+fn default_agent_role() -> String {
+    "coding_agent".to_string()
+}
+
+fn default_isolation_mode() -> String {
+    "host_supervised".to_string()
+}
+
+fn default_agent_state() -> String {
+    "ready".to_string()
+}
+
+fn default_transport_mode() -> String {
+    "stdio_structured".to_string()
+}
+
+fn default_auth_mode() -> String {
+    "cli_native".to_string()
+}
+
+fn default_session_status() -> String {
+    "starting".to_string()
+}
+
+fn default_empty_json_obj() -> String {
+    "{}".to_string()
+}
+
+fn default_schema_version_one() -> i64 {
+    1
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutionEventRecord {
+    pub seq: i64,
+    pub event_id: String,
+    pub schema_version: i64,
+    pub correlation_id: String,
+    pub agent_id: String,
+    pub run_id: Option<String>,
+    pub session_id: Option<String>,
+    pub task_id: Option<String>,
+    pub event_type: String,
+    pub source: String,
+    pub occurred_at: String,
+    pub payload_json: String,
+    pub redacted: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeRecoveryReport {
+    pub sessions_reconciled: usize,
+    pub runs_reconciled: usize,
+    pub agents_reconciled: usize,
+}
+
+pub fn sanitize_runtime_id(label: &str, raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 96 {
+        return Err(format!("{label} must be between 1 and 96 characters"));
+    }
+    if !trimmed
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
+    {
+        return Err(format!(
+            "{label} may contain only ASCII letters, digits, '-', '_', '.', ':'"
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+pub fn redact_and_cap_event_payload(
+    raw_json: &str,
+    known_secrets: &[String],
+    already_redacted: bool,
+) -> (String, bool) {
+    let source = if raw_json.trim().is_empty() {
+        "{}"
+    } else {
+        raw_json
+    };
+    let mut redactor = StreamRedactor::new(known_secrets.to_vec());
+    let mut cleaned = redactor.push_chunk(source);
+    cleaned.push_str(&redactor.finish());
+    let redacted = already_redacted || cleaned != source;
+
+    if cleaned.len() <= MAX_EXECUTION_EVENT_PAYLOAD_BYTES {
+        return (cleaned, redacted);
+    }
+
+    let original_bytes = cleaned.len();
+    let mut cut = 15_000.min(cleaned.len());
+    while cut > 0 && !cleaned.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    let wrapped = serde_json::json!({
+        "truncated": true,
+        "originalBytes": original_bytes,
+        "preview": &cleaned[..cut],
+    })
+    .to_string();
+    (wrapped, redacted)
+}
+
+pub fn upsert_runtime_agent_conn(
+    conn: &Connection,
+    rec: &RuntimeAgentRecord,
+) -> Result<(), String> {
+    let id = sanitize_runtime_id("agentId", &rec.id)?;
+    let display_name = rec.display_name.trim();
+    if display_name.is_empty() {
+        return Err("Agent displayName must not be empty".to_string());
+    }
+    let now_fallback = current_utc_iso();
+    let created = if rec.created_at.trim().is_empty() {
+        now_fallback.as_str()
+    } else {
+        rec.created_at.as_str()
+    };
+    let updated = if rec.updated_at.trim().is_empty() {
+        now_fallback.as_str()
+    } else {
+        rec.updated_at.as_str()
+    };
+
+    conn.execute(
+        "INSERT INTO agents (
+            id, display_name, role, goal, department, runtime_adapter,
+            provider_id, model_preference, effort_preference, workspace_root,
+            isolation_mode, state, desk_item_id, created_at, updated_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+        ON CONFLICT(id) DO UPDATE SET
+            display_name = excluded.display_name,
+            role = excluded.role,
+            goal = excluded.goal,
+            department = excluded.department,
+            runtime_adapter = excluded.runtime_adapter,
+            provider_id = excluded.provider_id,
+            model_preference = excluded.model_preference,
+            effort_preference = excluded.effort_preference,
+            workspace_root = excluded.workspace_root,
+            isolation_mode = excluded.isolation_mode,
+            state = excluded.state,
+            desk_item_id = excluded.desk_item_id,
+            updated_at = excluded.updated_at",
+        params![
+            &id,
+            display_name,
+            rec.role.trim(),
+            &rec.goal,
+            &rec.department,
+            rec.runtime_adapter.trim(),
+            &rec.provider_id,
+            &rec.model_preference,
+            &rec.effort_preference,
+            rec.workspace_root.trim(),
+            if rec.isolation_mode.trim().is_empty() {
+                "host_supervised"
+            } else {
+                rec.isolation_mode.trim()
+            },
+            if rec.state.trim().is_empty() {
+                "ready"
+            } else {
+                rec.state.trim()
+            },
+            &rec.desk_item_id,
+            created,
+            updated,
+        ],
+    )
+    .map_err(|e| format!("Failed to upsert runtime agent {id}: {e}"))?;
+    Ok(())
+}
+
+pub fn ensure_runtime_agent_conn(
+    conn: &Connection,
+    agent_id: &str,
+    runtime_adapter: &str,
+    workspace_root: &str,
+    isolation_mode: &str,
+    now_iso: &str,
+) -> Result<(), String> {
+    let id = sanitize_runtime_id("agentId", agent_id)?;
+    let display = if id.starts_with("term-") {
+        "Interactive Terminal Agent"
+    } else {
+        id.as_str()
+    };
+    conn.execute(
+        "INSERT OR IGNORE INTO agents (
+            id, display_name, role, goal, runtime_adapter,
+            workspace_root, isolation_mode, state, created_at, updated_at
+        ) VALUES (?1, ?2, 'coding_agent', '', ?3, ?4, ?5, 'ready', ?6, ?6)",
+        params![
+            &id,
+            display,
+            runtime_adapter,
+            workspace_root,
+            if isolation_mode.trim().is_empty() {
+                "host_supervised"
+            } else {
+                isolation_mode
+            },
+            now_iso,
+        ],
+    )
+    .map_err(|e| format!("Failed to ensure runtime agent {id}: {e}"))?;
+    Ok(())
+}
+
+fn map_runtime_agent_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RuntimeAgentRecord> {
+    Ok(RuntimeAgentRecord {
+        id: row.get(0)?,
+        display_name: row.get(1)?,
+        role: row.get(2)?,
+        goal: row.get(3)?,
+        department: row.get(4)?,
+        runtime_adapter: row.get(5)?,
+        provider_id: row.get(6)?,
+        model_preference: row.get(7)?,
+        effort_preference: row.get(8)?,
+        workspace_root: row.get(9)?,
+        isolation_mode: row.get(10)?,
+        state: row.get(11)?,
+        desk_item_id: row.get(12)?,
+        created_at: row.get(13)?,
+        updated_at: row.get(14)?,
+    })
+}
+
+pub fn list_runtime_agents_conn(conn: &Connection) -> Result<Vec<RuntimeAgentRecord>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, display_name, role, goal, department, runtime_adapter,
+                    provider_id, model_preference, effort_preference, workspace_root,
+                    isolation_mode, state, desk_item_id, created_at, updated_at
+             FROM agents
+             ORDER BY updated_at DESC, id ASC",
+        )
+        .map_err(|e| format!("Failed to prepare agents query: {e}"))?;
+    let rows = stmt
+        .query_map([], map_runtime_agent_row)
+        .map_err(|e| format!("Failed to query agents: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to decode agents: {e}"))?;
+    Ok(rows)
+}
+
+pub fn upsert_agent_session_conn(
+    conn: &Connection,
+    rec: &AgentSessionRecord,
+) -> Result<(), String> {
+    let id = sanitize_runtime_id("sessionId", &rec.id)?;
+    let agent_id = sanitize_runtime_id("agentId", &rec.agent_id)?;
+    let now_iso = current_utc_iso();
+    let started = if rec.started_at.trim().is_empty() {
+        now_iso.as_str()
+    } else {
+        rec.started_at.as_str()
+    };
+
+    ensure_runtime_agent_conn(
+        conn,
+        &agent_id,
+        rec.adapter.trim(),
+        rec.working_directory.trim(),
+        rec.isolation_mode.trim(),
+        started,
+    )?;
+
+    let caps = if rec.capabilities_json.trim().is_empty() {
+        "{}"
+    } else {
+        rec.capabilities_json.as_str()
+    };
+    conn.execute(
+        "INSERT INTO agent_sessions (
+            id, agent_id, adapter, transport_mode, upstream_session_id,
+            process_id, working_directory, model_resolved, auth_mode,
+            isolation_mode, status, exit_code, last_event_cursor,
+            transcript_path, capabilities_json, started_at, ended_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+        ON CONFLICT(id) DO UPDATE SET
+            adapter = excluded.adapter,
+            transport_mode = excluded.transport_mode,
+            upstream_session_id = COALESCE(excluded.upstream_session_id, agent_sessions.upstream_session_id),
+            process_id = COALESCE(excluded.process_id, agent_sessions.process_id),
+            working_directory = excluded.working_directory,
+            model_resolved = COALESCE(excluded.model_resolved, agent_sessions.model_resolved),
+            auth_mode = excluded.auth_mode,
+            isolation_mode = excluded.isolation_mode,
+            status = excluded.status,
+            exit_code = COALESCE(excluded.exit_code, agent_sessions.exit_code),
+            last_event_cursor = MAX(agent_sessions.last_event_cursor, excluded.last_event_cursor),
+            transcript_path = COALESCE(excluded.transcript_path, agent_sessions.transcript_path),
+            capabilities_json = excluded.capabilities_json,
+            ended_at = COALESCE(excluded.ended_at, agent_sessions.ended_at)",
+        params![
+            &id,
+            &agent_id,
+            rec.adapter.trim(),
+            if rec.transport_mode.trim().is_empty() {
+                "stdio_structured"
+            } else {
+                rec.transport_mode.trim()
+            },
+            &rec.upstream_session_id,
+            &rec.process_id,
+            rec.working_directory.trim(),
+            &rec.model_resolved,
+            if rec.auth_mode.trim().is_empty() {
+                "cli_native"
+            } else {
+                rec.auth_mode.trim()
+            },
+            if rec.isolation_mode.trim().is_empty() {
+                "host_supervised"
+            } else {
+                rec.isolation_mode.trim()
+            },
+            if rec.status.trim().is_empty() {
+                "starting"
+            } else {
+                rec.status.trim()
+            },
+            &rec.exit_code,
+            rec.last_event_cursor,
+            &rec.transcript_path,
+            caps,
+            started,
+            &rec.ended_at,
+        ],
+    )
+    .map_err(|e| format!("Failed to upsert agent_session {id}: {e}"))?;
+    Ok(())
+}
+
+fn map_session_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AgentSessionRecord> {
+    Ok(AgentSessionRecord {
+        id: row.get(0)?,
+        agent_id: row.get(1)?,
+        adapter: row.get(2)?,
+        transport_mode: row.get(3)?,
+        upstream_session_id: row.get(4)?,
+        process_id: row.get(5)?,
+        working_directory: row.get(6)?,
+        model_resolved: row.get(7)?,
+        auth_mode: row.get(8)?,
+        isolation_mode: row.get(9)?,
+        status: row.get(10)?,
+        exit_code: row.get(11)?,
+        last_event_cursor: row.get(12)?,
+        transcript_path: row.get(13)?,
+        capabilities_json: row.get(14)?,
+        started_at: row.get(15)?,
+        ended_at: row.get(16)?,
+    })
+}
+
+pub fn get_agent_session_conn(
+    conn: &Connection,
+    session_id: &str,
+) -> Result<Option<AgentSessionRecord>, String> {
+    let safe_id = sanitize_runtime_id("sessionId", session_id)?;
+    match conn.query_row(
+        "SELECT id, agent_id, adapter, transport_mode, upstream_session_id,
+                process_id, working_directory, model_resolved, auth_mode,
+                isolation_mode, status, exit_code, last_event_cursor,
+                transcript_path, capabilities_json, started_at, ended_at
+         FROM agent_sessions
+         WHERE id = ?1
+         LIMIT 1",
+        params![&safe_id],
+        map_session_row,
+    ) {
+        Ok(rec) => Ok(Some(rec)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(e) => Err(format!("Failed to read agent_session {safe_id}: {e}")),
+    }
+}
+
+pub fn list_agent_sessions_conn(
+    conn: &Connection,
+    agent_id: Option<&str>,
+    limit: usize,
+) -> Result<Vec<AgentSessionRecord>, String> {
+    let capped_limit = limit.clamp(1, 200) as i64;
+    if let Some(raw_agent) = agent_id.filter(|a| !a.trim().is_empty()) {
+        let safe_agent = sanitize_runtime_id("agentId", raw_agent)?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, agent_id, adapter, transport_mode, upstream_session_id,
+                        process_id, working_directory, model_resolved, auth_mode,
+                        isolation_mode, status, exit_code, last_event_cursor,
+                        transcript_path, capabilities_json, started_at, ended_at
+                 FROM agent_sessions
+                 WHERE agent_id = ?1
+                 ORDER BY started_at DESC
+                 LIMIT ?2",
+            )
+            .map_err(|e| format!("Failed to prepare agent_sessions query: {e}"))?;
+        let rows = stmt
+            .query_map(params![&safe_agent, capped_limit], map_session_row)
+            .map_err(|e| format!("Failed to query agent_sessions: {e}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Failed to decode agent_sessions: {e}"))?;
+        return Ok(rows);
+    }
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, agent_id, adapter, transport_mode, upstream_session_id,
+                    process_id, working_directory, model_resolved, auth_mode,
+                    isolation_mode, status, exit_code, last_event_cursor,
+                    transcript_path, capabilities_json, started_at, ended_at
+             FROM agent_sessions
+             ORDER BY started_at DESC
+             LIMIT ?1",
+        )
+        .map_err(|e| format!("Failed to prepare agent_sessions query: {e}"))?;
+    let rows = stmt
+        .query_map(params![capped_limit], map_session_row)
+        .map_err(|e| format!("Failed to query agent_sessions: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to decode agent_sessions: {e}"))?;
+    Ok(rows)
+}
+
+pub fn upsert_process_run_conn(
+    conn: &Connection,
+    rec: &ProcessRunRecord,
+) -> Result<(), String> {
+    let id = sanitize_runtime_id("runId", &rec.id)?;
+    let agent_id = sanitize_runtime_id("agentId", &rec.agent_id)?;
+    let session_id = match rec.session_id.as_deref().filter(|s| !s.trim().is_empty()) {
+        Some(raw) => Some(sanitize_runtime_id("sessionId", raw)?),
+        None => None,
+    };
+    let now_iso = current_utc_iso();
+    let started = if rec.started_at.trim().is_empty() {
+        now_iso.as_str()
+    } else {
+        rec.started_at.as_str()
+    };
+
+    ensure_runtime_agent_conn(
+        conn,
+        &agent_id,
+        rec.adapter_id.trim(),
+        "",
+        rec.isolation_mode.trim(),
+        started,
+    )?;
+
+    conn.execute(
+        "INSERT INTO process_runs (
+            id, agent_id, session_id, task_id, adapter_id,
+            executable_path, executable_version, isolation_mode, transport_mode,
+            process_id, lifecycle_state, exit_code, error_code,
+            resource_summary, started_at, ended_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+        ON CONFLICT(id) DO UPDATE SET
+            session_id = COALESCE(excluded.session_id, process_runs.session_id),
+            task_id = COALESCE(excluded.task_id, process_runs.task_id),
+            executable_version = COALESCE(excluded.executable_version, process_runs.executable_version),
+            process_id = COALESCE(excluded.process_id, process_runs.process_id),
+            lifecycle_state = excluded.lifecycle_state,
+            exit_code = COALESCE(excluded.exit_code, process_runs.exit_code),
+            error_code = COALESCE(excluded.error_code, process_runs.error_code),
+            resource_summary = COALESCE(excluded.resource_summary, process_runs.resource_summary),
+            ended_at = COALESCE(excluded.ended_at, process_runs.ended_at)",
+        params![
+            &id,
+            &agent_id,
+            &session_id,
+            &rec.task_id,
+            rec.adapter_id.trim(),
+            rec.executable_path.trim(),
+            &rec.executable_version,
+            if rec.isolation_mode.trim().is_empty() {
+                "host_supervised"
+            } else {
+                rec.isolation_mode.trim()
+            },
+            if rec.transport_mode.trim().is_empty() {
+                "stdio_structured"
+            } else {
+                rec.transport_mode.trim()
+            },
+            &rec.process_id,
+            rec.lifecycle_state.trim(),
+            &rec.exit_code,
+            &rec.error_code,
+            &rec.resource_summary,
+            started,
+            &rec.ended_at,
+        ],
+    )
+    .map_err(|e| format!("Failed to upsert process_run {id}: {e}"))?;
+    Ok(())
+}
+
+pub fn append_execution_event_conn(
+    conn: &Connection,
+    input: &ExecutionEventInput,
+    known_secrets: &[String],
+) -> Result<Option<ExecutionEventRecord>, String> {
+    let event_id = sanitize_runtime_id("eventId", &input.event_id)?;
+    let agent_id = sanitize_runtime_id("agentId", &input.agent_id)?;
+    let correlation_id = sanitize_runtime_id("correlationId", &input.correlation_id)?;
+    let run_id = match input.run_id.as_deref().filter(|s| !s.trim().is_empty()) {
+        Some(raw) => Some(sanitize_runtime_id("runId", raw)?),
+        None => None,
+    };
+    let session_id = match input.session_id.as_deref().filter(|s| !s.trim().is_empty()) {
+        Some(raw) => Some(sanitize_runtime_id("sessionId", raw)?),
+        None => None,
+    };
+    let task_id = match input.task_id.as_deref().filter(|s| !s.trim().is_empty()) {
+        Some(raw) => Some(sanitize_runtime_id("taskId", raw)?),
+        None => None,
+    };
+    let event_type = input.event_type.trim();
+    if event_type.is_empty() {
+        return Err("ExecutionEvent eventType must not be empty".to_string());
+    }
+    let source = input.source.trim();
+    if source.is_empty() {
+        return Err("ExecutionEvent source must not be empty".to_string());
+    }
+    let occurred_at = if input.occurred_at.trim().is_empty() {
+        current_utc_iso()
+    } else {
+        input.occurred_at.trim().to_string()
+    };
+
+    let (payload_json, redacted) =
+        redact_and_cap_event_payload(&input.payload_json, known_secrets, input.redacted);
+
+    conn.execute(
+        "INSERT OR IGNORE INTO execution_events (
+            event_id, schema_version, correlation_id, agent_id,
+            run_id, session_id, task_id, event_type, source,
+            occurred_at, payload_json, redacted
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        params![
+            &event_id,
+            input.schema_version.max(1),
+            &correlation_id,
+            &agent_id,
+            &run_id,
+            &session_id,
+            &task_id,
+            event_type,
+            source,
+            &occurred_at,
+            &payload_json,
+            if redacted { 1_i64 } else { 0_i64 },
+        ],
+    )
+    .map_err(|e| format!("Failed to insert execution_event {event_id}: {e}"))?;
+
+    if conn.changes() == 0 {
+        return Ok(None);
+    }
+
+    let seq = conn.last_insert_rowid();
+    if let Some(ref sid) = session_id {
+        conn.execute(
+            "UPDATE agent_sessions
+             SET last_event_cursor = MAX(last_event_cursor, ?1)
+             WHERE id = ?2",
+            params![seq, sid],
+        )
+        .map_err(|e| format!("Failed to advance session event cursor for {sid}: {e}"))?;
+    }
+
+    Ok(Some(ExecutionEventRecord {
+        seq,
+        event_id,
+        schema_version: input.schema_version.max(1),
+        correlation_id,
+        agent_id,
+        run_id,
+        session_id,
+        task_id,
+        event_type: event_type.to_string(),
+        source: source.to_string(),
+        occurred_at,
+        payload_json,
+        redacted,
+    }))
+}
+
+pub fn list_session_events_conn(
+    conn: &Connection,
+    session_id: &str,
+    after_seq: i64,
+    limit: usize,
+) -> Result<Vec<ExecutionEventRecord>, String> {
+    let safe_sid = sanitize_runtime_id("sessionId", session_id)?;
+    let capped_limit = limit.clamp(1, 500) as i64;
+    let mut stmt = conn
+        .prepare(
+            "SELECT seq, event_id, schema_version, correlation_id, agent_id,
+                    run_id, session_id, task_id, event_type, source,
+                    occurred_at, payload_json, redacted
+             FROM execution_events
+             WHERE session_id = ?1 AND seq > ?2
+             ORDER BY seq ASC
+             LIMIT ?3",
+        )
+        .map_err(|e| format!("Failed to prepare execution_events query: {e}"))?;
+    let rows = stmt
+        .query_map(params![&safe_sid, after_seq.max(0), capped_limit], |row| {
+            Ok(ExecutionEventRecord {
+                seq: row.get(0)?,
+                event_id: row.get(1)?,
+                schema_version: row.get(2)?,
+                correlation_id: row.get(3)?,
+                agent_id: row.get(4)?,
+                run_id: row.get(5)?,
+                session_id: row.get(6)?,
+                task_id: row.get(7)?,
+                event_type: row.get(8)?,
+                source: row.get(9)?,
+                occurred_at: row.get(10)?,
+                payload_json: row.get(11)?,
+                redacted: row.get::<_, i64>(12)? != 0,
+            })
+        })
+        .map_err(|e| format!("Failed to query execution_events: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to decode execution_events: {e}"))?;
+    Ok(rows)
+}
+
+/// Reconciles persisted active sessions, process runs, and agent states against the live
+/// supervised PID set so restarted or crashed sessions never appear falsely `working`.
+pub fn reconcile_stale_runtime_state_conn(
+    conn: &mut Connection,
+    live_pids: &HashSet<u32>,
+    now_iso: &str,
+    known_secrets: &[String],
+) -> Result<RuntimeRecoveryReport, String> {
+    let mut report = RuntimeRecoveryReport::default();
+
+    struct StaleSessionRow {
+        id: String,
+        agent_id: String,
+        status: String,
+        process_id: Option<i64>,
+    }
+
+    let candidate_sessions: Vec<StaleSessionRow> = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, agent_id, status, process_id
+                 FROM agent_sessions
+                 WHERE status IN ('starting', 'active', 'idle')",
+            )
+            .map_err(|e| format!("Failed to scan open sessions for recovery: {e}"))?;
+        let collected = stmt
+            .query_map([], |row| {
+                Ok(StaleSessionRow {
+                    id: row.get(0)?,
+                    agent_id: row.get(1)?,
+                    status: row.get(2)?,
+                    process_id: row.get(3)?,
+                })
+            })
+            .map_err(|e| format!("Failed to iterate open sessions for recovery: {e}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Failed to decode open sessions for recovery: {e}"))?;
+        collected
+    };
+
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("Failed to start runtime recovery transaction: {e}"))?;
+
+    let mut active_agent_ids: HashSet<String> = HashSet::new();
+    for s in candidate_sessions {
+        let is_live = s
+            .process_id
+            .and_then(|pid| u32::try_from(pid).ok())
+            .map(|pid| live_pids.contains(&pid))
+            .unwrap_or(false);
+        if is_live {
+            active_agent_ids.insert(s.agent_id);
+            continue;
+        }
+
+        let next_status = if s.status == "idle" { "closed" } else { "crashed" };
+        let updated = tx
+            .execute(
+                "UPDATE agent_sessions
+                 SET status = ?1, ended_at = COALESCE(ended_at, ?2)
+                 WHERE id = ?3 AND status IN ('starting', 'active', 'idle')",
+                params![next_status, now_iso, &s.id],
+            )
+            .map_err(|e| format!("Failed to mark stale session {}: {e}", s.id))?;
+        if updated > 0 {
+            report.sessions_reconciled += updated;
+        }
+
+        let runs_upd = tx
+            .execute(
+                "UPDATE process_runs
+                 SET lifecycle_state = 'failed',
+                     error_code = COALESCE(error_code, 'reconciled_after_restart'),
+                     ended_at = COALESCE(ended_at, ?1)
+                 WHERE session_id = ?2 AND lifecycle_state IN ('spawning', 'running', 'interrupting')",
+                params![now_iso, &s.id],
+            )
+            .map_err(|e| format!("Failed to reconcile process_runs for {}: {e}", s.id))?;
+        report.runs_reconciled += runs_upd;
+
+        let payload_json = serde_json::json!({
+            "reason": "reconciled_after_restart",
+            "previousStatus": s.status,
+            "previousPid": s.process_id,
+            "resolvedStatus": next_status,
+        })
+        .to_string();
+        let event_id = format!("reconcile-session-{}", s.id);
+        let _ = append_execution_event_conn(
+            &tx,
+            &ExecutionEventInput {
+                event_id,
+                schema_version: 1,
+                correlation_id: s.id.clone(),
+                agent_id: s.agent_id.clone(),
+                run_id: None,
+                session_id: Some(s.id),
+                task_id: None,
+                event_type: "session.closed".to_string(),
+                source: "rust_supervisor".to_string(),
+                occurred_at: now_iso.to_string(),
+                payload_json,
+                redacted: false,
+            },
+            known_secrets,
+        )?;
+    }
+
+    // Also reconcile any orphan process_runs whose PID is not live.
+    let stale_run_ids: Vec<(String, Option<i64>)> = {
+        let mut stmt = tx
+            .prepare(
+                "SELECT id, process_id
+                 FROM process_runs
+                 WHERE lifecycle_state IN ('spawning', 'running', 'interrupting')",
+            )
+            .map_err(|e| format!("Failed to scan open process_runs: {e}"))?;
+        let rows = stmt
+            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<i64>>(1)?)))
+            .map_err(|e| format!("Failed to iterate open process_runs: {e}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Failed to decode open process_runs: {e}"))?;
+        rows
+    };
+
+    for (run_id, pid_opt) in stale_run_ids {
+        let is_live = pid_opt
+            .and_then(|pid| u32::try_from(pid).ok())
+            .map(|pid| live_pids.contains(&pid))
+            .unwrap_or(false);
+        if !is_live {
+            let upd = tx
+                .execute(
+                    "UPDATE process_runs
+                     SET lifecycle_state = 'failed',
+                         error_code = COALESCE(error_code, 'reconciled_after_restart'),
+                         ended_at = COALESCE(ended_at, ?1)
+                     WHERE id = ?2 AND lifecycle_state IN ('spawning', 'running', 'interrupting')",
+                    params![now_iso, &run_id],
+                )
+                .map_err(|e| format!("Failed to reconcile process_run {run_id}: {e}"))?;
+            report.runs_reconciled += upd;
+        }
+    }
+
+    let stale_agent_ids: Vec<String> = {
+        let mut stmt = tx
+            .prepare(
+                "SELECT id FROM agents
+                 WHERE state IN ('starting', 'working', 'waiting_approval', 'waiting_input')",
+            )
+            .map_err(|e| format!("Failed to scan active agents: {e}"))?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|e| format!("Failed to iterate active agents: {e}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Failed to decode active agents: {e}"))?;
+        rows
+    };
+
+    for aid in stale_agent_ids {
+        if active_agent_ids.contains(&aid) {
+            continue;
+        }
+        let upd = tx
+            .execute(
+                "UPDATE agents
+                 SET state = 'stopped', updated_at = ?1
+                 WHERE id = ?2 AND state IN ('starting', 'working', 'waiting_approval', 'waiting_input')",
+                params![now_iso, &aid],
+            )
+            .map_err(|e| format!("Failed to mark stale agent {aid} stopped: {e}"))?;
+        report.agents_reconciled += upd;
+    }
+
+    tx.commit()
+        .map_err(|e| format!("Failed to commit runtime recovery transaction: {e}"))?;
+    Ok(report)
 }
