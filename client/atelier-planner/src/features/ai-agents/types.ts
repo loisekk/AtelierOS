@@ -9,6 +9,7 @@ export interface AgentConfig {
   harness: string;
   model: string;
   provider: string;
+  providerId?: string;
   shift?: ShiftType;
 }
 

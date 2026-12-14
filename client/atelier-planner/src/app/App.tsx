@@ -45,6 +45,14 @@ import { LeftPanel } from '../features/workspace/components/LeftPanel';
 import { RightPanel } from '../features/workspace/components/RightPanel';
 import { AgentModal } from '../features/workspace/components/AgentModal';
 import type { WorkstationChoice } from '../features/workspace/components/AgentModal';
+import { ProviderSettingsSection } from '../features/workspace/components/ProviderSettingsSection';
+import {
+  getSidecarStatus,
+  listProvidersWithVault,
+  stopSidecar,
+  type ProviderWithVaultView,
+  type SidecarStatus,
+} from '../platform/providerGateway';
 import { DispatchModal } from '../features/workspace/components/DispatchModal';
 import { RotationHud } from '../features/workspace/components/RotationHud';
 import { CeoHudOverlay } from '../features/workspace/components/CeoHudOverlay';
@@ -189,6 +197,18 @@ function App() {
   const [exportOpen, setExportOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'workspace' | 'providers'>('workspace');
+  const [providers, setProviders] = useState<ProviderWithVaultView[]>([]);
+  const [providersLoading, setProvidersLoading] = useState(false);
+  const [providersError, setProvidersError] = useState<string | null>(null);
+  const [sidecarStatus, setSidecarStatus] = useState<SidecarStatus>({
+    state: 'stopped',
+    host: '127.0.0.1',
+    port: null,
+    pid: null,
+    diagnostic: null,
+    lastHealthCheckAt: null,
+  });
   const [hardwareGraphics, setHardwareGraphics] = useState<ReturnType<AtelierEngine['getHardwareGraphicsStatus']> | null>(null);
   const [selectedType, setSelectedType] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -227,7 +247,7 @@ function App() {
   const updateStatusRef = useRef<UpdaterStatus>('idle');
   const updateStagedVersionRef = useRef<string | null>(null);
   const updatingScreenActiveRef = useRef(false);
-  const appVersionRef = useRef(desktopInfo?.appVersion ?? '1.2.0');
+  const appVersionRef = useRef(desktopInfo?.appVersion ?? '1.2.2');
   const userBusyRef = useRef(false);
   const updateLogSeqRef = useRef(1);
 
@@ -253,6 +273,17 @@ function App() {
     setToast(msg);
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 6000);
+  }, []);
+
+  const appendAudit = useCallback((text: string) => {
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const ss = String(now.getSeconds()).padStart(2, '0');
+    setAuditLog(prev => [
+      { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, text, time: `${hh}:${mm}:${ss}` },
+      ...prev.slice(0, 19),
+    ]);
   }, []);
 
   const streamBatcherRef = useRef<GatewayStreamBatcher | null>(null);
@@ -657,22 +688,71 @@ function App() {
   }, [engineRef, showToast]);
 
   // ── Gateway FIRST, so everything below can safely use sendMessage ──
-  const { isConnected, sendMessage } = useGateway(handleGatewayMessage);
+  const { isConnected, connectionError, sendMessage } = useGateway(handleGatewayMessage);
+
+  const refreshProviderRuntime = useCallback(async () => {
+    const desktop = isTauriDesktop();
+    if (desktop) {
+      setProvidersLoading(true);
+      setProvidersError(null);
+    }
+    try {
+      const [scStatus, loadedProviders] = await Promise.all([
+        getSidecarStatus(),
+        desktop ? listProvidersWithVault() : Promise.resolve<ProviderWithVaultView[]>([]),
+      ]);
+      setSidecarStatus(scStatus);
+      setProviders(loadedProviders);
+    } catch (err) {
+      setProvidersError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (desktop) {
+        setProvidersLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!settingsOpen && !agentModalOpen) return;
+    const timer = window.setTimeout(() => {
+      void refreshProviderRuntime();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [settingsOpen, agentModalOpen, gatewayEnabled, refreshProviderRuntime]);
 
   // Phase 15B — agent speech (queue-based synthesis, global mute).
   const { speak, muted: speechMuted, setMuted: setSpeechMuted, speaking: agentSpeaking } = useAgentSpeech();
 
   const handleDispatch = useCallback((taskData: Omit<Task, 'id' | 'status' | 'createdAt'>) => {
+    const taskId = Math.random().toString(36).slice(2, 11);
+    const res = sendMessage({
+      type: 'dispatch',
+      task_id: taskId,
+      assignee_ids: taskData.assigneeIds,
+      prompt: taskData.prompt,
+    });
+    if (!res.sent) {
+      const reason = res.error || connectionError || 'Python Gateway is disconnected';
+      const failedTask: Task = {
+        ...taskData,
+        id: taskId,
+        status: 'failed',
+        createdAt: Date.now(),
+      };
+      setTasks(prev => [...prev, failedTask]);
+      appendAudit(`Task dispatch failed: ${reason}`);
+      showToast(`Dispatch failed: ${reason}`);
+      return;
+    }
     const newTask: Task = {
       ...taskData,
-      id: Math.random().toString(36).slice(2, 11),
+      id: taskId,
       status: 'running',
-      createdAt: Date.now()
+      createdAt: Date.now(),
     };
     setTasks(prev => [...prev, newTask]);
-    sendMessage({ type: 'dispatch', task_id: newTask.id, assignee_ids: newTask.assigneeIds, prompt: newTask.prompt });
-    showToast(`Task dispatched to Python Engine!`);
-  }, [sendMessage, showToast]);
+    showToast('Task dispatched to Python Engine!');
+  }, [sendMessage, connectionError, appendAudit, showToast]);
 
   useEffect(() => {
     engineRef.current?.setLiveDisplayContext({
@@ -759,7 +839,11 @@ function App() {
 
   const handleApprove = () => {
     if (approvalData) {
-      sendMessage({ type: 'approve_command', task_id: approvalData.taskId });
+      const res = sendMessage({ type: 'approve_command', task_id: approvalData.taskId });
+      if (!res.sent) {
+        showToast(res.error || 'Gateway disconnected — command approval not sent.');
+        return;
+      }
       showToast('Command Approved. Executing in Sandbox...');
       setApprovalData(null);
     }
@@ -767,7 +851,11 @@ function App() {
 
   const handleDeny = () => {
     if (approvalData) {
-      sendMessage({ type: 'deny_command', task_id: approvalData.taskId });
+      const res = sendMessage({ type: 'deny_command', task_id: approvalData.taskId });
+      if (!res.sent) {
+        showToast(res.error || 'Gateway disconnected — denial not transmitted.');
+        return;
+      }
       showToast('Command Denied by CEO.');
       setApprovalData(null);
     }
@@ -874,17 +962,6 @@ function App() {
       return next;
     });
   };
-
-  const appendAudit = useCallback((text: string) => {
-    const now = new Date();
-    const hh = String(now.getHours()).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
-    const ss = String(now.getSeconds()).padStart(2, '0');
-    setAuditLog(prev => [
-      { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, text, time: `${hh}:${mm}:${ss}` },
-      ...prev.slice(0, 19),
-    ]);
-  }, []);
 
   const handleSelectType = (type: string | null) => {
     setSelectedType(type);
@@ -1253,6 +1330,9 @@ function App() {
             onSelectRoom2D={handleSelectRoom2D}
             onFocusRoom3D={handleFocusRoom3D}
             activeNavRoom={activeNavRoom}
+            gatewayEnabled={gatewayEnabled}
+            gatewayConnected={isConnected}
+            sidecarState={sidecarStatus.state}
           />
         </div>
 
@@ -1463,6 +1543,11 @@ function App() {
           isOpen={agentModalOpen} onClose={() => setAgentModalOpen(false)} onHire={handleHire}
           onUpdate={handleUpdateAgent} selectedEmployee={selectedItem && isStaffEmployee(selectedItem) ? selectedItem : null} hiringType={hiringType}
           availableWorkstations={availableWorkstations}
+          configuredProviders={providers}
+          onOpenProviderSettings={() => {
+            setSettingsTab('providers');
+            setSettingsOpen(true);
+          }}
         />
 
         {/* Offboard Employee Confirmation Dialog */}
@@ -1550,11 +1635,42 @@ function App() {
         </div>
 
         <div className={`export-modal ${settingsOpen ? 'open' : ''}`} onClick={(e) => { if (e.target === e.currentTarget) setSettingsOpen(false); }}>
-          <div className="export-sheet" style={{ width: 600 }}>
-            <div className="flex items-center justify-between mb-4">
+          <div className="export-sheet" style={{ width: 660 }}>
+            <div className="flex items-center justify-between mb-3">
               <h3 className="panel-section-title" style={{ margin: 0 }}>Settings & Analytics</h3>
               <button className="btn btn-icon" onClick={() => setSettingsOpen(false)}><i className="fa-solid fa-xmark"></i></button>
             </div>
+            <div className="flex items-center gap-1.5 mb-4 pb-2.5 border-b" style={{ borderColor: 'var(--line-soft)' }}>
+              <button
+                type="button"
+                data-testid="settings-tab-workspace"
+                className={`btn text-[11px] ${settingsTab === 'workspace' ? 'btn-primary' : ''}`}
+                onClick={() => setSettingsTab('workspace')}
+              >
+                <i className="fa-solid fa-sliders text-[10px]" /> Workspace &amp; Runtime
+              </button>
+              <button
+                type="button"
+                data-testid="settings-tab-providers"
+                className={`btn text-[11px] ${settingsTab === 'providers' ? 'btn-primary' : ''}`}
+                onClick={() => setSettingsTab('providers')}
+              >
+                <i className="fa-solid fa-key text-[10px]" /> Providers &amp; Vault
+                {providers.length > 0 && (
+                  <span className="text-[9.5px] font-mono opacity-80">({providers.length})</span>
+                )}
+              </button>
+            </div>
+            {settingsTab === 'providers' ? (
+              <ProviderSettingsSection
+                providers={providers}
+                loading={providersLoading}
+                loadError={providersError}
+                sidecarStatus={sidecarStatus}
+                onRefresh={refreshProviderRuntime}
+                onNotify={showToast}
+              />
+            ) : (
             <div className="grid grid-cols-1 gap-4">
               <div>
                 <h4 className="text-[12px] font-semibold mb-2" style={{ color: 'var(--charcoal)' }}>Workspace</h4>
@@ -1674,22 +1790,39 @@ function App() {
                     <div>
                       <div className="text-[11.5px] font-semibold" style={{ color: 'var(--charcoal)' }}>Optional Developer Gateway</div>
                       <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
-                        {gatewayEnabled ? 'Connecting to local Python engine (ws://127.0.0.1:8000)' : 'Disabled (Standalone local workspace mode)'}
+                        {gatewayEnabled
+                          ? isConnected
+                            ? `Connected to Python engine (${sidecarStatus.port ? `127.0.0.1:${sidecarStatus.port}` : 'authenticated WS'})`
+                            : connectionError || 'Connecting to local Python engine…'
+                          : 'Disabled (Standalone local workspace mode)'}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      data-testid="gateway-toggle-btn"
-                      className="btn shrink-0"
-                      onClick={() => {
-                        const next = !gatewayEnabled;
-                        setGatewayEnabled(next);
-                        setGatewayConfig(next);
-                        showToast(next ? 'Developer Cognitive Gateway enabled' : 'Switched to standalone offline mode');
-                      }}
-                    >
-                      {gatewayEnabled ? 'Disable' : 'Enable'}
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        data-testid="open-providers-tab-btn"
+                        className="btn text-[10.5px] shrink-0"
+                        onClick={() => setSettingsTab('providers')}
+                      >
+                        <i className="fa-solid fa-key text-[10px]" /> Providers
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="gateway-toggle-btn"
+                        className="btn shrink-0"
+                        onClick={() => {
+                          const next = !gatewayEnabled;
+                          setGatewayEnabled(next);
+                          setGatewayConfig(next);
+                          if (!next && isTauriDesktop()) {
+                            void stopSidecar().then(setSidecarStatus).catch(() => {});
+                          }
+                          showToast(next ? 'Developer Cognitive Gateway enabled' : 'Switched to standalone offline mode');
+                        }}
+                      >
+                        {gatewayEnabled ? 'Disable' : 'Enable'}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1943,6 +2076,7 @@ function App() {
                 </div>
               </div>
             </div>
+            )}
           </div>
         </div>
 

@@ -1,9 +1,17 @@
+mod migrations;
+mod sidecar;
+mod vault;
+
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, WindowEvent};
+use migrations::{ProviderConfigRecord, UpsertProviderConfigInput};
+use sidecar::{SidecarManager, SidecarStatus, UiWsCredentials};
+use vault::VaultSecretStatus;
 
 const DB_URL: &str = "sqlite:atelieros.db";
 const DB_FILENAME: &str = "atelieros.db";
@@ -105,6 +113,8 @@ pub fn resolve_distribution_channel() -> &'static str {
 pub struct WorkspaceSqlRow {
     pub workspace_id: String,
     pub payload_json: String,
+    pub item_count: i64,
+    pub checksum: String,
     pub updated_at: String,
 }
 
@@ -170,7 +180,7 @@ pub fn open_workspace_connection(db_path: &Path) -> Result<Connection, String> {
         fs::create_dir_all(parent)
             .map_err(|e| format!("Failed to prepare SQLite directory: {e}"))?;
     }
-    let conn = Connection::open(db_path)
+    let mut conn = Connection::open(db_path)
         .map_err(|e| format!("Failed to open SQLite database {}: {e}", db_path.display()))?;
     conn.busy_timeout(Duration::from_secs(5))
         .map_err(|e| format!("Failed to configure SQLite busy timeout: {e}"))?;
@@ -178,6 +188,8 @@ pub fn open_workspace_connection(db_path: &Path) -> Result<Connection, String> {
         .map_err(|e| format!("Failed to configure SQLite WAL mode: {e}"))?;
     conn.execute_batch(SCHEMA_SQL)
         .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
+    let now_iso = migrations::current_utc_iso();
+    let _report = migrations::apply_pending_migrations(db_path, &mut conn, &now_iso)?;
     Ok(conn)
 }
 
@@ -227,14 +239,16 @@ fn bootstrap_conn(
         .map_err(|e| format!("Failed to decode app_settings: {e}"))?;
 
     let mut ws_stmt = conn
-        .prepare("SELECT workspace_id, payload_json, updated_at FROM workspaces")
+        .prepare("SELECT workspace_id, payload_json, item_count, checksum, updated_at FROM workspaces")
         .map_err(|e| format!("Failed to prepare workspaces query: {e}"))?;
     let workspaces = ws_stmt
         .query_map([], |row| {
             Ok(WorkspaceSqlRow {
                 workspace_id: row.get(0)?,
                 payload_json: row.get(1)?,
-                updated_at: row.get(2)?,
+                item_count: row.get(2)?,
+                checksum: row.get(3)?,
+                updated_at: row.get(4)?,
             })
         })
         .map_err(|e| format!("Failed to read workspaces: {e}"))?
@@ -356,15 +370,14 @@ fn recover_workspace_candidates_conn(
 }
 
 fn vacuum_database_snapshot(source_db: &Path, target_db: &Path) -> Result<(), String> {
-    if target_db.exists() {
-        fs::remove_file(target_db)
-            .map_err(|e| format!("Failed to replace existing backup target: {e}"))?;
-    }
     let conn = open_workspace_connection(source_db)?;
-    let target_str = target_db.to_string_lossy().to_string();
-    conn.execute("VACUUM INTO ?1", params![target_str])
-        .map_err(|e| format!("Failed to create atomic SQLite backup via VACUUM INTO: {e}"))?;
-    Ok(())
+    let ws_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM workspaces", [], |row| row.get(0))
+        .unwrap_or(0);
+    let settings_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM app_settings", [], |row| row.get(0))
+        .unwrap_or(0);
+    migrations::vacuum_into_verified_snapshot(&conn, target_db, ws_count, settings_count)
 }
 
 pub fn is_allowed_navigation_url(url_str: &str, debug_mode: bool) -> bool {
@@ -586,10 +599,331 @@ fn backup_workspace_database(app: tauri::AppHandle, reason: String) -> Result<St
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let safe_reason = sanitize_backup_reason(&reason);
-    let target = backup_dir.join(format!("atelieros-backup-{epoch_secs}-{safe_reason}.db"));
+    let target = migrations::unique_backup_path(
+        &backup_dir,
+        &format!("atelieros-backup-{safe_reason}"),
+        epoch_secs,
+    )
+    .or_else(|_| {
+        Ok::<PathBuf, String>(
+            backup_dir.join(format!("atelieros-backup-{epoch_secs}-{safe_reason}.db")),
+        )
+    })?;
     vacuum_database_snapshot(&source_db, &target)?;
     prune_old_backups(&backup_dir, MAX_DB_BACKUPS);
     Ok(target.display().to_string())
+}
+
+#[tauri::command]
+fn db_list_providers(app: tauri::AppHandle) -> Result<Vec<ProviderConfigRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    let conn = open_workspace_connection(&db_path)?;
+    migrations::list_provider_configs_conn(&conn)
+}
+
+#[tauri::command]
+fn db_upsert_provider(
+    app: tauri::AppHandle,
+    provider: UpsertProviderConfigInput,
+    now_iso: String,
+) -> Result<ProviderConfigRecord, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    let conn = open_workspace_connection(&db_path)?;
+    migrations::upsert_provider_config_conn(&conn, &provider, &now_iso)
+}
+
+#[tauri::command]
+fn db_delete_provider(app: tauri::AppHandle, id: String) -> Result<bool, String> {
+    let _ = vault::delete_provider_secret(&id);
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    let conn = open_workspace_connection(&db_path)?;
+    migrations::delete_provider_config_conn(&conn, &id)
+}
+
+#[tauri::command]
+fn vault_set_provider_secret(
+    app: tauri::AppHandle,
+    provider_id: String,
+    secret_value: String,
+) -> Result<VaultSecretStatus, String> {
+    let status = vault::set_provider_secret(&provider_id, &secret_value)?;
+    if let Ok(db_dir) = resolve_db_directory(&app) {
+        let db_path = db_dir.join(DB_FILENAME);
+        if let Ok(conn) = open_workspace_connection(&db_path) {
+            let now_iso = migrations::current_utc_iso();
+            let _ = conn.execute(
+                "UPDATE provider_configs SET secret_ref = ?1, updated_at = ?2 WHERE id = ?3",
+                params![&status.secret_ref, &now_iso, &status.provider_id],
+            );
+        }
+    }
+    Ok(status)
+}
+
+#[tauri::command]
+fn vault_delete_provider_secret(
+    app: tauri::AppHandle,
+    provider_id: String,
+) -> Result<VaultSecretStatus, String> {
+    let status = vault::delete_provider_secret(&provider_id)?;
+    if let Ok(db_dir) = resolve_db_directory(&app) {
+        let db_path = db_dir.join(DB_FILENAME);
+        if let Ok(conn) = open_workspace_connection(&db_path) {
+            let now_iso = migrations::current_utc_iso();
+            let _ = conn.execute(
+                "UPDATE provider_configs SET secret_ref = NULL, updated_at = ?1 WHERE id = ?2",
+                params![&now_iso, &status.provider_id],
+            );
+        }
+    }
+    Ok(status)
+}
+
+#[tauri::command]
+fn vault_status(provider_id: String) -> Result<VaultSecretStatus, String> {
+    vault::get_provider_secret_status(&provider_id)
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderWithVaultView {
+    #[serde(flatten)]
+    pub config: ProviderConfigRecord,
+    pub has_secret: bool,
+    pub masked_hint: Option<String>,
+}
+
+#[tauri::command]
+fn db_list_providers_with_vault(app: tauri::AppHandle) -> Result<Vec<ProviderWithVaultView>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    let conn = open_workspace_connection(&db_path)?;
+    let configs = migrations::list_provider_configs_conn(&conn)?;
+    let mut views = Vec::with_capacity(configs.len());
+    for cfg in configs {
+        let vault = vault::get_provider_secret_status(&cfg.id)?;
+        views.push(ProviderWithVaultView {
+            config: cfg,
+            has_secret: vault.has_secret,
+            masked_hint: vault.masked_hint,
+        });
+    }
+    Ok(views)
+}
+
+#[tauri::command]
+async fn sidecar_status(
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+) -> Result<SidecarStatus, String> {
+    Ok(mgr.status())
+}
+
+#[tauri::command]
+async fn sidecar_ensure_running(
+    app: tauri::AppHandle,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+) -> Result<SidecarStatus, String> {
+    let mgr_arc = Arc::clone(&mgr);
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    tauri::async_runtime::spawn_blocking(move || -> Result<SidecarStatus, String> {
+        let status = mgr_arc.ensure_running()?;
+        let conn = open_workspace_connection(&db_path)?;
+        let configs = migrations::list_provider_configs_conn(&conn)?;
+        mgr_arc.sync_providers_to_sidecar(&configs)?;
+        Ok(status)
+    })
+    .await
+    .map_err(|e| format!("Sidecar task join failed: {e}"))?
+}
+
+#[tauri::command]
+async fn sidecar_stop(
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+) -> Result<SidecarStatus, String> {
+    let mgr_arc = Arc::clone(&mgr);
+    tauri::async_runtime::spawn_blocking(move || mgr_arc.stop())
+        .await
+        .map_err(|e| format!("Sidecar stop join failed: {e}"))?
+}
+
+#[tauri::command]
+async fn sidecar_get_ws_credentials(
+    app: tauri::AppHandle,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+) -> Result<UiWsCredentials, String> {
+    let mgr_arc = Arc::clone(&mgr);
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    tauri::async_runtime::spawn_blocking(move || -> Result<UiWsCredentials, String> {
+        let creds = mgr_arc.ui_ws_credentials()?;
+        let conn = open_workspace_connection(&db_path)?;
+        let configs = migrations::list_provider_configs_conn(&conn)?;
+        mgr_arc.sync_providers_to_sidecar(&configs)?;
+        Ok(creds)
+    })
+    .await
+    .map_err(|e| format!("Sidecar WS credentials join failed: {e}"))?
+}
+
+fn build_sidecar_provider_action_payload(
+    db_path: &Path,
+    provider_id: &str,
+) -> Result<(ProviderConfigRecord, serde_json::Value), String> {
+    let conn = open_workspace_connection(db_path)?;
+    let cfg = migrations::get_provider_config_conn(&conn, provider_id)?
+        .ok_or_else(|| format!("Provider '{provider_id}' not found in SQLite"))?;
+    let secret = vault::read_provider_secret_internal(&cfg.id)?;
+    let mut provider_payload = SidecarManager::build_provider_payload_with_secret(&cfg, secret.as_ref())?;
+    if secret.is_none() {
+        provider_payload["secret_value"] = serde_json::Value::String(String::new());
+    }
+    let payload = serde_json::json!({
+        "provider": provider_payload,
+        "secret_value": secret.as_ref().map(|s| s.as_str()).unwrap_or(""),
+        "timeout_s": 15.0
+    });
+    drop(secret);
+    Ok((cfg, payload))
+}
+
+#[tauri::command]
+async fn gateway_test_provider(
+    app: tauri::AppHandle,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    provider_id: String,
+) -> Result<serde_json::Value, String> {
+    let mgr_arc = Arc::clone(&mgr);
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    tauri::async_runtime::spawn_blocking(move || -> Result<serde_json::Value, String> {
+        let (cfg, body) = build_sidecar_provider_action_payload(&db_path, &provider_id)?;
+        let path = format!("/api/providers/{}/test", cfg.id);
+        let (status, resp) = mgr_arc.call_master_api("POST", &path, Some(&body), Duration::from_secs(20))?;
+        if status >= 500 {
+            return Err(format!("Gateway connection test error ({status}): {resp}"));
+        }
+        // Persist updated health_state, last_checked_at, and discovered_models back into SQLite.
+        let conn = open_workspace_connection(&db_path)?;
+        let health_state = resp["status"].as_str().unwrap_or("failed").to_string();
+        let checked_at = resp["checked_at"]
+            .as_str()
+            .map(String::from)
+            .unwrap_or_else(migrations::current_utc_iso);
+        let mut model_catalogue = cfg.model_catalogue.clone();
+        if let Some(arr) = resp["discovered_models"].as_array() {
+            if !arr.is_empty() {
+                if let Ok(serialized) = serde_json::to_string(arr) {
+                    model_catalogue = serialized;
+                }
+            }
+        }
+        let updated_input = UpsertProviderConfigInput {
+            id: cfg.id.clone(),
+            provider_type: cfg.provider_type.clone(),
+            display_name: cfg.display_name.clone(),
+            endpoint_url: cfg.endpoint_url.clone(),
+            secret_ref: cfg.secret_ref.clone(),
+            model_catalogue,
+            default_model: cfg.default_model.clone(),
+            routing_policy: cfg.routing_policy.clone(),
+            budget_policy: cfg.budget_policy.clone(),
+            health_state,
+            last_checked_at: Some(checked_at),
+            enabled: cfg.enabled,
+        };
+        let _ = migrations::upsert_provider_config_conn(
+            &conn,
+            &updated_input,
+            &migrations::current_utc_iso(),
+        )?;
+        Ok(resp)
+    })
+    .await
+    .map_err(|e| format!("Gateway test join failed: {e}"))?
+}
+
+#[tauri::command]
+async fn gateway_discover_models(
+    app: tauri::AppHandle,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    provider_id: String,
+) -> Result<serde_json::Value, String> {
+    let mgr_arc = Arc::clone(&mgr);
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    tauri::async_runtime::spawn_blocking(move || -> Result<serde_json::Value, String> {
+        let (cfg, body) = build_sidecar_provider_action_payload(&db_path, &provider_id)?;
+        let path = format!("/api/providers/{}/discover", cfg.id);
+        let (status, resp) = mgr_arc.call_master_api("POST", &path, Some(&body), Duration::from_secs(20))?;
+        if status >= 400 {
+            let msg = resp["detail"]["message"]
+                .as_str()
+                .or_else(|| resp["detail"].as_str())
+                .unwrap_or("Model discovery failed");
+            return Err(format!("{msg} (HTTP {status})"));
+        }
+        if let Some(arr) = resp["models"].as_array() {
+            if let Ok(serialized) = serde_json::to_string(arr) {
+                let conn = open_workspace_connection(&db_path)?;
+                let updated_input = UpsertProviderConfigInput {
+                    id: cfg.id.clone(),
+                    provider_type: cfg.provider_type.clone(),
+                    display_name: cfg.display_name.clone(),
+                    endpoint_url: cfg.endpoint_url.clone(),
+                    secret_ref: cfg.secret_ref.clone(),
+                    model_catalogue: serialized,
+                    default_model: cfg.default_model.clone(),
+                    routing_policy: cfg.routing_policy.clone(),
+                    budget_policy: cfg.budget_policy.clone(),
+                    health_state: cfg.health_state.clone(),
+                    last_checked_at: Some(migrations::current_utc_iso()),
+                    enabled: cfg.enabled,
+                };
+                let _ = migrations::upsert_provider_config_conn(
+                    &conn,
+                    &updated_input,
+                    &migrations::current_utc_iso(),
+                )?;
+            }
+        }
+        Ok(resp)
+    })
+    .await
+    .map_err(|e| format!("Model discovery join failed: {e}"))?
+}
+
+#[tauri::command]
+async fn gateway_complete(
+    app: tauri::AppHandle,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    request: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let provider_id = request["provider_id"]
+        .as_str()
+        .ok_or_else(|| "request.provider_id is required".to_string())?
+        .to_string();
+    let mgr_arc = Arc::clone(&mgr);
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    tauri::async_runtime::spawn_blocking(move || -> Result<serde_json::Value, String> {
+        let (_cfg, mut action_payload) = build_sidecar_provider_action_payload(&db_path, &provider_id)?;
+        let req_body = serde_json::json!({
+            "request": request,
+            "provider": action_payload["provider"].take(),
+            "secret_value": action_payload["secret_value"].take(),
+        });
+        let (status, resp) = mgr_arc.call_master_api(
+            "POST",
+            "/api/providers/complete",
+            Some(&req_body),
+            Duration::from_secs(75),
+        )?;
+        if status >= 400 {
+            let msg = resp["detail"]["message"]
+                .as_str()
+                .or_else(|| resp["detail"].as_str())
+                .unwrap_or("Gateway completion failed");
+            return Err(format!("{msg} (HTTP {status})"));
+        }
+        Ok(resp)
+    })
+    .await
+    .map_err(|e| format!("Gateway completion join failed: {e}"))?
 }
 
 #[tauri::command]
@@ -678,6 +1012,7 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
     builder
+        .manage(Arc::new(SidecarManager::new()))
         .plugin(tauri_plugin_process::init())
         .plugin(
             tauri::plugin::Builder::<tauri::Wry, ()>::new("navigation-guard")
@@ -694,6 +1029,20 @@ pub fn run() {
             db_recover_corrupt_workspace,
             backup_workspace_database,
             set_window_fullscreen,
+            db_list_providers,
+            db_upsert_provider,
+            db_delete_provider,
+            db_list_providers_with_vault,
+            vault_set_provider_secret,
+            vault_delete_provider_secret,
+            vault_status,
+            sidecar_status,
+            sidecar_ensure_running,
+            sidecar_stop,
+            sidecar_get_ws_credentials,
+            gateway_test_provider,
+            gateway_discover_models,
+            gateway_complete,
         ])
         .on_window_event(|window, event| {
             if matches!(event, WindowEvent::Resized(_) | WindowEvent::Moved(_) | WindowEvent::Focused(_)) {
@@ -733,8 +1082,15 @@ pub fn run() {
             });
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running AtelierOS desktop application");
+        .build(tauri::generate_context!())
+        .expect("error while building AtelierOS desktop application")
+        .run(|app_handle, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                if let Some(mgr) = app_handle.try_state::<Arc<SidecarManager>>() {
+                    mgr.shutdown_on_exit();
+                }
+            }
+        });
 }
 
 #[cfg(test)]
@@ -1068,5 +1424,184 @@ mod tests {
             merge_high_performance_gpu_browser_args(Some("--disable-gpu")),
             None
         );
+    }
+
+    #[test]
+    fn p1_01_v2_migration_preserves_293_starter_items_settings_is_idempotent_and_backs_up() {
+        let dir = std::env::temp_dir().join(format!(
+            "atelier_p1_01_upgrade_{}_{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = fs::create_dir_all(&dir);
+        let db_path = dir.join(DB_FILENAME);
+
+        // Seed an exact v1.2.2-shape database containing 293 items and 8 settings rows.
+        let mut items_vec = Vec::with_capacity(293);
+        for idx in 0..293 {
+            items_vec.push(format!("{{\"id\":\"item_{idx}\",\"type\":\"desk\",\"x\":0,\"z\":0,\"rotation\":0}}"));
+        }
+        let payload_293 = format!(
+            "{{\"workspaceId\":\"default\",\"preset\":\"default\",\"initialization\":{{\"initialized\":true,\"starterPresetId\":\"atelier-starter-v1\",\"starterPresetVersion\":\"1\",\"workspaceSchemaVersion\":1,\"initializedAt\":\"2026-12-10T00:00:00Z\",\"updatedAt\":\"2026-12-10T00:00:00Z\"}},\"items\":[{}]}}",
+            items_vec.join(",")
+        );
+
+        {
+            let v1_db = Connection::open(&db_path).expect("seed v1.2.2 db");
+            v1_db
+                .execute_batch(SCHEMA_SQL)
+                .expect("create v1 baseline schema");
+            v1_db
+                .execute(
+                    "INSERT INTO workspaces (
+                        workspace_id, preset, starter_preset_id, starter_preset_version,
+                        workspace_schema_version, item_count, payload_json, checksum,
+                        initialized_at, updated_at
+                    ) VALUES ('default', 'default', 'atelier-starter-v1', '1', 1, 293, ?1, 'd654eb25', '2026-12-10T00:00:00Z', '2026-12-10T00:00:00Z')",
+                    params![&payload_293],
+                )
+                .expect("seed 293-item workspace");
+            for (i, key) in ALLOWED_SETTING_KEYS.iter().enumerate().take(8) {
+                v1_db
+                    .execute(
+                        "INSERT INTO app_settings (key, value, updated_at) VALUES (?1, ?2, '2026-12-10T00:00:00Z')",
+                        params![key, format!("val_{i}")],
+                    )
+                    .expect("seed setting");
+            }
+        }
+
+        // First open applies migration v2 + verified pre-migration VACUUM INTO backup.
+        let mut conn = open_workspace_connection(&db_path).expect("upgrade v1 -> v2");
+        let backup_files: Vec<PathBuf> = fs::read_dir(dir.join("backups"))
+            .expect("backups dir created")
+            .filter_map(|e| e.ok().map(|x| x.path()))
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|s| s.starts_with("atelieros-pre-migration-v2-"))
+                    .unwrap_or(false)
+            })
+            .collect();
+        assert_eq!(backup_files.len(), 1, "exactly one pre-migration backup expected");
+
+        // Second migration pass must be a no-op and must not overwrite or duplicate backup.
+        let report2 = migrations::apply_pending_migrations(&db_path, &mut conn, "2026-12-13T12:00:00Z")
+            .expect("idempotent second migration run");
+        assert!(report2.applied_versions.is_empty());
+        assert!(report2.pre_migration_backup.is_none());
+        assert_eq!(report2.current_version, 2);
+
+        // Verify all 293 items & 8 settings survived verbatim.
+        let snap = bootstrap_conn(&conn, "2", "1.2.2", "2026-12-13T12:00:00Z").expect("bootstrap v2");
+        assert_eq!(snap.workspaces.len(), 1);
+        assert_eq!(snap.workspaces[0].item_count, 293);
+        assert_eq!(snap.workspaces[0].checksum, "d654eb25");
+        assert_eq!(snap.settings.len(), 8);
+
+        // Verify v2 tables (schema_migrations + provider_configs) exist & reject raw secret strings.
+        let mig_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM schema_migrations WHERE version = 2", [], |r| r.get(0))
+            .expect("query schema_migrations");
+        assert_eq!(mig_count, 1);
+
+        let bad_provider = UpsertProviderConfigInput {
+            id: "openai-main".to_string(),
+            provider_type: "openai".to_string(),
+            display_name: "OpenAI".to_string(),
+            endpoint_url: Some("https://api.openai.com/v1".to_string()),
+            secret_ref: Some("sk-raw-secret-must-never-be-stored".to_string()),
+            model_catalogue: "[]".to_string(),
+            default_model: Some("gpt-4o".to_string()),
+            routing_policy: "{}".to_string(),
+            budget_policy: "{}".to_string(),
+            health_state: "untested".to_string(),
+            last_checked_at: None,
+            enabled: true,
+        };
+        assert!(
+            migrations::upsert_provider_config_conn(&conn, &bad_provider, "2026-12-13T12:00:00Z").is_err(),
+            "raw API key in secret_ref must fail closed"
+        );
+
+        let good_provider = UpsertProviderConfigInput {
+            secret_ref: Some("atelier:provider:openai-main".to_string()),
+            ..bad_provider
+        };
+        let saved = migrations::upsert_provider_config_conn(&conn, &good_provider, "2026-12-13T12:00:00Z")
+            .expect("save valid provider config");
+        assert_eq!(saved.id, "openai-main");
+        assert_eq!(migrations::list_provider_configs_conn(&conn).expect("list").len(), 1);
+        assert!(migrations::delete_provider_config_conn(&conn, "openai-main").expect("delete"));
+
+        // Verify VACUUM INTO never overwrites an existing backup file.
+        let existing_target = dir.join("immutable-backup.db");
+        fs::write(&existing_target, b"existing-sentinel").expect("create sentinel");
+        assert!(
+            vacuum_database_snapshot(&db_path, &existing_target).is_err(),
+            "existing backup file must never be overwritten"
+        );
+        assert_eq!(
+            fs::read(&existing_target).expect("read sentinel"),
+            b"existing-sentinel"
+        );
+
+        drop(conn);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn p1_02_sqlite_provider_config_and_vault_never_store_plaintext_secret() {
+        let dir = std::env::temp_dir().join(format!(
+            "atelier_p1_02_vault_sql_{}_{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = fs::create_dir_all(&dir);
+        let db_path = dir.join(DB_FILENAME);
+        let provider_id = format!("test_p1_02_{}", std::process::id());
+        let raw_secret = "sk-live-secret-value-never-in-sqlite-9988";
+
+        let conn = open_workspace_connection(&db_path).expect("open db");
+        let status = vault::set_provider_secret(&provider_id, raw_secret).expect("store secret in OS vault");
+        let rec = migrations::upsert_provider_config_conn(
+            &conn,
+            &UpsertProviderConfigInput {
+                id: provider_id.clone(),
+                provider_type: "openai".to_string(),
+                display_name: "OpenAI Test".to_string(),
+                endpoint_url: Some("https://api.openai.com/v1".to_string()),
+                secret_ref: Some(status.secret_ref.clone()),
+                model_catalogue: "[]".to_string(),
+                default_model: Some("gpt-4o".to_string()),
+                routing_policy: "{}".to_string(),
+                budget_policy: "{}".to_string(),
+                health_state: "untested".to_string(),
+                last_checked_at: None,
+                enabled: true,
+            },
+            "2026-12-13T12:00:00Z",
+        )
+        .expect("persist provider");
+
+        assert_eq!(rec.secret_ref.as_deref(), Some(status.secret_ref.as_str()));
+        let rec_json = serde_json::to_string(&rec).expect("serialize provider row");
+        assert!(!rec_json.contains(raw_secret));
+        let db_bytes = fs::read(&db_path).expect("read sqlite file bytes");
+        assert!(
+            !String::from_utf8_lossy(&db_bytes).contains(raw_secret),
+            "plaintext secret must never exist on disk inside SQLite"
+        );
+
+        let _ = vault::delete_provider_secret(&provider_id);
+        drop(conn);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

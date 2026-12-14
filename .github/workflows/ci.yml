@@ -67,6 +67,7 @@ jobs:
             'test:rigs',
             'test:2d-evict',
             'test:gateway',
+            'test:provider-ui',
             'test:simclock',
             'test:stabilization'
           )
@@ -80,6 +81,10 @@ jobs:
           python test_security.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python test_router.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python test_gateway_p1_03.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python test_sidecar_p1_04.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
 

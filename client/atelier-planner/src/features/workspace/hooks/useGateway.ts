@@ -1,5 +1,45 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { syncDesktopSetting } from '../../../platform/desktopBridge';
+import { invoke } from '@tauri-apps/api/core';
+import { isTauriDesktop, syncDesktopSetting } from '../../../platform/desktopBridge';
+
+export interface GatewaySendResult {
+  sent: boolean;
+  error?: string;
+}
+
+interface SidecarWsCredentials {
+  wsUrl: string;
+  uiWsToken: string;
+}
+
+const WS_OPEN_STATE = typeof WebSocket !== 'undefined' ? WebSocket.OPEN : 1;
+
+export function dispatchGatewaySocketMessage(
+  socket: { readyState: number; send: (data: string) => void } | null,
+  enabled: boolean,
+  authenticated: boolean,
+  msg: unknown,
+  fallbackError?: string | null,
+): GatewaySendResult {
+  if (!enabled) {
+    return { sent: false, error: 'Developer Gateway is disabled (standalone offline mode).' };
+  }
+  if (!socket || socket.readyState !== WS_OPEN_STATE) {
+    return { sent: false, error: fallbackError || 'Python Gateway socket is not connected.' };
+  }
+  if (!authenticated) {
+    return { sent: false, error: fallbackError || 'Python Gateway session is not authenticated.' };
+  }
+  try {
+    socket.send(JSON.stringify(msg));
+    return { sent: true };
+  } catch (err) {
+    return {
+      sent: false,
+      error: err instanceof Error ? err.message : 'Failed to transmit message to Python Gateway.',
+    };
+  }
+}
 
 export interface GatewayMessage {
   type: 'agent_status' | 'terminal_log' | 'cognitive_step' | 'cognitive_complete' | 'approval_required' | 'auth_ok';
@@ -100,7 +140,18 @@ export function getGatewayConfig(): { enabled: boolean; url: string; token: stri
     // Ignore storage read failures
   }
 
-  const token = (queryToken ?? storedToken ?? '').trim();
+  const desktopMode = isTauriDesktop();
+  try {
+    if (desktopMode && typeof window !== 'undefined') {
+      // Desktop runtime fetches scoped per-launch WS credentials from Rust IPC in memory only.
+      window.localStorage?.removeItem(GATEWAY_TOKEN_KEY);
+      window.sessionStorage?.removeItem(GATEWAY_TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage cleanup failures
+  }
+
+  const token = desktopMode ? '' : (queryToken ?? storedToken ?? '').trim();
 
   if (queryGateway === 'off') {
     return { enabled: false, url: sanitizeGatewayUrl(storedUrl) ?? DEFAULT_GATEWAY_URL, token };
@@ -140,8 +191,10 @@ export function setGatewayConfig(enabled: boolean, url?: string, token?: string)
 
 export const useGateway = (onMessage: (msg: GatewayMessage) => void) => {
   const [socketConnected, setSocketConnected] = useState(false);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
   const [configVersion, setConfigVersion] = useState(0);
   const wsRef = useRef<WebSocket | null>(null);
+  const authenticatedRef = useRef(false);
   const cbRef = useRef(onMessage);
   useEffect(() => {
     cbRef.current = onMessage;
@@ -155,9 +208,11 @@ export const useGateway = (onMessage: (msg: GatewayMessage) => void) => {
 
   const { enabled: gatewayEnabled, url: gatewayUrl, token: gatewayToken } = getGatewayConfig();
   const connectUrl = stripGatewayTokenFromUrl(gatewayUrl);
+  const desktopMode = isTauriDesktop();
 
   useEffect(() => {
     if (!gatewayEnabled) {
+      authenticatedRef.current = false;
       closeWebSocketSafely(wsRef.current);
       wsRef.current = null;
       return;
@@ -169,35 +224,81 @@ export const useGateway = (onMessage: (msg: GatewayMessage) => void) => {
     let reconnectTimer: number | null = null;
     let ws: WebSocket | null = null;
 
-    const connect = () => {
+    const scheduleReconnect = () => {
+      if (disposed) return;
+      const delayMs = Math.min(10_000, 1000 * 2 ** retry++);
+      reconnectTimer = window.setTimeout(() => {
+        void connect();
+      }, delayMs);
+    };
+
+    const connect = async () => {
+      if (disposed) return;
+      let targetUrl = connectUrl;
+      let runtimeToken = gatewayToken;
+
+      if (desktopMode) {
+        try {
+          const creds = await invoke<SidecarWsCredentials>('sidecar_get_ws_credentials');
+          if (disposed) return;
+          targetUrl = stripGatewayTokenFromUrl(creds.wsUrl) || connectUrl;
+          runtimeToken = creds.uiWsToken;
+        } catch (err) {
+          if (disposed) return;
+          authenticatedRef.current = false;
+          setSocketConnected(false);
+          setConnectionError(err instanceof Error ? err.message : String(err));
+          scheduleReconnect();
+          return;
+        }
+      }
+
       if (disposed) return;
       try {
-        ws = new WebSocket(connectUrl);
-      } catch {
+        ws = new WebSocket(targetUrl);
+      } catch (err) {
+        authenticatedRef.current = false;
         setSocketConnected(false);
+        setConnectionError(err instanceof Error ? err.message : 'Failed to open WebSocket connection.');
+        scheduleReconnect();
         return;
       }
+
+      authenticatedRef.current = false;
       wsRef.current = ws;
       ws.onopen = () => {
         if (disposed) {
           closeWebSocketSafely(ws);
           return;
         }
-        // Deliver token over the established socket frame rather than URL query parameters.
-        if (gatewayToken && ws?.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'auth', token: gatewayToken }));
+        if (!runtimeToken) {
+          setConnectionError('Gateway WS authentication token missing.');
+          closeWebSocketSafely(ws);
+          return;
         }
-        retry = 0;
-        setSocketConnected(true);
+        if (ws?.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'auth', token: runtimeToken }));
+          runtimeToken = '';
+        }
       };
-      ws.onclose = () => {
+      ws.onclose = (ev) => {
+        const wasAuthenticated = authenticatedRef.current;
+        authenticatedRef.current = false;
         setSocketConnected(false);
         if (!disposed) {
-          const delayMs = Math.min(10_000, 1000 * 2 ** retry++);
-          reconnectTimer = window.setTimeout(connect, delayMs);
+          setConnectionError(
+            ev.reason
+              ? ev.reason
+              : wasAuthenticated
+                ? 'Gateway connection closed.'
+                : 'Gateway authentication failed or sidecar unavailable.',
+          );
+          scheduleReconnect();
         }
       };
       ws.onerror = () => {
+        authenticatedRef.current = false;
+        setConnectionError('Gateway socket transport error.');
         if (ws && ws.readyState === WebSocket.OPEN) {
           ws.close();
         }
@@ -205,7 +306,13 @@ export const useGateway = (onMessage: (msg: GatewayMessage) => void) => {
       ws.onmessage = (e) => {
         try {
           const msg = JSON.parse(e.data) as GatewayMessage;
-          if (msg.type === 'auth_ok') return;
+          if (msg.type === 'auth_ok') {
+            authenticatedRef.current = true;
+            retry = 0;
+            setConnectionError(null);
+            setSocketConnected(true);
+            return;
+          }
           cbRef.current(msg);
         } catch (err) {
           console.error('WS parse error:', err instanceof Error ? err.message : 'invalid payload');
@@ -213,21 +320,34 @@ export const useGateway = (onMessage: (msg: GatewayMessage) => void) => {
       };
     };
 
-    connectTimer = window.setTimeout(connect, 0);
+    connectTimer = window.setTimeout(() => {
+      void connect();
+    }, 0);
     return () => {
       disposed = true;
+      authenticatedRef.current = false;
       if (connectTimer !== null) window.clearTimeout(connectTimer);
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
       closeWebSocketSafely(ws);
       wsRef.current = null;
     };
-  }, [gatewayEnabled, connectUrl, gatewayToken, configVersion]);
+  }, [gatewayEnabled, connectUrl, gatewayToken, desktopMode, configVersion]);
 
-  const sendMessage = useCallback((msg: unknown) => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify(msg));
-    }
-  }, []);
+  const sendMessage = useCallback(
+    (msg: unknown): GatewaySendResult =>
+      dispatchGatewaySocketMessage(
+        wsRef.current,
+        gatewayEnabled,
+        authenticatedRef.current,
+        msg,
+        connectionError,
+      ),
+    [gatewayEnabled, connectionError],
+  );
 
-  return { isConnected: gatewayEnabled && socketConnected, sendMessage };
+  return {
+    isConnected: gatewayEnabled && socketConnected,
+    connectionError: gatewayEnabled ? connectionError : null,
+    sendMessage,
+  };
 };

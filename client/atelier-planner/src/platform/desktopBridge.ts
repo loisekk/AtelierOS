@@ -15,7 +15,7 @@ import {
 import type { PersistedWorkspaceRecord } from '../data/starter-workspace/types';
 
 export const DESKTOP_DB_URL = 'sqlite:atelieros.db';
-export const DESKTOP_SCHEMA_VERSION = 1;
+export const DESKTOP_SCHEMA_VERSION = 2;
 
 const DESKTOP_SETTING_KEYS = [
   ACTIVE_WORKSPACE_KEY,
@@ -49,16 +49,61 @@ export interface DesktopRecoveryNotice {
   detail: string;
 }
 
-interface WorkspaceSqlRow {
+export interface WorkspaceSqlRow {
   workspace_id: string;
   payload_json: string;
+  item_count?: number;
+  checksum?: string;
   updated_at: string;
 }
 
-interface WorkspaceBackupSqlRow {
+export interface WorkspaceBackupSqlRow {
   id: number;
   payload_json: string;
   created_at: string;
+}
+
+export type WorkspaceRowValidationResult =
+  | { ok: true; record: PersistedWorkspaceRecord }
+  | { ok: false; reason: 'missing_checksum' | 'checksum_mismatch' | 'invalid_workspace_payload' | 'item_count_mismatch' };
+
+export function validateWorkspaceSqlRow(row: WorkspaceSqlRow): WorkspaceRowValidationResult {
+  const normalizedChecksum = (row.checksum ?? '').trim().toLowerCase();
+  if (!normalizedChecksum) {
+    return { ok: false, reason: 'missing_checksum' };
+  }
+  const expectedChecksum = computeRecordChecksum(row.payload_json);
+  if (normalizedChecksum !== expectedChecksum) {
+    return { ok: false, reason: 'checksum_mismatch' };
+  }
+  const parsed = parseWorkspaceRecord(row.payload_json);
+  if (!parsed) {
+    return { ok: false, reason: 'invalid_workspace_payload' };
+  }
+  if (typeof row.item_count === 'number' && Number.isFinite(row.item_count) && row.item_count !== parsed.items.length) {
+    return { ok: false, reason: 'item_count_mismatch' };
+  }
+  return { ok: true, record: parsed };
+}
+
+export function pickRecoveryBackupCandidate(
+  workspaceId: string,
+  candidates: WorkspaceBackupSqlRow[],
+): { record: PersistedWorkspaceRecord; createdAt: string } | null {
+  const safeId = sanitizeWorkspaceId(workspaceId);
+  let emptyFallback: { record: PersistedWorkspaceRecord; createdAt: string } | null = null;
+  for (const candidate of candidates) {
+    const parsed = parseWorkspaceRecord(candidate.payload_json);
+    if (!parsed) continue;
+    if (safeId === 'default' && parsed.items.length === 0) {
+      if (!emptyFallback) {
+        emptyFallback = { record: parsed, createdAt: candidate.created_at };
+      }
+      continue;
+    }
+    return { record: parsed, createdAt: candidate.created_at };
+  }
+  return emptyFallback;
 }
 
 interface SettingSqlRow {
@@ -143,6 +188,7 @@ async function upsertSettingRow(key: string, value: string): Promise<void> {
 async function recoverCorruptWorkspaceRow(
   workspaceId: string,
   corruptPayload: string,
+  failureReason = 'corrupt_payload',
 ): Promise<void> {
   const safeId = sanitizeWorkspaceId(workspaceId);
   try {
@@ -157,18 +203,16 @@ async function recoverCorruptWorkspaceRow(
     nowIso: new Date().toISOString(),
   });
 
-  for (const candidate of backupCandidates) {
-    const parsed = parseWorkspaceRecord(candidate.payload_json);
-    if (parsed) {
-      await upsertWorkspaceRow(parsed);
-      writeWorkspaceRecordAtomic(parsed);
-      recoveryNotice = {
-        kind: 'restored_from_backup',
-        workspaceId: safeId,
-        detail: `Recovered workspace "${safeId}" from snapshot dated ${candidate.created_at}.`,
-      };
-      return;
-    }
+  const restored = pickRecoveryBackupCandidate(safeId, backupCandidates);
+  if (restored) {
+    await upsertWorkspaceRow(restored.record);
+    writeWorkspaceRecordAtomic(restored.record);
+    recoveryNotice = {
+      kind: 'restored_from_backup',
+      workspaceId: safeId,
+      detail: `Detected ${failureReason} for "${safeId}"; recovered from backup dated ${restored.createdAt}.`,
+    };
+    return;
   }
 
   const seeded = createStarterWorkspaceRecord(safeId);
@@ -177,7 +221,7 @@ async function recoverCorruptWorkspaceRow(
   recoveryNotice = {
     kind: 'reseeded_starter',
     workspaceId: safeId,
-    detail: `Corrupted layout data for "${safeId}" was quarantined and restored to Starter Workspace v1.`,
+    detail: `Detected ${failureReason} for "${safeId}"; quarantined corrupt data and restored Starter Workspace v1.`,
   };
 }
 
@@ -245,16 +289,16 @@ export async function bootstrapDesktopPersistence(timeoutMs = 2500): Promise<voi
     const syncedWorkspaceIds = new Set<string>();
 
     for (const row of snapshot.workspaces) {
-      const parsed = parseWorkspaceRecord(row.payload_json);
-      if (!parsed) {
-        await recoverCorruptWorkspaceRow(row.workspace_id, row.payload_json);
+      const validation = validateWorkspaceSqlRow(row);
+      if (!validation.ok) {
+        console.warn(`[desktopBridge] Workspace "${row.workspace_id}" failed integrity check (${validation.reason}); initiating backup recovery.`);
+        await recoverCorruptWorkspaceRow(row.workspace_id, row.payload_json, validation.reason);
         syncedWorkspaceIds.add(sanitizeWorkspaceId(row.workspace_id));
         continue;
       }
 
-      // Guard against partial item truncation on valid JSON envelope with empty payload mismatch
-      writeWorkspaceRecordAtomic(parsed);
-      syncedWorkspaceIds.add(parsed.workspaceId);
+      writeWorkspaceRecordAtomic(validation.record);
+      syncedWorkspaceIds.add(validation.record.workspaceId);
     }
 
     // Preserve any existing localStorage workspace records not yet recorded in SQLite.

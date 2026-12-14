@@ -10,6 +10,7 @@ qdrant-client>=1.19.0
 neo4j>=6.2.0
 docker>=7.2.0
 litellm>=1.112.2
+httpx>=0.28.1
 python-dotenv>=1.2.4
 fastmcp>=4.2.7
 certifi>=2026.11.20

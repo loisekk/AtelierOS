@@ -7,17 +7,30 @@ import secrets
 import shlex
 import sys
 import time
-from typing import Any, AsyncGenerator, Dict, cast
+from typing import TYPE_CHECKING, Any, AsyncGenerator, Dict, cast
 
 for _stream in (sys.stdout, sys.stderr):
     _reconfigure = getattr(_stream, "reconfigure", None)
     if callable(_reconfigure) and getattr(_stream, "encoding", "").lower() != "utf-8":
         _reconfigure(encoding="utf-8", errors="replace")
-import docker
-from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
-from graph import cognitive_app, TaskState
-from router import cost_tracker
-from fastmcp import FastMCP 
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+from gateway_types import (
+    PROVIDER_CATALOG,
+    GatewayCompletionRequest,
+    GatewayErrorCategory,
+    GatewayProviderConfig,
+    ModelEntry,
+    RoutingPolicy,
+    BudgetPolicy,
+    redact_secrets,
+)
+from provider_service import GatewayExecutionError
+from router import cost_tracker, provider_gateway, provider_registry
+
+if TYPE_CHECKING:
+    from graph import TaskState 
 
 
 # Optional .env loading (python-dotenv) — API keys live in python_engine/.env
@@ -28,15 +41,24 @@ except ImportError:
     pass
 
 app = FastAPI()
-mcp = FastMCP()
 
-# Initialize Docker Client for Micro-VM Sandboxing
-try:
-    docker_client = docker.from_env()
-    print("✅ Docker SDK initialized for Micro-VM Sandboxing.")
-except Exception as e:
-    print(f"⚠️ Docker SDK failed to initialize: {e}")
-    docker_client = None
+_docker_client: Any = None
+_docker_checked = False
+
+
+def get_docker_client() -> Any:
+    """Lazy Docker client initializer so desktop sidecar never hits Docker on startup."""
+    global _docker_client, _docker_checked
+    if not _docker_checked:
+        _docker_checked = True
+        try:
+            import docker
+
+            _docker_client = docker.from_env()
+        except Exception as e:
+            print(f"⚠️ Docker SDK disabled: {e}")
+            _docker_client = None
+    return _docker_client
 
 # Session/Gateway bearer authentication, TTL expiry, and strict origin allowlist
 _EPHEMERAL_GATEWAY_TOKEN = secrets.token_urlsafe(32)
@@ -76,6 +98,16 @@ def is_valid_gateway_token(candidate: str | None) -> bool:
     return hmac.compare_digest(candidate.strip(), expected)
 
 
+def is_valid_ui_ws_token(candidate: str | None) -> bool:
+    """Allow either master token (CLI/tests) or scoped ATELIER_UI_WS_TOKEN on UI WS frames."""
+    if is_valid_gateway_token(candidate):
+        return True
+    ui_tok = os.environ.get("ATELIER_UI_WS_TOKEN", "").strip()
+    if not candidate or not ui_tok:
+        return False
+    return hmac.compare_digest(candidate.strip(), ui_tok)
+
+
 def is_allowed_ws_origin(origin: str | None) -> bool:
     # Missing Origin is only permitted for non-browser clients (CLI / TestClient) authenticating via header/frame.
     if origin is None or origin.strip() == "":
@@ -97,6 +129,22 @@ SANDBOX_ALLOWED_BINARIES = frozenset({"echo", "ls", "cat", "pwd", "wc", "head", 
 SANDBOX_FORBIDDEN_META_RE = re.compile(r"[;&|`$><\r\n]")
 SANDBOX_TIMEOUT_SECONDS = 15
 MAX_WS_MESSAGE_BYTES = 65_536
+MAX_HTTP_BODY_BYTES = 1_048_576
+
+
+@app.middleware("http")
+async def enforce_http_body_limit(request: Request, call_next: Any) -> Any:
+    raw_len = request.headers.get("content-length")
+    if raw_len is not None:
+        try:
+            if int(raw_len) > MAX_HTTP_BODY_BYTES:
+                return JSONResponse(status_code=413, content={"detail": "Payload too large"})
+        except ValueError:
+            return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header"})
+    body = await request.body()
+    if len(body) > MAX_HTTP_BODY_BYTES:
+        return JSONResponse(status_code=413, content={"detail": "Payload too large"})
+    return await call_next(request)
 
 
 def parse_safe_sandbox_argv(command: str) -> list[str]:
@@ -150,11 +198,12 @@ def run_in_sandbox(command: str) -> str:
         argv = parse_safe_sandbox_argv(command)
     except ValueError as exc:
         return f"Sandbox Policy Error: {exc}"
-    if not docker_client:
+    client = get_docker_client()
+    if not client:
         return "Error: Docker engine not available."
     container = None
     try:
-        container = docker_client.containers.run(**build_sandbox_container_kwargs(argv))
+        container = client.containers.run(**build_sandbox_container_kwargs(argv))
         container.wait(timeout=SANDBOX_TIMEOUT_SECONDS)
         output = container.logs(stdout=True, stderr=True)
         return output.decode("utf-8", errors="replace").strip()
@@ -206,6 +255,8 @@ def _event_state(event: Any) -> Dict[str, Any]:
 async def run_task(connection: Connection, task_id: str, prompt: str) -> None:
     """Runs the cognitive graph incrementally (astream) so agents work
     BETWEEN the working/completed frames and cost updates tick live."""
+    from graph import TaskState, cognitive_app
+
     websocket = connection.websocket
     initial_state: TaskState = {
         "task_id": task_id,
@@ -346,7 +397,7 @@ async def websocket_endpoint(websocket: WebSocket):
         if auth_header.lower().startswith("bearer ")
         else websocket.headers.get("x-atelier-token")
     )
-    preauthenticated = is_valid_gateway_token(header_token)
+    preauthenticated = is_valid_ui_ws_token(header_token)
     if header_token is not None and not preauthenticated:
         await websocket.close(code=1008, reason="Unauthorized")
         return
@@ -365,7 +416,7 @@ async def websocket_endpoint(websocket: WebSocket):
             except Exception:
                 pass
             return
-        if not isinstance(auth_msg, dict) or auth_msg.get("type") != "auth" or not is_valid_gateway_token(
+        if not isinstance(auth_msg, dict) or auth_msg.get("type") != "auth" or not is_valid_ui_ws_token(
             auth_msg.get("token") if isinstance(auth_msg.get("token"), str) else None
         ):
             await websocket.close(code=1008, reason="Unauthorized")
@@ -433,15 +484,156 @@ async def websocket_endpoint(websocket: WebSocket):
             pass  # sender already died with the socket — no stray traceback
 
 
-@app.get("/analytics/costs")
-async def analytics_costs(
+def require_master_auth(
     authorization: str | None = Header(default=None),
     x_atelier_token: str | None = Header(default=None),
-):
-    """Phase 12: cumulative spend per task (USD), by tier and model."""
+) -> None:
     bearer = authorization[7:].strip() if authorization and authorization.lower().startswith("bearer ") else None
     if not is_valid_gateway_token(bearer or x_atelier_token):
         raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+class ProviderSyncItem(BaseModel):
+    id: str
+    provider_type: str
+    display_name: str
+    endpoint_url: str | None = None
+    secret_ref: str | None = None
+    models: list[ModelEntry] = Field(default_factory=list)
+    default_model: str | None = None
+    routing_policy: RoutingPolicy = Field(default_factory=RoutingPolicy)
+    budget_policy: BudgetPolicy = Field(default_factory=BudgetPolicy)
+    health_state: str = "untested"
+    last_checked_at: str | None = None
+    enabled: bool = True
+    secret_value: str | None = None
+
+
+class ProviderSyncPayload(BaseModel):
+    providers: list[ProviderSyncItem] = Field(default_factory=list)
+
+
+class ProviderActionPayload(BaseModel):
+    provider: ProviderSyncItem | None = None
+    secret_value: str | None = None
+    timeout_s: float = Field(default=15.0, ge=1.0, le=120.0)
+
+
+class ProviderCompletionPayload(BaseModel):
+    request: GatewayCompletionRequest
+    provider: ProviderSyncItem | None = None
+    secret_value: str | None = None
+
+
+def _sync_single_item(item: ProviderSyncItem, secret_override: str | None = None) -> GatewayProviderConfig:
+    cfg = GatewayProviderConfig(
+        id=item.id,
+        provider_type=cast(Any, item.provider_type),
+        display_name=item.display_name,
+        endpoint_url=item.endpoint_url,
+        secret_ref=item.secret_ref,
+        models=item.models,
+        default_model=item.default_model,
+        routing_policy=item.routing_policy,
+        budget_policy=item.budget_policy,
+        health_state=cast(Any, item.health_state),
+        last_checked_at=item.last_checked_at,
+        enabled=item.enabled,
+    )
+    eff_secret = secret_override if secret_override is not None else item.secret_value
+    return provider_registry.register_provider(cfg, secret=eff_secret)
+
+
+@app.get("/health", dependencies=[Depends(require_master_auth)])
+async def health_check() -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "gateway": "ready",
+        "providers_count": len(provider_registry.list_providers()),
+    }
+
+
+@app.get("/api/providers/catalog", dependencies=[Depends(require_master_auth)])
+async def api_provider_catalog() -> dict[str, Any]:
+    return {"providers": [desc.model_dump() for desc in PROVIDER_CATALOG.values()]}
+
+
+@app.get("/api/providers", dependencies=[Depends(require_master_auth)])
+async def api_list_providers() -> dict[str, Any]:
+    return {"providers": [p.model_dump() for p in provider_registry.list_providers()]}
+
+
+@app.post("/api/providers/sync", dependencies=[Depends(require_master_auth)])
+async def api_sync_providers(payload: ProviderSyncPayload) -> dict[str, Any]:
+    synced = [_sync_single_item(item).model_dump() for item in payload.providers]
+    return {"synced": len(synced), "providers": synced}
+
+
+@app.post("/api/providers/{provider_id}/test", dependencies=[Depends(require_master_auth)])
+async def api_test_provider(
+    provider_id: str,
+    body: ProviderActionPayload | None = None,
+) -> dict[str, Any]:
+    try:
+        if body and body.provider:
+            _sync_single_item(body.provider, body.secret_value)
+        elif body and body.secret_value is not None:
+            provider_registry.set_secret(provider_id, body.secret_value)
+        result = await provider_gateway.test_connection(
+            provider_id, timeout_s=body.timeout_s if body else 15.0
+        )
+        return result.model_dump()
+    except Exception as exc:
+        msg = redact_secrets(str(exc), provider_registry.active_secret_values())
+        raise HTTPException(status_code=500, detail=msg) from exc
+
+
+@app.post("/api/providers/{provider_id}/discover", dependencies=[Depends(require_master_auth)])
+async def api_discover_models(
+    provider_id: str,
+    body: ProviderActionPayload | None = None,
+) -> dict[str, Any]:
+    try:
+        if body and body.provider:
+            _sync_single_item(body.provider, body.secret_value)
+        elif body and body.secret_value is not None:
+            provider_registry.set_secret(provider_id, body.secret_value)
+        models = await provider_gateway.discover_models(
+            provider_id, timeout_s=body.timeout_s if body else 15.0
+        )
+        return {"provider_id": provider_id, "models": [m.model_dump() for m in models]}
+    except GatewayExecutionError as exc:
+        status_code = exc.status_code or (
+            403 if exc.category == GatewayErrorCategory.POLICY_VIOLATION else 400
+        )
+        raise HTTPException(
+            status_code=status_code,
+            detail={"error_code": exc.category.value, "message": str(exc)},
+        ) from exc
+
+
+@app.post("/api/providers/complete", dependencies=[Depends(require_master_auth)])
+async def api_complete(body: ProviderCompletionPayload) -> dict[str, Any]:
+    try:
+        if body.provider:
+            _sync_single_item(body.provider, body.secret_value)
+        elif body.secret_value is not None:
+            provider_registry.set_secret(body.request.provider_id, body.secret_value)
+        result = await provider_gateway.complete(body.request)
+        return result.model_dump()
+    except GatewayExecutionError as exc:
+        status_code = exc.status_code or (
+            403 if exc.category == GatewayErrorCategory.POLICY_VIOLATION else 400
+        )
+        raise HTTPException(
+            status_code=status_code,
+            detail={"error_code": exc.category.value, "message": str(exc)},
+        ) from exc
+
+
+@app.get("/analytics/costs", dependencies=[Depends(require_master_auth)])
+async def analytics_costs():
+    """Phase 12: cumulative spend per task (USD), by tier and model."""
     tasks = cost_tracker.all_totals()
     total = sum(task["cost_usd"] for task in tasks.values())
     return {"total_cost_usd": round(total, 6), "tasks": tasks}

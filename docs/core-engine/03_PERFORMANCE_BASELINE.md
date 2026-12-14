@@ -50,3 +50,34 @@ Every Phase 1–4 feature is gated by before/after measurement on a packaged Win
 ## 3. Measurement Toolchain Status Note
 
 Currently local `cargo clippy` / `cargo build --release` is blocked because Visual Studio C++ Build Tools (`link.exe`) and Windows SDK were uninstalled locally on `2026-12-09`. Benchmark gates for native Rust changes (`Phase 1` credential vault, `Phase 2` ConPTY & Job Objects) require restoring MSVC Build Tools locally or running the Windows CI runner (`.github/workflows/ci.yml` / `release-windows.yml`).
+
+
+---
+
+## 4. Phase 1 Measured Before/After Results (`2026-12-13`)
+
+- **Measured Build & Environment:** Real Windows Tauri `--release` (`opt-level = "s"`, `lto = true`, `codegen-units = 1`, `strip = true`, `custom-protocol` embedded `dist/`) on `feat/core-engine-phase-1` with isolated temporary `APPDATA` / `ATELIEROS_DATA_DIR` / `WEBVIEW2_USER_DATA_FOLDER` copy (`%APPDATA%\com.atelieros.desktop\atelieros.db` verified unchanged byte-for-byte via SHA-256 `305ac637...`). Note: isolated benchmark binary used `--features test-isolation` (`13,468,672` bytes, matching production default binary size `13,468,672` bytes).
+
+### A. Desktop Shell Runtime (`DevTools Closed` + `WebGL CDP` on NVIDIA RTX 3050 6GB)
+
+| Metric | Baseline (`GitHub v1.2.1` / `Store v1.2.2`) | Phase 1 Standalone (`gatewayEnabled=false`) | Phase 1 Gateway Active (`gatewayEnabled=true`) |
+|---|---|---|---|
+| **Cold Window Visible (`hwnd`)** | `1750.6 ms` / `1959.0 ms` | `1980.4 ms` | `4522.3 ms` *(waiting on WS + sidecar boot)* |
+| **Resident Python Sidecar Processes** | `0` (`0.0 MB`) | **`0` (`0.0 MB`)** | `2` (`61.75 MB` WS: `5.70 MB` stub + `56.05 MB` child) |
+| **Idle 10s Settled Total Working Set** | `758.7 MB` / `720.7 MB` | `781.99 MB` (`66.08 MB` host + `715.91 MB` WebView2) | `878.07 MB` (`808.04 MB` shell + `61.75 MB` Python + `8.29 MB` conhost) |
+| **Idle Sustained Machine CPU** | `0.07%` | **`0.0%`** | **`0.0%`** |
+| **Orphaned Python After `WM_CLOSE`** | `N/A` | `0` | **`0`** |
+| **GPU Adapter Selected (CDP)** | `NVIDIA GeForce RTX 3050` | `NVIDIA GeForce RTX 3050 6GB Laptop GPU` (`discrete`, WebGL2) | — |
+| **Idle 3s WebGL Submits / Compositor** | `0.00 WebGL FPS` | `1.33 WebGL FPS` (`4` submits during initial clock tick settle) / `116.02` compositor FPS | — |
+| **Active Orbit Drag 3s (CDP)** | `110.32` / `117.13 WebGL FPS` | `96.01 WebGL FPS` (`308` submits) / `129.06` compositor FPS (`7.75 ms` mean, `13.8 ms` p95) | — |
+
+### B. Hot-Path Sidecar Optimization (`python_engine/main.py`, `provider_service.py`, `router.py`)
+
+Profiling `import main` inside `python_engine\venv\Scripts\python.exe` showed eager top-level imports of `litellm` (`+6.09s`) and `graph` (`langgraph` + `qdrant_client` + `neo4j`, `+4.48s`) plus eager `docker`/`FastMCP`:
+
+| Measurement | Before Optimization (Eager Imports) | After Optimization (Lazy `litellm`/`graph`/`docker`) | Delta |
+|---|---|---|---|
+| **Cold `import main` Time** | `13.84 s` | **`0.99 s`** | **`-92.8%` (`14.0x` faster)** |
+| **Python Sidecar Working Set RSS (Gateway Idle)** | `419.52 MB` (`5.67 + 413.85 MB`) | **`61.75 MB`** (`5.70 + 56.05 MB`) | **`-357.77 MB` (`-85.3%`)** |
+| **Python Sidecar Private Commit (Gateway Idle)** | `738.27 MB` | **`45.35 MB`** | **`-692.92 MB` (`-93.9%`)** |
+| **Rust `cargo test --locked` (`17` tests incl. live sidecar launch)** | `17.19 s` | **`1.93 s`** | **`-15.26 s` (`8.9x` faster)** |

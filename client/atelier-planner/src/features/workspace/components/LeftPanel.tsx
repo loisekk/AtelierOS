@@ -17,6 +17,9 @@ interface LeftPanelProps {
   onSelectRoom2D?: (roomId: string | 'overview') => void;
   onFocusRoom3D?: (roomId: string) => void;
   activeNavRoom?: string;
+  gatewayEnabled?: boolean;
+  gatewayConnected?: boolean;
+  sidecarState?: 'stopped' | 'starting' | 'ready' | 'degraded' | 'error';
 }
 
 const NAV_ITEMS = [
@@ -57,7 +60,21 @@ export const LeftPanel: FC<LeftPanelProps> = ({
   onSelectRoom2D,
   onFocusRoom3D,
   activeNavRoom,
+  gatewayEnabled = false,
+  gatewayConnected = false,
+  sidecarState = 'stopped',
 }) => {
+  const ceoPresence = gatewayConnected
+    ? { label: 'Engine Connected', color: 'var(--success)', glow: true }
+    : gatewayEnabled
+      ? sidecarState === 'starting'
+        ? { label: 'Engine Starting…', color: 'var(--warn)', glow: false }
+        : sidecarState === 'error'
+          ? { label: 'Engine Error', color: '#fca5a5', glow: false }
+          : { label: 'Engine Offline', color: 'var(--warn)', glow: false }
+      : sidecarState === 'ready'
+        ? { label: 'Gateway Standby', color: '#c084fc', glow: false }
+        : { label: 'Local Workspace', color: 'var(--charcoal-3)', glow: false };
   const employees = Object.entries(ITEM_CATALOG).filter(([key, item]) => Boolean(item.role) && key !== 'ceo_desk');
   const furniture = Object.entries(ITEM_CATALOG).filter(([_, item]) => !item.role);
 
@@ -169,9 +186,19 @@ export const LeftPanel: FC<LeftPanelProps> = ({
             <div className="min-w-0 flex-1">
               <div className="text-[12px] font-bold truncate" style={{ color: 'var(--charcoal)' }}>You (CEO)</div>
               <div className="text-[10px] font-mono leading-tight" style={{ color: 'var(--charcoal-3)' }}>Master Controller</div>
-              <div className="text-[10px] flex items-center gap-1.5 mt-0.5" style={{ color: 'var(--success)' }}>
-                <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)] shadow-[0_0_6px_var(--success)]"></span>
-                <span>Online</span>
+              <div
+                data-testid="ceo-presence-status"
+                className="text-[10px] flex items-center gap-1.5 mt-0.5"
+                style={{ color: ceoPresence.color }}
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full"
+                  style={{
+                    background: ceoPresence.color,
+                    boxShadow: ceoPresence.glow ? `0 0 6px ${ceoPresence.color}` : 'none',
+                  }}
+                ></span>
+                <span>{ceoPresence.label}</span>
               </div>
             </div>
           </div>

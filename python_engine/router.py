@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Awaitable, Callable
 
-import litellm
+from provider_service import ProviderGatewayService, ProviderRegistry
 
 logger = logging.getLogger("atelier.router")
 
@@ -41,6 +41,7 @@ __all__ = [
     "score_complexity", "tier_for_score", "classify",
     "CostRecord", "CostTracker", "cost_tracker",
     "ModelRouter", "RouterError", "get_router", "verify_environment",
+    "provider_registry", "provider_gateway",
 ]
 
 
@@ -335,6 +336,8 @@ class ModelRouter:
             )
             started = time.perf_counter()
             try:
+                import litellm
+
                 response = await litellm.acompletion(
                     model=spec.model_id, messages=messages, **params
                 )
@@ -431,6 +434,8 @@ class ModelRouter:
     ) -> dict[str, Any]:
         params: dict[str, Any] = dict(extra)
         params["timeout"] = request_timeout
+        # Single retry owner: keep LiteLLM internal retries disabled so gateway/router controls retries.
+        params["num_retries"] = 0
         if spec.supports_temperature:
             params["temperature"] = temperature
         if spec.uses_max_completion_tokens:
@@ -449,6 +454,8 @@ class ModelRouter:
     def _compute_cost(response_like: Any, spec: ModelSpec,
                       input_tokens: int, output_tokens: int) -> float:
         try:
+            import litellm
+
             return float(litellm.completion_cost(completion_response=response_like))
         except Exception:
             # litellm doesn't know every model's price — registry fallback.
@@ -461,6 +468,8 @@ class ModelRouter:
 # ---------------------------------------------------------------------------
 
 cost_tracker = CostTracker()
+provider_registry = ProviderRegistry()
+provider_gateway = ProviderGatewayService(registry=provider_registry)
 _routers: dict[str, ModelRouter] = {}
 _routers_lock = threading.Lock()
 MAX_CACHED_ROUTERS = 256
