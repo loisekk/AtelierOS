@@ -32,13 +32,14 @@ interface AgentOrchestrationWorkspaceProps {
   preselectedAgent?: LinkedRuntimeAgent | null;
   onClose: () => void;
   onOpenTerminal?: (agent: LinkedRuntimeAgent) => void;
+  onOpenInspector?: (ctx: { agentId?: string | null; taskId?: string | null }) => void;
   onNotify?: (msg: string) => void;
 }
 
 const ADAPTER_OPTIONS = [
-  { id: 'opencode', label: 'OpenCode (`opencode acp`)' },
-  { id: 'gemini_cli', label: 'Gemini CLI (`gemini --acp`)' },
-  { id: 'agy', label: 'Antigravity (`agy acp`)' },
+  { id: 'opencode', label: 'OpenCode' },
+  { id: 'gemini_cli', label: 'Gemini CLI' },
+  { id: 'agy', label: 'Antigravity (agy)' },
 ];
 
 const POLICY_OPTIONS: Array<{ id: PermissionProfileKind; label: string; desc: string }> = [
@@ -86,6 +87,7 @@ export const AgentOrchestrationWorkspace: React.FC<AgentOrchestrationWorkspacePr
   preselectedAgent = null,
   onClose,
   onOpenTerminal,
+  onOpenInspector,
   onNotify,
 }) => {
   const isDesktop = isTauriDesktop();
@@ -543,7 +545,7 @@ export const AgentOrchestrationWorkspace: React.FC<AgentOrchestrationWorkspacePr
             className={`btn text-[11.5px] ${tab === 'approvals' ? 'btn-primary' : ''}`}
             onClick={() => setTab('approvals')}
           >
-            <i className="fa-solid fa-shield-check text-[10px]"></i>
+            <i className="fa-solid fa-shield-halved text-[10px]"></i>
             Approvals Gate ({pendingApprovals.length} pending)
           </button>
         </div>
@@ -564,7 +566,7 @@ export const AgentOrchestrationWorkspace: React.FC<AgentOrchestrationWorkspacePr
                 <label className="block space-y-1 text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>
                   <span>Display Name</span>
                   <input
-                    className="input w-full text-[11.5px]"
+                    className="w-full rounded border px-2.5 py-1.5 text-[11.5px] bg-[#141110] text-[#f5ede4] border-[#3a2f29]"
                     value={agentName}
                     onChange={(e) => setAgentName(e.target.value)}
                     placeholder="e.g. Backend Architect"
@@ -575,7 +577,7 @@ export const AgentOrchestrationWorkspace: React.FC<AgentOrchestrationWorkspacePr
                   <label className="block space-y-1 text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>
                     <span>Runtime CLI</span>
                     <select
-                      className="input w-full text-[11px]"
+                      className="w-full rounded border px-2 py-1.5 text-[11px] bg-[#141110] text-[#f5ede4] border-[#3a2f29]"
                       value={agentAdapter}
                       onChange={(e) => setAgentAdapter(e.target.value)}
                     >
@@ -584,11 +586,11 @@ export const AgentOrchestrationWorkspace: React.FC<AgentOrchestrationWorkspacePr
                         const instLabel = probe
                           ? probe.installationState === 'ready'
                             ? `v${probe.version || '?'}`
-                            : 'not installed'
+                            : 'missing'
                           : 'unprobed';
                         return (
                           <option key={opt.id} value={opt.id}>
-                            {opt.label} ({instLabel})
+                            {opt.label} · {instLabel}
                           </option>
                         );
                       })}
@@ -598,7 +600,7 @@ export const AgentOrchestrationWorkspace: React.FC<AgentOrchestrationWorkspacePr
                   <label className="block space-y-1 text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>
                     <span>Role</span>
                     <input
-                      className="input w-full text-[11px]"
+                      className="w-full rounded border px-2.5 py-1.5 text-[11px] bg-[#141110] text-[#f5ede4] border-[#3a2f29]"
                       value={agentRole}
                       onChange={(e) => setAgentRole(e.target.value)}
                       placeholder="coding_agent"
@@ -609,7 +611,7 @@ export const AgentOrchestrationWorkspace: React.FC<AgentOrchestrationWorkspacePr
                 <label className="block space-y-1 text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>
                   <span>Canonical Workspace Root</span>
                   <input
-                    className="input w-full font-mono text-[11px]"
+                    className="w-full rounded border px-2.5 py-1.5 font-mono text-[11px] bg-[#141110] text-[#f5ede4] border-[#3a2f29]"
                     value={agentWorkspace}
                     onChange={(e) => setAgentWorkspace(e.target.value)}
                     placeholder="C:\Users\...\repo"
@@ -619,7 +621,7 @@ export const AgentOrchestrationWorkspace: React.FC<AgentOrchestrationWorkspacePr
                 <label className="block space-y-1 text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>
                   <span>Permission Profile</span>
                   <select
-                    className="input w-full text-[11px]"
+                    className="w-full rounded border px-2 py-1.5 text-[11px] bg-[#141110] text-[#f5ede4] border-[#3a2f29]"
                     value={agentPolicy}
                     onChange={(e) => setAgentPolicy(e.target.value as PermissionProfileKind)}
                   >
@@ -709,6 +711,16 @@ export const AgentOrchestrationWorkspace: React.FC<AgentOrchestrationWorkspacePr
                                 Mark Ready
                               </button>
                             )}
+                            {onOpenInspector && (
+                              <button
+                                type="button"
+                                className="btn text-[10.5px]"
+                                onClick={() => onOpenInspector({ agentId: ag.id })}
+                              >
+                                <i className="fa-solid fa-magnifying-glass-chart text-[9px]"></i>
+                                Inspect
+                              </button>
+                            )}
                             {onOpenTerminal && (
                               <button
                                 type="button"
@@ -750,7 +762,7 @@ export const AgentOrchestrationWorkspace: React.FC<AgentOrchestrationWorkspacePr
                 <label className="block space-y-1 text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>
                   <span>Title</span>
                   <input
-                    className="input w-full text-[11.5px]"
+                    className="w-full rounded border px-2.5 py-1.5 text-[11.5px] bg-[#141110] text-[#f5ede4] border-[#3a2f29]"
                     value={taskTitle}
                     onChange={(e) => setTaskTitle(e.target.value)}
                     placeholder="e.g. Audit auth middleware tests"
@@ -761,7 +773,7 @@ export const AgentOrchestrationWorkspace: React.FC<AgentOrchestrationWorkspacePr
                   <span>Instruction / Prompt</span>
                   <textarea
                     rows={3}
-                    className="input w-full text-[11.5px]"
+                    className="w-full rounded border px-2.5 py-1.5 text-[11.5px] bg-[#141110] text-[#f5ede4] border-[#3a2f29]"
                     value={taskDescription}
                     onChange={(e) => setTaskDescription(e.target.value)}
                     placeholder="Describe the exact bounded task..."
@@ -771,7 +783,7 @@ export const AgentOrchestrationWorkspace: React.FC<AgentOrchestrationWorkspacePr
                 <label className="block space-y-1 text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>
                   <span>Acceptance Criteria</span>
                   <input
-                    className="input w-full text-[11px]"
+                    className="w-full rounded border px-2.5 py-1.5 text-[11px] bg-[#141110] text-[#f5ede4] border-[#3a2f29]"
                     value={taskCriteria}
                     onChange={(e) => setTaskCriteria(e.target.value)}
                     placeholder="e.g. unit tests pass cleanly"
@@ -782,7 +794,7 @@ export const AgentOrchestrationWorkspace: React.FC<AgentOrchestrationWorkspacePr
                   <label className="block space-y-1 text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>
                     <span>Owner Agent</span>
                     <select
-                      className="input w-full text-[11px]"
+                      className="w-full rounded border px-2 py-1.5 text-[11px] bg-[#141110] text-[#f5ede4] border-[#3a2f29]"
                       value={taskOwnerId}
                       onChange={(e) => setTaskOwnerId(e.target.value)}
                     >
@@ -798,7 +810,7 @@ export const AgentOrchestrationWorkspace: React.FC<AgentOrchestrationWorkspacePr
                   <label className="block space-y-1 text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>
                     <span>Execution Path</span>
                     <select
-                      className="input w-full text-[11px]"
+                      className="w-full rounded border px-2 py-1.5 text-[11px] bg-[#141110] text-[#f5ede4] border-[#3a2f29]"
                       value={taskMode}
                       onChange={(e) => setTaskMode(e.target.value as 'direct' | 'langgraph')}
                     >
@@ -825,7 +837,7 @@ export const AgentOrchestrationWorkspace: React.FC<AgentOrchestrationWorkspacePr
                     Evidence Verification Settings
                   </div>
                   <input
-                    className="input w-full font-mono text-[10.5px]"
+                    className="w-full rounded border px-2.5 py-1.5 font-mono text-[10.5px] bg-[#141110] text-[#f5ede4] border-[#3a2f29]"
                     value={verifyCmdText}
                     onChange={(e) => setVerifyCmdText(e.target.value)}
                     placeholder="Optional test argv (e.g. pytest -q)"
@@ -937,6 +949,16 @@ export const AgentOrchestrationWorkspace: React.FC<AgentOrchestrationWorkspacePr
                             >
                               <i className="fa-solid fa-stop text-[9px]"></i>
                               Cancel
+                            </button>
+                          )}
+                          {onOpenInspector && (
+                            <button
+                              type="button"
+                              className="btn text-[10.5px]"
+                              onClick={() => onOpenInspector({ agentId: task.ownerAgentId ?? null, taskId: task.id })}
+                            >
+                              <i className="fa-solid fa-magnifying-glass-chart text-[9px]"></i>
+                              Inspect
                             </button>
                           )}
                           {task.status === 'review' && (

@@ -1813,6 +1813,264 @@ fn db_decide_approval(
 }
 
 #[tauri::command]
+fn db_list_execution_events(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    agent_id: Option<String>,
+    task_id: Option<String>,
+    session_id: Option<String>,
+    after_seq: Option<i64>,
+    limit: Option<usize>,
+) -> Result<Vec<migrations::ExecutionEventRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    migrations::list_execution_events_conn(
+        &conn,
+        agent_id.as_deref(),
+        task_id.as_deref(),
+        session_id.as_deref(),
+        after_seq.unwrap_or(0),
+        limit.unwrap_or(200),
+    )
+}
+
+#[tauri::command]
+fn db_list_process_runs(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    agent_id: Option<String>,
+    task_id: Option<String>,
+    session_id: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<migrations::ProcessRunRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    migrations::list_process_runs_conn(
+        &conn,
+        agent_id.as_deref(),
+        task_id.as_deref(),
+        session_id.as_deref(),
+        limit.unwrap_or(100),
+    )
+}
+
+#[tauri::command]
+fn runtime_list_live_sessions(
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+) -> Result<Vec<runtime_supervisor::process::SupervisedSessionInfo>, String> {
+    sup.list_sessions()
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceSkillEntry {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub source_path: String,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceMcpServerEntry {
+    pub name: String,
+    pub transport: String,
+    pub target_preview: String,
+    pub env_keys: Vec<String>,
+    pub disabled: bool,
+    pub connection_state: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceCapabilitiesScan {
+    pub workspace_root: String,
+    pub skills: Vec<WorkspaceSkillEntry>,
+    pub mcp_servers: Vec<WorkspaceMcpServerEntry>,
+    pub mcp_config_present: bool,
+    pub mcp_error: Option<String>,
+}
+
+fn parse_skill_frontmatter(raw: &str, fallback_name: &str) -> (String, String) {
+    let trimmed = raw.trim_start();
+    let mut name = fallback_name.to_string();
+    let mut description = String::new();
+    if let Some(rest) = trimmed.strip_prefix("---") {
+        if let Some(end_idx) = rest.find("\n---") {
+            let fm = &rest[..end_idx];
+            let mut in_desc = false;
+            let mut desc_lines: Vec<String> = Vec::new();
+            for line in fm.lines() {
+                let l_trim = line.trim();
+                if let Some(val) = l_trim.strip_prefix("name:") {
+                    in_desc = false;
+                    let cleaned = val.trim().trim_matches('"').trim_matches('\'').trim();
+                    if !cleaned.is_empty() {
+                        name = cleaned.to_string();
+                    }
+                } else if let Some(val) = l_trim.strip_prefix("description:") {
+                    let cleaned = val.trim();
+                    if cleaned == ">" || cleaned == "|" {
+                        in_desc = true;
+                    } else {
+                        in_desc = false;
+                        description = cleaned.trim_matches('"').trim_matches('\'').to_string();
+                    }
+                } else if in_desc && (line.starts_with(' ') || line.starts_with('\t')) {
+                    if !l_trim.is_empty() {
+                        desc_lines.push(l_trim.to_string());
+                    }
+                } else if !l_trim.is_empty() && l_trim.contains(':') {
+                    in_desc = false;
+                }
+            }
+            if description.is_empty() && !desc_lines.is_empty() {
+                description = desc_lines.join(" ");
+            }
+        }
+    }
+    if description.is_empty() {
+        for line in raw.lines() {
+            let t = line.trim();
+            if !t.is_empty() && !t.starts_with('#') && t != "---" {
+                description = t.chars().take(220).collect();
+                break;
+            }
+        }
+    }
+    (name, description)
+}
+
+pub fn scan_workspace_capabilities_dir(
+    canonical_root: &Path,
+    display_root: String,
+) -> WorkspaceCapabilitiesScan {
+    let mut skills: Vec<WorkspaceSkillEntry> = Vec::new();
+    for rel_dir in [".agents/skills", ".claude/skills"] {
+        let skills_dir = canonical_root.join(rel_dir);
+        let Ok(entries) = fs::read_dir(&skills_dir) else {
+            continue;
+        };
+        let mut dir_entries: Vec<PathBuf> = entries
+            .filter_map(|e| e.ok().map(|item| item.path()))
+            .filter(|p| p.is_dir())
+            .collect();
+        dir_entries.sort();
+        for sub in dir_entries.into_iter().take(60) {
+            let skill_file = sub.join("SKILL.md");
+            if !skill_file.is_file() {
+                continue;
+            }
+            let Ok(meta) = fs::metadata(&skill_file) else {
+                continue;
+            };
+            if meta.len() > 128 * 1024 {
+                continue;
+            }
+            let Ok(raw) = fs::read_to_string(&skill_file) else {
+                continue;
+            };
+            let slug = sub
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("skill")
+                .to_string();
+            let (name, description) = parse_skill_frontmatter(&raw, &slug);
+            skills.push(WorkspaceSkillEntry {
+                id: format!("{rel_dir}/{slug}"),
+                name,
+                description,
+                source_path: format!("{rel_dir}/{slug}/SKILL.md"),
+                status: "installed".to_string(),
+            });
+        }
+    }
+
+    let mut mcp_servers: Vec<WorkspaceMcpServerEntry> = Vec::new();
+    let mut mcp_config_present = false;
+    let mut mcp_error: Option<String> = None;
+    let mcp_path = canonical_root.join(".mcp.json");
+    if mcp_path.is_file() {
+        mcp_config_present = true;
+        match fs::read_to_string(&mcp_path) {
+            Ok(raw) if raw.len() <= 256 * 1024 => {
+                match serde_json::from_str::<serde_json::Value>(&raw) {
+                    Ok(val) => {
+                        if let Some(map) = val.get("mcpServers").and_then(|v| v.as_object()) {
+                            let mut names: Vec<&String> = map.keys().collect();
+                            names.sort();
+                            for name in names.into_iter().take(50) {
+                                let cfg = &map[name];
+                                let url = cfg.get("url").and_then(|v| v.as_str());
+                                let cmd = cfg.get("command").and_then(|v| v.as_str());
+                                let transport = cfg
+                                    .get("type")
+                                    .or_else(|| cfg.get("transport"))
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or(if url.is_some() { "http" } else { "stdio" })
+                                    .to_string();
+                                let target_preview = if let Some(u) = url {
+                                    u.split('?').next().unwrap_or(u).to_string()
+                                } else if let Some(c) = cmd {
+                                    c.to_string()
+                                } else {
+                                    "configured".to_string()
+                                };
+                                // Never return raw secret values from env; expose key names only.
+                                let mut env_keys: Vec<String> = cfg
+                                    .get("env")
+                                    .and_then(|v| v.as_object())
+                                    .map(|m| m.keys().cloned().collect())
+                                    .unwrap_or_default();
+                                env_keys.sort();
+                                let disabled =
+                                    cfg.get("disabled").and_then(|v| v.as_bool()).unwrap_or(false);
+                                mcp_servers.push(WorkspaceMcpServerEntry {
+                                    name: name.clone(),
+                                    transport,
+                                    target_preview,
+                                    env_keys,
+                                    disabled,
+                                    connection_state: if disabled {
+                                        "disabled".to_string()
+                                    } else {
+                                        "not_connected".to_string()
+                                    },
+                                });
+                            }
+                        }
+                    }
+                    Err(e) => mcp_error = Some(format!("Invalid .mcp.json syntax: {e}")),
+                }
+            }
+            Ok(_) => mcp_error = Some(".mcp.json exceeds 256 KiB scan limit".to_string()),
+            Err(e) => mcp_error = Some(format!("Failed reading .mcp.json: {e}")),
+        }
+    }
+
+    WorkspaceCapabilitiesScan {
+        workspace_root: display_root,
+        skills,
+        mcp_servers,
+        mcp_config_present,
+        mcp_error,
+    }
+}
+
+#[tauri::command]
+fn capabilities_scan_workspace(
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    workspace_root: String,
+) -> Result<WorkspaceCapabilitiesScan, String> {
+    let canon = sup.canonicalize_workspace(&workspace_root, None)?;
+    let root_path = PathBuf::from(&canon.workspace_root);
+    Ok(scan_workspace_capabilities_dir(&root_path, canon.workspace_root))
+}
+
+#[tauri::command]
 async fn gateway_complete(
     app: tauri::AppHandle,
     mgr: tauri::State<'_, Arc<SidecarManager>>,
@@ -1996,6 +2254,10 @@ pub fn run() {
             db_transition_task,
             db_list_approvals,
             db_decide_approval,
+            db_list_execution_events,
+            db_list_process_runs,
+            runtime_list_live_sessions,
+            capabilities_scan_workspace,
             orchestrator_get_status,
             orchestrator_set_config,
             orchestrator_dispatch_task,
@@ -3054,6 +3316,93 @@ mod tests {
             .expect("get approval")
             .expect("approval exists");
         assert_eq!(a_after.decision, "expired");
+
+        // Verify filtered execution_events & process_runs queries added for Phase 4 Inspector
+        migrations::upsert_process_run_conn(
+            &conn,
+            &migrations::ProcessRunRecord {
+                id: "run-p4-1".to_string(),
+                agent_id: "agent-p3-1".to_string(),
+                session_id: Some("sess-app-1".to_string()),
+                task_id: Some("task-p3-1".to_string()),
+                adapter_id: "opencode".to_string(),
+                executable_path: "opencode".to_string(),
+                executable_version: Some("1.19.6".to_string()),
+                isolation_mode: "host_supervised".to_string(),
+                transport_mode: "stdio_structured".to_string(),
+                process_id: Some(4242),
+                lifecycle_state: "exited".to_string(),
+                exit_code: Some(0),
+                error_code: None,
+                resource_summary: None,
+                started_at: "2026-12-14T00:00:10Z".to_string(),
+                ended_at: Some("2026-12-14T00:02:00Z".to_string()),
+            },
+        )
+        .expect("upsert process run");
+        let runs = migrations::list_process_runs_conn(
+            &conn,
+            Some("agent-p3-1"),
+            Some("task-p3-1"),
+            None,
+            20,
+        )
+        .expect("list process runs");
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].id, "run-p4-1");
+
+        migrations::append_execution_event_conn(
+            &conn,
+            &migrations::ExecutionEventInput {
+                event_id: "ev-p4-1".to_string(),
+                schema_version: 1,
+                correlation_id: "task-p3-1".to_string(),
+                agent_id: "agent-p3-1".to_string(),
+                run_id: Some("run-p4-1".to_string()),
+                session_id: Some("sess-app-1".to_string()),
+                task_id: Some("task-p3-1".to_string()),
+                event_type: "tool.completed".to_string(),
+                source: "adapter.opencode".to_string(),
+                occurred_at: "2026-12-14T00:01:30Z".to_string(),
+                payload_json: "{\"title\":\"read_file\"}".to_string(),
+                redacted: false,
+            },
+            &[],
+        )
+        .expect("append event");
+        let evs = migrations::list_execution_events_conn(
+            &conn,
+            None,
+            Some("task-p3-1"),
+            None,
+            0,
+            50,
+        )
+        .expect("list filtered events");
+        assert_eq!(evs.len(), 1);
+        assert_eq!(evs[0].event_type, "tool.completed");
+
+        // Verify workspace capability scan extracts skills & redacts .mcp.json env secrets
+        let skill_dir = dir.join(".agents").join("skills").join("demo-skill");
+        fs::create_dir_all(&skill_dir).expect("mkdir skill");
+        fs::write(
+            skill_dir.join("SKILL.md"),
+            "---\nname: demo-skill\ndescription: Inspect workspace safely\n---\nBody\n",
+        )
+        .expect("write skill");
+        fs::write(
+            dir.join(".mcp.json"),
+            r#"{"mcpServers":{"local-fs":{"command":"npx","env":{"SECRET_TOKEN":"sk-secret-value-123"}}}}"#,
+        )
+        .expect("write mcp");
+        let scan = scan_workspace_capabilities_dir(&dir, dir.to_string_lossy().to_string());
+        assert_eq!(scan.skills.len(), 1);
+        assert_eq!(scan.skills[0].name, "demo-skill");
+        assert!(scan.mcp_config_present);
+        assert_eq!(scan.mcp_servers.len(), 1);
+        assert_eq!(scan.mcp_servers[0].env_keys, vec!["SECRET_TOKEN".to_string()]);
+        let scan_json = serde_json::to_string(&scan).expect("serialize scan");
+        assert!(!scan_json.contains("sk-secret-value-123"));
 
         drop(conn);
         let _ = fs::remove_dir_all(&dir);

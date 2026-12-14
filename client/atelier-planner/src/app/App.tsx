@@ -41,13 +41,24 @@ import { useVoice } from '../features/workspace/hooks/useVoice';
 import { useAgentSpeech } from '../features/workspace/hooks/useAgentSpeech';
 import { routeVoiceCommand } from '../features/workspace/voice/voiceCommands';
 import { TopBar } from '../features/workspace/components/TopBar';
-import { LeftPanel } from '../features/workspace/components/LeftPanel';
-import { RightPanel } from '../features/workspace/components/RightPanel';
+import { LeftPanel, type HomeNavId } from '../features/workspace/components/LeftPanel';
+import { RightPanel, type InspectorTargetContext } from '../features/workspace/components/RightPanel';
 import { AgentModal } from '../features/workspace/components/AgentModal';
 import type { WorkstationChoice } from '../features/workspace/components/AgentModal';
 import { ProviderSettingsSection } from '../features/workspace/components/ProviderSettingsSection';
 import { RuntimeSettingsSection } from '../features/workspace/components/RuntimeSettingsSection';
 import type { LinkedRuntimeAgent } from '../features/workspace/components/RuntimeTerminalWorkspace';
+import type { CapabilitiesTabId } from '../features/workspace/components/CapabilitiesCenter';
+import {
+  listApprovals,
+  listLiveSupervisedSessions,
+  listRuntimeAgents,
+  listTasks,
+  type OrchestratorStatus,
+  type RuntimeAgentRecord,
+  type TaskRecord,
+} from '../platform/orchestration';
+import { probeCliRuntimes, type RuntimeInstallation } from '../platform/runtimeSupervisor';
 
 const RuntimeTerminalWorkspace = lazy(() =>
   import('../features/workspace/components/RuntimeTerminalWorkspace').then((mod) => ({
@@ -60,6 +71,18 @@ const AgentOrchestrationWorkspace = lazy(() =>
     default: mod.AgentOrchestrationWorkspace,
   })),
 );
+
+const AgentInspectorView = lazy(() =>
+  import('../features/workspace/components/AgentInspectorView').then((mod) => ({
+    default: mod.AgentInspectorView,
+  })),
+);
+
+const CapabilitiesCenter = lazy(() =>
+  import('../features/workspace/components/CapabilitiesCenter').then((mod) => ({
+    default: mod.CapabilitiesCenter,
+  })),
+);
 import {
   getSidecarStatus,
   listProvidersWithVault,
@@ -67,7 +90,6 @@ import {
   type ProviderWithVaultView,
   type SidecarStatus,
 } from '../platform/providerGateway';
-import { DispatchModal } from '../features/workspace/components/DispatchModal';
 import { RotationHud } from '../features/workspace/components/RotationHud';
 import { CeoHudOverlay } from '../features/workspace/components/CeoHudOverlay';
 import { PixelTransitionOverlay } from '../features/workspace/components/PixelTransitionOverlay';
@@ -227,8 +249,6 @@ function App() {
   const [selectedType, setSelectedType] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [isCustomizing, setIsCustomizing] = useState(false);
-  // Phase 15 — VOICE COMMAND card mic state: 'idle' | 'listening' | 'processing' | 'speaking'
-  const [voiceProcessing, setVoiceProcessing] = useState(false);
 
   const [agentModalOpen, setAgentModalOpen] = useState(false);
   const [hiringType, setHiringType] = useState<string | null>(null);
@@ -237,13 +257,24 @@ function App() {
   const [terminalAgent, setTerminalAgent] = useState<LinkedRuntimeAgent | null>(null);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [orchestrationOpen, setOrchestrationOpen] = useState(false);
+  const [orchestrationTab, setOrchestrationTab] = useState<'agents' | 'tasks' | 'approvals'>('tasks');
+  const [activeHomeNav, setActiveHomeNav] = useState<HomeNavId | null>(null);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorContext, setInspectorContext] = useState<InspectorTargetContext | null>(null);
+  const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
+  const [capabilitiesTab, setCapabilitiesTab] = useState<CapabilitiesTabId>('providers');
+  const [runtimeAgents, setRuntimeAgents] = useState<RuntimeAgentRecord[]>([]);
+  const [orchestratorTasks, setOrchestratorTasks] = useState<TaskRecord[]>([]);
+  const [runtimeInstallations, setRuntimeInstallations] = useState<RuntimeInstallation[]>([]);
+  const [orchestratorStatus] = useState<OrchestratorStatus | null>(null);
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
+  const [liveSessionsCount, setLiveSessionsCount] = useState(0);
   const [auditLog, setAuditLog] = useState<Array<{ id: string; text: string; time: string }>>([]);
   const [agentRuntimeMap, setAgentRuntimeMap] = useState<Record<string, AgentRuntimeState2D>>({});
   const [helperBots, setHelperBots] = useState<HelperBotSnapshot[]>([]);
   const [selectedBotId, setSelectedBotId] = useState<string | null>(null);
   const [sceneAction2D, setSceneAction2D] = useState<SceneAction2D | null>(null);
 
-  const [dispatchModalOpen, setDispatchModalOpen] = useState(false);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [logs, setLogs] = useState<Record<string, string[]>>({});
   const [brainResponses, setBrainResponses] = useState<string[]>([]); // AI Brain Response card (img 4) — newest first, capped at 8
@@ -730,15 +761,56 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!settingsOpen && !agentModalOpen) return;
+    if (!settingsOpen && !agentModalOpen && !(capabilitiesOpen && (capabilitiesTab === 'providers' || capabilitiesTab === 'integrations'))) return;
     const timer = window.setTimeout(() => {
       void refreshProviderRuntime();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [settingsOpen, agentModalOpen, gatewayEnabled, refreshProviderRuntime]);
+  }, [settingsOpen, agentModalOpen, capabilitiesOpen, capabilitiesTab, gatewayEnabled, refreshProviderRuntime]);
+
+  const refreshPhase4State = useCallback(async () => {
+    if (!isTauriDesktop()) return;
+    try {
+      const [agentsRows, tasksRows, pendingRows, liveRows, installs] = await Promise.all([
+        listRuntimeAgents(),
+        listTasks(null, null, 80),
+        listApprovals('pending', null, 50),
+        listLiveSupervisedSessions(),
+        probeCliRuntimes(false),
+      ]);
+      setRuntimeAgents(agentsRows);
+      setOrchestratorTasks(tasksRows);
+      setPendingApprovalsCount(pendingRows.length);
+      setLiveSessionsCount(liveRows.filter((s) => s.state === 'running' || s.state === 'starting').length);
+      setRuntimeInstallations(installs);
+    } catch {
+      // Leave previous state intact; surface actionable errors in views when opened
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isTauriDesktop()) return;
+    const timer = window.setTimeout(() => {
+      void refreshPhase4State();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [refreshPhase4State]);
+
+  const hasActivePhase4Work =
+    liveSessionsCount > 0 ||
+    pendingApprovalsCount > 0 ||
+    orchestratorTasks.some((t) => t.status === 'doing' || t.status === 'queued');
+
+  useEffect(() => {
+    if (!isTauriDesktop() || !hasActivePhase4Work) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void refreshPhase4State();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [hasActivePhase4Work, refreshPhase4State]);
 
   // Phase 15B — agent speech (queue-based synthesis, global mute).
-  const { speak, muted: speechMuted, setMuted: setSpeechMuted, speaking: agentSpeaking } = useAgentSpeech();
+  const { speak } = useAgentSpeech();
 
   const handleDispatch = useCallback((taskData: Omit<Task, 'id' | 'status' | 'createdAt'>) => {
     const taskId = Math.random().toString(36).slice(2, 11);
@@ -787,8 +859,6 @@ function App() {
 
     // Phase 15A — the router gets first refusal; only unhandled free speech
     // falls through to the legacy dispatch-to-first-employee path.
-    setVoiceProcessing(true);
-    window.setTimeout(() => setVoiceProcessing(false), 700);
     const handled = routeVoiceCommand(text, {
       employees,
       dispatch: (prompt, assigneeIds) => handleDispatch({ prompt, assigneeIds, priority: 'high' }),
@@ -822,7 +892,9 @@ function App() {
 
   const isUserActivelyBusy =
     isCustomizing ||
-    dispatchModalOpen ||
+    orchestrationOpen ||
+    inspectorOpen ||
+    capabilitiesOpen ||
     agentModalOpen ||
     settingsOpen ||
     exportOpen ||
@@ -1148,7 +1220,7 @@ function App() {
       if (ceoViewActive) return;
       const inInput = isEditableKeyboardTarget(e);
       const inXterm = e.target instanceof HTMLElement && Boolean(e.target.closest('[data-testid="xterm-conpty-container"]'));
-      const anyModalOpen = helpOpen || settingsOpen || agentModalOpen || dispatchModalOpen || exportOpen || terminalOpen || Boolean(offboardTarget);
+      const anyModalOpen = helpOpen || settingsOpen || agentModalOpen || orchestrationOpen || inspectorOpen || capabilitiesOpen || exportOpen || terminalOpen || Boolean(offboardTarget);
       if (e.key === 'Escape') {
         if (inXterm) return;
         if (fullscreen2d) {
@@ -1158,7 +1230,7 @@ function App() {
           return;
         }
         setExportOpen(false); setHelpOpen(false); setSettingsOpen(false);
-        setAgentModalOpen(false); setDispatchModalOpen(false); setTerminalOpen(false); setSelectedType(null);
+        setAgentModalOpen(false); setOrchestrationOpen(false); setInspectorOpen(false); setCapabilitiesOpen(false); setTerminalOpen(false); setSelectedType(null);
         engineRef.current?.setSelectedItemType(null);
         if (isCustomizing) handleExitCustomize();
         return;
@@ -1201,7 +1273,59 @@ function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [ceoViewActive, helpOpen, settingsOpen, agentModalOpen, dispatchModalOpen, exportOpen, terminalOpen, offboardTarget, engineRef, isCustomizing, handleExitCustomize, fullscreen2d, viewMode, toggleFullscreen2d, sendCameraCmd]);
+  }, [ceoViewActive, helpOpen, settingsOpen, agentModalOpen, orchestrationOpen, inspectorOpen, capabilitiesOpen, exportOpen, terminalOpen, offboardTarget, engineRef, isCustomizing, handleExitCustomize, fullscreen2d, viewMode, toggleFullscreen2d, sendCameraCmd]);
+
+  const handleOpenInspector = useCallback((ctx?: InspectorTargetContext) => {
+    setInspectorContext(ctx ?? null);
+    setActiveHomeNav('inspectors');
+    setOrchestrationOpen(false);
+    setCapabilitiesOpen(false);
+    setTerminalOpen(false);
+    setInspectorOpen(true);
+    void refreshPhase4State();
+  }, [refreshPhase4State]);
+
+  const handleSelectHomeNav = useCallback((navId: HomeNavId) => {
+    setActiveHomeNav(navId);
+    const selectedEmp = placedItems.find((i) => i.id === selectedId && isStaffEmployee(i));
+    const linked = selectedEmp
+      ? {
+          id: selectedEmp.id,
+          name: selectedEmp.config?.name || selectedEmp.name,
+          harness: selectedEmp.config?.harness,
+          model: selectedEmp.config?.model,
+        }
+      : null;
+    if (linked) setTerminalAgent(linked);
+
+    if (navId === 'agents' || navId === 'tasks' || navId === 'approvals') {
+      setOrchestrationTab(navId);
+      setInspectorOpen(false);
+      setCapabilitiesOpen(false);
+      setTerminalOpen(false);
+      setOrchestrationOpen(true);
+      return;
+    }
+    if (navId === 'terminals') {
+      setOrchestrationOpen(false);
+      setInspectorOpen(false);
+      setCapabilitiesOpen(false);
+      setTerminalOpen(true);
+      return;
+    }
+    if (navId === 'inspectors') {
+      handleOpenInspector({
+        agentId: selectedEmp?.id ?? runtimeAgents[0]?.id ?? null,
+      });
+      return;
+    }
+    setOrchestrationOpen(false);
+    setInspectorOpen(false);
+    setTerminalOpen(false);
+    setCapabilitiesTab(navId);
+    setCapabilitiesOpen(true);
+    void refreshPhase4State();
+  }, [placedItems, selectedId, runtimeAgents, handleOpenInspector, refreshPhase4State]);
 
   const selectedItem = placedItems.find(i => i.id === selectedId);
   const breakdown = placedItems.reduce<Record<string, { count: number; unit: number }>>((acc, i) => {
@@ -1311,7 +1435,7 @@ function App() {
           view={view} viewMode={viewMode} setView={handleView} brandColor={brandColor} setBrandColor={handleBrand}
           toggleFire={handleToggleFire} fireActive={fireActive}
           openExport={() => setExportOpen(true)} openHelp={() => setHelpOpen(true)}
-          openSettings={() => setSettingsOpen(true)} openDispatch={() => setDispatchModalOpen(true)}
+          openSettings={() => setSettingsOpen(true)}
           simTime={simTime}
           onToggleTimePause={() => simulationTime.togglePaused()}
           onSetTimeMinutes={(m) => engineRef.current?.setSimulationTimeMinutes(m) ?? simulationTime.setTimeMinutes(m)}
@@ -1352,6 +1476,10 @@ function App() {
             gatewayEnabled={gatewayEnabled}
             gatewayConnected={isConnected}
             sidecarState={sidecarStatus.state}
+            activeHomeNav={activeHomeNav}
+            onSelectHomeNav={handleSelectHomeNav}
+            pendingApprovalsCount={pendingApprovalsCount}
+            liveSessionsCount={liveSessionsCount}
             onOpenOrchestration={() => {
               const selectedEmp = placedItems.find((i) => i.id === selectedId && isStaffEmployee(i));
               if (selectedEmp) {
@@ -1362,6 +1490,8 @@ function App() {
                   model: selectedEmp.config?.model,
                 });
               }
+              setOrchestrationTab('tasks');
+              setActiveHomeNav('tasks');
               setOrchestrationOpen(true);
             }}
           />
@@ -1559,15 +1689,23 @@ function App() {
               }));
             }}
             brainResponses={brainResponses}
-            isListening={isListening}
-            toggleListening={toggleListening}
-            getAudioData={getAudioData}
-            voiceProcessing={voiceProcessing}
-            agentSpeaking={agentSpeaking}
-            speechMuted={speechMuted}
-            toggleSpeechMuted={() => setSpeechMuted(m => !m)}
             tasks={tasks}
             isConnected={isConnected}
+            runtimeAgents={runtimeAgents}
+            orchestratorTasks={orchestratorTasks}
+            runtimeInstallations={runtimeInstallations}
+            orchestratorStatus={orchestratorStatus}
+            sidecarState={sidecarStatus.state}
+            availableWorkspaces={Array.from(new Set(runtimeAgents.map((a) => a.workspaceRoot).filter(Boolean)))}
+            onRefreshOrchestration={refreshPhase4State}
+            onOpenInspector={handleOpenInspector}
+            onOpenAgentsNav={() => handleSelectHomeNav('agents')}
+            onOpenRuntimeTerminalForAgent={(ag) => {
+              setTerminalAgent(ag);
+              setActiveHomeNav('terminals');
+              setTerminalOpen(true);
+            }}
+            onNotify={showToast}
           />
         </div>
 
@@ -1628,10 +1766,6 @@ function App() {
             </div>
           )}
         </div>
-        <DispatchModal
-          isOpen={dispatchModalOpen} onClose={() => setDispatchModalOpen(false)} onDispatch={handleDispatch} employees={employees}
-        />
-
         <div className={`export-modal ${approvalData ? 'open' : ''}`} onClick={(e) => { if (e.target === e.currentTarget) handleDeny(); }}>
           <div className="export-sheet" style={{ width: 500, borderColor: 'var(--warn)' }}>
             <div className="flex items-center gap-3 mb-4">
@@ -1898,6 +2032,8 @@ function App() {
                   className="btn btn-accent text-[11px] shrink-0"
                   onClick={() => {
                     setSettingsOpen(false);
+                    setOrchestrationTab('tasks');
+                    setActiveHomeNav('tasks');
                     setOrchestrationOpen(true);
                   }}
                 >
@@ -2233,8 +2369,12 @@ function App() {
             <RuntimeTerminalWorkspace
               key={terminalAgent?.id ?? 'workspace'}
               open={terminalOpen}
-              onClose={() => setTerminalOpen(false)}
+              onClose={() => {
+                setTerminalOpen(false);
+                void refreshPhase4State();
+              }}
               linkedAgent={terminalAgent}
+              onOpenInspector={handleOpenInspector}
               onNotify={showToast}
             />
           </Suspense>
@@ -2243,15 +2383,86 @@ function App() {
         {orchestrationOpen && (
           <Suspense fallback={null}>
             <AgentOrchestrationWorkspace
-              key={terminalAgent?.id ?? 'orchestrator'}
+              key={`${terminalAgent?.id ?? 'orchestrator'}:${orchestrationTab}`}
               open={orchestrationOpen}
+              initialTab={orchestrationTab}
               preselectedAgent={terminalAgent}
-              onClose={() => setOrchestrationOpen(false)}
+              onClose={() => {
+                setOrchestrationOpen(false);
+                void refreshPhase4State();
+              }}
               onOpenTerminal={(ag) => {
                 setTerminalAgent(ag);
                 setOrchestrationOpen(false);
+                setActiveHomeNav('terminals');
                 setTerminalOpen(true);
               }}
+              onOpenInspector={(ctx) => handleOpenInspector(ctx)}
+              onNotify={showToast}
+            />
+          </Suspense>
+        )}
+
+        {inspectorOpen && (
+          <Suspense fallback={null}>
+            <AgentInspectorView
+              key={`${inspectorContext?.agentId ?? ''}:${inspectorContext?.taskId ?? ''}:${inspectorContext?.sessionId ?? ''}`}
+              open={inspectorOpen}
+              initialContext={inspectorContext}
+              agents={runtimeAgents}
+              tasks={orchestratorTasks}
+              onClose={() => {
+                setInspectorOpen(false);
+                void refreshPhase4State();
+              }}
+              onOpenTerminal={(ag) => {
+                setTerminalAgent(ag);
+                setInspectorOpen(false);
+                setActiveHomeNav('terminals');
+                setTerminalOpen(true);
+              }}
+              onRefreshWorkspace={refreshPhase4State}
+              onNotify={showToast}
+            />
+          </Suspense>
+        )}
+
+        {capabilitiesOpen && (
+          <Suspense fallback={null}>
+            <CapabilitiesCenter
+              open={capabilitiesOpen}
+              activeTab={capabilitiesTab}
+              onSelectTab={(tab) => {
+                setCapabilitiesTab(tab);
+                setActiveHomeNav(tab);
+              }}
+              onClose={() => {
+                setCapabilitiesOpen(false);
+                void refreshPhase4State();
+              }}
+              providers={providers}
+              providersLoading={providersLoading}
+              providersError={providersError}
+              sidecarStatus={sidecarStatus}
+              onRefreshProviders={refreshProviderRuntime}
+              runtimeAgents={runtimeAgents}
+              tasks={orchestratorTasks}
+              selectedAgentId={selectedId}
+              orchestratorStatus={orchestratorStatus}
+              onOpenOrchestration={(tab) => {
+                setCapabilitiesOpen(false);
+                setOrchestrationTab(tab);
+                setActiveHomeNav(tab);
+                setOrchestrationOpen(true);
+              }}
+              onOpenInspector={(ctx) => handleOpenInspector(ctx)}
+              onOpenTerminal={(ag) => {
+                if (ag) setTerminalAgent(ag);
+                setCapabilitiesOpen(false);
+                setActiveHomeNav('terminals');
+                setTerminalOpen(true);
+              }}
+              onRefreshWorkspace={refreshPhase4State}
               onNotify={showToast}
             />
           </Suspense>

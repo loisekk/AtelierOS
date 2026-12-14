@@ -1,5 +1,13 @@
-import type { FC } from 'react';
+import { useRef, useState, type FC, type KeyboardEvent } from 'react';
 import { ITEM_CATALOG } from '../../furniture/catalog';
+import {
+  HOME_NAV_GROUPS,
+  type HomeNavEntry,
+  type HomeNavGroup,
+  type HomeNavId,
+} from '../phase4Contracts';
+
+export type { HomeNavEntry, HomeNavGroup, HomeNavId };
 
 interface LeftPanelProps {
   mode: 'main' | 'settings';
@@ -21,6 +29,11 @@ interface LeftPanelProps {
   gatewayConnected?: boolean;
   sidecarState?: 'stopped' | 'starting' | 'ready' | 'degraded' | 'error';
   onOpenOrchestration?: () => void;
+  activeHomeNav?: HomeNavId | null;
+  onSelectHomeNav?: (id: HomeNavId) => void;
+  pendingApprovalsCount?: number;
+  liveSessionsCount?: number;
+  homeLoading?: boolean;
 }
 
 const NAV_ITEMS = [
@@ -65,7 +78,42 @@ export const LeftPanel: FC<LeftPanelProps> = ({
   gatewayConnected = false,
   sidecarState = 'stopped',
   onOpenOrchestration,
+  activeHomeNav = null,
+  onSelectHomeNav,
+  pendingApprovalsCount = 0,
+  liveSessionsCount = 0,
+  homeLoading = false,
 }) => {
+  const [homeExpanded, setHomeExpanded] = useState(false);
+  const homeNavListRef = useRef<HTMLDivElement | null>(null);
+
+  const handleHomeListKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const container = homeNavListRef.current;
+    if (!container) return;
+    const buttons = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('button[data-home-nav-item="true"]:not(:disabled)'),
+    );
+    if (buttons.length === 0) return;
+    const idx = buttons.findIndex((btn) => btn === document.activeElement);
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      buttons[(idx + 1) % buttons.length].focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      buttons[(idx - 1 + buttons.length) % buttons.length].focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      buttons[0].focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      buttons[buttons.length - 1].focus();
+    }
+  };
+
+  const activeHomeLabel = activeHomeNav
+    ? HOME_NAV_GROUPS.flatMap((g) => g.items).find((item) => item.id === activeHomeNav)?.label ?? null
+    : null;
+
   const ceoPresence = gatewayConnected
     ? { label: 'Engine Connected', color: 'var(--success)', glow: true }
     : gatewayEnabled
@@ -93,8 +141,138 @@ export const LeftPanel: FC<LeftPanelProps> = ({
             </div>
           </div>
 
+          <div className="glass-card" data-testid="left-home-card">
+            <div className="flex items-center justify-between gap-1.5">
+              <button
+                type="button"
+                data-testid="home-nav-toggle"
+                aria-expanded={homeExpanded}
+                aria-controls="atelier-home-nav-groups"
+                onClick={() => setHomeExpanded((v) => !v)}
+                className={`nav-item-pixel flex-1 min-w-0 ${homeExpanded || activeHomeNav ? 'active' : ''}`}
+                style={{ padding: '6px 8px' }}
+              >
+                <i
+                  className={`fa-solid ${homeLoading ? 'fa-circle-notch fa-spin' : 'fa-compass'} text-[11px] w-4 text-center`}
+                  style={{ color: activeHomeNav ? 'var(--accent)' : 'var(--charcoal-2)' }}
+                ></i>
+                <span className="text-[11.5px] font-semibold truncate">Home</span>
+                {!homeExpanded && activeHomeLabel && (
+                  <span
+                    className="text-[9px] font-mono px-1.5 py-0.5 rounded truncate max-w-[78px]"
+                    style={{ background: 'rgba(212, 98, 43, 0.2)', color: '#fed7aa' }}
+                  >
+                    {activeHomeLabel}
+                  </span>
+                )}
+                <i
+                  className={`fa-solid ${homeExpanded ? 'fa-chevron-down' : 'fa-chevron-right'} text-[9px] ml-auto`}
+                  style={{ color: 'var(--charcoal-3)' }}
+                ></i>
+              </button>
+
+              {onOpenOrchestration && (
+                <button
+                  type="button"
+                  data-testid="open-orchestration-left-btn"
+                  onClick={onOpenOrchestration}
+                  title="Open Orchestrator & Approvals Gate"
+                  className="btn text-[10px] px-2 py-1 shrink-0"
+                  style={{
+                    borderColor: pendingApprovalsCount > 0 ? 'rgba(168, 85, 247, 0.55)' : 'var(--line-soft)',
+                    color: pendingApprovalsCount > 0 ? '#e9d5ff' : '#c084fc',
+                    background: pendingApprovalsCount > 0 ? 'rgba(168, 85, 247, 0.18)' : 'rgba(34, 27, 24, 0.72)',
+                  }}
+                >
+                  <i className="fa-solid fa-diagram-project text-[10px]"></i>
+                  <span>{pendingApprovalsCount > 0 ? pendingApprovalsCount : 'Gate'}</span>
+                </button>
+              )}
+            </div>
+
+            {homeExpanded && (
+              <div
+                id="atelier-home-nav-groups"
+                ref={homeNavListRef}
+                onKeyDown={handleHomeListKeyDown}
+                role="navigation"
+                aria-label="Home workspace navigation"
+                className="mt-2 pt-2 border-t space-y-2.5 max-h-[380px] overflow-y-auto scroll-thin pr-0.5"
+                style={{ borderColor: 'var(--line-soft)' }}
+              >
+                {HOME_NAV_GROUPS.map((group) => (
+                  <div key={group.id} className="space-y-0.5">
+                    <div
+                      className="px-2 pb-0.5 text-[9px] font-semibold tracking-[0.14em] uppercase"
+                      style={{ color: 'var(--charcoal-3)', opacity: 0.85 }}
+                    >
+                      {group.title}
+                    </div>
+                    {group.items.map((item) => {
+                      const isActive = activeHomeNav === item.id;
+                      const badgeText =
+                        item.id === 'approvals' && pendingApprovalsCount > 0
+                          ? String(pendingApprovalsCount)
+                          : item.id === 'terminals' && liveSessionsCount > 0
+                            ? `${liveSessionsCount} live`
+                            : item.badgeHint;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          data-home-nav-item="true"
+                          data-testid={`home-nav-${item.id}`}
+                          aria-current={isActive ? 'page' : undefined}
+                          onClick={() => onSelectHomeNav?.(item.id)}
+                          className={`nav-item-pixel ${isActive ? 'active' : ''}`}
+                          style={{
+                            padding: '5px 8px',
+                            opacity: item.availability === 'unimplemented' && !isActive ? 0.76 : 1,
+                          }}
+                        >
+                          <i
+                            className={`fa-solid ${item.icon} text-[10.5px] w-4 text-center`}
+                            style={{
+                              color: isActive
+                                ? 'var(--accent)'
+                                : item.id === 'agents' || item.id === 'inspectors'
+                                  ? '#c084fc'
+                                  : 'var(--charcoal-3)',
+                            }}
+                          ></i>
+                          <span className="text-[11px] truncate flex-1">{item.label}</span>
+                          {badgeText && (
+                            <span
+                              className="text-[8.5px] font-mono px-1.5 py-0.5 rounded shrink-0"
+                              style={{
+                                background:
+                                  item.id === 'approvals' && pendingApprovalsCount > 0
+                                    ? 'rgba(168, 85, 247, 0.22)'
+                                    : item.id === 'terminals' && liveSessionsCount > 0
+                                      ? 'rgba(52, 211, 153, 0.16)'
+                                      : 'rgba(255, 255, 255, 0.05)',
+                                color:
+                                  item.id === 'approvals' && pendingApprovalsCount > 0
+                                    ? '#e9d5ff'
+                                    : item.id === 'terminals' && liveSessionsCount > 0
+                                      ? '#86efac'
+                                      : 'var(--charcoal-3)',
+                              }}
+                            >
+                              {badgeText}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           <div className="glass-card">
-            <div className="panel-section-title">Navigation</div>
+            <div className="panel-section-title">Office Navigation</div>
             <div className="space-y-0.5">
               {NAV_ITEMS.map((item, idx) => {
                 const isActive = activeNavRoom ? activeNavRoom === item.room2d : idx === 1;
@@ -118,17 +296,6 @@ export const LeftPanel: FC<LeftPanelProps> = ({
                   </button>
                 );
               })}
-              {onOpenOrchestration && (
-                <button
-                  type="button"
-                  data-testid="open-orchestration-left-btn"
-                  onClick={onOpenOrchestration}
-                  className="nav-item-pixel brain mt-1"
-                >
-                  <i className="fa-solid fa-diagram-project text-[11px] w-4 text-center" style={{ color: '#c084fc' }}></i>
-                  <span className="text-[11.5px] truncate">Orchestrator &amp; Gate</span>
-                </button>
-              )}
             </div>
           </div>
 

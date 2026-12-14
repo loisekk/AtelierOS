@@ -1699,6 +1699,24 @@ pub fn append_execution_event_conn(
     }))
 }
 
+fn map_execution_event_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ExecutionEventRecord> {
+    Ok(ExecutionEventRecord {
+        seq: row.get(0)?,
+        event_id: row.get(1)?,
+        schema_version: row.get(2)?,
+        correlation_id: row.get(3)?,
+        agent_id: row.get(4)?,
+        run_id: row.get(5)?,
+        session_id: row.get(6)?,
+        task_id: row.get(7)?,
+        event_type: row.get(8)?,
+        source: row.get(9)?,
+        occurred_at: row.get(10)?,
+        payload_json: row.get(11)?,
+        redacted: row.get::<_, i64>(12)? != 0,
+    })
+}
+
 pub fn list_session_events_conn(
     conn: &Connection,
     session_id: &str,
@@ -1706,6 +1724,29 @@ pub fn list_session_events_conn(
     limit: usize,
 ) -> Result<Vec<ExecutionEventRecord>, String> {
     let safe_sid = sanitize_runtime_id("sessionId", session_id)?;
+    list_execution_events_conn(conn, None, None, Some(&safe_sid), after_seq, limit)
+}
+
+pub fn list_execution_events_conn(
+    conn: &Connection,
+    agent_id: Option<&str>,
+    task_id: Option<&str>,
+    session_id: Option<&str>,
+    after_seq: i64,
+    limit: usize,
+) -> Result<Vec<ExecutionEventRecord>, String> {
+    let safe_agent = match agent_id.filter(|s| !s.trim().is_empty()) {
+        Some(raw) => Some(sanitize_runtime_id("agentId", raw)?),
+        None => None,
+    };
+    let safe_task = match task_id.filter(|s| !s.trim().is_empty()) {
+        Some(raw) => Some(sanitize_runtime_id("taskId", raw)?),
+        None => None,
+    };
+    let safe_sid = match session_id.filter(|s| !s.trim().is_empty()) {
+        Some(raw) => Some(sanitize_runtime_id("sessionId", raw)?),
+        None => None,
+    };
     let capped_limit = limit.clamp(1, 500) as i64;
     let mut stmt = conn
         .prepare(
@@ -1713,32 +1754,86 @@ pub fn list_session_events_conn(
                     run_id, session_id, task_id, event_type, source,
                     occurred_at, payload_json, redacted
              FROM execution_events
-             WHERE session_id = ?1 AND seq > ?2
+             WHERE (?1 IS NULL OR agent_id = ?1)
+               AND (?2 IS NULL OR task_id = ?2)
+               AND (?3 IS NULL OR session_id = ?3)
+               AND seq > ?4
              ORDER BY seq ASC
-             LIMIT ?3",
+             LIMIT ?5",
         )
         .map_err(|e| format!("Failed to prepare execution_events query: {e}"))?;
     let rows = stmt
-        .query_map(params![&safe_sid, after_seq.max(0), capped_limit], |row| {
-            Ok(ExecutionEventRecord {
-                seq: row.get(0)?,
-                event_id: row.get(1)?,
-                schema_version: row.get(2)?,
-                correlation_id: row.get(3)?,
-                agent_id: row.get(4)?,
-                run_id: row.get(5)?,
-                session_id: row.get(6)?,
-                task_id: row.get(7)?,
-                event_type: row.get(8)?,
-                source: row.get(9)?,
-                occurred_at: row.get(10)?,
-                payload_json: row.get(11)?,
-                redacted: row.get::<_, i64>(12)? != 0,
-            })
-        })
+        .query_map(
+            params![&safe_agent, &safe_task, &safe_sid, after_seq.max(0), capped_limit],
+            map_execution_event_row,
+        )
         .map_err(|e| format!("Failed to query execution_events: {e}"))?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("Failed to decode execution_events: {e}"))?;
+    Ok(rows)
+}
+
+pub fn list_process_runs_conn(
+    conn: &Connection,
+    agent_id: Option<&str>,
+    task_id: Option<&str>,
+    session_id: Option<&str>,
+    limit: usize,
+) -> Result<Vec<ProcessRunRecord>, String> {
+    let safe_agent = match agent_id.filter(|s| !s.trim().is_empty()) {
+        Some(raw) => Some(sanitize_runtime_id("agentId", raw)?),
+        None => None,
+    };
+    let safe_task = match task_id.filter(|s| !s.trim().is_empty()) {
+        Some(raw) => Some(sanitize_runtime_id("taskId", raw)?),
+        None => None,
+    };
+    let safe_sid = match session_id.filter(|s| !s.trim().is_empty()) {
+        Some(raw) => Some(sanitize_runtime_id("sessionId", raw)?),
+        None => None,
+    };
+    let capped_limit = limit.clamp(1, 200) as i64;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, agent_id, session_id, task_id, adapter_id,
+                    executable_path, executable_version, isolation_mode, transport_mode,
+                    process_id, lifecycle_state, exit_code, error_code,
+                    resource_summary, started_at, ended_at
+             FROM process_runs
+             WHERE (?1 IS NULL OR agent_id = ?1)
+               AND (?2 IS NULL OR task_id = ?2)
+               AND (?3 IS NULL OR session_id = ?3)
+             ORDER BY started_at DESC
+             LIMIT ?4",
+        )
+        .map_err(|e| format!("Failed to prepare process_runs query: {e}"))?;
+    let rows = stmt
+        .query_map(
+            params![&safe_agent, &safe_task, &safe_sid, capped_limit],
+            |row| {
+                Ok(ProcessRunRecord {
+                    id: row.get(0)?,
+                    agent_id: row.get(1)?,
+                    session_id: row.get(2)?,
+                    task_id: row.get(3)?,
+                    adapter_id: row.get(4)?,
+                    executable_path: row.get(5)?,
+                    executable_version: row.get(6)?,
+                    isolation_mode: row.get(7)?,
+                    transport_mode: row.get(8)?,
+                    process_id: row.get(9)?,
+                    lifecycle_state: row.get(10)?,
+                    exit_code: row.get(11)?,
+                    error_code: row.get(12)?,
+                    resource_summary: row.get(13)?,
+                    started_at: row.get(14)?,
+                    ended_at: row.get(15)?,
+                })
+            },
+        )
+        .map_err(|e| format!("Failed to query process_runs: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to decode process_runs: {e}"))?;
     Ok(rows)
 }
 

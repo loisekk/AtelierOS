@@ -21,6 +21,7 @@
     "test:provider-ui": "bun scripts/test-provider-gateway-p1-05.ts",
     "test:simclock": "bun scripts/test-sim-clock-stage31.ts",
     "test:stabilization": "bun scripts/test-v12-stabilization.ts",
+    "test:phase4": "bun scripts/test-phase4-ui-contracts.ts",
     "tauri": "tauri"
   },
   "dependencies": {

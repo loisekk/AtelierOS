@@ -18,7 +18,7 @@ export const TopBar: React.FC<{
   toggleFire: () => void; fireActive: boolean;
   openExport: () => void; openHelp: () => void;
   openSettings: () => void;
-  openDispatch: () => void;
+  openDispatch?: () => void;
   isListening: boolean;
   toggleListening: () => void;
   labelsVisible: boolean;
@@ -31,7 +31,7 @@ export const TopBar: React.FC<{
   onSetDayPhase?: (phase: DayPhaseId) => void;
   ceoViewActive?: boolean;
   onToggleCeoView?: () => void;
-}> = ({ view, viewMode, setView, brandColor, setBrandColor, toggleFire, fireActive, openExport, openHelp, openSettings, openDispatch, isListening, toggleListening, labelsVisible, toggleLabels, fullscreen2d = false, toggleFullscreen2d, simTime, onToggleTimePause, onSetTimeMinutes, onSetDayPhase, ceoViewActive = false, onToggleCeoView }) => {
+}> = ({ view, viewMode, setView, brandColor, setBrandColor, toggleFire, fireActive, openExport, openHelp, openSettings, isListening, toggleListening, labelsVisible, toggleLabels, fullscreen2d = false, toggleFullscreen2d, simTime, onToggleTimePause, onSetTimeMinutes, onSetDayPhase, ceoViewActive = false, onToggleCeoView }) => {
   const [timeMenuOpen, setTimeMenuOpen] = useState(false);
   const [windowMaximized, setWindowMaximized] = useState(true);
   const desktopMode = isTauriDesktop();
@@ -106,11 +106,6 @@ export const TopBar: React.FC<{
       <div className="flex-1 min-w-[16px] h-full" data-tauri-drag-region />
 
       <div className="topbar-scroll" data-no-drag="true">
-        <button className="btn btn-accent whitespace-nowrap" onClick={openDispatch}>
-          <i className="fa-solid fa-paper-plane text-[11px]"></i>
-          <span>Dispatch Task</span>
-        </button>
-
         <div className="glass-chip">
           <button
             className={`btn whitespace-nowrap ${isListening ? 'active' : ''}`}

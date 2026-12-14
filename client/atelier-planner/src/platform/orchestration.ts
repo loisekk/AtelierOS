@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { isTauriDesktop } from './desktopBridge';
+import type { ExecutionEventRecord, SupervisedSessionInfo } from './runtimeSupervisor';
 
 export type AgentLifecycleState =
   | 'draft'
@@ -314,6 +315,96 @@ export async function cancelOrchestratorTask(
   }
   return invoke<{ ok: boolean; taskId: string }>('orchestrator_cancel_task', {
     taskId,
+  });
+}
+
+export interface ProcessRunRecord {
+  id: string;
+  agentId: string;
+  sessionId?: string | null;
+  taskId?: string | null;
+  adapterId: string;
+  executablePath: string;
+  executableVersion?: string | null;
+  isolationMode: string;
+  transportMode: string;
+  processId?: number | null;
+  lifecycleState: string;
+  exitCode?: number | null;
+  errorCode?: string | null;
+  resourceSummary?: string | null;
+  startedAt: string;
+  endedAt?: string | null;
+}
+
+export interface WorkspaceSkillEntry {
+  id: string;
+  name: string;
+  description: string;
+  sourcePath: string;
+  status: string;
+}
+
+export interface WorkspaceMcpServerEntry {
+  name: string;
+  transport: string;
+  targetPreview: string;
+  envKeys: string[];
+  disabled: boolean;
+  connectionState: string;
+}
+
+export interface WorkspaceCapabilitiesScan {
+  workspaceRoot: string;
+  skills: WorkspaceSkillEntry[];
+  mcpServers: WorkspaceMcpServerEntry[];
+  mcpConfigPresent: boolean;
+  mcpError?: string | null;
+}
+
+export async function listExecutionEvents(options?: {
+  agentId?: string | null;
+  taskId?: string | null;
+  sessionId?: string | null;
+  afterSeq?: number;
+  limit?: number;
+}): Promise<ExecutionEventRecord[]> {
+  if (!isTauriDesktop()) return [];
+  return invoke<ExecutionEventRecord[]>('db_list_execution_events', {
+    agentId: options?.agentId ?? null,
+    taskId: options?.taskId ?? null,
+    sessionId: options?.sessionId ?? null,
+    afterSeq: options?.afterSeq ?? 0,
+    limit: options?.limit ?? 200,
+  });
+}
+
+export async function listProcessRuns(options?: {
+  agentId?: string | null;
+  taskId?: string | null;
+  sessionId?: string | null;
+  limit?: number;
+}): Promise<ProcessRunRecord[]> {
+  if (!isTauriDesktop()) return [];
+  return invoke<ProcessRunRecord[]>('db_list_process_runs', {
+    agentId: options?.agentId ?? null,
+    taskId: options?.taskId ?? null,
+    sessionId: options?.sessionId ?? null,
+    limit: options?.limit ?? 100,
+  });
+}
+
+export async function listLiveSupervisedSessions(): Promise<SupervisedSessionInfo[]> {
+  if (!isTauriDesktop()) return [];
+  return invoke<SupervisedSessionInfo[]>('runtime_list_live_sessions');
+}
+
+export async function scanWorkspaceCapabilities(
+  workspaceRoot: string,
+): Promise<WorkspaceCapabilitiesScan | null> {
+  if (!isTauriDesktop()) return null;
+  return invoke<WorkspaceCapabilitiesScan>('capabilities_scan_workspace', {
+    workspaceRoot,
   });
 }
 
