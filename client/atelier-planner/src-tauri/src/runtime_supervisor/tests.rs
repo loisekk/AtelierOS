@@ -708,3 +708,172 @@ fn supervisor_db_rpc_persists_redacts_and_reconciles_sessions() {
     supervisor.shutdown_all();
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn p3_03_supervisor_db_rpc_approvals_tasks_and_agents_roundtrip() {
+    let dir = unique_temp_dir("sup_p3_03_rpc");
+    let db_path = dir.join("atelieros.db");
+    let supervisor = Arc::new(RuntimeSupervisor::new());
+    supervisor.attach_db_path(db_path.clone());
+
+    let (base_url, token) = supervisor.ensure_rpc_started().expect("start rpc");
+    let port: u16 = base_url
+        .rsplit(':')
+        .next()
+        .and_then(|s| s.parse().ok())
+        .expect("port");
+
+    // 1. Agent upsert + valid state transition
+    let agent_body = serde_json::json!({
+        "id": "agent-rpc-p3",
+        "displayName": "RPC Agent P3",
+        "role": "coding_agent",
+        "goal": "Fix tests",
+        "department": null,
+        "runtimeAdapter": "opencode",
+        "providerId": null,
+        "modelPreference": null,
+        "effortPreference": null,
+        "workspaceRoot": dir.to_string_lossy(),
+        "isolationMode": "host_supervised",
+        "state": "ready",
+        "deskItemId": null,
+        "policyProfileJson": "{\"profile\":\"workspace_approve_writes\"}",
+        "budgetProfileJson": "{}",
+        "lastTransitionReason": null,
+        "createdAt": "2026-12-14T10:00:00Z",
+        "updatedAt": "2026-12-14T10:00:00Z"
+    })
+    .to_string();
+    let (st_ag, ag_resp) = raw_rpc_request(port, "POST", "/supervisor/db/agents", Some(token.as_str()), Some(&agent_body));
+    assert_eq!(st_ag, 200, "agent upsert failed: {ag_resp}");
+
+    let tr_ag = serde_json::json!({
+        "agentId": "agent-rpc-p3",
+        "nextState": "starting",
+        "reason": "rpc_test",
+        "nowIso": "2026-12-14T10:00:01Z"
+    })
+    .to_string();
+    let (st_tr, tr_resp) = raw_rpc_request(port, "POST", "/supervisor/db/agents/transition", Some(token.as_str()), Some(&tr_ag));
+    assert_eq!(st_tr, 200, "agent transition failed: {tr_resp}");
+
+    // 2. Task upsert + transition
+    let task_body = serde_json::json!({
+        "id": "task-rpc-p3",
+        "title": "RPC Task",
+        "description": "Verify DB RPC",
+        "acceptanceCriteria": "All checks pass",
+        "ownerAgentId": "agent-rpc-p3",
+        "parentTaskId": null,
+        "priority": 1,
+        "status": "todo",
+        "executionMode": "direct",
+        "dependenciesJson": "[]",
+        "createdAt": "2026-12-14T10:00:00Z",
+        "updatedAt": "2026-12-14T10:00:00Z"
+    })
+    .to_string();
+    let (st_t, t_resp) = raw_rpc_request(port, "POST", "/supervisor/db/tasks", Some(token.as_str()), Some(&task_body));
+    assert_eq!(st_t, 200, "task upsert failed: {t_resp}");
+
+    // Ensure session & run rows exist for FK integrity just as RuntimeSessionManager does live
+    let sess_body = serde_json::json!({
+        "id": "sess-rpc-1",
+        "agentId": "agent-rpc-p3",
+        "adapter": "opencode",
+        "transportMode": "stdio_structured",
+        "workingDirectory": dir.to_string_lossy(),
+        "authMode": "cli_native",
+        "isolationMode": "host_supervised",
+        "status": "active",
+        "startedAt": "2026-12-14T10:00:00Z"
+    })
+    .to_string();
+    let (st_ss, ss_resp) = raw_rpc_request(port, "POST", "/supervisor/db/sessions", Some(token.as_str()), Some(&sess_body));
+    assert_eq!(st_ss, 200, "session upsert failed: {ss_resp}");
+
+    let run_body = serde_json::json!({
+        "id": "run-rpc-1",
+        "agentId": "agent-rpc-p3",
+        "sessionId": "sess-rpc-1",
+        "adapterId": "opencode",
+        "executablePath": "opencode",
+        "isolationMode": "host_supervised",
+        "transportMode": "stdio_structured",
+        "lifecycleState": "running",
+        "startedAt": "2026-12-14T10:00:00Z"
+    })
+    .to_string();
+    let (st_rn, rn_resp) = raw_rpc_request(port, "POST", "/supervisor/db/runs", Some(token.as_str()), Some(&run_body));
+    assert_eq!(st_rn, 200, "run upsert failed: {rn_resp}");
+
+    // 3. Create approval matching Python `approvals.py` record layout, decide approved, consume once, reject replay!
+    let apr_body = serde_json::json!({
+        "id": "apr-rpc-p3",
+        "agentId": "agent-rpc-p3",
+        "taskId": "task-rpc-p3",
+        "runId": "run-rpc-1",
+        "sessionId": "sess-rpc-1",
+        "workspaceRoot": dir.to_string_lossy(),
+        "actionType": "fs_write",
+        "requestSummary": "[fs_write] Edit src/app.py",
+        "targetPathsJson": "[\"src/app.py\"]",
+        "commandDigest": null,
+        "actionDigest": "digest_abc_123",
+        "riskClass": "medium",
+        "decision": "pending",
+        "decidedBy": null,
+        "consumedAt": null,
+        "createdAt": "2026-12-14T10:00:00Z",
+        "expiresAt": "2099-01-01T00:00:00Z",
+        "decidedAt": null
+    })
+    .to_string();
+    let parsed_dbg: Result<crate::migrations::ApprovalRequestRecord, _> = serde_json::from_str(&apr_body);
+    assert!(parsed_dbg.is_ok(), "serde ApprovalRequestRecord parse check: {:?}", parsed_dbg.err());
+    let (st_apr, apr_resp) = raw_rpc_request(port, "POST", "/supervisor/db/approvals", Some(token.as_str()), Some(&apr_body));
+    assert_eq!(st_apr, 200, "approval create failed: {apr_resp}");
+
+    let dec_body = serde_json::json!({
+        "approvalId": "apr-rpc-p3",
+        "decision": "approved",
+        "decidedBy": "rpc_operator",
+        "nowIso": "2026-12-14T10:00:05Z"
+    })
+    .to_string();
+    let (st_dec, dec_resp) = raw_rpc_request(port, "POST", "/supervisor/db/approvals/decide", Some(token.as_str()), Some(&dec_body));
+    assert_eq!(st_dec, 200, "approval decide failed: {dec_resp}");
+
+    let cons_body = serde_json::json!({
+        "approvalId": "apr-rpc-p3",
+        "agentId": "agent-rpc-p3",
+        "sessionId": "sess-rpc-1",
+        "workspaceRoot": dir.to_string_lossy(),
+        "actionDigest": "digest_abc_123",
+        "nowIso": "2026-12-14T10:00:06Z"
+    })
+    .to_string();
+    let (st_c1, c1_resp) = raw_rpc_request(port, "POST", "/supervisor/db/approvals/consume", Some(token.as_str()), Some(&cons_body));
+    assert_eq!(st_c1, 200, "first single-use consume failed: {c1_resp}");
+
+    // Second consume (replay) MUST be rejected!
+    let (st_c2, _) = raw_rpc_request(port, "POST", "/supervisor/db/approvals/consume", Some(token.as_str()), Some(&cons_body));
+    assert_ne!(st_c2, 200, "Replay of consumed approval must be rejected over RPC");
+
+    // 4. Verify Tauri UI input structs match TypeScript orchestration payload layout cleanly
+    let parsed_tr_agent: crate::migrations::TransitionAgentInput =
+        serde_json::from_str(&tr_ag).expect("TransitionAgentInput match");
+    assert_eq!(parsed_tr_agent.agent_id, "agent-rpc-p3");
+    let parsed_dec: crate::migrations::DecideApprovalInput =
+        serde_json::from_str(&dec_body).expect("DecideApprovalInput match");
+    assert_eq!(parsed_dec.approval_id, "apr-rpc-p3");
+    let parsed_task_tr: crate::migrations::TransitionTaskInput = serde_json::from_str(
+        r#"{"taskId":"task-rpc-p3","nextStatus":"queued","resultSummary":null,"artifactsJson":null,"verificationJson":null}"#,
+    )
+    .expect("TransitionTaskInput match");
+    assert_eq!(parsed_task_tr.task_id, "task-rpc-p3");
+
+    supervisor.shutdown_all();
+    let _ = fs::remove_dir_all(&dir);
+}

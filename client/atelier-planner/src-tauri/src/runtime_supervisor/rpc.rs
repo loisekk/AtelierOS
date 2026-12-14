@@ -10,11 +10,14 @@ use serde::Deserialize;
 
 use super::{RuntimeSupervisor, SpawnProcessRequest};
 use crate::migrations::{
-    append_execution_event_conn, current_utc_iso, get_agent_session_conn,
-    list_agent_sessions_conn, list_runtime_agents_conn, list_session_events_conn,
-    reconcile_stale_runtime_state_conn, upsert_agent_session_conn, upsert_process_run_conn,
-    upsert_runtime_agent_conn, AgentSessionRecord, ExecutionEventInput, ProcessRunRecord,
-    RuntimeAgentRecord,
+    append_execution_event_conn, consume_approved_action_conn, create_approval_request_conn,
+    current_utc_iso, decide_approval_request_conn, get_agent_session_conn, get_task_conn,
+    list_agent_sessions_conn, list_approval_requests_conn, list_runtime_agents_conn,
+    list_session_events_conn, list_tasks_conn, reconcile_stale_runtime_state_conn,
+    transition_runtime_agent_conn, transition_task_conn, upsert_agent_session_conn,
+    upsert_process_run_conn, upsert_runtime_agent_conn, upsert_task_conn, AgentSessionRecord,
+    ApprovalRequestRecord, ConsumeApprovalInput, DecideApprovalInput, ExecutionEventInput,
+    ProcessRunRecord, RuntimeAgentRecord, TaskRecord, TransitionAgentInput, TransitionTaskInput,
 };
 use crate::sidecar::generate_entropy_hex_256;
 use crate::vault::ZeroizingSecret;
@@ -370,6 +373,84 @@ fn dispatch_route(
                 Err(e) => to_api_err(400, e),
             }
         }
+        ("POST", "/supervisor/db/agents/transition") => {
+            let Ok(req) = serde_json::from_slice::<TransitionAgentInput>(body_bytes) else {
+                return to_api_err(400, "Invalid agent transition JSON body".to_string());
+            };
+            match supervisor.with_db_conn(|conn| transition_runtime_agent_conn(conn, &req)) {
+                Ok(agent) => (200, "OK", serde_json::json!({ "ok": true, "agent": agent })),
+                Err(e) => to_api_err(400, e),
+            }
+        }
+        ("GET", "/supervisor/db/tasks") => {
+            let owner = query.get("ownerAgentId").map(|s| s.as_str());
+            let status = query.get("status").map(|s| s.as_str());
+            let limit = query
+                .get("limit")
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(100);
+            match supervisor.with_db_conn(|conn| list_tasks_conn(conn, owner, status, limit)) {
+                Ok(tasks) => (200, "OK", serde_json::json!({ "tasks": tasks })),
+                Err(e) => to_api_err(500, e),
+            }
+        }
+        ("POST", "/supervisor/db/tasks") => {
+            let Ok(rec) = serde_json::from_slice::<TaskRecord>(body_bytes) else {
+                return to_api_err(400, "Invalid task JSON body".to_string());
+            };
+            match supervisor.with_db_conn(|conn| upsert_task_conn(conn, &rec)) {
+                Ok(task) => (200, "OK", serde_json::json!({ "ok": true, "task": task })),
+                Err(e) => to_api_err(400, e),
+            }
+        }
+        ("POST", "/supervisor/db/tasks/transition") => {
+            let Ok(req) = serde_json::from_slice::<TransitionTaskInput>(body_bytes) else {
+                return to_api_err(400, "Invalid task transition JSON body".to_string());
+            };
+            match supervisor.with_db_conn(|conn| transition_task_conn(conn, &req)) {
+                Ok(task) => (200, "OK", serde_json::json!({ "ok": true, "task": task })),
+                Err(e) => to_api_err(400, e),
+            }
+        }
+        ("GET", "/supervisor/db/approvals") => {
+            let decision = query.get("decision").map(|s| s.as_str());
+            let agent_id = query.get("agentId").map(|s| s.as_str());
+            let limit = query
+                .get("limit")
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(100);
+            match supervisor.with_db_conn(|conn| list_approval_requests_conn(conn, decision, agent_id, limit)) {
+                Ok(approvals) => (200, "OK", serde_json::json!({ "approvals": approvals })),
+                Err(e) => to_api_err(500, e),
+            }
+        }
+        ("POST", "/supervisor/db/approvals") => {
+            let Ok(rec) = serde_json::from_slice::<ApprovalRequestRecord>(body_bytes) else {
+                return to_api_err(400, "Invalid approval request JSON body".to_string());
+            };
+            match supervisor.with_db_conn(|conn| create_approval_request_conn(conn, &rec)) {
+                Ok(approval) => (200, "OK", serde_json::json!({ "ok": true, "approval": approval })),
+                Err(e) => to_api_err(400, e),
+            }
+        }
+        ("POST", "/supervisor/db/approvals/decide") => {
+            let Ok(req) = serde_json::from_slice::<DecideApprovalInput>(body_bytes) else {
+                return to_api_err(400, "Invalid approval decision JSON body".to_string());
+            };
+            match supervisor.with_db_conn(|conn| decide_approval_request_conn(conn, &req)) {
+                Ok(approval) => (200, "OK", serde_json::json!({ "ok": true, "approval": approval })),
+                Err(e) => to_api_err(400, e),
+            }
+        }
+        ("POST", "/supervisor/db/approvals/consume") => {
+            let Ok(req) = serde_json::from_slice::<ConsumeApprovalInput>(body_bytes) else {
+                return to_api_err(400, "Invalid approval consume JSON body".to_string());
+            };
+            match supervisor.with_db_conn(|conn| consume_approved_action_conn(conn, &req)) {
+                Ok(approval) => (200, "OK", serde_json::json!({ "ok": true, "approval": approval })),
+                Err(e) => to_api_err(403, e),
+            }
+        }
         ("GET", "/supervisor/db/sessions") => {
             let agent_id = query.get("agentId").map(|s| s.as_str());
             let limit = query
@@ -422,6 +503,16 @@ fn dispatch_route(
             }
         }
         _ => {
+            if let Some(rest) = path.strip_prefix("/supervisor/db/tasks/") {
+                if method == "GET" && !rest.contains('/') {
+                    return match supervisor.with_db_conn(|conn| get_task_conn(conn, rest)) {
+                        Ok(Some(task)) => (200, "OK", serde_json::json!(task)),
+                        Ok(None) => to_api_err(404, format!("Task '{rest}' not found")),
+                        Err(e) => to_api_err(400, e),
+                    };
+                }
+                return to_api_err(404, format!("Unknown supervisor DB endpoint '{method} {path}'"));
+            }
             if let Some(rest) = path.strip_prefix("/supervisor/db/sessions/") {
                 let segments: Vec<&str> = rest.split('/').collect();
                 return match (method, segments.as_slice()) {

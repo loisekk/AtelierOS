@@ -50,6 +50,10 @@ async def _app_lifespan(_app: FastAPI):
             from runtime_service import runtime_manager
 
             await runtime_manager.shutdown()
+        if "orchestrator" in sys.modules:
+            from orchestrator import orchestrator
+
+            await orchestrator.shutdown()
 
 
 app = FastAPI(lifespan=_app_lifespan)
@@ -243,10 +247,41 @@ class Connection:
         self.websocket = websocket
         self.outbox: "asyncio.Queue[str]" = asyncio.Queue()
         self.active_tasks = set()  # task_ids dispatched from this socket
+        self.running_handles: Dict[str, asyncio.Task[None]] = {}
+        self.approval_waiters: Dict[str, asyncio.Future[Dict[str, Any]]] = {}
 
     def send(self, payload: Dict[str, Any]) -> None:
         """Queue a frame — fire-and-forget, safe from listener callbacks."""
         self.outbox.put_nowait(json.dumps(payload))
+
+    def create_approval_future(self, key: str) -> asyncio.Future[Dict[str, Any]]:
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[Dict[str, Any]] = loop.create_future()
+        self.approval_waiters[key] = fut
+        return fut
+
+    def resolve_approval_future(self, key: str, decision_msg: Dict[str, Any]) -> bool:
+        fut = self.approval_waiters.pop(key, None)
+        if fut is not None and not fut.done():
+            fut.set_result(decision_msg)
+            return True
+        # Fallback: resolve oldest pending approval waiter for matching task_id if key omitted sub_task_id
+        task_prefix = key.split(":", 1)[0]
+        for candidate_key in list(self.approval_waiters.keys()):
+            if candidate_key.startswith(f"{task_prefix}:"):
+                cfut = self.approval_waiters.pop(candidate_key)
+                if not cfut.done():
+                    cfut.set_result(decision_msg)
+                    return True
+        return False
+
+    async def wait_for_approval(self, key: str, timeout_s: float = 120.0) -> Dict[str, Any]:
+        fut = self.create_approval_future(key)
+        try:
+            return await asyncio.wait_for(fut, timeout=timeout_s)
+        except asyncio.TimeoutError:
+            self.approval_waiters.pop(key, None)
+            return {"type": "deny_command", "reason": "timeout"}
 
     async def run_sender(self) -> None:
         while True:
@@ -323,6 +358,8 @@ async def run_task(connection: Connection, task_id: str, prompt: str) -> None:
                 proposed_command = f"echo {shlex.quote(safe_summary)}"
 
             if is_dangerous(proposed_command):
+                wait_key = f"{task_id}:{sub_task['id']}"
+                waiter = connection.create_approval_future(wait_key)
                 connection.send({
                     "type": "approval_required",
                     "task_id": task_id,
@@ -331,12 +368,12 @@ async def run_task(connection: Connection, task_id: str, prompt: str) -> None:
                     "message": f"Agent {sub_task['role']} wants to run a restricted command."
                 })
 
-                # Block and wait for CEO decision
-                ceo_response = await websocket.receive_text()
+                # Non-blocking wait via Future resolved by main WS receive loop (prevents WS deadlock)
                 try:
-                    ceo_msg = json.loads(ceo_response[:MAX_WS_MESSAGE_BYTES])
-                except (json.JSONDecodeError, ValueError):
-                    ceo_msg = {}
+                    ceo_msg = await asyncio.wait_for(waiter, timeout=120.0)
+                except asyncio.TimeoutError:
+                    connection.approval_waiters.pop(wait_key, None)
+                    ceo_msg = {"type": "deny_command"}
 
                 if ceo_msg.get("type") == "approve_command":
                     connection.send({
@@ -470,22 +507,81 @@ async def websocket_endpoint(websocket: WebSocket):
                     continue
                 if not isinstance(prompt, str):
                     prompt = str(prompt)
+                if task_id in connection.running_handles and not connection.running_handles[task_id].done():
+                    continue
                 connection.active_tasks.add(task_id)
-                try:
-                    await run_task(connection, task_id, prompt)
-                except Exception as exc:
-                    # Engine failure no longer kills the socket
-                    connection.send({
-                        "type": "cognitive_step",
-                        "task_id": task_id,
-                        "step": "error",
-                        "message": f"Engine error: {exc}"
-                    })
-                    connection.active_tasks.discard(task_id)
+
+                async def _ws_run_wrapper(tid: str = task_id, p_text: str = prompt) -> None:
+                    try:
+                        await run_task(connection, tid, p_text)
+                    except asyncio.CancelledError:
+                        connection.send({
+                            "type": "cognitive_step",
+                            "task_id": tid,
+                            "step": "cancelled",
+                            "message": "Task cancelled.",
+                        })
+                    except Exception as exc:
+                        connection.send({
+                            "type": "cognitive_step",
+                            "task_id": tid,
+                            "step": "error",
+                            "message": f"Engine error: {exc}",
+                        })
+                    finally:
+                        connection.active_tasks.discard(tid)
+                        connection.running_handles.pop(tid, None)
+
+                connection.running_handles[task_id] = asyncio.create_task(
+                    _ws_run_wrapper(), name=f"ws-task-{task_id}"
+                )
+            elif msg.get("type") in ("approve_command", "deny_command", "approval_decision"):
+                tid = str(msg.get("task_id") or "")
+                sub_id = str(msg.get("sub_task_id") or "")
+                key = f"{tid}:{sub_id}" if sub_id else tid
+                connection.resolve_approval_future(key, msg)
+                approval_id = msg.get("approval_id") or msg.get("approvalId")
+                if isinstance(approval_id, str) and approval_id.strip():
+                    raw_dec = str(msg.get("decision") or "").lower()
+                    if msg.get("type") == "approve_command" or raw_dec in ("approve", "approved"):
+                        dec: Any = "approved"
+                    else:
+                        dec = "denied"
+                    expected_digest = msg.get("expectedActionDigest") or msg.get("actionDigest")
+                    decided_by = str(msg.get("decidedBy") or "ws_operator")
+
+                    async def _resolve_persistent_approval(
+                        aid: str = approval_id.strip(),
+                        decision_val: Any = dec,
+                        by_val: str = decided_by,
+                        digest_val: Any = expected_digest,
+                    ) -> None:
+                        try:
+                            await _approval_gate().decide_approval(
+                                approval_id=aid,
+                                decision=decision_val,
+                                decided_by=by_val,
+                                expected_action_digest=str(digest_val) if digest_val else None,
+                            )
+                        except Exception:
+                            pass
+
+                    asyncio.create_task(_resolve_persistent_approval())
+            elif msg.get("type") == "cancel_task":
+                tid = str(msg.get("task_id") or "")
+                handle = connection.running_handles.get(tid)
+                if handle is not None and not handle.done():
+                    handle.cancel()
 
     except WebSocketDisconnect:
         print("Client disconnected")
     finally:
+        for h in list(connection.running_handles.values()):
+            if not h.done():
+                h.cancel()
+        for fut in list(connection.approval_waiters.values()):
+            if not fut.done():
+                fut.cancel()
         unsubscribe()
         sender_task.cancel()
         try:
@@ -759,3 +855,192 @@ async def api_runtime_status(session_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+def _orchestrator():
+    from orchestrator import orchestrator
+
+    return orchestrator
+
+
+@app.get("/api/orchestrator/status", dependencies=[Depends(require_master_auth)])
+async def api_orchestrator_status() -> dict[str, Any]:
+    return _orchestrator().get_status()
+
+
+@app.post("/api/orchestrator/config", dependencies=[Depends(require_master_auth)])
+async def api_orchestrator_config(payload: dict[str, Any]) -> dict[str, Any]:
+    orch = _orchestrator()
+    if "maxConcurrentCliAgents" in payload:
+        orch.set_max_concurrency(int(payload["maxConcurrentCliAgents"]))
+    return orch.get_status()
+
+
+@app.get("/api/orchestrator/agents", dependencies=[Depends(require_master_auth)])
+async def api_orchestrator_list_agents() -> dict[str, Any]:
+    return {"agents": await _orchestrator().list_agents()}
+
+
+@app.post("/api/orchestrator/agents", dependencies=[Depends(require_master_auth)])
+async def api_orchestrator_upsert_agent(payload: dict[str, Any]) -> dict[str, Any]:
+    from lifecycle import CreateAgentSpec
+
+    try:
+        spec = CreateAgentSpec.model_validate(payload)
+        agent = await _orchestrator().create_agent(spec)
+        return {"agent": agent}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/orchestrator/tasks", dependencies=[Depends(require_master_auth)])
+async def api_orchestrator_list_tasks(
+    ownerAgentId: str | None = None, status: str | None = None
+) -> dict[str, Any]:
+    return {
+        "tasks": await _orchestrator().list_tasks(
+            owner_agent_id=ownerAgentId, status=status
+        )
+    }
+
+
+@app.post("/api/orchestrator/tasks", dependencies=[Depends(require_master_auth)])
+async def api_orchestrator_create_task(payload: dict[str, Any]) -> dict[str, Any]:
+    from lifecycle import CreateTaskSpec
+
+    try:
+        spec = CreateTaskSpec.model_validate(payload)
+        task = await _orchestrator().create_task(spec)
+        return {"task": task}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/orchestrator/tasks/{task_id}/dispatch", dependencies=[Depends(require_master_auth)])
+async def api_orchestrator_dispatch_task(
+    task_id: str, payload: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    from orchestrator import OrchestratorQueueFullError
+
+    body = payload or {}
+    wait = bool(body.get("wait", False))
+    timeout_s = float(body.get("timeoutS", 300.0))
+    try:
+        return await _orchestrator().dispatch_task(
+            task_id, timeout_s=min(max(timeout_s, 1.0), 1800.0), wait=wait
+        )
+    except OrchestratorQueueFullError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/orchestrator/tasks/{task_id}/cancel", dependencies=[Depends(require_master_auth)])
+async def api_orchestrator_cancel_task(task_id: str) -> dict[str, Any]:
+    try:
+        return await _orchestrator().cancel_task(task_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+def _approval_gate():
+    from approvals import approval_gate
+
+    return approval_gate
+
+
+def _verifier():
+    from verifier import completion_verifier
+
+    return completion_verifier
+
+
+@app.get("/api/approvals", dependencies=[Depends(require_master_auth)])
+async def api_list_approvals(
+    decision: str | None = None,
+    agentId: str | None = None,
+    limit: int = 100,
+) -> dict[str, Any]:
+    rows = await _approval_gate().list_approvals(
+        decision=decision, agent_id=agentId, limit=min(max(limit, 1), 500)
+    )
+    return {"approvals": rows}
+
+
+@app.post("/api/approvals/{approval_id}/decide", dependencies=[Depends(require_master_auth)])
+async def api_decide_approval(approval_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    raw_dec = str(payload.get("decision") or "").strip().lower()
+    if raw_dec not in ("approved", "denied"):
+        raise HTTPException(status_code=400, detail="decision must be 'approved' or 'denied'")
+    decided_by = str(payload.get("decidedBy") or "operator").strip()[:128] or "operator"
+    expected_digest = payload.get("expectedActionDigest")
+    try:
+        updated = await _approval_gate().decide_approval(
+            approval_id=approval_id,
+            decision=raw_dec,  # type: ignore[arg-type]
+            decided_by=decided_by,
+            expected_action_digest=str(expected_digest) if expected_digest else None,
+        )
+        return {"approval": updated}
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/approvals/evaluate", dependencies=[Depends(require_master_auth)])
+async def api_evaluate_policy(payload: dict[str, Any]) -> dict[str, Any]:
+    from policy import PolicyEngine, classify_action
+
+    agent_id = str(payload.get("agentId") or "dry-run-agent")
+    run_id = str(payload.get("runId") or "dry-run")
+    session_id = str(payload.get("sessionId") or "dry-run-session")
+    workspace_root = str(payload.get("workspaceRoot") or ".")
+    tool_call = payload.get("toolCall") if isinstance(payload.get("toolCall"), dict) else {}
+    classified = classify_action(
+        agent_id=agent_id,
+        run_id=run_id,
+        session_id=session_id,
+        workspace_root=workspace_root,
+        tool_call=tool_call,
+    )
+    cfg = PolicyEngine.parse_profile(payload.get("policyProfile"))
+    decision = PolicyEngine().evaluate(cfg, classified)
+    return {
+        "decision": decision.decision,
+        "reason": decision.reason,
+        "allowAlwaysPermitted": decision.allow_always_permitted,
+        "scope": classified.scope,
+        "riskClass": classified.risk_class,
+        "canonicalTargets": classified.canonical_targets,
+        "insideWorkspace": classified.all_targets_inside_workspace,
+        "commandDigest": classified.command_digest,
+        "actionDigest": classified.action_digest,
+        "summary": classified.summary,
+    }
+
+
+@app.post("/api/orchestrator/tasks/{task_id}/verify", dependencies=[Depends(require_master_auth)])
+async def api_orchestrator_verify_task(
+    task_id: str, payload: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    body = payload or {}
+    orch = _orchestrator()
+    try:
+        return await orch.verify_task(
+            task_id,
+            test_command=body.get("testCommand"),
+            authorize_test_run=bool(body.get("authorizeTestRun", False)),
+            require_tests=bool(body.get("requireTests", False)),
+            artifacts=body.get("artifacts"),
+            process_exit_code=body.get("processExitCode"),
+            stop_reason=body.get("stopReason"),
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

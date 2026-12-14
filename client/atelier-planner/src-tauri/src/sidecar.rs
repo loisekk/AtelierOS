@@ -277,7 +277,10 @@ impl SidecarManager {
         };
 
         if let Some((port, token)) = existing_conn {
-            if http_loopback_json(port, "GET", "/health", Some(&token), None, Duration::from_secs(2)).is_ok() {
+            if matches!(
+                http_loopback_json(port, "GET", "/health", Some(&token), None, Duration::from_secs(2)),
+                Ok((200, _))
+            ) {
                 let checked = current_utc_iso();
                 if let Ok(mut guard) = self.inner.lock() {
                     guard.state = SidecarLifecycleState::Ready;
@@ -375,16 +378,17 @@ impl SidecarManager {
                 ));
                 break;
             }
-            if http_loopback_json(
-                port,
-                "GET",
-                "/health",
-                Some(master_token.as_str()),
-                None,
-                Duration::from_millis(750),
-            )
-            .is_ok()
-            {
+            if matches!(
+                http_loopback_json(
+                    port,
+                    "GET",
+                    "/health",
+                    Some(master_token.as_str()),
+                    None,
+                    Duration::from_millis(750),
+                ),
+                Ok((200, _))
+            ) {
                 ready = true;
                 break;
             }

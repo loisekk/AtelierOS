@@ -54,6 +54,12 @@ const RuntimeTerminalWorkspace = lazy(() =>
     default: mod.RuntimeTerminalWorkspace,
   })),
 );
+
+const AgentOrchestrationWorkspace = lazy(() =>
+  import('../features/workspace/components/AgentOrchestrationWorkspace').then((mod) => ({
+    default: mod.AgentOrchestrationWorkspace,
+  })),
+);
 import {
   getSidecarStatus,
   listProvidersWithVault,
@@ -230,6 +236,7 @@ function App() {
   const [offboardTarget, setOffboardTarget] = useState<PlacedItemMeta | null>(null);
   const [terminalAgent, setTerminalAgent] = useState<LinkedRuntimeAgent | null>(null);
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [orchestrationOpen, setOrchestrationOpen] = useState(false);
   const [auditLog, setAuditLog] = useState<Array<{ id: string; text: string; time: string }>>([]);
   const [agentRuntimeMap, setAgentRuntimeMap] = useState<Record<string, AgentRuntimeState2D>>({});
   const [helperBots, setHelperBots] = useState<HelperBotSnapshot[]>([]);
@@ -1345,6 +1352,18 @@ function App() {
             gatewayEnabled={gatewayEnabled}
             gatewayConnected={isConnected}
             sidecarState={sidecarStatus.state}
+            onOpenOrchestration={() => {
+              const selectedEmp = placedItems.find((i) => i.id === selectedId && isStaffEmployee(i));
+              if (selectedEmp) {
+                setTerminalAgent({
+                  id: selectedEmp.id,
+                  name: selectedEmp.config?.name || selectedEmp.name,
+                  harness: selectedEmp.config?.harness,
+                  model: selectedEmp.config?.model,
+                });
+              }
+              setOrchestrationOpen(true);
+            }}
           />
         </div>
 
@@ -1868,6 +1887,25 @@ function App() {
                 }}
               />
 
+              <div className="p-3 rounded-lg border flex items-center justify-between gap-2" style={{ borderColor: 'var(--line-soft)', background: 'var(--surface-2)' }}>
+                <div>
+                  <div className="text-[12px] font-semibold" style={{ color: 'var(--charcoal)' }}>Agent Orchestrator &amp; Approvals</div>
+                  <div className="text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>Persistent agent lifecycle, bounded concurrent dispatch, exact-action approval gate &amp; verification.</div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="open-orchestration-settings-btn"
+                  className="btn btn-accent text-[11px] shrink-0"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    setOrchestrationOpen(true);
+                  }}
+                >
+                  <i className="fa-solid fa-diagram-project text-[10px]"></i>
+                  Open Orchestrator
+                </button>
+              </div>
+
               <div>
                 <h4 className="text-[12px] font-semibold mb-2" style={{ color: 'var(--charcoal)' }}>Brain Core Neural Theme</h4>
                 <div className="grid grid-cols-3 gap-2">
@@ -2197,6 +2235,23 @@ function App() {
               open={terminalOpen}
               onClose={() => setTerminalOpen(false)}
               linkedAgent={terminalAgent}
+              onNotify={showToast}
+            />
+          </Suspense>
+        )}
+
+        {orchestrationOpen && (
+          <Suspense fallback={null}>
+            <AgentOrchestrationWorkspace
+              key={terminalAgent?.id ?? 'orchestrator'}
+              open={orchestrationOpen}
+              preselectedAgent={terminalAgent}
+              onClose={() => setOrchestrationOpen(false)}
+              onOpenTerminal={(ag) => {
+                setTerminalAgent(ag);
+                setOrchestrationOpen(false);
+                setTerminalOpen(true);
+              }}
               onNotify={showToast}
             />
           </Suspense>

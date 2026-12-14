@@ -1,0 +1,730 @@
+"""P3-02 Async Orchestrator, Direct Task Dispatcher & Isolated LangGraph Runner."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+import json
+from typing import Any, Literal
+import uuid
+
+from adapters.base import utc_now_iso
+from approvals import approval_gate
+from checkpoint_store import SqliteCheckpointSaver
+from graph import compile_durable_cognitive_app
+from lifecycle import CreateAgentSpec, CreateTaskSpec, LifecycleStore, LifecycleTransitionError
+from policy import BreakerTrip, BudgetConfig, ExecutionMonitor
+from runtime_service import (
+    PromptRuntimeSessionRequest,
+    RuntimeSessionManager,
+    StartRuntimeSessionRequest,
+    runtime_manager as default_runtime_manager,
+)
+from supervisor_client import RustSupervisorClient, SupervisorClientProtocol
+from verifier import completion_verifier
+
+# Calibrated from 16 GiB RAM Phase 2 ConPTY benchmark (2 OpenCode trees ~4.25 GiB median / 5.97 GiB peak).
+DEFAULT_MAX_CONCURRENT_AGENTS = 2
+MIN_CONCURRENT_AGENTS = 1
+MAX_CONCURRENT_AGENTS = 4
+DEFAULT_MAX_QUEUE_SIZE = 32
+DEFAULT_TASK_TIMEOUT_SECONDS = 300.0
+
+PolicyHook = Callable[[dict[str, Any]], Awaitable[bool]]
+VerifyHook = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
+
+
+class OrchestratorQueueFullError(RuntimeError):
+    """Raised when dispatch backlog reaches configured queue limit."""
+
+
+@dataclass
+class ActiveRunState:
+    task_id: str
+    agent_id: str | None
+    run_id: str
+    execution_mode: Literal["direct", "langgraph"]
+    auth_context: Literal["cli_native", "gateway_bridge", "gateway_api"]
+    session_id: str | None = None
+    asyncio_task: asyncio.Task[dict[str, Any]] | None = None
+    status: str = "queued"
+    started_at: str = field(default_factory=utc_now_iso)
+
+
+class AsyncOrchestrator:
+    """Bounded async coordinator keeping WebSocket/HTTP non-blocking and CLI auth separate from Gateway."""
+
+    def __init__(
+        self,
+        *,
+        runtime_mgr: RuntimeSessionManager | None = None,
+        max_concurrent_agents: int = DEFAULT_MAX_CONCURRENT_AGENTS,
+        max_queue_size: int = DEFAULT_MAX_QUEUE_SIZE,
+    ) -> None:
+        self._runtime_mgr = runtime_mgr or default_runtime_manager
+        self._supervisor: SupervisorClientProtocol | None = None
+        self._lifecycle: LifecycleStore | None = None
+        self._checkpointer: SqliteCheckpointSaver | None = None
+        self._max_concurrent = self._clamp_concurrency(max_concurrent_agents)
+        self._max_queue_size = max(1, max_queue_size)
+        self._semaphore = asyncio.Semaphore(self._max_concurrent)
+        self._agent_locks: dict[str, asyncio.Lock] = {}
+        self._active_runs: dict[str, ActiveRunState] = {}
+        self._active_monitors: dict[str, ExecutionMonitor] = {}
+        self._agent_active_sessions: dict[str, str] = {}
+        self._queued_count = 0
+        self._verify_hook: VerifyHook | None = None
+        self._policy_hook: PolicyHook | None = None
+
+    @staticmethod
+    def _clamp_concurrency(value: int) -> int:
+        return max(MIN_CONCURRENT_AGENTS, min(MAX_CONCURRENT_AGENTS, int(value)))
+
+    def configure(
+        self,
+        *,
+        supervisor: SupervisorClientProtocol | None = None,
+        checkpointer: SqliteCheckpointSaver | None = None,
+        policy_hook: PolicyHook | None = None,
+        verify_hook: VerifyHook | None = None,
+    ) -> None:
+        if supervisor is not None:
+            self._supervisor = supervisor
+            self._lifecycle = LifecycleStore(supervisor)
+            self._runtime_mgr.configure_supervisor(supervisor)
+            approval_gate.configure_supervisor(supervisor)
+        if checkpointer is not None:
+            self._checkpointer = checkpointer
+        if policy_hook is not None:
+            self._policy_hook = policy_hook
+        if verify_hook is not None:
+            self._verify_hook = verify_hook
+
+    def _ensure_lifecycle(self) -> tuple[SupervisorClientProtocol, LifecycleStore]:
+        if self._supervisor is None:
+            sup, _ = self._runtime_mgr._ensure_registry()
+            self._supervisor = sup
+        if self._lifecycle is None:
+            self._lifecycle = LifecycleStore(self._supervisor)
+        return self._supervisor, self._lifecycle
+
+    def _ensure_checkpointer(self) -> SqliteCheckpointSaver:
+        if self._checkpointer is None:
+            self._checkpointer = SqliteCheckpointSaver()
+        return self._checkpointer
+
+    def _get_agent_lock(self, agent_id: str) -> asyncio.Lock:
+        lock = self._agent_locks.get(agent_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._agent_locks[agent_id] = lock
+        return lock
+
+    def set_max_concurrency(self, limit: int) -> int:
+        new_limit = self._clamp_concurrency(limit)
+        if not self._active_runs:
+            self._max_concurrent = new_limit
+            self._semaphore = asyncio.Semaphore(new_limit)
+        else:
+            # Update limit for fresh semaphore only when idle or increase smoothly; keep safe upper bound.
+            self._max_concurrent = new_limit
+        return self._max_concurrent
+
+    def get_status(self) -> dict[str, Any]:
+        running = [
+            {
+                "taskId": r.task_id,
+                "agentId": r.agent_id,
+                "runId": r.run_id,
+                "executionMode": r.execution_mode,
+                "authContext": r.auth_context,
+                "sessionId": r.session_id,
+                "status": r.status,
+                "startedAt": r.started_at,
+            }
+            for r in self._active_runs.values()
+        ]
+        ckpt_path = str(self._checkpointer.db_path) if self._checkpointer is not None else None
+        return {
+            "maxConcurrentCliAgents": self._max_concurrent,
+            "defaultRecommendedConcurrency": DEFAULT_MAX_CONCURRENT_AGENTS,
+            "maxQueueSize": self._max_queue_size,
+            "queuedCount": self._queued_count,
+            "activeCount": len([r for r in self._active_runs.values() if r.status == "running"]),
+            "activeRuns": running,
+            "checkpointDbPath": ckpt_path,
+        }
+
+    async def create_agent(self, spec: CreateAgentSpec) -> dict[str, Any]:
+        _, lifecycle = self._ensure_lifecycle()
+        return await lifecycle.upsert_agent(spec)
+
+    async def list_agents(self) -> list[dict[str, Any]]:
+        _, lifecycle = self._ensure_lifecycle()
+        return await lifecycle.list_agents()
+
+    async def transition_agent(self, agent_id: str, next_state: str, reason: str | None = None) -> dict[str, Any]:
+        _, lifecycle = self._ensure_lifecycle()
+        return await lifecycle.transition_agent(agent_id, next_state, reason=reason)  # type: ignore[arg-type]
+
+    async def create_task(self, spec: CreateTaskSpec) -> dict[str, Any]:
+        _, lifecycle = self._ensure_lifecycle()
+        return await lifecycle.create_task(spec)
+
+    async def list_tasks(
+        self, *, owner_agent_id: str | None = None, status: str | None = None
+    ) -> list[dict[str, Any]]:
+        _, lifecycle = self._ensure_lifecycle()
+        return await lifecycle.list_tasks(owner_agent_id=owner_agent_id, status=status)
+
+    async def dispatch_task(
+        self,
+        task_id: str,
+        *,
+        timeout_s: float = DEFAULT_TASK_TIMEOUT_SECONDS,
+        wait: bool = False,
+        event_sink: Callable[[dict[str, Any]], None] | None = None,
+    ) -> dict[str, Any]:
+        """Dispatches a persisted task via Direct CLI Adapter or Durable LangGraph asynchronously."""
+        if task_id in self._active_runs:
+            existing = self._active_runs[task_id]
+            return {"taskId": task_id, "runId": existing.run_id, "status": existing.status, "alreadyRunning": True}
+
+        if self._queued_count >= self._max_queue_size:
+            raise OrchestratorQueueFullError(
+                f"Task dispatch queue full ({self._max_queue_size} pending tasks)"
+            )
+
+        _, lifecycle = self._ensure_lifecycle()
+        task = await lifecycle.get_task(task_id)
+        exec_mode = str(task.get("executionMode") or "direct")
+        owner_agent_id = task.get("ownerAgentId")
+
+        if exec_mode == "direct" and not owner_agent_id:
+            raise ValueError(f"Direct task '{task_id}' requires ownerAgentId")
+
+        # Validate agent exists cleanly before queuing
+        if owner_agent_id:
+            agent = await lifecycle.get_agent(owner_agent_id)
+            if agent is None:
+                raise KeyError(f"Assigned agent '{owner_agent_id}' not found")
+            if str(agent["state"]) in ("archived", "failed"):
+                raise LifecycleTransitionError(
+                    f"Agent '{owner_agent_id}' is in state '{agent['state']}' and cannot accept tasks"
+                )
+
+        if str(task.get("status")) in ("todo", "blocked", "failed"):
+            await lifecycle.transition_task(task_id, "queued")
+
+        run_id = f"run-{uuid.uuid4().hex[:10]}"
+        auth_ctx: Literal["cli_native", "gateway_bridge", "gateway_api"] = (
+            "gateway_api" if exec_mode == "langgraph" else "cli_native"
+        )
+        run_state = ActiveRunState(
+            task_id=task_id,
+            agent_id=owner_agent_id,
+            run_id=run_id,
+            execution_mode="langgraph" if exec_mode == "langgraph" else "direct",
+            auth_context=auth_ctx,
+            status="queued",
+        )
+        self._active_runs[task_id] = run_state
+        self._queued_count += 1
+
+        async def _runner() -> dict[str, Any]:
+            try:
+                async with self._semaphore:
+                    self._queued_count = max(0, self._queued_count - 1)
+                    run_state.status = "running"
+                    coro = (
+                        self._execute_langgraph_task(run_state, task, event_sink=event_sink)
+                        if run_state.execution_mode == "langgraph"
+                        else self._execute_direct_cli_task(run_state, task, event_sink=event_sink)
+                    )
+                    return await asyncio.wait_for(coro, timeout=timeout_s)
+            except asyncio.CancelledError:
+                run_state.status = "cancelled"
+                if run_state.session_id:
+                    try:
+                        await self._runtime_mgr.interrupt_session(run_state.session_id)
+                    except Exception:
+                        pass
+                try:
+                    t_cur = await lifecycle.get_task(task_id)
+                    if t_cur["status"] in ("todo", "queued", "doing", "blocked"):
+                        await lifecycle.transition_task(
+                            task_id, "cancelled", result_summary="Cancelled by operator"
+                        )
+                except Exception:
+                    pass
+                if owner_agent_id:
+                    try:
+                        ag = await lifecycle.get_agent(owner_agent_id)
+                        if ag and ag["state"] in ("starting", "working", "waiting_approval", "waiting_input"):
+                            await lifecycle.transition_agent(
+                                owner_agent_id, "stopped", reason="task_cancelled", task_id=task_id
+                            )
+                    except Exception:
+                        pass
+                raise
+            except BreakerTrip as trip:
+                run_state.status = "failed"
+                if run_state.session_id:
+                    try:
+                        await self._runtime_mgr.interrupt_session(run_state.session_id)
+                    except Exception:
+                        pass
+                try:
+                    await sup.db_append_event(
+                        {
+                            "eventId": f"ev-breaker-{run_state.run_id}-{uuid.uuid4().hex[:6]}",
+                            "schemaVersion": 1,
+                            "correlationId": task_id,
+                            "agentId": owner_agent_id or "orchestrator",
+                            "runId": run_state.run_id,
+                            "sessionId": run_state.session_id,
+                            "taskId": task_id,
+                            "eventType": "breaker.tripped",
+                            "source": "orchestrator.circuit_breaker",
+                            "occurredAt": utc_now_iso(),
+                            "payloadJson": json.dumps(
+                                {
+                                    "code": trip.code,
+                                    "reason": trip.reason,
+                                    "detail": trip.detail,
+                                    "shouldRetry": False,
+                                },
+                                ensure_ascii=False,
+                            ),
+                        }
+                    )
+                except Exception:
+                    pass
+                await self._mark_task_and_agent_failed(
+                    lifecycle, task_id, owner_agent_id, f"Circuit breaker [{trip.code}]: {trip.reason}"
+                )
+                return {
+                    "taskId": task_id,
+                    "status": "failed",
+                    "breakerCode": trip.code,
+                    "error": trip.reason,
+                    "breakerDetail": trip.detail,
+                    "shouldRetry": False,
+                }
+            except asyncio.TimeoutError:
+                run_state.status = "failed"
+                if run_state.session_id:
+                    try:
+                        await self._runtime_mgr.interrupt_session(run_state.session_id)
+                    except Exception:
+                        pass
+                await self._mark_task_and_agent_failed(
+                    lifecycle, task_id, owner_agent_id, f"Task exceeded timeout ({timeout_s:.0f}s)"
+                )
+                return {"taskId": task_id, "status": "failed", "error": "timeout"}
+            except Exception as exc:
+                run_state.status = "failed"
+                await self._mark_task_and_agent_failed(lifecycle, task_id, owner_agent_id, str(exc))
+                return {"taskId": task_id, "status": "failed", "error": str(exc)}
+            finally:
+                self._active_monitors.pop(task_id, None)
+                self._active_runs.pop(task_id, None)
+
+        bg_task = asyncio.create_task(_runner(), name=f"orch-task-{task_id}")
+        run_state.asyncio_task = bg_task
+
+        if wait:
+            return await bg_task
+        return {
+            "taskId": task_id,
+            "runId": run_id,
+            "agentId": owner_agent_id,
+            "executionMode": run_state.execution_mode,
+            "authContext": run_state.auth_context,
+            "accepted": True,
+        }
+
+    async def _mark_task_and_agent_failed(
+        self,
+        lifecycle: LifecycleStore,
+        task_id: str,
+        agent_id: str | None,
+        message: str,
+    ) -> None:
+        try:
+            t_cur = await lifecycle.get_task(task_id)
+            if t_cur["status"] in ("queued", "doing", "review", "blocked"):
+                await lifecycle.transition_task(task_id, "failed", result_summary=message)
+        except Exception:
+            pass
+        if agent_id:
+            try:
+                ag = await lifecycle.get_agent(agent_id)
+                if ag and ag["state"] in ("starting", "working", "waiting_approval", "waiting_input"):
+                    await lifecycle.transition_agent(
+                        agent_id, "failed", reason=message[:200], task_id=task_id
+                    )
+            except Exception:
+                pass
+
+    async def _execute_direct_cli_task(
+        self,
+        run_state: ActiveRunState,
+        task: dict[str, Any],
+        *,
+        event_sink: Callable[[dict[str, Any]], None] | None = None,
+    ) -> dict[str, Any]:
+        sup, lifecycle = self._ensure_lifecycle()
+        task_id = run_state.task_id
+        agent_id = str(run_state.agent_id)
+        agent_lock = self._get_agent_lock(agent_id)
+
+        async with agent_lock:
+            agent = await lifecycle.get_agent(agent_id)
+            assert agent is not None
+            canon_ws_info = await sup.canonicalize_workspace(str(agent["workspaceRoot"]))
+            canon_ws = str(canon_ws_info["workspaceRoot"])
+
+            if self._policy_hook is not None:
+                allowed = await self._policy_hook(
+                    {"agent": agent, "task": task, "workspaceRoot": canon_ws}
+                )
+                if not allowed:
+                    await lifecycle.transition_task(
+                        task_id, "blocked", result_summary="Blocked by agent permission policy"
+                    )
+                    await lifecycle.transition_agent(
+                        agent_id, "blocked", reason="policy_blocked", task_id=task_id
+                    )
+                    return {"taskId": task_id, "status": "blocked"}
+
+            if str(agent["state"]) in ("ready", "idle", "stopped", "completed"):
+                await lifecycle.transition_agent(
+                    agent_id, "starting", reason="direct_dispatch", run_id=run_state.run_id, task_id=task_id
+                )
+
+            await lifecycle.transition_task(
+                task_id, "doing", run_id=run_state.run_id, session_id=run_state.session_id
+            )
+
+            # Reuse live session for this persistent agent when still active; otherwise spawn one.
+            session_id = self._agent_active_sessions.get(agent_id)
+            session_alive = False
+            if session_id:
+                try:
+                    ev_poll = await self._runtime_mgr.poll_events(session_id, after_cursor=0)
+                    session_alive = bool(ev_poll.get("liveActive"))
+                except Exception:
+                    session_alive = False
+
+            if not session_alive:
+                adapter_id = str(agent.get("runtimeAdapter") or "opencode")
+                isolation = (
+                    "cli_sandbox"
+                    if str(agent.get("isolationMode")) == "cli_sandbox"
+                    else "host_supervised"
+                )
+                started = await self._runtime_mgr.start_session(
+                    StartRuntimeSessionRequest(
+                        agent_id=agent_id,
+                        adapter_id=adapter_id,
+                        workspace_root=canon_ws,
+                        transport_mode="stdio_structured",
+                        protocol_mode="acp",
+                        model=agent.get("modelPreference"),
+                        effort=agent.get("effortPreference"),
+                        sandbox_mode=isolation,
+                    )
+                )
+                session_id = str(started["sessionId"])
+                self._agent_active_sessions[agent_id] = session_id
+
+            run_state.session_id = session_id
+            await lifecycle.transition_agent(
+                agent_id,
+                "working",
+                reason="prompt_submitted",
+                run_id=run_state.run_id,
+                session_id=session_id,
+                task_id=task_id,
+            )
+
+            prompt_text = str(task["description"])
+            if task.get("acceptanceCriteria"):
+                prompt_text += f"\n\nAcceptance criteria: {task['acceptanceCriteria']}"
+
+            budget = BudgetConfig.parse(
+                agent.get("budgetProfile") or agent.get("budgetProfileJson")
+            )
+            monitor = ExecutionMonitor(budget=budget)
+            self._active_monitors[task_id] = monitor
+            self._runtime_mgr.attach_execution_monitor(
+                session_id,
+                monitor,
+                task_id=task_id,
+                policy_profile=agent.get("policyProfile") or agent.get("policyProfileJson"),
+            )
+            try:
+                monitor.record_step()
+                prompt_result = await self._runtime_mgr.send_prompt(
+                    session_id, PromptRuntimeSessionRequest(prompt=prompt_text, wait=True)
+                )
+            finally:
+                self._runtime_mgr.detach_execution_monitor(session_id)
+
+            tripped = getattr(monitor, "tripped_breaker", None)
+            if tripped is not None:
+                raise tripped
+
+            events_page = await self._runtime_mgr.poll_events(session_id, after_cursor=0)
+            if event_sink:
+                for ev in events_page.get("events", []):
+                    event_sink(ev)
+
+            # Native CLI billing stays strictly distinct from Gateway API billing; missing usage stays None.
+            reported_usage = prompt_result.get("usage")
+            monitor.record_cli_usage(reported_usage if isinstance(reported_usage, dict) else None)
+            auth_summary = {
+                "authContext": "cli_native",
+                "stopReason": prompt_result.get("stopReason"),
+                "usage": monitor.cli_native_usage,
+                "usageKnown": monitor.cli_native_usage is not None,
+                "budgetSnapshot": monitor.snapshot(),
+            }
+
+            summary = f"CLI runtime completed turn (stopReason={prompt_result.get('stopReason', 'completed')})"
+            verification: dict[str, Any] = {"executed": False, "passed": None, "details": "No verifier configured"}
+            final_status: Literal["review", "done", "failed"] = "review"
+
+            if self._verify_hook is not None:
+                verification = await self._verify_hook(
+                    {
+                        "task": task,
+                        "agent": agent,
+                        "workspaceRoot": canon_ws,
+                        "promptResult": prompt_result,
+                        "events": events_page.get("events", []),
+                    }
+                )
+                if verification.get("passed") is True:
+                    final_status = "done"
+                elif verification.get("passed") is False:
+                    final_status = "failed"
+                else:
+                    final_status = "review"
+            else:
+                sess_status = await self._runtime_mgr.get_status(session_id)
+                report = await completion_verifier.verify_task_completion(
+                    task=task,
+                    workspace_root=canon_ws,
+                    process_exit_code=sess_status.get("exitCode"),
+                    stop_reason=prompt_result.get("stopReason"),
+                    authorize_test_run=False,
+                )
+                verification = report.to_dict()
+                if report.recommended_status == "failed":
+                    final_status = "failed"
+                else:
+                    # Honest verification: direct turns without explicit test runs hold at 'review' until verified.
+                    final_status = "review"
+
+            if final_status == "failed":
+                await lifecycle.transition_task(
+                    task_id,
+                    "failed",
+                    result_summary=str(verification.get("summary") or "Verification failed"),
+                    verification={**verification, **auth_summary},
+                    run_id=run_state.run_id,
+                    session_id=session_id,
+                )
+                await lifecycle.transition_agent(
+                    agent_id,
+                    "failed",
+                    reason="verification_failed",
+                    run_id=run_state.run_id,
+                    session_id=session_id,
+                    task_id=task_id,
+                )
+            else:
+                await lifecycle.transition_task(
+                    task_id,
+                    final_status,
+                    result_summary=summary,
+                    verification={**verification, **auth_summary},
+                    run_id=run_state.run_id,
+                    session_id=session_id,
+                )
+                await lifecycle.transition_agent(
+                    agent_id,
+                    "idle",
+                    reason="turn_completed",
+                    run_id=run_state.run_id,
+                    session_id=session_id,
+                    task_id=task_id,
+                )
+
+            run_state.status = "completed"
+            return {
+                "taskId": task_id,
+                "runId": run_state.run_id,
+                "sessionId": session_id,
+                "status": final_status,
+                "authContext": "cli_native",
+                "usage": auth_summary["usage"],
+                "verification": verification,
+            }
+
+    async def _execute_langgraph_task(
+        self,
+        run_state: ActiveRunState,
+        task: dict[str, Any],
+        *,
+        event_sink: Callable[[dict[str, Any]], None] | None = None,
+    ) -> dict[str, Any]:
+        """Durable multi-step LangGraph workflow using ProviderGateway (`gateway_api`) & isolated checkpoints."""
+        _, lifecycle = self._ensure_lifecycle()
+        task_id = run_state.task_id
+        owner_agent_id = run_state.agent_id
+        checkpointer = self._ensure_checkpointer()
+        durable_app = compile_durable_cognitive_app(checkpointer=checkpointer)
+
+        if owner_agent_id:
+            ag = await lifecycle.get_agent(owner_agent_id)
+            if ag and ag["state"] in ("ready", "idle", "stopped", "completed", "failed"):
+                await lifecycle.transition_agent(
+                    owner_agent_id,
+                    "starting",
+                    reason="langgraph_starting",
+                    run_id=run_state.run_id,
+                    task_id=task_id,
+                )
+                await lifecycle.transition_agent(
+                    owner_agent_id,
+                    "working",
+                    reason="langgraph_workflow",
+                    run_id=run_state.run_id,
+                    task_id=task_id,
+                )
+
+        await lifecycle.transition_task(task_id, "doing", run_id=run_state.run_id)
+        config = {"configurable": {"thread_id": task_id}}
+        initial_state = {
+            "task_id": task_id,
+            "prompt": str(task["description"]),
+            "sub_tasks": [],
+            "current_index": 0,
+            "context": "",
+        }
+        final_state = await durable_app.ainvoke(initial_state, config=config)
+        sub_tasks = final_state.get("sub_tasks", [])
+        if event_sink:
+            event_sink(
+                {
+                    "type": "task.review_required",
+                    "taskId": task_id,
+                    "source": "orchestrator.langgraph",
+                    "payload": {"steps": len(sub_tasks), "authContext": "gateway_api"},
+                }
+            )
+        summary = f"LangGraph workflow executed {len(sub_tasks)} checkpointed steps via gateway_api"
+        await lifecycle.transition_task(
+            task_id,
+            "review",
+            result_summary=summary,
+            verification={"authContext": "gateway_api", "checkpointThreadId": task_id},
+            run_id=run_state.run_id,
+        )
+        if owner_agent_id:
+            await lifecycle.transition_agent(
+                owner_agent_id, "idle", reason="langgraph_completed", run_id=run_state.run_id, task_id=task_id
+            )
+        run_state.status = "completed"
+        return {
+            "taskId": task_id,
+            "runId": run_state.run_id,
+            "status": "review",
+            "authContext": "gateway_api",
+            "steps": len(sub_tasks),
+        }
+
+    async def cancel_task(self, task_id: str) -> dict[str, Any]:
+        monitor = self._active_monitors.get(task_id)
+        if monitor is not None:
+            monitor.cancelled = True
+        run_state = self._active_runs.get(task_id)
+        if run_state is not None and run_state.asyncio_task is not None:
+            run_state.asyncio_task.cancel()
+            try:
+                await run_state.asyncio_task
+            except asyncio.CancelledError:
+                pass
+            return {"ok": True, "taskId": task_id, "cancelled": True}
+
+        _, lifecycle = self._ensure_lifecycle()
+        t_cur = await lifecycle.get_task(task_id)
+        if t_cur["status"] in ("todo", "queued", "doing", "blocked", "review"):
+            updated = await lifecycle.transition_task(
+                task_id, "cancelled", result_summary="Cancelled by operator"
+            )
+            return {"ok": True, "taskId": task_id, "status": updated["status"]}
+        return {"ok": False, "taskId": task_id, "status": t_cur["status"]}
+
+    async def verify_task(
+        self,
+        task_id: str,
+        *,
+        test_command: list[str] | None = None,
+        authorize_test_run: bool = False,
+        require_tests: bool = False,
+        artifacts: list[str] | None = None,
+        process_exit_code: int | None = None,
+        stop_reason: str | None = None,
+    ) -> dict[str, Any]:
+        sup, lifecycle = self._ensure_lifecycle()
+        task = await lifecycle.get_task(task_id)
+        owner_id = task.get("ownerAgentId")
+        ws = "."
+        if owner_id:
+            ag = await lifecycle.get_agent(str(owner_id))
+            if ag and ag.get("workspaceRoot"):
+                ws = str(ag["workspaceRoot"])
+        canon_ws = str((await sup.canonicalize_workspace(ws))["workspaceRoot"])
+        report = await completion_verifier.verify_task_completion(
+            task=task,
+            workspace_root=canon_ws,
+            process_exit_code=process_exit_code,
+            stop_reason=stop_reason,
+            artifacts=artifacts,
+            test_command=test_command,
+            authorize_test_run=authorize_test_run,
+            require_tests=require_tests,
+        )
+        cur_status = str(task.get("status") or "")
+        next_status = report.recommended_status
+        updated = task
+        if cur_status != next_status and next_status in ("done", "failed", "review"):
+            try:
+                updated = await lifecycle.transition_task(
+                    task_id,
+                    next_status,  # type: ignore[arg-type]
+                    result_summary="; ".join(report.reasons),
+                    artifacts=report.verified_artifacts,
+                    verification=report.to_dict(),
+                )
+            except LifecycleTransitionError:
+                pass
+        return {"task": updated, "verification": report.to_dict()}
+
+    async def shutdown(self) -> None:
+        for tid in list(self._active_runs.keys()):
+            try:
+                await self.cancel_task(tid)
+            except Exception:
+                pass
+        if self._checkpointer is not None:
+            self._checkpointer.close()
+            self._checkpointer = None
+
+
+orchestrator = AsyncOrchestrator()

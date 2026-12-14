@@ -34,6 +34,48 @@ class SupervisorClientProtocol(Protocol):
     async def interrupt(self, session_id: str) -> None: ...
     async def terminate(self, session_id: str, grace_ms: int = 500) -> dict[str, Any]: ...
     async def resize(self, session_id: str, cols: int, rows: int) -> None: ...
+    async def db_list_agents(self) -> list[dict[str, Any]]: ...
+    async def db_upsert_agent(self, agent: dict[str, Any]) -> dict[str, Any]: ...
+    async def db_transition_agent(
+        self, agent_id: str, next_state: str, *, reason: str | None = None, now_iso: str = ""
+    ) -> dict[str, Any]: ...
+    async def db_list_tasks(
+        self, owner_agent_id: str | None = None, status: str | None = None, limit: int = 100
+    ) -> list[dict[str, Any]]: ...
+    async def db_get_task(self, task_id: str) -> dict[str, Any]: ...
+    async def db_upsert_task(self, task: dict[str, Any]) -> dict[str, Any]: ...
+    async def db_transition_task(
+        self,
+        task_id: str,
+        next_status: str,
+        *,
+        result_summary: str | None = None,
+        artifacts_json: str | None = None,
+        verification_json: str | None = None,
+        now_iso: str = "",
+    ) -> dict[str, Any]: ...
+    async def db_list_approvals(
+        self, decision: str | None = None, agent_id: str | None = None, limit: int = 100
+    ) -> list[dict[str, Any]]: ...
+    async def db_create_approval(self, approval: dict[str, Any]) -> dict[str, Any]: ...
+    async def db_decide_approval(
+        self,
+        approval_id: str,
+        decision: str,
+        *,
+        decided_by: str | None = None,
+        now_iso: str = "",
+    ) -> dict[str, Any]: ...
+    async def db_consume_approval(
+        self,
+        *,
+        approval_id: str,
+        agent_id: str,
+        session_id: str,
+        workspace_root: str,
+        action_digest: str,
+        now_iso: str = "",
+    ) -> dict[str, Any]: ...
 
 
 class RustSupervisorClient:
@@ -199,3 +241,107 @@ class RustSupervisorClient:
 
     async def db_reconcile(self) -> dict[str, Any]:
         return await self._request_json("POST", "/supervisor/db/reconcile", json_body={})
+
+    async def db_transition_agent(
+        self, agent_id: str, next_state: str, *, reason: str | None = None, now_iso: str = ""
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"agentId": agent_id, "nextState": next_state}
+        if reason is not None:
+            payload["reason"] = reason
+        if now_iso:
+            payload["nowIso"] = now_iso
+        data = await self._request_json("POST", "/supervisor/db/agents/transition", json_body=payload)
+        return dict(data.get("agent") or data)
+
+    async def db_list_tasks(
+        self, owner_agent_id: str | None = None, status: str | None = None, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        params: dict[str, Any] = {"limit": limit}
+        if owner_agent_id:
+            params["ownerAgentId"] = owner_agent_id
+        if status:
+            params["status"] = status
+        data = await self._request_json("GET", "/supervisor/db/tasks", params=params)
+        return list(data.get("tasks", []))
+
+    async def db_get_task(self, task_id: str) -> dict[str, Any]:
+        return await self._request_json("GET", f"/supervisor/db/tasks/{task_id}")
+
+    async def db_upsert_task(self, task: dict[str, Any]) -> dict[str, Any]:
+        data = await self._request_json("POST", "/supervisor/db/tasks", json_body=task)
+        return dict(data.get("task") or data)
+
+    async def db_transition_task(
+        self,
+        task_id: str,
+        next_status: str,
+        *,
+        result_summary: str | None = None,
+        artifacts_json: str | None = None,
+        verification_json: str | None = None,
+        now_iso: str = "",
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"taskId": task_id, "nextStatus": next_status}
+        if result_summary is not None:
+            payload["resultSummary"] = result_summary
+        if artifacts_json is not None:
+            payload["artifactsJson"] = artifacts_json
+        if verification_json is not None:
+            payload["verificationJson"] = verification_json
+        if now_iso:
+            payload["nowIso"] = now_iso
+        data = await self._request_json("POST", "/supervisor/db/tasks/transition", json_body=payload)
+        return dict(data.get("task") or data)
+
+    async def db_list_approvals(
+        self, decision: str | None = None, agent_id: str | None = None, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        params: dict[str, Any] = {"limit": limit}
+        if decision:
+            params["decision"] = decision
+        if agent_id:
+            params["agentId"] = agent_id
+        data = await self._request_json("GET", "/supervisor/db/approvals", params=params)
+        return list(data.get("approvals", []))
+
+    async def db_create_approval(self, approval: dict[str, Any]) -> dict[str, Any]:
+        data = await self._request_json("POST", "/supervisor/db/approvals", json_body=approval)
+        return dict(data.get("approval") or data)
+
+    async def db_decide_approval(
+        self,
+        approval_id: str,
+        decision: str,
+        *,
+        decided_by: str | None = None,
+        now_iso: str = "",
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"approvalId": approval_id, "decision": decision}
+        if decided_by is not None:
+            payload["decidedBy"] = decided_by
+        if now_iso:
+            payload["nowIso"] = now_iso
+        data = await self._request_json("POST", "/supervisor/db/approvals/decide", json_body=payload)
+        return dict(data.get("approval") or data)
+
+    async def db_consume_approval(
+        self,
+        *,
+        approval_id: str,
+        agent_id: str,
+        session_id: str,
+        workspace_root: str,
+        action_digest: str,
+        now_iso: str = "",
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "approvalId": approval_id,
+            "agentId": agent_id,
+            "sessionId": session_id,
+            "workspaceRoot": workspace_root,
+            "actionDigest": action_digest,
+        }
+        if now_iso:
+            payload["nowIso"] = now_iso
+        data = await self._request_json("POST", "/supervisor/db/approvals/consume", json_body=payload)
+        return dict(data.get("approval") or data)

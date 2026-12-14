@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::runtime_supervisor::redactor::StreamRedactor;
 
 #[cfg_attr(not(test), allow(dead_code))]
-pub const LATEST_SCHEMA_VERSION: i64 = 3;
+pub const LATEST_SCHEMA_VERSION: i64 = 4;
 pub const MAX_EXECUTION_EVENT_PAYLOAD_BYTES: usize = 16 * 1024;
 
 pub const ALLOWED_PROVIDER_TYPES: &[&str] = &[
@@ -134,6 +134,57 @@ const MIGRATION_V3_SQL: &str = "
     CREATE INDEX IF NOT EXISTS idx_events_corr ON execution_events(correlation_id);
 ";
 
+const MIGRATION_V4_SQL: &str = "
+    ALTER TABLE agents ADD COLUMN parent_agent_id TEXT REFERENCES agents(id);
+    ALTER TABLE agents ADD COLUMN policy_profile TEXT NOT NULL DEFAULT '{\"profile\":\"workspace_approve_writes\"}';
+    ALTER TABLE agents ADD COLUMN budget_profile TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE agents ADD COLUMN last_transition_reason TEXT;
+
+    CREATE TABLE IF NOT EXISTS tasks (
+        id                  TEXT PRIMARY KEY,
+        title               TEXT NOT NULL DEFAULT '',
+        description         TEXT NOT NULL,
+        acceptance_criteria TEXT,
+        owner_agent_id      TEXT REFERENCES agents(id),
+        parent_task_id      TEXT REFERENCES tasks(id),
+        priority            INTEGER NOT NULL DEFAULT 2,
+        status              TEXT NOT NULL,
+        execution_mode      TEXT NOT NULL DEFAULT 'direct',
+        dependencies_json   TEXT NOT NULL DEFAULT '[]',
+        artifacts_json      TEXT NOT NULL DEFAULT '[]',
+        verification_json   TEXT NOT NULL DEFAULT '{}',
+        result_summary      TEXT,
+        created_at          TEXT NOT NULL,
+        updated_at          TEXT NOT NULL,
+        completed_at        TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS approval_requests (
+        id                   TEXT PRIMARY KEY,
+        agent_id             TEXT NOT NULL REFERENCES agents(id),
+        run_id               TEXT REFERENCES process_runs(id),
+        session_id           TEXT REFERENCES agent_sessions(id),
+        task_id              TEXT REFERENCES tasks(id),
+        action_type          TEXT NOT NULL,
+        workspace_root       TEXT NOT NULL,
+        canonical_paths_json TEXT NOT NULL DEFAULT '[]',
+        command_digest       TEXT,
+        request_summary      TEXT NOT NULL,
+        action_digest        TEXT NOT NULL,
+        risk_class           TEXT NOT NULL,
+        decision             TEXT NOT NULL DEFAULT 'pending',
+        decided_by           TEXT,
+        consumed_at          TEXT,
+        created_at           TEXT NOT NULL,
+        expires_at           TEXT NOT NULL,
+        decided_at           TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_tasks_owner_status ON tasks(owner_agent_id, status);
+    CREATE INDEX IF NOT EXISTS idx_approvals_decision ON approval_requests(decision, created_at);
+    CREATE INDEX IF NOT EXISTS idx_approvals_agent ON approval_requests(agent_id, decision);
+";
+
 struct MigrationSpec {
     version: i64,
     name: &'static str,
@@ -150,6 +201,11 @@ const MIGRATIONS: &[MigrationSpec] = &[
         version: 3,
         name: "core_engine_v3_runtime_sessions",
         sql: MIGRATION_V3_SQL,
+    },
+    MigrationSpec {
+        version: 4,
+        name: "core_engine_v4_orchestration_approvals",
+        sql: MIGRATION_V4_SQL,
     },
 ];
 
@@ -640,6 +696,14 @@ pub struct RuntimeAgentRecord {
     #[serde(default)]
     pub desk_item_id: Option<String>,
     #[serde(default)]
+    pub parent_agent_id: Option<String>,
+    #[serde(default = "default_policy_profile_json")]
+    pub policy_profile: String,
+    #[serde(default = "default_empty_json_obj")]
+    pub budget_profile: String,
+    #[serde(default)]
+    pub last_transition_reason: Option<String>,
+    #[serde(default)]
     pub created_at: String,
     #[serde(default)]
     pub updated_at: String,
@@ -768,6 +832,215 @@ fn default_schema_version_one() -> i64 {
     1
 }
 
+fn default_policy_profile_json() -> String {
+    "{\"profile\":\"workspace_approve_writes\"}".to_string()
+}
+
+fn default_empty_json_arr() -> String {
+    "[]".to_string()
+}
+
+fn default_task_priority() -> i64 {
+    2
+}
+
+fn default_task_status() -> String {
+    "todo".to_string()
+}
+
+fn default_execution_mode() -> String {
+    "direct".to_string()
+}
+
+fn default_approval_decision() -> String {
+    "pending".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskRecord {
+    pub id: String,
+    #[serde(default)]
+    pub title: String,
+    pub description: String,
+    #[serde(default)]
+    pub acceptance_criteria: Option<String>,
+    #[serde(default)]
+    pub owner_agent_id: Option<String>,
+    #[serde(default)]
+    pub parent_task_id: Option<String>,
+    #[serde(default = "default_task_priority")]
+    pub priority: i64,
+    #[serde(default = "default_task_status")]
+    pub status: String,
+    #[serde(default = "default_execution_mode")]
+    pub execution_mode: String,
+    #[serde(default = "default_empty_json_arr")]
+    pub dependencies_json: String,
+    #[serde(default = "default_empty_json_arr")]
+    pub artifacts_json: String,
+    #[serde(default = "default_empty_json_obj")]
+    pub verification_json: String,
+    #[serde(default)]
+    pub result_summary: Option<String>,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+    #[serde(default)]
+    pub completed_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalRequestRecord {
+    pub id: String,
+    pub agent_id: String,
+    #[serde(default)]
+    pub run_id: Option<String>,
+    #[serde(default)]
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub task_id: Option<String>,
+    pub action_type: String,
+    pub workspace_root: String,
+    #[serde(default = "default_empty_json_arr")]
+    pub canonical_paths_json: String,
+    #[serde(default)]
+    pub command_digest: Option<String>,
+    pub request_summary: String,
+    pub action_digest: String,
+    pub risk_class: String,
+    #[serde(default = "default_approval_decision")]
+    pub decision: String,
+    #[serde(default)]
+    pub decided_by: Option<String>,
+    #[serde(default)]
+    pub consumed_at: Option<String>,
+    #[serde(default)]
+    pub created_at: String,
+    pub expires_at: String,
+    #[serde(default)]
+    pub decided_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransitionAgentInput {
+    pub agent_id: String,
+    pub next_state: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub now_iso: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransitionTaskInput {
+    pub task_id: String,
+    pub next_status: String,
+    #[serde(default)]
+    pub result_summary: Option<String>,
+    #[serde(default)]
+    pub artifacts_json: Option<String>,
+    #[serde(default)]
+    pub verification_json: Option<String>,
+    #[serde(default)]
+    pub now_iso: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecideApprovalInput {
+    pub approval_id: String,
+    pub decision: String,
+    #[serde(default)]
+    pub decided_by: Option<String>,
+    #[serde(default)]
+    pub now_iso: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConsumeApprovalInput {
+    pub approval_id: String,
+    pub agent_id: String,
+    pub session_id: String,
+    pub workspace_root: String,
+    pub action_digest: String,
+    #[serde(default)]
+    pub now_iso: String,
+}
+
+pub fn is_known_agent_state(s: &str) -> bool {
+    matches!(
+        s,
+        "draft"
+            | "ready"
+            | "starting"
+            | "idle"
+            | "working"
+            | "waiting_approval"
+            | "waiting_input"
+            | "blocked"
+            | "stopping"
+            | "stopped"
+            | "completed"
+            | "failed"
+            | "archived"
+    )
+}
+
+pub fn is_valid_agent_transition(from: &str, to: &str) -> bool {
+    if from == to && is_known_agent_state(from) {
+        return true;
+    }
+    match from {
+        "draft" => matches!(to, "ready" | "archived"),
+        "ready" => matches!(to, "starting" | "working" | "blocked" | "stopped" | "archived"),
+        "starting" => matches!(to, "idle" | "working" | "blocked" | "stopping" | "stopped" | "failed"),
+        "idle" => matches!(to, "starting" | "working" | "stopping" | "stopped" | "completed" | "archived"),
+        "working" => matches!(
+            to,
+            "idle" | "waiting_approval" | "waiting_input" | "blocked" | "stopping" | "stopped" | "completed" | "failed"
+        ),
+        "waiting_approval" => matches!(to, "working" | "blocked" | "stopping" | "stopped" | "failed"),
+        "waiting_input" => matches!(to, "working" | "blocked" | "stopping" | "stopped" | "failed"),
+        "blocked" => matches!(to, "ready" | "working" | "stopping" | "stopped" | "failed" | "archived"),
+        "stopping" => matches!(to, "stopped" | "completed" | "failed"),
+        "stopped" => matches!(to, "ready" | "starting" | "archived"),
+        "completed" => matches!(to, "ready" | "starting" | "archived"),
+        "failed" => matches!(to, "ready" | "starting" | "stopped" | "archived"),
+        "archived" => false,
+        _ => false,
+    }
+}
+
+pub fn is_known_task_status(s: &str) -> bool {
+    matches!(
+        s,
+        "todo" | "queued" | "doing" | "blocked" | "review" | "done" | "failed" | "cancelled"
+    )
+}
+
+pub fn is_valid_task_transition(from: &str, to: &str) -> bool {
+    if from == to && is_known_task_status(from) {
+        return true;
+    }
+    match from {
+        "todo" => matches!(to, "queued" | "doing" | "blocked" | "cancelled"),
+        "queued" => matches!(to, "todo" | "doing" | "blocked" | "cancelled" | "failed"),
+        "doing" => matches!(to, "blocked" | "review" | "done" | "failed" | "cancelled"),
+        "blocked" => matches!(to, "todo" | "queued" | "doing" | "failed" | "cancelled"),
+        "review" => matches!(to, "doing" | "done" | "failed" | "cancelled"),
+        "done" => false,
+        "failed" => matches!(to, "todo" | "queued" | "cancelled"),
+        "cancelled" => false,
+        _ => false,
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ExecutionEventRecord {
@@ -792,6 +1065,8 @@ pub struct RuntimeRecoveryReport {
     pub sessions_reconciled: usize,
     pub runs_reconciled: usize,
     pub agents_reconciled: usize,
+    pub tasks_reconciled: usize,
+    pub approvals_expired: usize,
 }
 
 pub fn sanitize_runtime_id(label: &str, raw: &str) -> Result<String, String> {
@@ -864,12 +1139,32 @@ pub fn upsert_runtime_agent_conn(
         rec.updated_at.as_str()
     };
 
+    let initial_state = if rec.state.trim().is_empty() {
+        "ready"
+    } else {
+        rec.state.trim()
+    };
+    if !is_known_agent_state(initial_state) {
+        return Err(format!("Unsupported agent lifecycle state '{initial_state}'"));
+    }
+    let policy_profile = if rec.policy_profile.trim().is_empty() {
+        default_policy_profile_json()
+    } else {
+        rec.policy_profile.clone()
+    };
+    let budget_profile = if rec.budget_profile.trim().is_empty() {
+        default_empty_json_obj()
+    } else {
+        rec.budget_profile.clone()
+    };
+
     conn.execute(
         "INSERT INTO agents (
             id, display_name, role, goal, department, runtime_adapter,
             provider_id, model_preference, effort_preference, workspace_root,
-            isolation_mode, state, desk_item_id, created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+            isolation_mode, state, desk_item_id, parent_agent_id,
+            policy_profile, budget_profile, last_transition_reason, created_at, updated_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
         ON CONFLICT(id) DO UPDATE SET
             display_name = excluded.display_name,
             role = excluded.role,
@@ -881,8 +1176,10 @@ pub fn upsert_runtime_agent_conn(
             effort_preference = excluded.effort_preference,
             workspace_root = excluded.workspace_root,
             isolation_mode = excluded.isolation_mode,
-            state = excluded.state,
             desk_item_id = excluded.desk_item_id,
+            parent_agent_id = excluded.parent_agent_id,
+            policy_profile = excluded.policy_profile,
+            budget_profile = excluded.budget_profile,
             updated_at = excluded.updated_at",
         params![
             &id,
@@ -900,18 +1197,80 @@ pub fn upsert_runtime_agent_conn(
             } else {
                 rec.isolation_mode.trim()
             },
-            if rec.state.trim().is_empty() {
-                "ready"
-            } else {
-                rec.state.trim()
-            },
+            initial_state,
             &rec.desk_item_id,
+            &rec.parent_agent_id,
+            &policy_profile,
+            &budget_profile,
+            &rec.last_transition_reason,
             created,
             updated,
         ],
     )
     .map_err(|e| format!("Failed to upsert runtime agent {id}: {e}"))?;
     Ok(())
+}
+
+pub fn transition_runtime_agent_conn(
+    conn: &Connection,
+    input: &TransitionAgentInput,
+) -> Result<RuntimeAgentRecord, String> {
+    let agent_id = sanitize_runtime_id("agentId", &input.agent_id)?;
+    let next = input.next_state.trim();
+    if !is_known_agent_state(next) {
+        return Err(format!("Unsupported target agent state '{next}'"));
+    }
+    let current_state: String = conn
+        .query_row(
+            "SELECT state FROM agents WHERE id = ?1 LIMIT 1",
+            params![&agent_id],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Agent '{agent_id}' not found for transition: {e}"))?;
+    if !is_valid_agent_transition(&current_state, next) {
+        return Err(format!(
+            "Illegal agent state transition '{current_state}' -> '{next}' for '{agent_id}'"
+        ));
+    }
+    let now_iso = if input.now_iso.trim().is_empty() {
+        current_utc_iso()
+    } else {
+        input.now_iso.trim().to_string()
+    };
+    conn.execute(
+        "UPDATE agents
+         SET state = ?1,
+             last_transition_reason = COALESCE(?2, last_transition_reason),
+             updated_at = ?3
+         WHERE id = ?4",
+        params![next, &input.reason, &now_iso, &agent_id],
+    )
+    .map_err(|e| format!("Failed transitioning agent {agent_id}: {e}"))?;
+    get_runtime_agent_conn(conn, &agent_id)?
+        .ok_or_else(|| format!("Agent '{agent_id}' disappeared after transition"))
+}
+
+pub fn get_runtime_agent_conn(
+    conn: &Connection,
+    agent_id: &str,
+) -> Result<Option<RuntimeAgentRecord>, String> {
+    let id = sanitize_runtime_id("agentId", agent_id)?;
+    match conn.query_row(
+        "SELECT id, display_name, role, goal, department, runtime_adapter,
+                provider_id, model_preference, effort_preference, workspace_root,
+                isolation_mode, state, desk_item_id, parent_agent_id,
+                policy_profile, budget_profile, last_transition_reason,
+                created_at, updated_at
+         FROM agents
+         WHERE id = ?1
+         LIMIT 1",
+        params![&id],
+        map_runtime_agent_row,
+    ) {
+        Ok(rec) => Ok(Some(rec)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(e) => Err(format!("Failed reading runtime agent {id}: {e}")),
+    }
 }
 
 pub fn ensure_runtime_agent_conn(
@@ -965,8 +1324,12 @@ fn map_runtime_agent_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RuntimeAge
         isolation_mode: row.get(10)?,
         state: row.get(11)?,
         desk_item_id: row.get(12)?,
-        created_at: row.get(13)?,
-        updated_at: row.get(14)?,
+        parent_agent_id: row.get(13)?,
+        policy_profile: row.get(14)?,
+        budget_profile: row.get(15)?,
+        last_transition_reason: row.get(16)?,
+        created_at: row.get(17)?,
+        updated_at: row.get(18)?,
     })
 }
 
@@ -975,7 +1338,9 @@ pub fn list_runtime_agents_conn(conn: &Connection) -> Result<Vec<RuntimeAgentRec
         .prepare(
             "SELECT id, display_name, role, goal, department, runtime_adapter,
                     provider_id, model_preference, effort_preference, workspace_root,
-                    isolation_mode, state, desk_item_id, created_at, updated_at
+                    isolation_mode, state, desk_item_id, parent_agent_id,
+                    policy_profile, budget_profile, last_transition_reason,
+                    created_at, updated_at
              FROM agents
              ORDER BY updated_at DESC, id ASC",
         )
@@ -1545,7 +1910,9 @@ pub fn reconcile_stale_runtime_state_conn(
         let upd = tx
             .execute(
                 "UPDATE agents
-                 SET state = 'stopped', updated_at = ?1
+                 SET state = 'stopped',
+                     last_transition_reason = COALESCE(last_transition_reason, 'reconciled_after_restart'),
+                     updated_at = ?1
                  WHERE id = ?2 AND state IN ('starting', 'working', 'waiting_approval', 'waiting_input')",
                 params![now_iso, &aid],
             )
@@ -1553,7 +1920,527 @@ pub fn reconcile_stale_runtime_state_conn(
         report.agents_reconciled += upd;
     }
 
+    // Reconcile stale active tasks whose owning agent no longer holds an active live session.
+    let active_task_rows: Vec<(String, String, Option<String>)> = {
+        let mut stmt = tx
+            .prepare(
+                "SELECT id, status, owner_agent_id
+                 FROM tasks
+                 WHERE status IN ('doing', 'queued')",
+            )
+            .map_err(|e| format!("Failed scanning open tasks for recovery: {e}"))?;
+        let rows = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .map_err(|e| format!("Failed iterating open tasks: {e}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Failed decoding open tasks: {e}"))?;
+        rows
+    };
+
+    for (task_id, task_status, owner_opt) in active_task_rows {
+        let owner_live = owner_opt
+            .as_deref()
+            .map(|aid| active_agent_ids.contains(aid))
+            .unwrap_or(false);
+        if owner_live {
+            continue;
+        }
+        let next_task_status = if task_status == "doing" { "blocked" } else { "todo" };
+        let upd = tx
+            .execute(
+                "UPDATE tasks
+                 SET status = ?1,
+                     result_summary = COALESCE(result_summary, 'Interrupted by application restart'),
+                     updated_at = ?2
+                 WHERE id = ?3 AND status IN ('doing', 'queued')",
+                params![next_task_status, now_iso, &task_id],
+            )
+            .map_err(|e| format!("Failed reconciling stale task {task_id}: {e}"))?;
+        report.tasks_reconciled += upd;
+    }
+
+    // Expire pending approvals tied to dead sessions or past their expiry timestamp.
+    let pending_approval_rows: Vec<(String, Option<String>, String)> = {
+        let mut stmt = tx
+            .prepare(
+                "SELECT id, session_id, expires_at
+                 FROM approval_requests
+                 WHERE decision = 'pending'",
+            )
+            .map_err(|e| format!("Failed scanning pending approvals: {e}"))?;
+        let rows = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .map_err(|e| format!("Failed iterating pending approvals: {e}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Failed decoding pending approvals: {e}"))?;
+        rows
+    };
+
+    for (app_id, sess_opt, expires_at) in pending_approval_rows {
+        let session_still_live = if let Some(ref sid) = sess_opt {
+            tx.query_row(
+                "SELECT COUNT(*) FROM agent_sessions WHERE id = ?1 AND status IN ('starting', 'active')",
+                params![sid],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap_or(0)
+                > 0
+        } else {
+            false
+        };
+        if !session_still_live || expires_at.as_str() <= now_iso {
+            let upd = tx
+                .execute(
+                    "UPDATE approval_requests
+                     SET decision = 'expired', decided_at = ?1
+                     WHERE id = ?2 AND decision = 'pending'",
+                    params![now_iso, &app_id],
+                )
+                .map_err(|e| format!("Failed expiring stale approval {app_id}: {e}"))?;
+            report.approvals_expired += upd;
+        }
+    }
+
     tx.commit()
         .map_err(|e| format!("Failed to commit runtime recovery transaction: {e}"))?;
     Ok(report)
+}
+
+fn map_task_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskRecord> {
+    Ok(TaskRecord {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        description: row.get(2)?,
+        acceptance_criteria: row.get(3)?,
+        owner_agent_id: row.get(4)?,
+        parent_task_id: row.get(5)?,
+        priority: row.get(6)?,
+        status: row.get(7)?,
+        execution_mode: row.get(8)?,
+        dependencies_json: row.get(9)?,
+        artifacts_json: row.get(10)?,
+        verification_json: row.get(11)?,
+        result_summary: row.get(12)?,
+        created_at: row.get(13)?,
+        updated_at: row.get(14)?,
+        completed_at: row.get(15)?,
+    })
+}
+
+pub fn upsert_task_conn(conn: &Connection, rec: &TaskRecord) -> Result<TaskRecord, String> {
+    let id = sanitize_runtime_id("taskId", &rec.id)?;
+    let desc = rec.description.trim();
+    if desc.is_empty() {
+        return Err("Task description must not be empty".to_string());
+    }
+    let owner_agent_id = match rec.owner_agent_id.as_deref().filter(|s| !s.trim().is_empty()) {
+        Some(raw) => Some(sanitize_runtime_id("ownerAgentId", raw)?),
+        None => None,
+    };
+    let parent_task_id = match rec.parent_task_id.as_deref().filter(|s| !s.trim().is_empty()) {
+        Some(raw) => Some(sanitize_runtime_id("parentTaskId", raw)?),
+        None => None,
+    };
+    let status = if rec.status.trim().is_empty() {
+        "todo"
+    } else {
+        rec.status.trim()
+    };
+    if !is_known_task_status(status) {
+        return Err(format!("Unsupported task status '{status}'"));
+    }
+    let exec_mode = if rec.execution_mode.trim().is_empty() {
+        "direct"
+    } else {
+        rec.execution_mode.trim()
+    };
+    if !matches!(exec_mode, "direct" | "langgraph") {
+        return Err(format!("Unsupported task executionMode '{exec_mode}'"));
+    }
+    let now_fallback = current_utc_iso();
+    let created = if rec.created_at.trim().is_empty() {
+        now_fallback.as_str()
+    } else {
+        rec.created_at.as_str()
+    };
+    let updated = if rec.updated_at.trim().is_empty() {
+        now_fallback.as_str()
+    } else {
+        rec.updated_at.as_str()
+    };
+
+    conn.execute(
+        "INSERT INTO tasks (
+            id, title, description, acceptance_criteria, owner_agent_id,
+            parent_task_id, priority, status, execution_mode, dependencies_json,
+            artifacts_json, verification_json, result_summary,
+            created_at, updated_at, completed_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+        ON CONFLICT(id) DO UPDATE SET
+            title = excluded.title,
+            description = excluded.description,
+            acceptance_criteria = excluded.acceptance_criteria,
+            owner_agent_id = excluded.owner_agent_id,
+            parent_task_id = excluded.parent_task_id,
+            priority = excluded.priority,
+            execution_mode = excluded.execution_mode,
+            dependencies_json = excluded.dependencies_json,
+            updated_at = excluded.updated_at",
+        params![
+            &id,
+            rec.title.trim(),
+            desc,
+            &rec.acceptance_criteria,
+            &owner_agent_id,
+            &parent_task_id,
+            rec.priority.clamp(1, 5),
+            status,
+            exec_mode,
+            &rec.dependencies_json,
+            &rec.artifacts_json,
+            &rec.verification_json,
+            &rec.result_summary,
+            created,
+            updated,
+            &rec.completed_at,
+        ],
+    )
+    .map_err(|e| format!("Failed to upsert task {id}: {e}"))?;
+
+    get_task_conn(conn, &id)?.ok_or_else(|| format!("Task {id} disappeared after upsert"))
+}
+
+pub fn transition_task_conn(
+    conn: &Connection,
+    input: &TransitionTaskInput,
+) -> Result<TaskRecord, String> {
+    let task_id = sanitize_runtime_id("taskId", &input.task_id)?;
+    let next = input.next_status.trim();
+    if !is_known_task_status(next) {
+        return Err(format!("Unsupported target task status '{next}'"));
+    }
+    let current_status: String = conn
+        .query_row(
+            "SELECT status FROM tasks WHERE id = ?1 LIMIT 1",
+            params![&task_id],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Task '{task_id}' not found for transition: {e}"))?;
+    if !is_valid_task_transition(&current_status, next) {
+        return Err(format!(
+            "Illegal task state transition '{current_status}' -> '{next}' for '{task_id}'"
+        ));
+    }
+    let now_iso = if input.now_iso.trim().is_empty() {
+        current_utc_iso()
+    } else {
+        input.now_iso.trim().to_string()
+    };
+    let completed_at = if matches!(next, "done" | "failed" | "cancelled") {
+        Some(now_iso.as_str())
+    } else {
+        None
+    };
+
+    conn.execute(
+        "UPDATE tasks
+         SET status = ?1,
+             result_summary = COALESCE(?2, result_summary),
+             artifacts_json = COALESCE(?3, artifacts_json),
+             verification_json = COALESCE(?4, verification_json),
+             completed_at = COALESCE(?5, completed_at),
+             updated_at = ?6
+         WHERE id = ?7",
+        params![
+            next,
+            &input.result_summary,
+            &input.artifacts_json,
+            &input.verification_json,
+            &completed_at,
+            &now_iso,
+            &task_id,
+        ],
+    )
+    .map_err(|e| format!("Failed transitioning task {task_id}: {e}"))?;
+
+    get_task_conn(conn, &task_id)?
+        .ok_or_else(|| format!("Task '{task_id}' disappeared after transition"))
+}
+
+pub fn get_task_conn(conn: &Connection, task_id: &str) -> Result<Option<TaskRecord>, String> {
+    let id = sanitize_runtime_id("taskId", task_id)?;
+    match conn.query_row(
+        "SELECT id, title, description, acceptance_criteria, owner_agent_id,
+                parent_task_id, priority, status, execution_mode, dependencies_json,
+                artifacts_json, verification_json, result_summary,
+                created_at, updated_at, completed_at
+         FROM tasks
+         WHERE id = ?1
+         LIMIT 1",
+        params![&id],
+        map_task_row,
+    ) {
+        Ok(rec) => Ok(Some(rec)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(e) => Err(format!("Failed reading task {id}: {e}")),
+    }
+}
+
+pub fn list_tasks_conn(
+    conn: &Connection,
+    owner_agent_id: Option<&str>,
+    status_filter: Option<&str>,
+    limit: usize,
+) -> Result<Vec<TaskRecord>, String> {
+    let capped = limit.clamp(1, 200) as i64;
+    let owner_clean = match owner_agent_id.filter(|s| !s.trim().is_empty()) {
+        Some(raw) => Some(sanitize_runtime_id("ownerAgentId", raw)?),
+        None => None,
+    };
+    let status_clean = status_filter.map(str::trim).filter(|s| !s.is_empty());
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, title, description, acceptance_criteria, owner_agent_id,
+                    parent_task_id, priority, status, execution_mode, dependencies_json,
+                    artifacts_json, verification_json, result_summary,
+                    created_at, updated_at, completed_at
+             FROM tasks
+             WHERE (?1 IS NULL OR owner_agent_id = ?1)
+               AND (?2 IS NULL OR status = ?2)
+             ORDER BY priority ASC, created_at DESC
+             LIMIT ?3",
+        )
+        .map_err(|e| format!("Failed preparing tasks query: {e}"))?;
+    let rows = stmt
+        .query_map(params![&owner_clean, &status_clean, capped], map_task_row)
+        .map_err(|e| format!("Failed querying tasks: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed decoding tasks: {e}"))?;
+    Ok(rows)
+}
+
+fn map_approval_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ApprovalRequestRecord> {
+    Ok(ApprovalRequestRecord {
+        id: row.get(0)?,
+        agent_id: row.get(1)?,
+        run_id: row.get(2)?,
+        session_id: row.get(3)?,
+        task_id: row.get(4)?,
+        action_type: row.get(5)?,
+        workspace_root: row.get(6)?,
+        canonical_paths_json: row.get(7)?,
+        command_digest: row.get(8)?,
+        request_summary: row.get(9)?,
+        action_digest: row.get(10)?,
+        risk_class: row.get(11)?,
+        decision: row.get(12)?,
+        decided_by: row.get(13)?,
+        consumed_at: row.get(14)?,
+        created_at: row.get(15)?,
+        expires_at: row.get(16)?,
+        decided_at: row.get(17)?,
+    })
+}
+
+pub fn create_approval_request_conn(
+    conn: &Connection,
+    rec: &ApprovalRequestRecord,
+) -> Result<ApprovalRequestRecord, String> {
+    let id = sanitize_runtime_id("approvalId", &rec.id)?;
+    let agent_id = sanitize_runtime_id("agentId", &rec.agent_id)?;
+    if rec.action_digest.trim().is_empty() || rec.request_summary.trim().is_empty() {
+        return Err("ApprovalRequest actionDigest and requestSummary must not be empty".to_string());
+    }
+    if rec.expires_at.trim().is_empty() {
+        return Err("ApprovalRequest expiresAt is required".to_string());
+    }
+    let created = if rec.created_at.trim().is_empty() {
+        current_utc_iso()
+    } else {
+        rec.created_at.trim().to_string()
+    };
+    conn.execute(
+        "INSERT INTO approval_requests (
+            id, agent_id, run_id, session_id, task_id, action_type,
+            workspace_root, canonical_paths_json, command_digest,
+            request_summary, action_digest, risk_class, decision,
+            decided_by, consumed_at, created_at, expires_at, decided_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', NULL, NULL, ?13, ?14, NULL)",
+        params![
+            &id,
+            &agent_id,
+            &rec.run_id,
+            &rec.session_id,
+            &rec.task_id,
+            rec.action_type.trim(),
+            rec.workspace_root.trim(),
+            &rec.canonical_paths_json,
+            &rec.command_digest,
+            rec.request_summary.trim(),
+            rec.action_digest.trim(),
+            rec.risk_class.trim(),
+            &created,
+            rec.expires_at.trim(),
+        ],
+    )
+    .map_err(|e| format!("Failed creating approval_request {id}: {e}"))?;
+
+    get_approval_request_conn(conn, &id)?
+        .ok_or_else(|| format!("ApprovalRequest {id} disappeared after insert"))
+}
+
+pub fn get_approval_request_conn(
+    conn: &Connection,
+    approval_id: &str,
+) -> Result<Option<ApprovalRequestRecord>, String> {
+    let id = sanitize_runtime_id("approvalId", approval_id)?;
+    match conn.query_row(
+        "SELECT id, agent_id, run_id, session_id, task_id, action_type,
+                workspace_root, canonical_paths_json, command_digest,
+                request_summary, action_digest, risk_class, decision,
+                decided_by, consumed_at, created_at, expires_at, decided_at
+         FROM approval_requests
+         WHERE id = ?1
+         LIMIT 1",
+        params![&id],
+        map_approval_row,
+    ) {
+        Ok(rec) => Ok(Some(rec)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(e) => Err(format!("Failed reading approval_request {id}: {e}")),
+    }
+}
+
+pub fn list_approval_requests_conn(
+    conn: &Connection,
+    decision_filter: Option<&str>,
+    agent_id: Option<&str>,
+    limit: usize,
+) -> Result<Vec<ApprovalRequestRecord>, String> {
+    let capped = limit.clamp(1, 200) as i64;
+    let decision_clean = decision_filter.map(str::trim).filter(|s| !s.is_empty());
+    let agent_clean = match agent_id.filter(|s| !s.trim().is_empty()) {
+        Some(raw) => Some(sanitize_runtime_id("agentId", raw)?),
+        None => None,
+    };
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, agent_id, run_id, session_id, task_id, action_type,
+                    workspace_root, canonical_paths_json, command_digest,
+                    request_summary, action_digest, risk_class, decision,
+                    decided_by, consumed_at, created_at, expires_at, decided_at
+             FROM approval_requests
+             WHERE (?1 IS NULL OR decision = ?1)
+               AND (?2 IS NULL OR agent_id = ?2)
+             ORDER BY created_at DESC
+             LIMIT ?3",
+        )
+        .map_err(|e| format!("Failed preparing approval_requests query: {e}"))?;
+    let rows = stmt
+        .query_map(params![&decision_clean, &agent_clean, capped], map_approval_row)
+        .map_err(|e| format!("Failed querying approval_requests: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed decoding approval_requests: {e}"))?;
+    Ok(rows)
+}
+
+pub fn decide_approval_request_conn(
+    conn: &Connection,
+    input: &DecideApprovalInput,
+) -> Result<ApprovalRequestRecord, String> {
+    let id = sanitize_runtime_id("approvalId", &input.approval_id)?;
+    let decision = input.decision.trim();
+    if !matches!(decision, "approved" | "denied" | "expired") {
+        return Err(format!("Invalid approval decision '{decision}'"));
+    }
+    let rec = get_approval_request_conn(conn, &id)?
+        .ok_or_else(|| format!("ApprovalRequest '{id}' not found"))?;
+    if rec.decision != "pending" {
+        return Err(format!(
+            "ApprovalRequest '{id}' is already finalized with decision '{}'",
+            rec.decision
+        ));
+    }
+    let now_iso = if input.now_iso.trim().is_empty() {
+        current_utc_iso()
+    } else {
+        input.now_iso.trim().to_string()
+    };
+    let resolved_decision = if decision == "approved" && rec.expires_at.as_str() <= now_iso.as_str() {
+        "expired"
+    } else {
+        decision
+    };
+    let upd = conn
+        .execute(
+            "UPDATE approval_requests
+             SET decision = ?1, decided_by = ?2, decided_at = ?3
+             WHERE id = ?4 AND decision = 'pending'",
+            params![resolved_decision, &input.decided_by, &now_iso, &id],
+        )
+        .map_err(|e| format!("Failed deciding approval_request {id}: {e}"))?;
+    if upd == 0 {
+        return Err(format!("ApprovalRequest '{id}' was concurrently finalized"));
+    }
+    if resolved_decision == "expired" && decision == "approved" {
+        return Err(format!("ApprovalRequest '{id}' expired at {}", rec.expires_at));
+    }
+    get_approval_request_conn(conn, &id)?
+        .ok_or_else(|| format!("ApprovalRequest '{id}' disappeared after decision"))
+}
+
+pub fn consume_approved_action_conn(
+    conn: &mut Connection,
+    input: &ConsumeApprovalInput,
+) -> Result<ApprovalRequestRecord, String> {
+    let id = sanitize_runtime_id("approvalId", &input.approval_id)?;
+    let now_iso = if input.now_iso.trim().is_empty() {
+        current_utc_iso()
+    } else {
+        input.now_iso.trim().to_string()
+    };
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("Failed starting approval consume transaction: {e}"))?;
+    let rec = get_approval_request_conn(&tx, &id)?
+        .ok_or_else(|| format!("ApprovalRequest '{id}' not found"))?;
+    if rec.decision != "approved" {
+        return Err(format!("ApprovalRequest '{id}' is '{}', not approved", rec.decision));
+    }
+    if rec.consumed_at.is_some() {
+        return Err(format!("ApprovalRequest '{id}' was already consumed (single-use replay rejected)"));
+    }
+    if rec.expires_at.as_str() <= now_iso.as_str() {
+        let _ = tx.execute(
+            "UPDATE approval_requests SET decision = 'expired', decided_at = COALESCE(decided_at, ?1) WHERE id = ?2",
+            params![&now_iso, &id],
+        );
+        let _ = tx.commit();
+        return Err(format!("ApprovalRequest '{id}' expired before execution"));
+    }
+    if rec.agent_id != input.agent_id.trim()
+        || rec.session_id.as_deref() != Some(input.session_id.trim())
+        || rec.workspace_root != input.workspace_root.trim()
+        || rec.action_digest != input.action_digest.trim()
+    {
+        return Err(format!(
+            "ApprovalRequest '{id}' scope or actionDigest mismatch (exact-action binding enforced)"
+        ));
+    }
+    let upd = tx
+        .execute(
+            "UPDATE approval_requests
+             SET consumed_at = ?1
+             WHERE id = ?2 AND decision = 'approved' AND consumed_at IS NULL",
+            params![&now_iso, &id],
+        )
+        .map_err(|e| format!("Failed consuming approval_request {id}: {e}"))?;
+    if upd != 1 {
+        return Err(format!("ApprovalRequest '{id}' single-use consumption race rejected"));
+    }
+    tx.commit()
+        .map_err(|e| format!("Failed committing approval consumption: {e}"))?;
+    get_approval_request_conn(conn, &id)?
+        .ok_or_else(|| format!("ApprovalRequest '{id}' missing after consumption"))
 }

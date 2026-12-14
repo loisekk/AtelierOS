@@ -20,6 +20,7 @@ interface LeftPanelProps {
   gatewayEnabled?: boolean;
   gatewayConnected?: boolean;
   sidecarState?: 'stopped' | 'starting' | 'ready' | 'degraded' | 'error';
+  onOpenOrchestration?: () => void;
 }
 
 const NAV_ITEMS = [
@@ -63,6 +64,7 @@ export const LeftPanel: FC<LeftPanelProps> = ({
   gatewayEnabled = false,
   gatewayConnected = false,
   sidecarState = 'stopped',
+  onOpenOrchestration,
 }) => {
   const ceoPresence = gatewayConnected
     ? { label: 'Engine Connected', color: 'var(--success)', glow: true }
@@ -116,6 +118,17 @@ export const LeftPanel: FC<LeftPanelProps> = ({
                   </button>
                 );
               })}
+              {onOpenOrchestration && (
+                <button
+                  type="button"
+                  data-testid="open-orchestration-left-btn"
+                  onClick={onOpenOrchestration}
+                  className="nav-item-pixel brain mt-1"
+                >
+                  <i className="fa-solid fa-diagram-project text-[11px] w-4 text-center" style={{ color: '#c084fc' }}></i>
+                  <span className="text-[11.5px] truncate">Orchestrator &amp; Gate</span>
+                </button>
+              )}
             </div>
           </div>
 

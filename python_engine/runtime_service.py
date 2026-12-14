@@ -25,6 +25,7 @@ PERSISTED_AUDIT_EVENT_TYPES = frozenset(
         "agent.waiting_approval",
         "agent.completed",
         "agent.failed",
+        "breaker.tripped",
         "tool.requested",
         "tool.approval_required",
         "tool.approved",
@@ -88,18 +89,118 @@ class RuntimeSessionManager:
         self._supervisor: SupervisorClientProtocol | None = None
         self._registry: RuntimeAdapterRegistry | None = None
         self._sessions: dict[str, _ManagedSession] = {}
+        self._session_monitors: dict[str, Any] = {}
+        self._session_tasks: dict[str, str] = {}
+        self._session_policy_overrides: dict[str, str] = {}
+        self._approval_listener_bound = False
         self._db_persistence_available = True
+
+    def _on_approval_event(self, ev: dict[str, Any]) -> None:
+        sid = str(ev.get("sessionId") or "")
+        managed = self._sessions.get(sid)
+        if managed is None:
+            return
+        cursor = managed.next_cursor
+        managed.next_cursor += 1
+        managed.buffer.append({"cursor": cursor, **ev})
+
+    def _ensure_approval_listener(self) -> None:
+        if self._approval_listener_bound:
+            return
+        from approvals import approval_gate
+
+        approval_gate.add_listener(self._on_approval_event)
+        self._approval_listener_bound = True
+
+    def attach_execution_monitor(
+        self,
+        session_id: str,
+        monitor: Any,
+        *,
+        task_id: str | None = None,
+        policy_profile: str | None = None,
+    ) -> None:
+        self._session_monitors[session_id] = monitor
+        if task_id:
+            self._session_tasks[session_id] = task_id
+        if policy_profile:
+            self._session_policy_overrides[session_id] = policy_profile
+
+    def detach_execution_monitor(self, session_id: str) -> None:
+        self._session_monitors.pop(session_id, None)
+        self._session_tasks.pop(session_id, None)
+        self._session_policy_overrides.pop(session_id, None)
+
+    async def _route_acp_permission(self, req_payload: dict[str, Any]) -> dict[str, Any]:
+        from approvals import approval_gate
+        from policy import BreakerTrip
+
+        session_id = str(req_payload.get("sessionId") or "")
+        managed = self._sessions.get(session_id)
+        if managed is None:
+            agent = {
+                "id": "unknown",
+                "policyProfile": self._session_policy_overrides.get(session_id)
+                or "workspace_approve_writes",
+            }
+            ws = str(req_payload.get("workspaceRoot") or ".")
+            run_id = session_id or "run-unknown"
+        else:
+            agent = None
+            if self._supervisor is not None:
+                agents = await self._db_safe(self._supervisor.db_list_agents())
+                agent = next(
+                    (a for a in (agents or []) if a.get("id") == managed.agent_id),
+                    None,
+                )
+            if not isinstance(agent, dict):
+                agent = {"id": managed.agent_id}
+            if session_id in self._session_policy_overrides:
+                agent = {**agent, "policyProfile": self._session_policy_overrides[session_id]}
+            elif not agent.get("policyProfile") and not agent.get("policyProfileJson"):
+                agent = {**agent, "policyProfile": "workspace_approve_writes"}
+            ws = managed.workspace_root
+            run_id = managed.run_id
+
+        monitor = self._session_monitors.get(session_id)
+        task_id = self._session_tasks.get(session_id)
+        try:
+            return await approval_gate.evaluate_and_gate_acp_permission(
+                agent=agent,
+                run_id=run_id,
+                session_id=session_id,
+                workspace_root=ws,
+                req_payload=req_payload,
+                task_id=task_id,
+                monitor=monitor,
+            )
+        except BreakerTrip as trip:
+            if monitor is not None:
+                setattr(monitor, "tripped_breaker", trip)
+            raise
 
     def configure_supervisor(self, supervisor: SupervisorClientProtocol) -> None:
         """Allows deterministic test injection while defaulting lazily to loopback RPC."""
+        from approvals import approval_gate
+
         self._supervisor = supervisor
-        self._registry = RuntimeAdapterRegistry(supervisor)
+        approval_gate.configure_supervisor(supervisor)
+        self._ensure_approval_listener()
+        self._registry = RuntimeAdapterRegistry(
+            supervisor, permission_callback=self._route_acp_permission
+        )
 
     def _ensure_registry(self) -> tuple[SupervisorClientProtocol, RuntimeAdapterRegistry]:
+        from approvals import approval_gate
+
         if self._supervisor is None:
             self._supervisor = RustSupervisorClient()
+        approval_gate.configure_supervisor(self._supervisor)
+        self._ensure_approval_listener()
         if self._registry is None:
-            self._registry = RuntimeAdapterRegistry(self._supervisor)
+            self._registry = RuntimeAdapterRegistry(
+                self._supervisor, permission_callback=self._route_acp_permission
+            )
         return self._supervisor, self._registry
 
     async def _db_safe(self, coro: Any) -> Any:
@@ -120,7 +221,25 @@ class RuntimeSessionManager:
 
     async def get_capabilities(self) -> dict[str, dict[str, Any]]:
         items = await self.detect_runtimes(refresh=False)
-        return {item["adapter_id"]: item for item in items}
+        out: dict[str, dict[str, Any]] = {}
+        for item in items:
+            caps = item.get("capabilities") if isinstance(item.get("capabilities"), dict) else {}
+            acp_supported = bool(caps.get("supports_acp"))
+            enriched = {
+                **item,
+                "approvalEnforcement": (
+                    "acp_permission_hook"
+                    if acp_supported
+                    else "not_intercepted_headless_or_pty"
+                ),
+                "approvalHonestyNote": (
+                    "ACP session/request_permission enforces exact single-use approvals; "
+                    "headless stream modes and internal non-ACP CLI tools are not intercepted per-call."
+                ),
+                "isolationClassDefault": "host_supervised",
+            }
+            out[item["adapter_id"]] = enriched
+        return out
 
     async def start_session(self, req: StartRuntimeSessionRequest) -> dict[str, Any]:
         sup, registry = self._ensure_registry()
@@ -269,6 +388,50 @@ class RuntimeSessionManager:
                 managed.buffer.append(item)
 
                 ev_type = str(event.get("type") or "")
+                monitor = self._session_monitors.get(managed.session_id)
+                if monitor is not None:
+                    from policy import BreakerTrip
+
+                    try:
+                        payload_obj = event.get("payload") if isinstance(event.get("payload"), dict) else {}
+                        if ev_type == "terminal.output":
+                            raw_txt = str(payload_obj.get("text") or "")
+                            monitor.record_output_bytes(len(raw_txt.encode("utf-8", errors="replace")))
+                        elif ev_type == "tool.failed":
+                            err_msg = str(payload_obj.get("error") or payload_obj.get("title") or "tool failed")
+                            monitor.record_tool_outcome(ok=False, error_message=err_msg)
+                        elif ev_type == "tool.completed":
+                            monitor.record_tool_outcome(ok=True)
+                    except BreakerTrip as trip:
+                        setattr(monitor, "tripped_breaker", trip)
+                        b_cursor = managed.next_cursor
+                        managed.next_cursor += 1
+                        managed.buffer.append(
+                            {
+                                "cursor": b_cursor,
+                                "schemaVersion": 1,
+                                "eventId": str(uuid.uuid4()),
+                                "type": "breaker.tripped",
+                                "occurredAt": utc_now_iso(),
+                                "agentId": managed.agent_id,
+                                "runId": managed.run_id,
+                                "sessionId": managed.session_id,
+                                "taskId": self._session_tasks.get(managed.session_id),
+                                "correlationId": managed.session_id,
+                                "source": "python_engine.policy",
+                                "payload": {
+                                    "code": trip.code,
+                                    "reason": trip.reason,
+                                    "detail": trip.detail,
+                                    "shouldRetry": False,
+                                },
+                            }
+                        )
+                        try:
+                            await adapter.interrupt(managed.session_id)
+                        except Exception:
+                            pass
+
                 if ev_type == "session.closed":
                     managed.ended = True
                     payload = event.get("payload") or {}

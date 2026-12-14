@@ -1110,10 +1110,23 @@ async fn runtime_start_terminal_session(
                         isolation_mode: isolation_str.to_string(),
                         state: "working".to_string(),
                         desk_item_id: None,
+                        parent_agent_id: None,
+                        policy_profile: "{\"profile\":\"workspace_approve_writes\"}".to_string(),
+                        budget_profile: "{}".to_string(),
+                        last_transition_reason: Some("terminal_session_started".to_string()),
                         created_at: now_iso.clone(),
                         updated_at: now_iso.clone(),
                     },
                 )?;
+                let _ = migrations::transition_runtime_agent_conn(
+                    &conn,
+                    &migrations::TransitionAgentInput {
+                        agent_id: agent_id.clone(),
+                        next_state: "working".to_string(),
+                        reason: Some("terminal_session_started".to_string()),
+                        now_iso: now_iso.clone(),
+                    },
+                );
             }
         }
         migrations::upsert_agent_session_conn(&conn, &session_record)?;
@@ -1343,6 +1356,193 @@ fn call_sidecar_runtime_json(
     Ok(resp)
 }
 
+fn validate_orchestrator_id(raw: &str, field: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 128 {
+        return Err(format!("{field} must be 1..=128 characters"));
+    }
+    if !trimmed
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
+        || trimmed.contains("..")
+    {
+        return Err(format!("Invalid {field} characters"));
+    }
+    Ok(trimmed.to_string())
+}
+
+#[tauri::command]
+async fn orchestrator_get_status(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+) -> Result<serde_json::Value, String> {
+    let sup_arc = Arc::clone(&sup);
+    let mgr_arc = Arc::clone(&mgr);
+    tauri::async_runtime::spawn_blocking(move || {
+        call_sidecar_runtime_json(
+            &app,
+            &sup_arc,
+            &mgr_arc,
+            "GET",
+            "/api/orchestrator/status",
+            None,
+            Duration::from_secs(15),
+        )
+    })
+    .await
+    .map_err(|e| format!("Orchestrator status join failed: {e}"))?
+}
+
+#[tauri::command]
+async fn orchestrator_set_config(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    max_concurrent_cli_agents: u8,
+) -> Result<serde_json::Value, String> {
+    let sup_arc = Arc::clone(&sup);
+    let mgr_arc = Arc::clone(&mgr);
+    let body = serde_json::json!({ "maxConcurrentCliAgents": max_concurrent_cli_agents.clamp(1, 4) });
+    tauri::async_runtime::spawn_blocking(move || {
+        call_sidecar_runtime_json(
+            &app,
+            &sup_arc,
+            &mgr_arc,
+            "POST",
+            "/api/orchestrator/config",
+            Some(&body),
+            Duration::from_secs(15),
+        )
+    })
+    .await
+    .map_err(|e| format!("Orchestrator config join failed: {e}"))?
+}
+
+#[tauri::command]
+async fn orchestrator_dispatch_task(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    task_id: String,
+    wait: Option<bool>,
+    timeout_s: Option<f64>,
+) -> Result<serde_json::Value, String> {
+    let valid_tid = validate_orchestrator_id(&task_id, "taskId")?;
+    let sup_arc = Arc::clone(&sup);
+    let mgr_arc = Arc::clone(&mgr);
+    let body = serde_json::json!({
+        "wait": wait.unwrap_or(false),
+        "timeoutS": timeout_s.unwrap_or(300.0).clamp(1.0, 1800.0),
+    });
+    let path = format!("/api/orchestrator/tasks/{valid_tid}/dispatch");
+    tauri::async_runtime::spawn_blocking(move || {
+        call_sidecar_runtime_json(
+            &app,
+            &sup_arc,
+            &mgr_arc,
+            "POST",
+            &path,
+            Some(&body),
+            Duration::from_secs(120),
+        )
+    })
+    .await
+    .map_err(|e| format!("Orchestrator dispatch join failed: {e}"))?
+}
+
+#[tauri::command]
+async fn orchestrator_cancel_task(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    task_id: String,
+) -> Result<serde_json::Value, String> {
+    let valid_tid = validate_orchestrator_id(&task_id, "taskId")?;
+    let sup_arc = Arc::clone(&sup);
+    let mgr_arc = Arc::clone(&mgr);
+    let path = format!("/api/orchestrator/tasks/{valid_tid}/cancel");
+    tauri::async_runtime::spawn_blocking(move || {
+        call_sidecar_runtime_json(
+            &app,
+            &sup_arc,
+            &mgr_arc,
+            "POST",
+            &path,
+            None,
+            Duration::from_secs(20),
+        )
+    })
+    .await
+    .map_err(|e| format!("Orchestrator cancel join failed: {e}"))?
+}
+
+#[tauri::command]
+async fn orchestrator_verify_task(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    task_id: String,
+    options: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let valid_tid = validate_orchestrator_id(&task_id, "taskId")?;
+    let sup_arc = Arc::clone(&sup);
+    let mgr_arc = Arc::clone(&mgr);
+    let body = options.unwrap_or_else(|| serde_json::json!({}));
+    let path = format!("/api/orchestrator/tasks/{valid_tid}/verify");
+    tauri::async_runtime::spawn_blocking(move || {
+        call_sidecar_runtime_json(
+            &app,
+            &sup_arc,
+            &mgr_arc,
+            "POST",
+            &path,
+            Some(&body),
+            Duration::from_secs(120),
+        )
+    })
+    .await
+    .map_err(|e| format!("Orchestrator verify join failed: {e}"))?
+}
+
+#[tauri::command]
+async fn orchestrator_decide_approval(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    approval_id: String,
+    decision: String,
+    decided_by: Option<String>,
+    expected_action_digest: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let valid_aid = validate_orchestrator_id(&approval_id, "approvalId")?;
+    let norm_dec = decision.trim().to_ascii_lowercase();
+    if norm_dec != "approved" && norm_dec != "denied" {
+        return Err("decision must be 'approved' or 'denied'".to_string());
+    }
+    let sup_arc = Arc::clone(&sup);
+    let mgr_arc = Arc::clone(&mgr);
+    let body = serde_json::json!({
+        "decision": norm_dec,
+        "decidedBy": decided_by.unwrap_or_else(|| "desktop_operator".to_string()),
+        "expectedActionDigest": expected_action_digest,
+    });
+    let path = format!("/api/approvals/{valid_aid}/decide");
+    tauri::async_runtime::spawn_blocking(move || {
+        call_sidecar_runtime_json(
+            &app,
+            &sup_arc,
+            &mgr_arc,
+            "POST",
+            &path,
+            Some(&body),
+            Duration::from_secs(20),
+        )
+    })
+    .await
+    .map_err(|e| format!("Orchestrator approval decision join failed: {e}"))?
+}
+
 #[tauri::command]
 async fn runtime_acp_capabilities(
     app: tauri::AppHandle,
@@ -1499,6 +1699,117 @@ async fn runtime_acp_stop(
     })
     .await
     .map_err(|e| format!("Runtime ACP stop join failed: {e}"))?
+}
+
+#[tauri::command]
+fn db_list_runtime_agents(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+) -> Result<Vec<migrations::RuntimeAgentRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    migrations::list_runtime_agents_conn(&conn)
+}
+
+#[tauri::command]
+fn db_upsert_runtime_agent(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    agent: migrations::RuntimeAgentRecord,
+) -> Result<migrations::RuntimeAgentRecord, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    migrations::upsert_runtime_agent_conn(&conn, &agent)?;
+    migrations::get_runtime_agent_conn(&conn, &agent.id)?
+        .ok_or_else(|| format!("Agent '{}' missing after upsert", agent.id))
+}
+
+#[tauri::command]
+fn db_transition_runtime_agent(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    input: migrations::TransitionAgentInput,
+) -> Result<migrations::RuntimeAgentRecord, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    migrations::transition_runtime_agent_conn(&conn, &input)
+}
+
+#[tauri::command]
+fn db_list_tasks(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    owner_agent_id: Option<String>,
+    status_filter: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<migrations::TaskRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    migrations::list_tasks_conn(
+        &conn,
+        owner_agent_id.as_deref(),
+        status_filter.as_deref(),
+        limit.unwrap_or(100),
+    )
+}
+
+#[tauri::command]
+fn db_upsert_task(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    task: migrations::TaskRecord,
+) -> Result<migrations::TaskRecord, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    migrations::upsert_task_conn(&conn, &task)
+}
+
+#[tauri::command]
+fn db_transition_task(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    input: migrations::TransitionTaskInput,
+) -> Result<migrations::TaskRecord, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    migrations::transition_task_conn(&conn, &input)
+}
+
+#[tauri::command]
+fn db_list_approvals(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    decision_filter: Option<String>,
+    agent_id: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<migrations::ApprovalRequestRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    migrations::list_approval_requests_conn(
+        &conn,
+        decision_filter.as_deref(),
+        agent_id.as_deref(),
+        limit.unwrap_or(100),
+    )
+}
+
+#[tauri::command]
+fn db_decide_approval(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    input: migrations::DecideApprovalInput,
+) -> Result<migrations::ApprovalRequestRecord, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    migrations::decide_approval_request_conn(&conn, &input)
 }
 
 #[tauri::command]
@@ -1677,6 +1988,20 @@ pub fn run() {
             runtime_acp_poll_events,
             runtime_acp_interrupt,
             runtime_acp_stop,
+            db_list_runtime_agents,
+            db_upsert_runtime_agent,
+            db_transition_runtime_agent,
+            db_list_tasks,
+            db_upsert_task,
+            db_transition_task,
+            db_list_approvals,
+            db_decide_approval,
+            orchestrator_get_status,
+            orchestrator_set_config,
+            orchestrator_dispatch_task,
+            orchestrator_cancel_task,
+            orchestrator_verify_task,
+            orchestrator_decide_approval,
         ])
         .on_window_event(|window, event| {
             if matches!(event, WindowEvent::Resized(_) | WindowEvent::Moved(_) | WindowEvent::Focused(_)) {
@@ -2281,6 +2606,10 @@ mod tests {
                 isolation_mode: "host_supervised".to_string(),
                 state: "working".to_string(),
                 desk_item_id: None,
+                parent_agent_id: None,
+                policy_profile: "{\"profile\":\"workspace_approve_writes\"}".to_string(),
+                budget_profile: "{}".to_string(),
+                last_transition_reason: None,
                 created_at: "2026-12-14T00:00:00Z".to_string(),
                 updated_at: "2026-12-14T00:00:00Z".to_string(),
             },
@@ -2451,6 +2780,280 @@ mod tests {
             read_bounded_transcript_tail(&tdir, Some(&good_log.to_string_lossy()), 1024);
         assert!(!truncated);
         assert!(tail.contains("line3"));
+
+        drop(conn);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn p3_01_v4_migration_agent_task_lifecycle_and_single_use_approvals() {
+        let dir = std::env::temp_dir().join(format!(
+            "atelier_p3_01_v4_{}_{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = fs::create_dir_all(&dir);
+        let db_path = dir.join(DB_FILENAME);
+        let mut conn = open_workspace_connection(&db_path).expect("open v4 db");
+
+        // Verify agent transition state machine enforces valid paths and rejects illegal jumps
+        migrations::upsert_runtime_agent_conn(
+            &conn,
+            &migrations::RuntimeAgentRecord {
+                id: "agent-p3-1".to_string(),
+                display_name: "Lead Builder".to_string(),
+                role: "coding_agent".to_string(),
+                goal: "Implement feature".to_string(),
+                department: None,
+                runtime_adapter: "opencode".to_string(),
+                provider_id: None,
+                model_preference: None,
+                effort_preference: None,
+                workspace_root: dir.to_string_lossy().to_string(),
+                isolation_mode: "host_supervised".to_string(),
+                state: "draft".to_string(),
+                desk_item_id: None,
+                parent_agent_id: None,
+                policy_profile: "{\"profile\":\"workspace_approve_writes\"}".to_string(),
+                budget_profile: "{\"maxSteps\":20}".to_string(),
+                last_transition_reason: None,
+                created_at: "2026-12-14T00:00:00Z".to_string(),
+                updated_at: "2026-12-14T00:00:00Z".to_string(),
+            },
+        )
+        .expect("create draft agent");
+
+        // Illegal jump draft -> working must fail
+        assert!(migrations::transition_runtime_agent_conn(
+            &conn,
+            &migrations::TransitionAgentInput {
+                agent_id: "agent-p3-1".to_string(),
+                next_state: "working".to_string(),
+                reason: None,
+                now_iso: "2026-12-14T00:00:01Z".to_string(),
+            }
+        )
+        .is_err());
+
+        // Legal sequence draft -> ready -> starting -> working -> waiting_approval -> working
+        for st in ["ready", "starting", "working", "waiting_approval", "working"] {
+            migrations::transition_runtime_agent_conn(
+                &conn,
+                &migrations::TransitionAgentInput {
+                    agent_id: "agent-p3-1".to_string(),
+                    next_state: st.to_string(),
+                    reason: Some(format!("step_{st}")),
+                    now_iso: "2026-12-14T00:00:02Z".to_string(),
+                },
+            )
+            .expect("valid transition");
+        }
+
+        // Verify Task lifecycle validation & recovery
+        let task = migrations::upsert_task_conn(
+            &conn,
+            &migrations::TaskRecord {
+                id: "task-p3-1".to_string(),
+                title: "Fix parser".to_string(),
+                description: "Update parser cleanly".to_string(),
+                acceptance_criteria: Some("cargo test passes".to_string()),
+                owner_agent_id: Some("agent-p3-1".to_string()),
+                parent_task_id: None,
+                priority: 1,
+                status: "todo".to_string(),
+                execution_mode: "direct".to_string(),
+                dependencies_json: "[]".to_string(),
+                artifacts_json: "[]".to_string(),
+                verification_json: "{}".to_string(),
+                result_summary: None,
+                created_at: "2026-12-14T00:00:00Z".to_string(),
+                updated_at: "2026-12-14T00:00:00Z".to_string(),
+                completed_at: None,
+            },
+        )
+        .expect("upsert task");
+        assert_eq!(task.status, "todo");
+
+        // Illegal jump todo -> done rejected
+        assert!(migrations::transition_task_conn(
+            &conn,
+            &migrations::TransitionTaskInput {
+                task_id: "task-p3-1".to_string(),
+                next_status: "done".to_string(),
+                result_summary: None,
+                artifacts_json: None,
+                verification_json: None,
+                now_iso: "2026-12-14T00:00:05Z".to_string(),
+            }
+        )
+        .is_err());
+
+        migrations::transition_task_conn(
+            &conn,
+            &migrations::TransitionTaskInput {
+                task_id: "task-p3-1".to_string(),
+                next_status: "doing".to_string(),
+                result_summary: None,
+                artifacts_json: None,
+                verification_json: None,
+                now_iso: "2026-12-14T00:00:06Z".to_string(),
+            },
+        )
+        .expect("todo -> doing");
+
+        // Exact-action single-use ApprovalRequest enforcement
+        migrations::upsert_agent_session_conn(
+            &conn,
+            &migrations::AgentSessionRecord {
+                id: "sess-app-1".to_string(),
+                agent_id: "agent-p3-1".to_string(),
+                adapter: "opencode".to_string(),
+                transport_mode: "stdio_structured".to_string(),
+                upstream_session_id: None,
+                process_id: Some(777_777),
+                working_directory: dir.to_string_lossy().to_string(),
+                model_resolved: None,
+                auth_mode: "cli_native".to_string(),
+                isolation_mode: "host_supervised".to_string(),
+                status: "active".to_string(),
+                exit_code: None,
+                last_event_cursor: 0,
+                transcript_path: None,
+                capabilities_json: "{}".to_string(),
+                started_at: "2026-12-14T00:00:00Z".to_string(),
+                ended_at: None,
+            },
+        )
+        .expect("seed active session");
+
+        migrations::create_approval_request_conn(
+            &conn,
+            &migrations::ApprovalRequestRecord {
+                id: "appr-1".to_string(),
+                agent_id: "agent-p3-1".to_string(),
+                run_id: None,
+                session_id: Some("sess-app-1".to_string()),
+                task_id: Some("task-p3-1".to_string()),
+                action_type: "fs_write".to_string(),
+                workspace_root: dir.to_string_lossy().to_string(),
+                canonical_paths_json: "[\"src/main.rs\"]".to_string(),
+                command_digest: None,
+                request_summary: "Edit src/main.rs".to_string(),
+                action_digest: "sha256:digest_alpha".to_string(),
+                risk_class: "medium".to_string(),
+                decision: "pending".to_string(),
+                decided_by: None,
+                consumed_at: None,
+                created_at: "2026-12-14T00:00:00Z".to_string(),
+                expires_at: "2099-01-01T00:00:00Z".to_string(),
+                decided_at: None,
+            },
+        )
+        .expect("create approval");
+
+        migrations::decide_approval_request_conn(
+            &conn,
+            &migrations::DecideApprovalInput {
+                approval_id: "appr-1".to_string(),
+                decision: "approved".to_string(),
+                decided_by: Some("human_operator".to_string()),
+                now_iso: "2026-12-14T00:01:00Z".to_string(),
+            },
+        )
+        .expect("approve action");
+
+        // Mismatched actionDigest must be rejected WITHOUT consuming approval
+        assert!(migrations::consume_approved_action_conn(
+            &mut conn,
+            &migrations::ConsumeApprovalInput {
+                approval_id: "appr-1".to_string(),
+                agent_id: "agent-p3-1".to_string(),
+                session_id: "sess-app-1".to_string(),
+                workspace_root: dir.to_string_lossy().to_string(),
+                action_digest: "sha256:digest_OTHER".to_string(),
+                now_iso: "2026-12-14T00:01:05Z".to_string(),
+            }
+        )
+        .is_err());
+
+        // Exact matching operation consumes once
+        let consumed = migrations::consume_approved_action_conn(
+            &mut conn,
+            &migrations::ConsumeApprovalInput {
+                approval_id: "appr-1".to_string(),
+                agent_id: "agent-p3-1".to_string(),
+                session_id: "sess-app-1".to_string(),
+                workspace_root: dir.to_string_lossy().to_string(),
+                action_digest: "sha256:digest_alpha".to_string(),
+                now_iso: "2026-12-14T00:01:06Z".to_string(),
+            },
+        )
+        .expect("first consume succeeds");
+        assert!(consumed.consumed_at.is_some());
+
+        // Second replay of identical approval fails closed
+        assert!(migrations::consume_approved_action_conn(
+            &mut conn,
+            &migrations::ConsumeApprovalInput {
+                approval_id: "appr-1".to_string(),
+                agent_id: "agent-p3-1".to_string(),
+                session_id: "sess-app-1".to_string(),
+                workspace_root: dir.to_string_lossy().to_string(),
+                action_digest: "sha256:digest_alpha".to_string(),
+                now_iso: "2026-12-14T00:01:07Z".to_string(),
+            }
+        )
+        .is_err());
+
+        // Create second pending approval tied to session, simulate crash -> reconcile expires & blocks task
+        migrations::create_approval_request_conn(
+            &conn,
+            &migrations::ApprovalRequestRecord {
+                id: "appr-stale".to_string(),
+                agent_id: "agent-p3-1".to_string(),
+                run_id: None,
+                session_id: Some("sess-app-1".to_string()),
+                task_id: Some("task-p3-1".to_string()),
+                action_type: "shell_exec".to_string(),
+                workspace_root: dir.to_string_lossy().to_string(),
+                canonical_paths_json: "[]".to_string(),
+                command_digest: Some("sha256:cmd".to_string()),
+                request_summary: "Run tests".to_string(),
+                action_digest: "sha256:digest_beta".to_string(),
+                risk_class: "high".to_string(),
+                decision: "pending".to_string(),
+                decided_by: None,
+                consumed_at: None,
+                created_at: "2026-12-14T00:01:00Z".to_string(),
+                expires_at: "2099-01-01T00:00:00Z".to_string(),
+                decided_at: None,
+            },
+        )
+        .expect("create stale approval");
+
+        let rec = migrations::reconcile_stale_runtime_state_conn(
+            &mut conn,
+            &std::collections::HashSet::new(),
+            "2026-12-14T02:00:00Z",
+            &[],
+        )
+        .expect("reconcile v4");
+        assert_eq!(rec.sessions_reconciled, 1);
+        assert_eq!(rec.agents_reconciled, 1);
+        assert_eq!(rec.tasks_reconciled, 1);
+        assert_eq!(rec.approvals_expired, 1);
+
+        let t_after = migrations::get_task_conn(&conn, "task-p3-1")
+            .expect("get task")
+            .expect("task exists");
+        assert_eq!(t_after.status, "blocked");
+        let a_after = migrations::get_approval_request_conn(&conn, "appr-stale")
+            .expect("get approval")
+            .expect("approval exists");
+        assert_eq!(a_after.decision, "expired");
 
         drop(conn);
         let _ = fs::remove_dir_all(&dir);
