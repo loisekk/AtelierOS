@@ -24,9 +24,11 @@ const DESKTOP_SETTING_KEYS = [
   'atelier.qualityMode.v1',
   'atelier.targetFps.v1',
   'atelier.brainPreset.v1',
+  'atelier.appearance.v1',
   'atelier.simTime.v1',
   'atelier.gatewayEnabled.v1',
   'atelier.gatewayUrl.v1',
+  'atelier.projectorBindings.v1',
 ] as const;
 
 export interface DesktopRuntimeInfo {
@@ -41,6 +43,9 @@ export interface DesktopRuntimeInfo {
   arch: string;
   debugBuild: boolean;
   distributionChannel?: 'github' | 'microsoft-store';
+  defaultWorkspaceRoot?: string;
+  isolatedDataMode?: boolean;
+  activeDataDir?: string;
 }
 
 export interface DesktopRecoveryNotice {
@@ -358,6 +363,19 @@ export function syncDesktopSetting(key: string, value: string): void {
   void enqueueDbTask(async () => {
     await upsertSettingRow(key, value);
   });
+}
+
+export function getDesktopSetting(key: string, fallback = ''): string {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    return window.localStorage.getItem(key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function setDesktopSetting(key: string, value: string): void {
+  syncDesktopSetting(key, value);
 }
 
 export async function getDesktopRuntimeInfo(): Promise<DesktopRuntimeInfo | null> {

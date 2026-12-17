@@ -152,8 +152,37 @@ pub fn validate_adapter_launch_for_transport(
                 ));
             }
         }
+        "shell" => {
+            if !matches!(transport_mode, TransportMode::Conpty) {
+                return Err("Interactive shell adapter requires ConPTY transport".to_string());
+            }
+            if !matches!(requested_isolation, IsolationClass::HostSupervised) {
+                return Err("Interactive shell only supports host_supervised isolation".to_string());
+            }
+            // Permit only interactive shell prompt startup flags so automated callers cannot inject commands.
+            for arg in args {
+                let lower = arg.trim().to_ascii_lowercase();
+                if !matches!(lower.as_str(), "-nologo" | "-noexit" | "/k") {
+                    return Err(format!(
+                        "Security policy rejects non-interactive shell argument '{arg}'"
+                    ));
+                }
+            }
+        }
         #[cfg(test)]
         "test_python" => {}
+        "mcp_stdio" => {
+            if !matches!(transport_mode, TransportMode::StdioStructured) {
+                return Err(
+                    "Local MCP stdio servers require stdio_structured transport mode".to_string(),
+                );
+            }
+            if !matches!(requested_isolation, IsolationClass::HostSupervised) {
+                return Err(
+                    "Local MCP stdio servers require host_supervised isolation".to_string(),
+                );
+            }
+        }
         _ => {
             return Err(format!("Unsupported runtime adapter '{adapter_id}'"));
         }
@@ -505,6 +534,33 @@ mod win_proc {
             transcript_path: Option<std::path::PathBuf>,
         ) -> Result<Self, String> {
             let env_pairs = build_minimal_child_env(extra_env)?;
+            Self::spawn_stdio_suspended_with_env_pairs(
+                session_id,
+                adapter_id,
+                executable_canon,
+                args,
+                workspace_canon,
+                isolation_class,
+                env_pairs,
+                job_memory_limit_bytes,
+                known_secrets,
+                transcript_path,
+            )
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        pub fn spawn_stdio_suspended_with_env_pairs(
+            session_id: String,
+            adapter_id: String,
+            executable_canon: &Path,
+            args: &[String],
+            workspace_canon: &Path,
+            isolation_class: IsolationClass,
+            env_pairs: Vec<(String, String)>,
+            job_memory_limit_bytes: Option<usize>,
+            known_secrets: Vec<String>,
+            transcript_path: Option<std::path::PathBuf>,
+        ) -> Result<Self, String> {
             let env_block = encode_windows_env_block(&env_pairs);
 
             let mut exe_wide: Vec<u16> = std::ffi::OsStr::new(executable_canon.as_os_str())
@@ -918,6 +974,22 @@ mod win_proc {
             _workspace_canon: &Path,
             _isolation_class: IsolationClass,
             _extra_env: Option<&HashMap<String, String>>,
+            _job_memory_limit_bytes: Option<usize>,
+            _known_secrets: Vec<String>,
+            _transcript_path: Option<std::path::PathBuf>,
+        ) -> Result<Self, String> {
+            Err("Windows runtime supervisor requires target_os = \"windows\"".to_string())
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        pub fn spawn_stdio_suspended_with_env_pairs(
+            _session_id: String,
+            _adapter_id: String,
+            _executable_canon: &Path,
+            _args: &[String],
+            _workspace_canon: &Path,
+            _isolation_class: IsolationClass,
+            _env_pairs: Vec<(String, String)>,
             _job_memory_limit_bytes: Option<usize>,
             _known_secrets: Vec<String>,
             _transcript_path: Option<std::path::PathBuf>,

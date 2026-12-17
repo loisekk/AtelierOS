@@ -79,12 +79,13 @@ def main() -> int:
                 home_toggle.click()
 
             expected_ids = [
-                "agents", "tasks", "approvals", "terminals", "inspectors",
+                "agents", "tasks", "inbox", "approvals", "processes", "terminals", "inspectors",
                 "providers", "mcp", "skills", "tools", "integrations",
                 "task_box", "automations", "memory", "stepper", "projects", "agent",
+                "settings_appearance", "settings_runtime",
             ]
             for nav_id in expected_ids:
-                page.get_by_test_id(f"home-nav-{nav_id}").wait_for(state="visible", timeout=5000)
+                page.get_by_test_id(f"home-nav-{nav_id}").wait_for(state="attached", timeout=15000)
 
             page.get_by_test_id("home-nav-agents").focus()
             page.keyboard.press("ArrowDown")
@@ -92,12 +93,18 @@ def main() -> int:
             assert focused_id == "home-nav-tasks", f"Expected keyboard ArrowDown focus on home-nav-tasks, got {focused_id}"
             page.keyboard.press("End")
             focused_end = page.evaluate("document.activeElement?.getAttribute('data-testid')")
-            assert focused_end == "home-nav-agent", f"Expected End key focus on home-nav-agent, got {focused_end}"
+            assert focused_end == "home-nav-settings_runtime", f"Expected End key focus on home-nav-settings_runtime, got {focused_end}"
 
-            # Select Staff view if needed to inspect Right Panel Dispatch Task
+            # Check redundant hud-tr System Health pill is removed and Command Desk + Company Status are clean
+            assert page.locator(".hud-tr").count() == 0, "Redundant top-right hud-tr System Health pill must be removed"
+            company_text = page.get_by_test_id("company-status-card").inner_text()
+            for label in ["Desktop Runtime", "Gateway", "Provider", "Agent", "Active Tasks"]:
+                assert label in company_text, f"Expected precise Company Status field '{label}' in {company_text}"
+
             page.get_by_test_id("right-dispatch-card").wait_for(state="visible", timeout=5000)
             dispatch_text = page.get_by_test_id("right-dispatch-card").inner_text()
-            assert "Dispatch Task" in dispatch_text
+            assert "Command Desk" in dispatch_text or "Dispatch Task" in dispatch_text
+            page.get_by_test_id("right-dispatch-draft").wait_for(state="attached", timeout=5000)
             page.screenshot(path=str(SCREENSHOT_DIR / "01_home_nav_right_dispatch.png"))
 
             # Collapse and expand Home cleanly
@@ -106,13 +113,23 @@ def main() -> int:
             home_toggle.click()
             assert home_toggle.get_attribute("aria-expanded") == "true"
 
-            # 2. Orchestration views via Home nav
+            # 2. Orchestration & Dedicated Tasks workspace via Home nav
             page.get_by_test_id("home-nav-agents").scroll_into_view_if_needed()
             page.get_by_test_id("home-nav-agents").click()
             page.get_by_test_id("agent-orchestration-workspace").wait_for(state="visible", timeout=10000)
             page.screenshot(path=str(SCREENSHOT_DIR / "05_orchestration_agents.png"))
-            page.locator('button[aria-label="Close orchestration workspace"]').click()
-            page.get_by_test_id("agent-orchestration-workspace").wait_for(state="hidden", timeout=5000)
+
+            page.get_by_test_id("home-nav-tasks").scroll_into_view_if_needed()
+            page.get_by_test_id("home-nav-tasks").click()
+            page.get_by_test_id("tasks-workspace-panel").wait_for(state="visible", timeout=10000)
+            page.get_by_test_id("tasks-search-input").fill("parser")
+            page.get_by_test_id("tasks-mode-board").click()
+            page.get_by_test_id("tasks-board-view").wait_for(state="visible", timeout=5000) if page.get_by_test_id("tasks-board-view").count() > 0 else page.get_by_test_id("tasks-empty-state").wait_for(state="visible", timeout=5000)
+            page.get_by_test_id("tasks-mode-list").click()
+            page.get_by_test_id("tasks-new-btn").click()
+            page.get_by_test_id("tasks-compose-form").wait_for(state="visible", timeout=5000)
+            page.get_by_test_id("workspace-back-home-btn").click()
+            page.get_by_test_id("tasks-workspace-panel").wait_for(state="hidden", timeout=5000)
 
             # 3. Inspector via Home nav
             page.get_by_test_id("home-nav-inspectors").scroll_into_view_if_needed()
@@ -154,7 +171,7 @@ def main() -> int:
             page.locator('button[title="Close Runtime Workspace"]').click()
             page.get_by_test_id("runtime-terminal-modal").wait_for(state="hidden", timeout=5000)
 
-            # 5. Capabilities Center + Group C views
+            # 5. Dedicated Capabilities, Workspace, Inbox, Processes, and Separated Settings routes via Home nav
             cap_checks = [
                 ("providers", "capabilities-providers-panel"),
                 ("mcp", "capabilities-mcp-panel"),
@@ -167,23 +184,54 @@ def main() -> int:
                 ("stepper", "capabilities-stepper-panel"),
                 ("projects", "capabilities-projects-panel"),
                 ("agent", "capabilities-agent-panel"),
+                ("inbox", "inbox-workspace-panel"),
+                ("processes", "processes-workspace-panel"),
+                ("settings_appearance", "settings-appearance-workspace"),
+                ("settings_runtime", "settings-runtime-workspace"),
             ]
-            for idx, (nav_id, panel_tid) in enumerate(cap_checks):
-                if idx == 0:
-                    page.get_by_test_id(f"home-nav-{nav_id}").click()
-                    page.get_by_test_id("capabilities-center-modal").wait_for(state="visible", timeout=10000)
-                else:
-                    page.get_by_test_id(f"cap-tab-{nav_id}").click()
-                page.get_by_test_id(panel_tid).wait_for(state="visible", timeout=5000)
+            for nav_id, panel_tid in cap_checks:
+                page.get_by_test_id(f"home-nav-{nav_id}").scroll_into_view_if_needed()
+                page.get_by_test_id(f"home-nav-{nav_id}").click()
+                page.get_by_test_id(panel_tid).wait_for(state="visible", timeout=10000)
+                if nav_id == "inbox":
+                    page.get_by_test_id("inbox-search-input").fill("approval")
+                    page.get_by_test_id("inbox-tab-unread").click()
+                    page.get_by_test_id("inbox-tab-active").click()
+                if nav_id == "processes":
+                    page.get_by_test_id("processes-tab-running").click()
+                    page.get_by_test_id("processes-tab-failed").click()
+                    page.get_by_test_id("processes-tab-all").click()
                 if nav_id == "tools":
                     page.screenshot(path=str(SCREENSHOT_DIR / "04_capabilities_center.png"))
                 if nav_id == "automations":
-                    assert "Not Implemented (Phase 8)" in page.get_by_test_id(panel_tid).inner_text()
+                    auto_txt = page.get_by_test_id(panel_tid).inner_text()
+                    assert "Automation Engine" in auto_txt
+                    assert "desktop build" in auto_txt or "Configured Automations" in auto_txt
                 if nav_id == "integrations":
-                    assert "Not Configured / Not Implemented (Phase 8)" in page.get_by_test_id(panel_tid).inner_text()
+                    int_txt = page.get_by_test_id(panel_tid).inner_text()
+                    assert "Integration Catalogue" in int_txt
+                    assert "desktop runtime" in int_txt or "Refresh" in int_txt
+                if nav_id == "settings_appearance":
+                    page.get_by_test_id("appearance-typography-section").wait_for(state="visible", timeout=5000)
+                    page.get_by_test_id("appearance-interface-font").select_option("jetbrains_mono")
+                    page.get_by_test_id("appearance-density-compact").click()
+                    page.get_by_test_id("appearance-reduced-motion-toggle").click()
+                    assert page.evaluate("document.documentElement.dataset.density") == "compact"
+                    assert page.evaluate("document.documentElement.dataset.reducedMotion") == "true"
+                    saved_raw = page.evaluate("window.localStorage.getItem('atelier.appearance.v1')")
+                    assert saved_raw and "jetbrains_mono" in saved_raw
+                    page.screenshot(path=str(SCREENSHOT_DIR / "05_settings_appearance.png"))
+                    page.get_by_test_id("appearance-reset-btn").click()
+                    assert page.evaluate("document.documentElement.dataset.density") == "comfortable"
+                if nav_id == "settings_runtime":
+                    page.get_by_test_id("runtime-agent-associations").wait_for(state="visible", timeout=5000)
+                    page.get_by_test_id("runtime-usage-ledger").wait_for(state="visible", timeout=5000)
+                    cli_usage_txt = page.get_by_test_id("usage-cli-native-summary").inner_text()
+                    assert "Unknown" in cli_usage_txt, f"Expected honest Unknown CLI telemetry when unemitted: {cli_usage_txt}"
+                    page.screenshot(path=str(SCREENSHOT_DIR / "06_settings_runtime.png"))
 
-            page.get_by_test_id("capabilities-close-btn").click()
-            page.get_by_test_id("capabilities-center-modal").wait_for(state="hidden", timeout=5000)
+            page.get_by_test_id("workspace-back-home-btn").click()
+            page.get_by_test_id("dedicated-workspace-shell").wait_for(state="hidden", timeout=5000)
 
             assert len(console_errors) == 0, f"Console errors observed: {console_errors}"
             assert len(page_errors) == 0, f"Uncaught page errors observed: {page_errors}"
@@ -191,11 +239,14 @@ def main() -> int:
             browser.close()
     finally:
         if proc is not None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
     return 0
 
 

@@ -46,6 +46,17 @@ async def _app_lifespan(_app: FastAPI):
     try:
         yield
     finally:
+        if "subagent_manager" in sys.modules and _PHASE7_HOLDER:
+            p7 = _PHASE7_HOLDER[0]
+            try:
+                await p7["subagents"].cancel_descendants("agent-ceo-root")
+            except Exception:
+                pass
+            if "automation" in p7:
+                try:
+                    await p7["automation"].shutdown()
+                except Exception:
+                    pass
         if "runtime_service" in sys.modules:
             from runtime_service import runtime_manager
 
@@ -150,15 +161,16 @@ MAX_HTTP_BODY_BYTES = 1_048_576
 
 @app.middleware("http")
 async def enforce_http_body_limit(request: Request, call_next: Any) -> Any:
+    max_bytes = 8_388_608 if request.url.path == "/api/voice/turn" else MAX_HTTP_BODY_BYTES
     raw_len = request.headers.get("content-length")
     if raw_len is not None:
         try:
-            if int(raw_len) > MAX_HTTP_BODY_BYTES:
+            if int(raw_len) > max_bytes:
                 return JSONResponse(status_code=413, content={"detail": "Payload too large"})
         except ValueError:
             return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header"})
     body = await request.body()
-    if len(body) > MAX_HTTP_BODY_BYTES:
+    if len(body) > max_bytes:
         return JSONResponse(status_code=413, content={"detail": "Payload too large"})
     return await call_next(request)
 
@@ -937,6 +949,94 @@ async def api_orchestrator_dispatch_task(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+# ---------- Phase 6 Lazy Memory, Skills, MCP & Capability Runtime Endpoints ----------
+
+
+@app.post("/api/phase6/context/assemble", dependencies=[Depends(require_master_auth)])
+async def api_phase6_assemble_context(payload: dict[str, Any]) -> dict[str, Any]:
+    ws = str(payload.get("workspaceRoot") or ".")
+    p6 = _orchestrator().ensure_phase6_services(ws)
+    mode = str(payload.get("mode") or "gateway_api")
+    agent_id = str(payload.get("agentId") or "system_gateway")
+    prompt = str(payload.get("prompt") or "")
+    snap = None
+    if payload.get("runId"):
+        try:
+            snap = await p6["registry"].build_run_snapshot(
+                agent_id=agent_id,
+                run_id=str(payload["runId"]),
+                workspace_root=ws,
+                persist=bool(payload.get("persistSnapshot", False)),
+            )
+        except Exception:
+            snap = None
+    assembled = await p6["assembler"].assemble(
+        mode=mode,
+        agent_id=agent_id,
+        project_workspace=ws if ws != "." else None,
+        task_prompt=prompt,
+        profile=snap.profile if snap is not None else None,
+        snapshot=snap,
+        total_budget_tokens=int(payload.get("budgetTokens") or 1800),
+    )
+    return {
+        "mode": assembled.mode,
+        "systemInstructions": assembled.system_instructions,
+        "referenceContext": assembled.reference_context,
+        "promptWithContext": assembled.prompt_with_context,
+        "memoryCitations": assembled.memory_citations,
+        "skillsIndex": assembled.skills_index,
+        "tokensUsed": assembled.tokens_used,
+        "budgetTokens": assembled.budget_tokens,
+        "capacityWarning": assembled.capacity_warning,
+        "rankingMode": assembled.ranking_mode,
+    }
+
+
+@app.post("/api/phase6/skills/discover", dependencies=[Depends(require_master_auth)])
+async def api_phase6_discover_skills(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    body = payload or {}
+    ws = str(body.get("workspaceRoot") or ".")
+    p6 = _orchestrator().ensure_phase6_services(ws)
+    entries = await p6["skills"].discover_skills(persist=bool(body.get("persist", True)))
+    return {"skills": [e.to_level0_index() for e in entries]}
+
+
+@app.post("/api/phase6/mcp/discover", dependencies=[Depends(require_master_auth)])
+async def api_phase6_discover_mcp(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    body = payload or {}
+    ws = str(body.get("workspaceRoot") or ".")
+    p6 = _orchestrator().ensure_phase6_services(ws)
+    servers = await p6["mcp"].discover_workspace_config(ws, persist=bool(body.get("persist", True)))
+    return {"servers": [s.to_db_record() for s in servers]}
+
+
+@app.post("/api/phase6/capabilities/invoke", dependencies=[Depends(require_master_auth)])
+async def api_phase6_invoke_capability(payload: dict[str, Any]) -> dict[str, Any]:
+    from invocation_pipeline import ToolPipelineError
+
+    run_id = str(payload.get("runId") or "")
+    capability_id = str(payload.get("capabilityId") or "")
+    session_id = str(payload.get("sessionId") or "")
+    arguments = payload.get("arguments") if isinstance(payload.get("arguments"), dict) else {}
+    approval_id = payload.get("approvalId")
+    if not run_id or not capability_id or not session_id:
+        raise HTTPException(status_code=400, detail="runId, capabilityId, and sessionId are required")
+    try:
+        return await _orchestrator().invoke_run_capability(
+            run_id=run_id,
+            capability_id=capability_id,
+            arguments=arguments,
+            session_id=session_id,
+            approval_id=str(approval_id) if approval_id else None,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ToolPipelineError as exc:
+        raise HTTPException(status_code=403, detail={"code": exc.code, "message": exc.message, "details": exc.details}) from exc
+
+
+
 @app.post("/api/orchestrator/tasks/{task_id}/cancel", dependencies=[Depends(require_master_auth)])
 async def api_orchestrator_cancel_task(task_id: str) -> dict[str, Any]:
     try:
@@ -988,8 +1088,6 @@ async def api_decide_approval(approval_id: str, payload: dict[str, Any]) -> dict
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @app.post("/api/approvals/evaluate", dependencies=[Depends(require_master_auth)])
@@ -1044,3 +1142,724 @@ async def api_orchestrator_verify_task(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/orchestrator/tasks/{task_id}/request-review", dependencies=[Depends(require_master_auth)])
+async def api_orchestrator_request_review(
+    task_id: str, payload: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    body = payload or {}
+    _sync_optional_provider_payload(body.get("providerPayload"))
+    raw_ws = str(body.get("workspaceRoot") or ".")
+    ws = os.path.abspath(".") if raw_ws in ("", ".") else raw_ws
+    p7 = _phase7(ws)
+    try:
+        return await p7["delegation"].request_independent_review(
+            task_id=task_id,
+            requested_by_agent_id=str(body.get("requestedByAgentId") or "agent-ceo-root"),
+            reviewer_role_profile_id=str(body.get("reviewerRoleProfileId") or "reviewer"),
+            workspace_root=body.get("workspaceRoot"),
+            provider_id=body.get("providerId"),
+            model=body.get("model"),
+            adapter=body.get("adapter"),
+            instructions=str(body.get("instructions") or ""),
+            budget_tokens=int(body.get("budgetTokens") or 16_000),
+            timeout_s=float(body.get("timeoutS") or 120.0),
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        code = 403 if "Forbidden:" in str(exc) else 400
+        raise HTTPException(status_code=code, detail=str(exc)) from exc
+
+
+# ---------- Phase 7 Lazy Multi-Agent, Delegation, Voice & Usage Telemetry Endpoints ----------
+
+_PHASE7_HOLDER: list[dict[str, Any]] = []
+
+
+def _sync_optional_provider_payload(payload_obj: Any) -> None:
+    if isinstance(payload_obj, dict) and isinstance(payload_obj.get("provider"), dict):
+        item = ProviderSyncItem(**payload_obj["provider"])
+        secret_val = payload_obj.get("secret_value")
+        _sync_single_item(item, str(secret_val) if secret_val is not None else None)
+
+
+def _phase7(workspace_root: str = ".") -> dict[str, Any]:
+    if _PHASE7_HOLDER:
+        return _PHASE7_HOLDER[0]
+
+    from ceo_orchestrator import CeoOrchestrator
+    from delegation_service import DelegationService
+    from mailbox import MailboxService
+    from runtime_service import runtime_manager
+    from subagent_manager import GatewayLlmSubagentProvider, ManagedCliSubagentProvider, SubagentManager
+    from supervisor_client import RustSupervisorClient
+    from team_board import TeamBoardService
+    from usage_telemetry import UsageTelemetryService
+    from voice_service import OpenAiCompatSttProvider, OpenAiCompatTtsProvider, VoiceInteractionService
+    from workspace_isolation import WorkspaceIsolationManager
+
+    orch = _orchestrator()
+    sup, _ = orch._ensure_lifecycle()
+    if not isinstance(sup, RustSupervisorClient):
+        sup = RustSupervisorClient()
+    p6 = orch.ensure_phase6_services(workspace_root or ".")
+
+    sub_mgr = SubagentManager(
+        supervisor=sup,
+        capability_registry=p6.get("registry"),
+        context_assembler=p6.get("assembler"),
+    )
+    sub_mgr.register_provider(
+        GatewayLlmSubagentProvider(gateway_service=provider_gateway, pipeline=p6.get("pipeline"))
+    )
+    for cli_adapter in ("opencode", "gemini_cli", "agy"):
+        sub_mgr.register_provider(ManagedCliSubagentProvider(cli_adapter, runtime_manager))
+
+    mailbox = MailboxService(sup)
+    team_board = TeamBoardService(supervisor=sup)
+    workspaces = WorkspaceIsolationManager(sup)
+    delegation = DelegationService(
+        supervisor=sup,
+        subagents=sub_mgr,
+        team_board=team_board,
+        mailbox=mailbox,
+        workspaces=workspaces,
+    )
+    ceo = CeoOrchestrator(
+        supervisor=sup,
+        subagents=sub_mgr,
+        delegation=delegation,
+        mailbox=mailbox,
+        gateway_service=provider_gateway,
+        capability_registry=p6.get("registry"),
+        pipeline=p6.get("pipeline"),
+        context_assembler=p6.get("assembler"),
+    )
+    voice = VoiceInteractionService(
+        supervisor=sup,
+        ceo_orchestrator=ceo,
+        stt_provider=OpenAiCompatSttProvider(provider_registry=provider_registry),
+        tts_provider=OpenAiCompatTtsProvider(provider_registry=provider_registry),
+    )
+    usage = UsageTelemetryService(supervisor=sup)
+
+    bundle = {
+        "supervisor": sup,
+        "p6": p6,
+        "subagents": sub_mgr,
+        "mailbox": mailbox,
+        "teamBoard": team_board,
+        "workspaces": workspaces,
+        "delegation": delegation,
+        "ceo": ceo,
+        "voice": voice,
+        "usage": usage,
+    }
+    _PHASE7_HOLDER.append(bundle)
+    return bundle
+
+
+@app.post("/api/ceo/turn", dependencies=[Depends(require_master_auth)])
+async def api_ceo_turn(payload: dict[str, Any]) -> dict[str, Any]:
+    _sync_optional_provider_payload(payload.get("providerPayload"))
+    raw_ws = str(payload.get("workspaceRoot") or ".")
+    ws = os.path.abspath(".") if raw_ws in ("", ".") else raw_ws
+    p7 = _phase7(ws)
+    msg = str(payload.get("message") or "").strip()
+    if not msg:
+        raise HTTPException(status_code=400, detail="message is required")
+    return await p7["ceo"].handle_turn(
+        message=msg,
+        workspace_root=ws,
+        provider_id=payload.get("providerId"),
+        model=payload.get("model"),
+        allow_delegation=payload.get("allowDelegation"),
+        source_channel=str(payload.get("sourceChannel") or "text"),
+    )
+
+
+@app.post("/api/voice/turn", dependencies=[Depends(require_master_auth)])
+async def api_voice_turn(payload: dict[str, Any]) -> dict[str, Any]:
+    for key in ("sttProviderPayload", "ttsProviderPayload", "ceoProviderPayload"):
+        _sync_optional_provider_payload(payload.get(key))
+    raw_ws = str(payload.get("workspaceRoot") or ".")
+    ws = os.path.abspath(".") if raw_ws in ("", ".") else raw_ws
+    p7 = _phase7(ws)
+    try:
+        return await p7["voice"].handle_voice_turn(
+            workspace_root=ws,
+            transcript_text=payload.get("transcriptText"),
+            audio_base64=payload.get("audioBase64"),
+            audio_mime_type=str(payload.get("audioMimeType") or "audio/webm"),
+            language_hint=payload.get("languageHint"),
+            prompt_hints=payload.get("promptHints"),
+            stt_provider_id=payload.get("sttProviderId"),
+            stt_model=payload.get("sttModel"),
+            ceo_provider_id=payload.get("ceoProviderId"),
+            ceo_model=payload.get("ceoModel"),
+            tts_provider_id=payload.get("ttsProviderId"),
+            tts_model=payload.get("ttsModel"),
+            tts_voice=payload.get("ttsVoice"),
+            persist_transcript=bool(payload.get("persistTranscript", False)),
+            allow_delegation=payload.get("allowDelegation"),
+            turn_id=payload.get("turnId"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=redact_secrets(str(exc), provider_registry.active_secret_values())) from exc
+
+
+@app.post("/api/voice/turn/{turn_id}/cancel", dependencies=[Depends(require_master_auth)])
+async def api_voice_cancel(turn_id: str) -> dict[str, Any]:
+    p7 = _phase7(".")
+    cancelled = p7["voice"].cancel_turn(turn_id)
+    return {"ok": True, "turnId": turn_id, "cancelled": cancelled}
+
+
+@app.post("/api/delegation/batch", dependencies=[Depends(require_master_auth)])
+async def api_delegation_batch(payload: dict[str, Any]) -> dict[str, Any]:
+    from delegation_service import DelegationTaskSpec
+
+    _sync_optional_provider_payload(payload.get("providerPayload"))
+    raw_ws = str(payload.get("workspaceRoot") or ".")
+    ws = os.path.abspath(".") if raw_ws in ("", ".") else raw_ws
+    p7 = _phase7(ws)
+    raw_specs = payload.get("specs")
+    if not isinstance(raw_specs, list) or not raw_specs:
+        raise HTTPException(status_code=400, detail="specs list is required")
+    specs: list[DelegationTaskSpec] = []
+    for idx, item in enumerate(raw_specs[:8], start=1):
+        if not isinstance(item, dict):
+            continue
+        specs.append(
+            DelegationTaskSpec(
+                spec_id=str(item.get("specId") or item.get("spec_id") or f"task-{idx}"),
+                title=str(item.get("title") or f"Task {idx}"),
+                objective=str(item.get("objective") or ""),
+                role_profile_id=str(item.get("roleProfileId") or item.get("role_profile_id") or "researcher"),
+                depends_on=[str(d) for d in (item.get("dependsOn") or item.get("depends_on") or [])],
+                read_only=bool(item.get("readOnly", item.get("read_only", True))),
+                write_scope=[str(w) for w in (item.get("writeScope") or item.get("write_scope") or [])],
+                adapter=item.get("adapter"),
+                provider_id=item.get("providerId") or payload.get("providerId"),
+                model=item.get("model") or payload.get("model"),
+                acceptance_criteria=str(item.get("acceptanceCriteria") or ""),
+                budget_tokens=int(item.get("budgetTokens") or 24_000),
+                timeout_s=float(item.get("timeoutS") or 180.0),
+                idempotency_key=item.get("idempotencyKey"),
+            )
+        )
+    parent_id = str(payload.get("parentAgentId") or "agent-ceo-root")
+    try:
+        return await p7["delegation"].delegate_batch(
+            parent_agent_id=parent_id,
+            specs=specs,
+            workspace_root=ws,
+            batch_id=payload.get("batchId"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        code = 403 if "Forbidden:" in str(exc) else 400
+        raise HTTPException(status_code=code, detail=str(exc)) from exc
+
+
+@app.get("/api/subagents", dependencies=[Depends(require_master_auth)])
+async def api_list_subagents(
+    parentAgentId: str | None = None,
+    rootAgentId: str | None = None,
+    status: str | None = None,
+    limit: int = 100,
+) -> dict[str, Any]:
+    p7 = _phase7(".")
+    rows = await p7["subagents"].list_children(
+        parent_agent_id=parentAgentId,
+        root_agent_id=rootAgentId,
+        status=status,
+        limit=min(max(limit, 1), 200),
+    )
+    return {"activations": rows}
+
+
+@app.get("/api/subagents/{activation_id}", dependencies=[Depends(require_master_auth)])
+async def api_get_subagent(activation_id: str) -> dict[str, Any]:
+    p7 = _phase7(".")
+    res = await p7["subagents"].get_child_result(activation_id)
+    if res is None:
+        raise HTTPException(status_code=404, detail=f"Activation '{activation_id}' not found")
+    return res
+
+
+@app.post("/api/subagents/{activation_id}/cancel", dependencies=[Depends(require_master_auth)])
+async def api_cancel_subagent(activation_id: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    body = payload or {}
+    p7 = _phase7(".")
+    return await p7["subagents"].cancel_child(
+        activation_id,
+        include_descendants=bool(body.get("includeDescendants", True)),
+    )
+
+
+@app.get("/api/messages", dependencies=[Depends(require_master_auth)])
+async def api_list_messages(
+    recipientAgentId: str,
+    rootAgentId: str | None = None,
+    taskId: str | None = None,
+    deliveryState: str | None = None,
+    limit: int = 100,
+) -> dict[str, Any]:
+    p7 = _phase7(".")
+    rows = await p7["mailbox"].list_inbox(
+        recipient_agent_id=recipientAgentId,
+        root_agent_id=rootAgentId,
+        task_id=taskId,
+        delivery_state=deliveryState,
+        limit=min(max(limit, 1), 200),
+    )
+    return {"messages": rows}
+
+
+@app.post("/api/messages", dependencies=[Depends(require_master_auth)])
+async def api_send_message(payload: dict[str, Any]) -> dict[str, Any]:
+    p7 = _phase7(".")
+    try:
+        return await p7["mailbox"].send_message(
+            root_agent_id=str(payload.get("rootAgentId") or "agent-ceo-root"),
+            sender_agent_id=str(payload.get("senderAgentId") or ""),
+            recipient_agent_id=str(payload.get("recipientAgentId") or ""),
+            message_type=str(payload.get("messageType") or "direct_message"),
+            payload=payload.get("payload") if isinstance(payload.get("payload"), dict) else {"content": str(payload.get("content") or "")},
+            task_id=payload.get("taskId"),
+            activation_id=payload.get("activationId"),
+            in_reply_to=payload.get("inReplyTo"),
+            idempotency_key=payload.get("idempotencyKey"),
+            hops=int(payload.get("hops") or 0),
+        )
+    except Exception as exc:
+        code = 403 if "Forbidden:" in str(exc) else 400
+        raise HTTPException(status_code=code, detail=str(exc)) from exc
+
+
+@app.post("/api/usage/refresh", dependencies=[Depends(require_master_auth)])
+async def api_usage_refresh(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    body = payload or {}
+    p7 = _phase7(".")
+    return await p7["usage"].refresh_all(force=bool(body.get("force", False)))
+
+
+@app.get("/api/usage/summary", dependencies=[Depends(require_master_auth)])
+async def api_usage_summary(localBudgetUsd: float | None = None) -> dict[str, Any]:
+    p7 = _phase7(".")
+    return await p7["usage"].get_summary(local_budget_usd=localBudgetUsd)
+
+
+# ---------- Phase 8: MCP Runtime, Built-In Integrations, Agent Skills & Automations ----------
+
+
+def _resolve_ui_workspace(raw: Any) -> str:
+    s = str(raw or "").strip()
+    if s in ("", "."):
+        cwd = os.path.realpath(os.getcwd())
+        parent = os.path.dirname(cwd)
+        if os.path.basename(cwd).lower() == "python_engine" and os.path.isdir(os.path.join(parent, ".agents")):
+            return parent
+        return cwd
+    return s
+
+
+def _phase8(workspace_root: str = ".") -> dict[str, Any]:
+    from automation_service import AutomationEngine
+
+    resolved_ws = _resolve_ui_workspace(workspace_root)
+    p7 = _phase7(resolved_ws)
+    p6 = p7["p6"]
+    if "automation" not in p7:
+        p7["automation"] = AutomationEngine(
+            p7["supervisor"],
+            ceo_provider=lambda: p7["ceo"],
+            orchestrator_provider=_orchestrator,
+        )
+    return {
+        "supervisor": p7["supervisor"],
+        "mcp": p6["mcp"],
+        "skills": p6["skills"],
+        "integrations": p6["integrations"],
+        "registry": p6["registry"],
+        "pipeline": p6["pipeline"],
+        "automation": p7["automation"],
+        "ceo": p7["ceo"],
+    }
+
+
+@app.get("/api/mcp/servers", dependencies=[Depends(require_master_auth)])
+async def api_mcp_list_servers(workspaceRoot: str = ".") -> dict[str, Any]:
+    p8 = _phase8(_resolve_ui_workspace(workspaceRoot))
+    await p8["mcp"].load_persisted_servers()
+    return {"servers": [s.to_public_dict() for s in p8["mcp"].list_servers()]}
+
+
+@app.post("/api/mcp/servers", dependencies=[Depends(require_master_auth)])
+async def api_mcp_upsert_server(payload: dict[str, Any]) -> dict[str, Any]:
+    ws = _resolve_ui_workspace(payload.get("workspaceRoot"))
+    p8 = _phase8(ws)
+    await p8["mcp"].load_persisted_servers()
+    try:
+        srv = await p8["mcp"].upsert_manual_server(
+            server_id=payload.get("serverId") or payload.get("id"),
+            workspace_root=ws,
+            display_name=str(payload.get("displayName") or ""),
+            transport=str(payload.get("transport") or "streamable_http"),
+            endpoint_or_target=str(payload.get("endpointOrTarget") or payload.get("url") or payload.get("command") or ""),
+            args=list(payload.get("args") or []),
+            env_refs=dict(payload.get("envRefs") or {}) if isinstance(payload.get("envRefs"), dict) else None,
+            env_secrets=dict(payload.get("envSecrets") or {}) if isinstance(payload.get("envSecrets"), dict) else None,
+            secret_value=payload.get("secretValue"),
+            secret_ref=payload.get("secretRef"),
+            settings=dict(payload.get("settings") or {}),
+            scope=str(payload.get("scope") or "project"),
+            allowed_tools=[str(t) for t in (payload.get("allowedTools") or [])],
+            permission_meta=dict(payload.get("permissionMeta") or {}),
+            enabled=bool(payload.get("enabled", False)),
+            trusted=bool(payload.get("trusted", False)),
+        )
+        return {"ok": True, "server": srv.to_public_dict()}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/api/mcp/servers/{server_id}", dependencies=[Depends(require_master_auth)])
+async def api_mcp_delete_server(server_id: str) -> dict[str, Any]:
+    p8 = _phase8(".")
+    await p8["mcp"].load_persisted_servers()
+    deleted = await p8["mcp"].delete_server(server_id)
+    return {"ok": True, "deleted": deleted, "serverId": server_id}
+
+
+@app.post("/api/mcp/servers/{server_id}/enable", dependencies=[Depends(require_master_auth)])
+async def api_mcp_enable_server(server_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    p8 = _phase8(".")
+    await p8["mcp"].load_persisted_servers()
+    try:
+        srv = await p8["mcp"].set_server_enabled(server_id, bool(payload.get("enabled", True)))
+        return {"ok": True, "server": srv.to_public_dict()}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/mcp/servers/{server_id}/discover", dependencies=[Depends(require_master_auth)])
+async def api_mcp_discover_server(server_id: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    ws = _resolve_ui_workspace((payload or {}).get("workspaceRoot"))
+    p8 = _phase8(ws)
+    await p8["mcp"].load_persisted_servers()
+    srv_existing = p8["mcp"].get_server(server_id)
+    if srv_existing is not None and srv_existing.workspace_root in ("", "."):
+        srv_existing.workspace_root = ws
+    try:
+        manifests = await p8["mcp"].connect_and_discover_tools(server_id)
+        await p8["registry"].refresh_capabilities(persist=True)
+        srv = p8["mcp"].get_server(server_id)
+        return {
+            "ok": True,
+            "server": srv.to_public_dict() if srv else None,
+            "tools": [m.to_db_record() for m in manifests],
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/mcp/servers/{server_id}/health", dependencies=[Depends(require_master_auth)])
+async def api_mcp_health_check(server_id: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    ws = _resolve_ui_workspace((payload or {}).get("workspaceRoot"))
+    p8 = _phase8(ws)
+    await p8["mcp"].load_persisted_servers()
+    srv_existing = p8["mcp"].get_server(server_id)
+    if srv_existing is not None and srv_existing.workspace_root in ("", "."):
+        srv_existing.workspace_root = ws
+    try:
+        return await p8["mcp"].health_check_server(server_id)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/mcp/servers/{server_id}/disconnect", dependencies=[Depends(require_master_auth)])
+async def api_mcp_disconnect(server_id: str) -> dict[str, Any]:
+    p8 = _phase8(".")
+    await p8["mcp"].load_persisted_servers()
+    try:
+        srv = await p8["mcp"].disconnect_server(server_id)
+        return {"ok": True, "server": srv.to_public_dict()}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/mcp/config/import", dependencies=[Depends(require_master_auth)])
+async def api_mcp_import_config(payload: dict[str, Any]) -> dict[str, Any]:
+    ws = _resolve_ui_workspace(payload.get("workspaceRoot"))
+    p8 = _phase8(ws)
+    await p8["mcp"].load_persisted_servers()
+    raw_cfg = payload.get("config") or payload.get("configJson")
+    if isinstance(raw_cfg, str):
+        raw_cfg = json.loads(raw_cfg)
+    elif raw_cfg is None and "mcpServers" in payload:
+        raw_cfg = payload
+    try:
+        imported = await p8["mcp"].import_config(
+            raw_cfg or {},
+            workspace_root=ws,
+            default_scope=str(payload.get("scope") or "project"),
+            persist=True,
+        )
+        return {"ok": True, "importedCount": len(imported), "servers": [s.to_public_dict() for s in imported]}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/mcp/config/export", dependencies=[Depends(require_master_auth)])
+async def api_mcp_export_config(scope: str = "all") -> dict[str, Any]:
+    p8 = _phase8(".")
+    await p8["mcp"].load_persisted_servers()
+    try:
+        return p8["mcp"].export_config(scope=scope)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/integrations", dependencies=[Depends(require_master_auth)])
+async def api_integrations_list() -> dict[str, Any]:
+    p8 = _phase8(".")
+    items = await p8["integrations"].list_catalog()
+    return {"integrations": items}
+
+
+@app.post("/api/integrations/{integration_id}/configure", dependencies=[Depends(require_master_auth)])
+async def api_integration_configure(integration_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    from integrations_service import IntegrationError
+
+    p8 = _phase8(".")
+    try:
+        updated = await p8["integrations"].configure_integration(
+            integration_id,
+            enabled=payload.get("enabled"),
+            config=payload.get("config"),
+            scopes=payload.get("scopes"),
+            access_token=payload.get("accessToken"),
+            client_secret=payload.get("clientSecret"),
+            account_label=payload.get("accountLabel"),
+            mcp_server_id=payload.get("mcpServerId"),
+        )
+        await p8["registry"].refresh_capabilities(persist=True)
+        return {"ok": True, "integration": updated}
+    except IntegrationError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+
+
+@app.post("/api/integrations/{integration_id}/oauth/start", dependencies=[Depends(require_master_auth)])
+async def api_integration_oauth_start(integration_id: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    from integrations_service import IntegrationError
+
+    body = payload or {}
+    p8 = _phase8(".")
+    try:
+        return await p8["integrations"].start_oauth_pkce(
+            integration_id,
+            redirect_uri=body.get("redirectUri"),
+            scopes=body.get("scopes"),
+            start_listener=bool(body.get("startListener", True)),
+        )
+    except IntegrationError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+
+
+@app.get("/api/integrations/{integration_id}/oauth/poll", dependencies=[Depends(require_master_auth)])
+async def api_integration_oauth_poll(integration_id: str) -> dict[str, Any]:
+    p8 = _phase8(".")
+    return p8["integrations"].poll_loopback_callback(integration_id)
+
+
+@app.post("/api/integrations/{integration_id}/oauth/complete", dependencies=[Depends(require_master_auth)])
+async def api_integration_oauth_complete(integration_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    from integrations_service import IntegrationError
+
+    p8 = _phase8(".")
+    try:
+        updated = await p8["integrations"].complete_oauth_pkce(
+            integration_id,
+            code=str(payload.get("code") or ""),
+            state=str(payload.get("state") or ""),
+        )
+        await p8["registry"].refresh_capabilities(persist=True)
+        return {"ok": True, "integration": updated}
+    except IntegrationError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+
+
+@app.post("/api/integrations/{integration_id}/test", dependencies=[Depends(require_master_auth)])
+async def api_integration_test(integration_id: str) -> dict[str, Any]:
+    from integrations_service import IntegrationError
+
+    p8 = _phase8(".")
+    try:
+        updated = await p8["integrations"].test_connection(integration_id)
+        await p8["registry"].refresh_capabilities(persist=True)
+        return {"ok": updated.get("status") == "connected", "integration": updated}
+    except IntegrationError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+
+
+@app.post("/api/integrations/{integration_id}/disconnect", dependencies=[Depends(require_master_auth)])
+async def api_integration_disconnect(integration_id: str) -> dict[str, Any]:
+    from integrations_service import IntegrationError
+
+    p8 = _phase8(".")
+    try:
+        updated = await p8["integrations"].disconnect_integration(integration_id)
+        await p8["registry"].refresh_capabilities(persist=True)
+        return {"ok": True, "integration": updated}
+    except IntegrationError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+
+
+@app.get("/api/skills/catalog", dependencies=[Depends(require_master_auth)])
+async def api_skills_catalog_list() -> dict[str, Any]:
+    p8 = _phase8(".")
+    await p8["skills"].discover_skills(persist=True)
+    return {"skills": await p8["skills"].get_level0_index()}
+
+
+@app.get("/api/skills/{slug}", dependencies=[Depends(require_master_auth)])
+async def api_skills_inspect(slug: str, relPath: str | None = None) -> dict[str, Any]:
+    p8 = _phase8(".")
+    await p8["skills"].discover_skills(persist=False)
+    try:
+        if relPath:
+            return await p8["skills"].load_level2_resource(slug, relPath)
+        return await p8["skills"].load_level1_instructions(slug)
+    except Exception as exc:
+        raise HTTPException(status_code=404 if isinstance(exc, KeyError) else 400, detail=str(exc)) from exc
+
+
+@app.post("/api/skills/{skill_id}/enable", dependencies=[Depends(require_master_auth)])
+async def api_skills_set_enabled(skill_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    p8 = _phase8(".")
+    try:
+        skill = await p8["skills"].set_skill_enabled(skill_id, enabled=bool(payload.get("enabled", True)))
+        return {"ok": True, "skill": skill}
+    except Exception as exc:
+        raise HTTPException(status_code=404 if isinstance(exc, KeyError) else 400, detail=str(exc)) from exc
+
+
+@app.get("/api/capabilities/permissions", dependencies=[Depends(require_master_auth)])
+async def api_capabilities_permissions(agentId: str = "agent-ceo-root") -> dict[str, Any]:
+    p8 = _phase8(".")
+    await p8["registry"].refresh_capabilities(persist=True)
+    profile = await p8["registry"].load_agent_profile(agentId)
+    grants = await p8["supervisor"].db_list_capability_grants(agent_id=agentId)
+    caps = await p8["supervisor"].db_list_capabilities()
+    return {
+        "agentId": agentId,
+        "profile": profile.to_db_record(),
+        "grants": grants,
+        "capabilities": caps,
+    }
+
+
+@app.get("/api/automations", dependencies=[Depends(require_master_auth)])
+async def api_automations_list(limit: int = 25) -> dict[str, Any]:
+    p8 = _phase8(".")
+    return await p8["automation"].list_automations(include_runs_limit=min(max(limit, 1), 100))
+
+
+@app.post("/api/automations", dependencies=[Depends(require_master_auth)])
+async def api_automation_upsert(payload: dict[str, Any]) -> dict[str, Any]:
+    from automation_service import AutomationError
+
+    ws = _resolve_ui_workspace(payload.get("workspaceRoot"))
+    p8 = _phase8(ws)
+    try:
+        clean_payload = dict(payload)
+        clean_payload["workspaceRoot"] = ws
+        auto = await p8["automation"].upsert_automation(clean_payload)
+        return {"ok": True, "automation": auto}
+    except AutomationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+
+@app.delete("/api/automations/{automation_id}", dependencies=[Depends(require_master_auth)])
+async def api_automation_delete(automation_id: str) -> dict[str, Any]:
+    p8 = _phase8(".")
+    return await p8["automation"].delete_automation(automation_id)
+
+
+@app.post("/api/automations/scheduler/tick", dependencies=[Depends(require_master_auth)])
+async def api_automation_scheduler_tick() -> dict[str, Any]:
+    p8 = _phase8(".")
+    runs = await p8["automation"].tick_once()
+    return {"ok": True, "triggeredCount": len(runs), "runs": runs, "executionScope": "in_app_while_running"}
+
+
+@app.post("/api/automations/runs/{run_id}/cancel", dependencies=[Depends(require_master_auth)])
+async def api_automation_cancel_run(run_id: str) -> dict[str, Any]:
+    p8 = _phase8(".")
+    try:
+        return await p8["automation"].cancel_run(run_id)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/automations/runs/{run_id}/resume", dependencies=[Depends(require_master_auth)])
+async def api_automation_resume_run(run_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    from automation_service import AutomationError
+
+    p8 = _phase8(".")
+    try:
+        return await p8["automation"].resume_approved_run(
+            run_id, approval_id=str(payload.get("approvalId") or "")
+        )
+    except AutomationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+
+@app.post("/api/automations/webhook/{automation_id}", dependencies=[Depends(require_master_auth)])
+async def api_automation_webhook(automation_id: str, request: Request) -> dict[str, Any]:
+    from automation_service import AutomationError
+
+    p8 = _phase8(".")
+    raw_body = await request.body()
+    sig = request.headers.get("X-Atelier-Signature") or request.headers.get("X-Hub-Signature-256")
+    ts = request.headers.get("X-Atelier-Timestamp")
+    nonce = request.headers.get("X-Atelier-Nonce") or request.headers.get("X-Delivery-ID")
+    try:
+        return await p8["automation"].verify_and_trigger_webhook(
+            automation_id,
+            raw_body=raw_body,
+            signature_header=sig,
+            timestamp_header=ts,
+            nonce_header=nonce,
+        )
+    except AutomationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+
+@app.post("/api/automations/{automation_id}/run", dependencies=[Depends(require_master_auth)])
+async def api_automation_run_now(automation_id: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    from automation_service import AutomationError
+
+    body = payload or {}
+    p8 = _phase8(".")
+    try:
+        return await p8["automation"].trigger_automation(
+            automation_id,
+            trigger_source="manual",
+            trigger_payload=body.get("payload") if isinstance(body.get("payload"), dict) else {},
+            idempotency_key=body.get("idempotencyKey"),
+            approved_approval_id=body.get("approvalId"),
+            force=bool(body.get("force", True)),
+            wait_for_completion=bool(body.get("waitForCompletion", True)),
+        )
+    except AutomationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc

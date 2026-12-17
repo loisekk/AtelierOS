@@ -9,8 +9,10 @@ import {
   teardownPhaserGameSafely,
 } from './evictionController';
 import type { PlacedItemMeta } from '../ai-agents/types';
+import { isStaffEmployee } from '../ai-agents/types';
 import type { BrainColorPresetId } from '../simulation/brainPresets';
 import type { HitTarget } from './renderer/hitTest';
+import type { ProjectedAgentAnchor } from '../workspace/agentBadgeModel';
 
 const LazyOffice2DCanvasFallback = lazy(() =>
   import('./Office2DCanvasFallback').then((mod) => ({ default: mod.Office2DCanvasFallback })),
@@ -95,6 +97,8 @@ interface Office2DCanvasProps {
   sceneAction?: SceneAction2D | null;
   onSelect: (id: string | null) => void;
   onSelectBot?: (botId: string | null) => void;
+  onHoverAgent?: (id: string | null) => void;
+  onAgentAnchorsUpdate?: (anchors: ProjectedAgentAnchor[]) => void;
   onAgentRuntimeUpdate?: (snapshot: AgentRuntimeState2D[]) => void;
   onHelperBotsUpdate?: (snapshot: HelperBotSnapshot[]) => void;
   onNavigationNotice?: (message: string) => void;
@@ -143,6 +147,7 @@ function tooltipContent(hit: HitTarget): { title: string; subtitle: string } | n
     };
   }
   if (hit.kind === 'workstation') return { title: hit.label, subtitle: 'WORKSTATION' };
+  if (hit.kind === 'display') return { title: hit.label, subtitle: 'PROJECTOR DISPLAY' };
   if (hit.kind === 'room') return { title: hit.label, subtitle: ROOM_SUBTITLES[hit.id] ?? 'ROOM' };
   return null;
 }
@@ -217,6 +222,8 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   sceneAction = null,
   onSelect,
   onSelectBot,
+  onHoverAgent,
+  onAgentAnchorsUpdate,
   onAgentRuntimeUpdate,
   onHelperBotsUpdate,
   onNavigationNotice,
@@ -274,6 +281,12 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   const onRuntimeRef = useRef(onAgentRuntimeUpdate);
   useEffect(() => { onRuntimeRef.current = onAgentRuntimeUpdate; }, [onAgentRuntimeUpdate]);
 
+  const onHoverAgentRef = useRef(onHoverAgent);
+  useEffect(() => { onHoverAgentRef.current = onHoverAgent; }, [onHoverAgent]);
+
+  const onAnchors2DRef = useRef(onAgentAnchorsUpdate);
+  useEffect(() => { onAnchors2DRef.current = onAgentAnchorsUpdate; }, [onAgentAnchorsUpdate]);
+
   const onBotsRef = useRef(onHelperBotsUpdate);
   useEffect(() => { onBotsRef.current = onHelperBotsUpdate; }, [onHelperBotsUpdate]);
 
@@ -295,6 +308,26 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
 
   // Latest-ref for the scene deps (created once, never stale).
   const hoverRef = useRef((hit: HitTarget | null, at: { x: number; y: number }) => {
+    if (hit?.kind === 'agent') {
+      onHoverAgentRef.current?.(hit.id);
+    } else if (hit?.kind === 'workstation') {
+      const desk = latestAppStateRef.current.items.find((i) => i.id === hit.id);
+      let occId: string | null = null;
+      if (desk) {
+        let bestD = 2.4;
+        for (const it of latestAppStateRef.current.items) {
+          if (!isStaffEmployee(it)) continue;
+          const d = Math.hypot(it.position.x - desk.position.x, it.position.z - desk.position.z);
+          if (d < bestD) {
+            bestD = d;
+            occId = it.id;
+          }
+        }
+      }
+      onHoverAgentRef.current?.(occId);
+    } else {
+      onHoverAgentRef.current?.(null);
+    }
     if (!activeRef.current || (!labelsVisibleRef.current && hit?.kind === 'room')) {
       setTooltip(null);
       return;
@@ -388,6 +421,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
           onHover: (hit, at) => hoverRef.current(hit, at),
           getViewportInsets: () => getInsets(),
           onAgentRuntimeUpdate: (snap) => onRuntimeRef.current?.(snap),
+          onAgentAnchorsUpdate: (anchors) => onAnchors2DRef.current?.(anchors),
           onHelperBotsUpdate: (bots) => onBotsRef.current?.(bots),
           onNavigationNotice: (msg) => onNoticeRef.current?.(msg),
           onReady: () => {

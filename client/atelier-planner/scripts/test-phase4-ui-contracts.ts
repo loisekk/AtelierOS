@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   classifySessionLifecycleState,
+  extractAgentUsageLedger,
   extractTelemetrySummary,
   filterChunksAfterViewClear,
   formatTelemetryMetric,
@@ -11,6 +12,19 @@ import {
   redactSensitivePayload,
   searchTerminalBufferLines,
 } from '../src/features/workspace/phase4Contracts';
+import {
+  DEFAULT_APPEARANCE_PREFERENCES,
+  sanitizeAppearancePreferences,
+} from '../src/features/workspace/appearanceSettings';
+import {
+  classifyProcessLifecycle,
+  getTaskDependencyBlockers,
+  parseTaskDependencyIds,
+  parseTaskVerificationState,
+  sortInboxItems,
+  type InboxItemRecord,
+  type TaskRecord,
+} from '../src/platform/orchestration';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const contractsSource = readFileSync(
@@ -30,11 +44,13 @@ const rightPanelSource = readFileSync(
   'utf8',
 );
 
-// 1. Exact Home navigation groups and 16 entries (Part 2.2)
+// 1. Unified Home navigation groups (A-E) and all required Phase 4/5 destinations
 const expectedLabels = [
   'Agents',
   'Tasks & Verification',
+  'Inbox',
   'Approvals',
+  'Processes',
   'Terminals & Sessions',
   'Inspectors',
   'Providers',
@@ -48,11 +64,16 @@ const expectedLabels = [
   'Stepper',
   'Projects',
   'Agent',
+  'Appearance & UI',
+  'AI Runtime & Providers',
 ];
 for (const label of expectedLabels) {
   assert.ok(contractsSource.includes(`label: '${label}'`), `Missing Home nav label in phase4Contracts: ${label}`);
 }
+assert.ok(contractsSource.includes("label: 'Home Workspace'"), 'Missing preserved Home Workspace room in phase4Contracts');
+assert.ok(contractsSource.includes("label: 'CEO Brain'"), 'Missing preserved CEO Brain room in phase4Contracts');
 assert.ok(leftPanelSource.includes('HOME_NAV_GROUPS'), 'LeftPanel must render HOME_NAV_GROUPS');
+assert.ok(leftPanelSource.includes('OFFICE_ROOM_DESTINATIONS'), 'LeftPanel must host Office destinations inside Home');
 
 // 2. TopBar must not add Dispatch Task or remove Speak; RightPanel must not duplicate Voice Command or mock OODA
 assert.equal(topBarSource.includes('Dispatch Task'), false, 'TopBar must not contain Dispatch Task');
@@ -132,5 +153,207 @@ const parsedVerify = parseVerificationReport(
 assert.ok(parsedVerify);
 assert.equal(parsedVerify?.recommendedStatus, 'review');
 assert.deepEqual(parsedVerify?.reasons, ['No automated tests ran']);
+
+// 8. Phase 5 Tasks dependency blockers & verification state helpers
+const upstreamTask: TaskRecord = {
+  id: 'task-up',
+  title: 'Upstream schema',
+  description: 'Migrate schema',
+  priority: 1,
+  status: 'doing',
+  executionMode: 'direct',
+  dependenciesJson: '[]',
+  createdAt: '2026-12-15T00:00:00Z',
+  updatedAt: '2026-12-15T00:00:00Z',
+};
+const downstreamTask: TaskRecord = {
+  id: 'task-down',
+  title: 'Downstream UI',
+  description: 'Build UI',
+  priority: 2,
+  status: 'todo',
+  executionMode: 'direct',
+  dependenciesJson: JSON.stringify(['task-up']),
+  verificationJson: '{}',
+  createdAt: '2026-12-15T00:00:00Z',
+  updatedAt: '2026-12-15T00:00:00Z',
+};
+assert.deepEqual(parseTaskDependencyIds(downstreamTask.dependenciesJson), ['task-up']);
+const blockers = getTaskDependencyBlockers(downstreamTask, [upstreamTask, downstreamTask]);
+assert.equal(blockers.length, 1);
+assert.equal(blockers[0].status, 'doing');
+assert.equal(parseTaskVerificationState(downstreamTask).state, 'not_verified');
+assert.equal(parseTaskVerificationState({ ...downstreamTask, status: 'review' }).state, 'requested');
+assert.equal(parseTaskVerificationState(downstreamTask, 'task-down').state, 'running');
+assert.equal(
+  parseTaskVerificationState({
+    ...downstreamTask,
+    verificationJson: JSON.stringify({ passed: true, reasons: ['Verified'] }),
+  }).state,
+  'passed',
+);
+assert.equal(
+  parseTaskVerificationState({
+    ...downstreamTask,
+    verificationJson: JSON.stringify({ executed: false, details: 'No verifier configured' }),
+  }).state,
+  'unavailable',
+);
+
+// 9. Phase 5 Inbox chronological and severity sorting
+const sampleInbox: InboxItemRecord[] = [
+  {
+    id: 'inb-1',
+    itemType: 'completion_report',
+    sourceKind: 'execution_event',
+    sourceId: 'ev-1',
+    dedupKey: 'event:ev-1',
+    severity: 'info',
+    status: 'unread',
+    title: 'Older Info',
+    summary: 'Task done',
+    payloadRef: '{}',
+    createdAt: '2026-12-15T00:01:00Z',
+  },
+  {
+    id: 'inb-2',
+    itemType: 'agent_escalation',
+    sourceKind: 'execution_event',
+    sourceId: 'ev-2',
+    dedupKey: 'event:ev-2',
+    severity: 'critical',
+    status: 'unread',
+    title: 'Critical Escalation',
+    summary: 'Breaker tripped',
+    payloadRef: '{}',
+    createdAt: '2026-12-15T00:00:30Z',
+  },
+];
+assert.equal(sortInboxItems(sampleInbox, 'chronological')[0].id, 'inb-1');
+assert.equal(sortInboxItems(sampleInbox, 'priority')[0].id, 'inb-2');
+
+// 10. Phase 5 Process lifecycle bucket mapping
+assert.equal(
+  classifyProcessLifecycle({ lifecycleState: 'running', exitCode: null, errorCode: null }, { state: 'running', exitCode: null }).bucket,
+  'running',
+);
+assert.equal(
+  classifyProcessLifecycle({ lifecycleState: 'running', exitCode: null, errorCode: null }, { state: 'running', exitCode: null }, 'waiting_approval').bucket,
+  'waiting',
+);
+assert.equal(
+  classifyProcessLifecycle({ lifecycleState: 'exited', exitCode: 0, errorCode: null }).bucket,
+  'completed',
+);
+assert.equal(
+  classifyProcessLifecycle({ lifecycleState: 'killed', exitCode: -1, errorCode: null }).bucket,
+  'cancelled',
+);
+assert.equal(
+  classifyProcessLifecycle({ lifecycleState: 'exited', exitCode: 2, errorCode: 'EXIT_2' }).bucket,
+  'failed',
+);
+
+// 11. P5-06 Appearance preferences sanitization & bundled JetBrains Mono license
+const sanitizedPref = sanitizeAppearancePreferences({
+  interfaceFont: 'jetbrains_mono',
+  monoFont: 'system_mono',
+  fontScale: 'large',
+  uiScale: 1.08,
+  density: 'compact',
+  reducedMotion: true,
+  navHoverReveal: false,
+  technicalLabelsReadable: false,
+});
+assert.equal(sanitizedPref.interfaceFont, 'jetbrains_mono');
+assert.equal(sanitizedPref.density, 'compact');
+assert.equal(sanitizedPref.uiScale, 1.08);
+assert.equal(sanitizedPref.reducedMotion, true);
+assert.equal(sanitizedPref.navHoverReveal, false);
+
+const rejectedPref = sanitizeAppearancePreferences({
+  interfaceFont: 'comic-sans',
+  uiScale: 99,
+  density: 'huge',
+});
+assert.equal(rejectedPref.interfaceFont, DEFAULT_APPEARANCE_PREFERENCES.interfaceFont);
+assert.equal(rejectedPref.uiScale, DEFAULT_APPEARANCE_PREFERENCES.uiScale);
+assert.equal(rejectedPref.density, DEFAULT_APPEARANCE_PREFERENCES.density);
+
+const fontsCssSource = readFileSync(resolve(here, '../src/styles/fonts.css'), 'utf8');
+assert.ok(fontsCssSource.includes('jetbrains-mono-latin-700-normal.woff2'), 'fonts.css must bundle JetBrains Mono 700');
+const licenseText = readFileSync(resolve(here, '../public/licenses/JETBRAINS_MONO_OFL_1.1.txt'), 'utf8');
+assert.ok(licenseText.includes('SIL OPEN FONT LICENSE'), 'JetBrains Mono SIL OFL 1.1 license must be bundled in public/licenses');
+
+// 12. P5-06 OTel GenAI Token & Model Usage Ledger (cumulative dedup + strict Unknown)
+const usageLedger = extractAgentUsageLedger({
+  agents: [
+    { id: 'ag-cli', displayName: 'Atlas CLI', runtimeAdapter: 'opencode', providerId: null, modelPreference: null },
+    { id: 'ag-gw', displayName: 'Nova Gateway', runtimeAdapter: 'claude', providerId: 'prov-anthropic', modelPreference: 'claude-3-7-sonnet' },
+  ],
+  sessions: [
+    { id: 'sess-cli', agentId: 'ag-cli', adapter: 'opencode', authMode: 'cli_native', modelResolved: 'anthropic/claude-sonnet', startedAt: '2026-12-15T01:00:00Z' },
+    { id: 'sess-silent', agentId: 'ag-cli', adapter: 'opencode', authMode: 'cli_native', modelResolved: null, startedAt: '2026-12-15T00:50:00Z' },
+  ],
+  events: [
+    {
+      eventId: 'ev-cum-1',
+      correlationId: 'c1',
+      agentId: 'ag-cli',
+      runId: 'run-1',
+      sessionId: 'sess-cli',
+      eventType: 'model.completed',
+      source: 'adapter.acp',
+      occurredAt: '2026-12-15T01:01:00Z',
+      payloadJson: JSON.stringify({ channel: 'usage_update', usage: { inputTokens: 100, outputTokens: 25 } }),
+    },
+    {
+      eventId: 'ev-cum-2',
+      correlationId: 'c1',
+      agentId: 'ag-cli',
+      runId: 'run-1',
+      sessionId: 'sess-cli',
+      eventType: 'model.completed',
+      source: 'adapter.acp',
+      occurredAt: '2026-12-15T01:02:00Z',
+      payloadJson: JSON.stringify({ channel: 'usage_update', usage: { inputTokens: 250, outputTokens: 80 } }),
+    },
+    {
+      eventId: 'ev-gw-1',
+      correlationId: 'c2',
+      agentId: 'ag-gw',
+      runId: 'run-2',
+      sessionId: null,
+      eventType: 'model.completed',
+      source: 'gateway.provider',
+      occurredAt: '2026-12-15T01:03:00Z',
+      payloadJson: JSON.stringify({
+        authMode: 'gateway_api',
+        'gen_ai.provider.name': 'anthropic',
+        'gen_ai.response.model': 'claude-3-7-sonnet',
+        'gen_ai.usage.input_tokens': 300,
+        'gen_ai.usage.output_tokens': 100,
+        'gen_ai.usage.cache_read.input_tokens': 40,
+        costUsd: 0.0125,
+      }),
+    },
+  ],
+});
+assert.equal(usageLedger.cliNativeSummary.status, 'reported');
+assert.equal(usageLedger.cliNativeSummary.inputTokens, 250);
+assert.equal(usageLedger.cliNativeSummary.outputTokens, 80);
+assert.equal(usageLedger.cliNativeSummary.totalTokens, 330);
+assert.equal(usageLedger.gatewayApiSummary.status, 'reported');
+assert.equal(usageLedger.gatewayApiSummary.totalTokens, 400);
+assert.equal(usageLedger.gatewayApiSummary.costUsd, 0.0125);
+const silentRow = usageLedger.rows.find((r) => r.sessionId === 'sess-silent');
+assert.ok(silentRow, 'Session without token telemetry must still appear as Unknown');
+assert.equal(silentRow?.confidence, 'unknown');
+assert.equal(silentRow?.totalTokens, null);
+assert.equal(formatTelemetryMetric(silentRow?.totalTokens ?? null), 'Unknown');
+const gwRow = usageLedger.rows.find((r) => r.agentId === 'ag-gw');
+assert.equal(gwRow?.confidence, 'provider_reported');
+assert.equal(gwRow?.reportedModel, 'claude-3-7-sonnet');
+assert.equal(gwRow?.cachedInputTokens, 40);
 
 console.log('PASS: test-phase4-ui-contracts');

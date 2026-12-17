@@ -160,7 +160,7 @@ export class Office2DRenderer {
     if (this.mouseInside && this.mouseSX >= 0) {
       const hit = hitTest(this.cam, this.hitFrame(), this.mouseSX, this.mouseSY);
       if (hit?.kind === 'agent') { this.opts.onSelect(hit.id); return; }
-      if (hit?.kind === 'workstation') { this.opts.onSelect(hit.id); return; }
+      if (hit?.kind === 'workstation' || hit?.kind === 'display') { this.opts.onSelect(hit.id); return; }
     }
     // Empty-plan (or plain room) click — clear the selection, exactly like a
     // 3D empty-floor click.

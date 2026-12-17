@@ -53,6 +53,41 @@ pub fn build_secret_ref(provider_id: &str) -> Result<String, String> {
     Ok(format!("atelier:provider:{safe_id}"))
 }
 
+pub fn build_mcp_secret_ref(server_id: &str) -> Result<String, String> {
+    let safe_id = sanitize_provider_id(server_id)?;
+    Ok(format!("atelier:mcp:{safe_id}"))
+}
+
+pub fn make_mcp_env_vault_id(server_id: &str, env_key: &str) -> Result<String, String> {
+    let safe_srv = sanitize_provider_id(server_id)?;
+    let safe_key = sanitize_provider_id(env_key)?;
+    let combined = format!("{safe_srv}__{safe_key}");
+    if combined.len() > 64 {
+        return Err("MCP env secret vault identifier exceeds 64 characters".to_string());
+    }
+    Ok(combined)
+}
+
+pub fn build_mcp_env_secret_ref(server_id: &str, env_key: &str) -> Result<String, String> {
+    let id = make_mcp_env_vault_id(server_id, env_key)?;
+    Ok(format!("atelier:mcp_env:{id}"))
+}
+
+pub fn build_integration_secret_ref(integration_id: &str) -> Result<String, String> {
+    let safe_id = sanitize_provider_id(integration_id)?;
+    Ok(format!("atelier:integration:{safe_id}"))
+}
+
+pub fn build_integration_refresh_secret_ref(integration_id: &str) -> Result<String, String> {
+    let safe_id = sanitize_provider_id(integration_id)?;
+    Ok(format!("atelier:integration_refresh:{safe_id}"))
+}
+
+pub fn build_webhook_secret_ref(automation_id: &str) -> Result<String, String> {
+    let safe_id = sanitize_provider_id(automation_id)?;
+    Ok(format!("atelier:webhook:{safe_id}"))
+}
+
 pub fn mask_secret_hint(secret: &str) -> String {
     let chars: Vec<char> = secret.chars().collect();
     if chars.len() >= 8 {
@@ -138,16 +173,16 @@ mod wincred {
             .collect()
     }
 
-    fn target_name_for_provider(provider_id: &str) -> Result<String, String> {
-        let safe_id = sanitize_provider_id(provider_id)?;
-        Ok(format!("AtelierOS/provider/{safe_id}"))
+    fn target_name_for_kind(kind: &str, id: &str) -> Result<String, String> {
+        let safe_id = sanitize_provider_id(id)?;
+        Ok(format!("AtelierOS/{kind}/{safe_id}"))
     }
 
-    pub fn write_secret(provider_id: &str, secret: &ZeroizingSecret) -> Result<(), String> {
-        let target = target_name_for_provider(provider_id)?;
+    pub fn write_secret(kind: &str, id: &str, comment: &str, user_name: &str, secret: &ZeroizingSecret) -> Result<(), String> {
+        let target = target_name_for_kind(kind, id)?;
         let mut target_w = to_wide_null(&target);
-        let mut comment_w = to_wide_null("AtelierOS Provider API Key");
-        let mut user_w = to_wide_null("atelier-provider-vault");
+        let mut comment_w = to_wide_null(comment);
+        let mut user_w = to_wide_null(user_name);
 
         let mut blob_bytes = secret.as_str().as_bytes().to_vec();
         let blob_size = u32::try_from(blob_bytes.len())
@@ -187,8 +222,8 @@ mod wincred {
         Ok(())
     }
 
-    pub fn read_secret(provider_id: &str) -> Result<Option<ZeroizingSecret>, String> {
-        let target = target_name_for_provider(provider_id)?;
+    pub fn read_secret(kind: &str, id: &str) -> Result<Option<ZeroizingSecret>, String> {
+        let target = target_name_for_kind(kind, id)?;
         let target_w = to_wide_null(&target);
         let mut cred_ptr: *mut WinCredentialW = ptr::null_mut();
 
@@ -228,8 +263,8 @@ mod wincred {
         res
     }
 
-    pub fn delete_secret(provider_id: &str) -> Result<(), String> {
-        let target = target_name_for_provider(provider_id)?;
+    pub fn delete_secret(kind: &str, id: &str) -> Result<(), String> {
+        let target = target_name_for_kind(kind, id)?;
         let target_w = to_wide_null(&target);
         let ok = unsafe { CredDeleteW(target_w.as_ptr(), CRED_TYPE_GENERIC, 0) };
         if ok == 0 {
@@ -249,15 +284,15 @@ mod wincred {
 mod wincred {
     use super::ZeroizingSecret;
 
-    pub fn write_secret(_provider_id: &str, _secret: &ZeroizingSecret) -> Result<(), String> {
+    pub fn write_secret(_kind: &str, _id: &str, _comment: &str, _user_name: &str, _secret: &ZeroizingSecret) -> Result<(), String> {
         Err("OS credential vault requires Windows Credential Manager on Windows hosts".to_string())
     }
 
-    pub fn read_secret(_provider_id: &str) -> Result<Option<ZeroizingSecret>, String> {
+    pub fn read_secret(_kind: &str, _id: &str) -> Result<Option<ZeroizingSecret>, String> {
         Err("OS credential vault requires Windows Credential Manager on Windows hosts".to_string())
     }
 
-    pub fn delete_secret(_provider_id: &str) -> Result<(), String> {
+    pub fn delete_secret(_kind: &str, _id: &str) -> Result<(), String> {
         Err("OS credential vault requires Windows Credential Manager on Windows hosts".to_string())
     }
 }
@@ -268,7 +303,7 @@ pub fn set_provider_secret(provider_id: &str, raw_secret: &str) -> Result<VaultS
     let _ = validate_secret_ref(Some(&secret_ref))?;
     let secret = validate_secret_input(raw_secret)?;
 
-    wincred::write_secret(&safe_id, &secret)?;
+    wincred::write_secret("provider", &safe_id, "AtelierOS Provider API Key", "atelier-provider-vault", &secret)?;
     let masked_hint = mask_secret_hint(secret.as_str());
 
     Ok(VaultSecretStatus {
@@ -282,7 +317,7 @@ pub fn set_provider_secret(provider_id: &str, raw_secret: &str) -> Result<VaultS
 pub fn get_provider_secret_status(provider_id: &str) -> Result<VaultSecretStatus, String> {
     let safe_id = sanitize_provider_id(provider_id)?;
     let secret_ref = build_secret_ref(&safe_id)?;
-    match wincred::read_secret(&safe_id)? {
+    match wincred::read_secret("provider", &safe_id)? {
         Some(secret) => Ok(VaultSecretStatus {
             provider_id: safe_id,
             secret_ref,
@@ -301,7 +336,7 @@ pub fn get_provider_secret_status(provider_id: &str) -> Result<VaultSecretStatus
 pub fn delete_provider_secret(provider_id: &str) -> Result<VaultSecretStatus, String> {
     let safe_id = sanitize_provider_id(provider_id)?;
     let secret_ref = build_secret_ref(&safe_id)?;
-    wincred::delete_secret(&safe_id)?;
+    wincred::delete_secret("provider", &safe_id)?;
     Ok(VaultSecretStatus {
         provider_id: safe_id,
         secret_ref,
@@ -316,7 +351,254 @@ pub(crate) fn read_provider_secret_internal(
     provider_id: &str,
 ) -> Result<Option<ZeroizingSecret>, String> {
     let safe_id = sanitize_provider_id(provider_id)?;
-    wincred::read_secret(&safe_id)
+    wincred::read_secret("provider", &safe_id)
+}
+
+pub fn set_mcp_secret(server_id: &str, raw_secret: &str) -> Result<VaultSecretStatus, String> {
+    let safe_id = sanitize_provider_id(server_id)?;
+    let secret_ref = build_mcp_secret_ref(&safe_id)?;
+    let secret = validate_secret_input(raw_secret)?;
+    wincred::write_secret("mcp", &safe_id, "AtelierOS MCP Server Token", "atelier-mcp-vault", &secret)?;
+    let masked_hint = mask_secret_hint(secret.as_str());
+    Ok(VaultSecretStatus {
+        provider_id: safe_id,
+        secret_ref,
+        has_secret: true,
+        masked_hint: Some(masked_hint),
+    })
+}
+
+pub fn get_mcp_secret_status(server_id: &str) -> Result<VaultSecretStatus, String> {
+    let safe_id = sanitize_provider_id(server_id)?;
+    let secret_ref = build_mcp_secret_ref(&safe_id)?;
+    match wincred::read_secret("mcp", &safe_id)? {
+        Some(secret) => Ok(VaultSecretStatus {
+            provider_id: safe_id,
+            secret_ref,
+            has_secret: true,
+            masked_hint: Some(mask_secret_hint(secret.as_str())),
+        }),
+        None => Ok(VaultSecretStatus {
+            provider_id: safe_id,
+            secret_ref,
+            has_secret: false,
+            masked_hint: None,
+        }),
+    }
+}
+
+pub fn delete_mcp_secret(server_id: &str) -> Result<VaultSecretStatus, String> {
+    let safe_id = sanitize_provider_id(server_id)?;
+    let secret_ref = build_mcp_secret_ref(&safe_id)?;
+    wincred::delete_secret("mcp", &safe_id)?;
+    Ok(VaultSecretStatus {
+        provider_id: safe_id,
+        secret_ref,
+        has_secret: false,
+        masked_hint: None,
+    })
+}
+
+/// Strictly internal Rust supervisor resolver for trusted enabled MCP servers.
+pub(crate) fn read_mcp_secret_internal(
+    server_id: &str,
+) -> Result<Option<ZeroizingSecret>, String> {
+    let safe_id = sanitize_provider_id(server_id)?;
+    wincred::read_secret("mcp", &safe_id)
+}
+
+fn set_scoped_secret(
+    kind: &str,
+    ref_prefix: &str,
+    comment: &str,
+    user_name: &str,
+    id: &str,
+    raw_secret: &str,
+) -> Result<VaultSecretStatus, String> {
+    let safe_id = sanitize_provider_id(id)?;
+    let secret_ref = format!("{ref_prefix}{safe_id}");
+    let secret = validate_secret_input(raw_secret)?;
+    wincred::write_secret(kind, &safe_id, comment, user_name, &secret)?;
+    Ok(VaultSecretStatus {
+        provider_id: safe_id,
+        secret_ref,
+        has_secret: true,
+        masked_hint: Some(mask_secret_hint(secret.as_str())),
+    })
+}
+
+fn get_scoped_secret_status(
+    kind: &str,
+    ref_prefix: &str,
+    id: &str,
+) -> Result<VaultSecretStatus, String> {
+    let safe_id = sanitize_provider_id(id)?;
+    let secret_ref = format!("{ref_prefix}{safe_id}");
+    match wincred::read_secret(kind, &safe_id)? {
+        Some(secret) => Ok(VaultSecretStatus {
+            provider_id: safe_id,
+            secret_ref,
+            has_secret: true,
+            masked_hint: Some(mask_secret_hint(secret.as_str())),
+        }),
+        None => Ok(VaultSecretStatus {
+            provider_id: safe_id,
+            secret_ref,
+            has_secret: false,
+            masked_hint: None,
+        }),
+    }
+}
+
+fn delete_scoped_secret(kind: &str, ref_prefix: &str, id: &str) -> Result<VaultSecretStatus, String> {
+    let safe_id = sanitize_provider_id(id)?;
+    let secret_ref = format!("{ref_prefix}{safe_id}");
+    wincred::delete_secret(kind, &safe_id)?;
+    Ok(VaultSecretStatus {
+        provider_id: safe_id,
+        secret_ref,
+        has_secret: false,
+        masked_hint: None,
+    })
+}
+
+pub fn set_mcp_env_secret(
+    server_id: &str,
+    env_key: &str,
+    raw_secret: &str,
+) -> Result<VaultSecretStatus, String> {
+    let id = make_mcp_env_vault_id(server_id, env_key)?;
+    set_scoped_secret(
+        "mcp_env",
+        "atelier:mcp_env:",
+        "AtelierOS MCP Env Secret",
+        "atelier-mcp-env-vault",
+        &id,
+        raw_secret,
+    )
+}
+
+pub fn get_mcp_env_secret_status(
+    server_id: &str,
+    env_key: &str,
+) -> Result<VaultSecretStatus, String> {
+    let id = make_mcp_env_vault_id(server_id, env_key)?;
+    get_scoped_secret_status("mcp_env", "atelier:mcp_env:", &id)
+}
+
+pub fn delete_mcp_env_secret(server_id: &str, env_key: &str) -> Result<VaultSecretStatus, String> {
+    let id = make_mcp_env_vault_id(server_id, env_key)?;
+    delete_scoped_secret("mcp_env", "atelier:mcp_env:", &id)
+}
+
+pub(crate) fn read_mcp_env_secret_internal(
+    vault_id: &str,
+) -> Result<Option<ZeroizingSecret>, String> {
+    let safe_id = sanitize_provider_id(vault_id)?;
+    wincred::read_secret("mcp_env", &safe_id)
+}
+
+pub fn set_integration_secret(
+    integration_id: &str,
+    raw_secret: &str,
+) -> Result<VaultSecretStatus, String> {
+    let _ = build_integration_secret_ref(integration_id)?;
+    set_scoped_secret(
+        "integration",
+        "atelier:integration:",
+        "AtelierOS Integration Credential",
+        "atelier-integration-vault",
+        integration_id,
+        raw_secret,
+    )
+}
+
+pub fn get_integration_secret_status(integration_id: &str) -> Result<VaultSecretStatus, String> {
+    get_scoped_secret_status("integration", "atelier:integration:", integration_id)
+}
+
+pub fn delete_integration_secret(integration_id: &str) -> Result<VaultSecretStatus, String> {
+    delete_scoped_secret("integration", "atelier:integration:", integration_id)
+}
+
+pub(crate) fn read_integration_secret_internal(
+    integration_id: &str,
+) -> Result<Option<ZeroizingSecret>, String> {
+    let safe_id = sanitize_provider_id(integration_id)?;
+    wincred::read_secret("integration", &safe_id)
+}
+
+pub fn set_integration_refresh_secret(
+    integration_id: &str,
+    raw_secret: &str,
+) -> Result<VaultSecretStatus, String> {
+    let _ = build_integration_refresh_secret_ref(integration_id)?;
+    set_scoped_secret(
+        "integration_refresh",
+        "atelier:integration_refresh:",
+        "AtelierOS Integration Refresh/Client Secret",
+        "atelier-integration-refresh-vault",
+        integration_id,
+        raw_secret,
+    )
+}
+
+#[allow(dead_code)]
+pub fn get_integration_refresh_secret_status(
+    integration_id: &str,
+) -> Result<VaultSecretStatus, String> {
+    get_scoped_secret_status(
+        "integration_refresh",
+        "atelier:integration_refresh:",
+        integration_id,
+    )
+}
+
+pub fn delete_integration_refresh_secret(
+    integration_id: &str,
+) -> Result<VaultSecretStatus, String> {
+    delete_scoped_secret(
+        "integration_refresh",
+        "atelier:integration_refresh:",
+        integration_id,
+    )
+}
+
+pub(crate) fn read_integration_refresh_secret_internal(
+    integration_id: &str,
+) -> Result<Option<ZeroizingSecret>, String> {
+    let safe_id = sanitize_provider_id(integration_id)?;
+    wincred::read_secret("integration_refresh", &safe_id)
+}
+
+pub fn set_webhook_secret(
+    automation_id: &str,
+    raw_secret: &str,
+) -> Result<VaultSecretStatus, String> {
+    let _ = build_webhook_secret_ref(automation_id)?;
+    set_scoped_secret(
+        "webhook",
+        "atelier:webhook:",
+        "AtelierOS Automation Webhook HMAC Secret",
+        "atelier-webhook-vault",
+        automation_id,
+        raw_secret,
+    )
+}
+
+pub fn get_webhook_secret_status(automation_id: &str) -> Result<VaultSecretStatus, String> {
+    get_scoped_secret_status("webhook", "atelier:webhook:", automation_id)
+}
+
+pub fn delete_webhook_secret(automation_id: &str) -> Result<VaultSecretStatus, String> {
+    delete_scoped_secret("webhook", "atelier:webhook:", automation_id)
+}
+
+pub(crate) fn read_webhook_secret_internal(
+    automation_id: &str,
+) -> Result<Option<ZeroizingSecret>, String> {
+    let safe_id = sanitize_provider_id(automation_id)?;
+    wincred::read_secret("webhook", &safe_id)
 }
 
 #[cfg(test)]

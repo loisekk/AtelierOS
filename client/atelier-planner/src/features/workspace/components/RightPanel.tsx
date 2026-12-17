@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { FC } from 'react';
 import { isStaffEmployee, type PlacedItemMeta, type AgentStatus, type Task } from '../../ai-agents/types';
 import { getAgentShift, isAgentOnDuty, SHIFT_DEFINITIONS } from '../../simulation/shiftSchedule';
@@ -12,15 +12,31 @@ import { isTauriDesktop } from '../../../platform/desktopBridge';
 import {
   cancelOrchestratorTask,
   dispatchOrchestratorTask,
+  makeClientId,
   parsePolicyProfileName,
   upsertTask,
   verifyOrchestratorTask,
   type OrchestratorStatus,
+  type ProjectorSourceBinding,
+  type ProjectorSourceKind,
   type RuntimeAgentRecord,
+  type SubagentActivationRecord,
   type TaskRecord,
 } from '../../../platform/orchestration';
-import { canonicalizeRuntimeWorkspace, type RuntimeInstallation } from '../../../platform/runtimeSupervisor';
-import type { SidecarLifecycleState } from '../../../platform/providerGateway';
+import {
+  canonicalizeRuntimeWorkspace,
+  fetchRuntimeCapabilities,
+  type AcpCapabilitiesEntry,
+  type RuntimeInstallation,
+  type SupervisedSessionInfo,
+} from '../../../platform/runtimeSupervisor';
+import { resolveInspectedAgentId } from '../agentBadgeModel';
+import {
+  buildUnifiedModelOptions,
+  type ProviderWithVaultView,
+  type SidecarLifecycleState,
+} from '../../../platform/providerGateway';
+import { CollapsibleInspectorSection, StatusPill } from './OperationalInspectorSections';
 
 export interface InspectorTargetContext {
   agentId?: string | null;
@@ -33,6 +49,10 @@ interface RightPanelProps {
   viewMode?: '3d' | '2d';
   placedItems: PlacedItemMeta[];
   selectedId: string | null;
+  hoveredId?: string | null;
+  onClearPin?: () => void;
+  subagentActivations?: SubagentActivationRecord[];
+  liveSessions?: SupervisedSessionInfo[];
   maxCapacity: number;
   roomArea: number;
   openCost: () => void;
@@ -59,17 +79,20 @@ interface RightPanelProps {
   orchestratorTasks?: TaskRecord[];
   runtimeInstallations?: RuntimeInstallation[];
   orchestratorStatus?: OrchestratorStatus | null;
+  providers?: ProviderWithVaultView[];
   sidecarState?: SidecarLifecycleState;
   availableWorkspaces?: string[];
   onRefreshOrchestration?: () => Promise<void>;
   onOpenInspector?: (ctx?: InspectorTargetContext) => void;
   onOpenAgentsNav?: () => void;
+  onOpenTasksNav?: () => void;
+  onOpenProcessesNav?: () => void;
   onOpenRuntimeTerminalForAgent?: (agent: { id: string; name: string; harness?: string; model?: string }) => void;
+  selectedChildActivation?: SubagentActivationRecord | null;
+  onSelectChildActivation?: (act: SubagentActivationRecord | null) => void;
+  projectorBindings?: Record<string, ProjectorSourceBinding>;
+  onUpdateProjectorBinding?: (displayId: string, binding: ProjectorSourceBinding | null) => void;
   onNotify?: (msg: string) => void;
-}
-
-function makeTaskId(): string {
-  return `task-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
 function taskStatusTone(status: string): { bg: string; color: string; border: string } {
@@ -108,12 +131,19 @@ interface DispatchTaskCardProps {
   orchestratorTasks: TaskRecord[];
   runtimeInstallations: RuntimeInstallation[];
   orchestratorStatus: OrchestratorStatus | null;
+  providers: ProviderWithVaultView[];
   sidecarState: SidecarLifecycleState;
   availableWorkspaces: string[];
   onRefreshOrchestration?: () => Promise<void>;
   onOpenInspector?: (ctx?: InspectorTargetContext) => void;
   onOpenAgentsNav?: () => void;
+  onOpenTasksNav?: () => void;
+  onOpenProcessesNav?: () => void;
   onOpenRuntimeTerminalForAgent?: (agent: { id: string; name: string; harness?: string; model?: string }) => void;
+  selectedChildActivation?: SubagentActivationRecord | null;
+  onSelectChildActivation?: (act: SubagentActivationRecord | null) => void;
+  projectorBindings?: Record<string, ProjectorSourceBinding>;
+  onUpdateProjectorBinding?: (displayId: string, binding: ProjectorSourceBinding | null) => void;
   onNotify?: (msg: string) => void;
 }
 
@@ -123,21 +153,39 @@ const DispatchTaskCard: FC<DispatchTaskCardProps> = ({
   orchestratorTasks,
   runtimeInstallations,
   orchestratorStatus,
+  providers,
   sidecarState,
   availableWorkspaces,
   onRefreshOrchestration,
   onOpenInspector,
   onOpenAgentsNav,
+  onOpenTasksNav,
+  onOpenProcessesNav,
   onOpenRuntimeTerminalForAgent,
   onNotify,
 }) => {
   const isDesktop = isTauriDesktop();
   const [prompt, setPrompt] = useState('');
   const [selectedAgentId, setSelectedAgentId] = useState('');
+  const [selectedModel, setSelectedModel] = useState('');
   const [executionMode, setExecutionMode] = useState<'direct' | 'langgraph'>('direct');
   const [workspaceOverride, setWorkspaceOverride] = useState<string | null>(null);
+  const [adapterCapsMap, setAdapterCapsMap] = useState<Record<string, AcpCapabilitiesEntry>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [dispatchError, setDispatchError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    let active = true;
+    void fetchRuntimeCapabilities()
+      .then((caps) => {
+        if (active) setAdapterCapsMap(caps);
+      })
+      .catch(() => { });
+    return () => {
+      active = false;
+    };
+  }, [isDesktop]);
 
   const matchedAgentFromSelection = useMemo(() => {
     if (!selectedEmployee) return null;
@@ -159,12 +207,42 @@ const DispatchTaskCard: FC<DispatchTaskCardProps> = ({
     [runtimeAgents, effectiveAgentId],
   );
 
-  const effectiveWorkspace = workspaceOverride ?? activeAgent?.workspaceRoot ?? '.';
+  const installByAdapter = useMemo(() => {
+    const map = new Map<string, RuntimeInstallation>();
+    for (const r of runtimeInstallations) map.set(r.adapterId, r);
+    return map;
+  }, [runtimeInstallations]);
 
-  const activeInstallation = useMemo(() => {
-    if (!activeAgent) return null;
-    return runtimeInstallations.find((r) => r.adapterId === activeAgent.runtimeAdapter) ?? null;
-  }, [activeAgent, runtimeInstallations]);
+  const activeInstallation = activeAgent ? installByAdapter.get(activeAgent.runtimeAdapter) ?? null : null;
+  const activeAdapterCaps = activeAgent ? adapterCapsMap[activeAgent.runtimeAdapter] ?? null : null;
+
+  const modelChoices = useMemo(() => {
+    const all = buildUnifiedModelOptions(providers);
+    if (executionMode === 'langgraph') return all;
+    if (!activeAgent) return [];
+    if (activeAgent.providerId) {
+      return all.filter((m) => m.providerId === activeAgent.providerId);
+    }
+    return [];
+  }, [providers, executionMode, activeAgent]);
+
+  const supportsModelOverride = useMemo(() => {
+    if (executionMode === 'langgraph') return modelChoices.length > 0;
+    if (!activeAgent) return false;
+    const capFlag = activeAdapterCaps?.capabilities.supports_model_selection ?? true;
+    return capFlag && modelChoices.length > 0;
+  }, [executionMode, activeAgent, activeAdapterCaps, modelChoices]);
+
+  const effectiveModel = useMemo(() => {
+    if (!supportsModelOverride) return '';
+    if (selectedModel && modelChoices.some((m) => m.modelId === selectedModel)) {
+      return selectedModel;
+    }
+    if (activeAgent?.modelPreference && modelChoices.some((m) => m.modelId === activeAgent.modelPreference)) {
+      return activeAgent.modelPreference;
+    }
+    return '';
+  }, [supportsModelOverride, selectedModel, modelChoices, activeAgent]);
 
   const workspaceChoices = useMemo(() => {
     const set = new Set<string>();
@@ -178,50 +256,63 @@ const DispatchTaskCard: FC<DispatchTaskCardProps> = ({
     return Array.from(set);
   }, [activeAgent, runtimeAgents, availableWorkspaces]);
 
+  // Never silently coerce missing workspace to '.'
+  const effectiveWorkspace = workspaceOverride !== null
+    ? workspaceOverride
+    : activeAgent?.workspaceRoot || workspaceChoices[0] || '';
+
   const unavailabilityReason = useMemo(() => {
     if (!isDesktop) {
       return 'Native AtelierOS Windows desktop runtime required to dispatch persistent orchestration tasks.';
     }
     if (runtimeAgents.length === 0) {
-      return 'No persistent agents registered yet. Register an agent in Home → Agents first.';
+      return 'No persistent agents registered yet. Open Home → Agents to register.';
     }
     if (!activeAgent) {
-      return 'Select an existing persistent agent before dispatching.';
+      return 'Select a persistent agent profile.';
     }
     if (activeAgent.state === 'archived' || activeAgent.state === 'failed') {
       return `Agent "${activeAgent.displayName}" is in state '${activeAgent.state}' — reset it to ready in Home → Agents.`;
     }
     if (executionMode === 'direct' && activeInstallation && activeInstallation.installationState !== 'ready') {
-      return `${activeInstallation.displayName} is ${activeInstallation.installationState.replace('_', ' ')} on this host. Configure binary path in Providers/Settings or choose LangGraph mode.`;
+      return `${activeInstallation.displayName} is ${activeInstallation.installationState.replace('_', ' ')}. Configure its binary path in Settings or choose LangGraph mode.`;
+    }
+    if (!effectiveWorkspace.trim()) {
+      return 'Select or enter a valid canonical Project / Workspace path before dispatching.';
     }
     if (sidecarState === 'error') {
-      return 'Python sidecar reported an error. Check Engine status in Settings before dispatching.';
+      return 'Python runtime sidecar reported an error. Check Settings → AI Runtime & Providers.';
     }
     return null;
-  }, [isDesktop, runtimeAgents.length, activeAgent, executionMode, activeInstallation, sidecarState]);
+  }, [isDesktop, runtimeAgents.length, activeAgent, executionMode, activeInstallation, effectiveWorkspace, sidecarState]);
 
-  const handleDispatch = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitCanonicalTask = async (shouldDispatch: boolean) => {
+    if (busy !== null) return;
     setDispatchError(null);
     const trimmed = prompt.trim();
     if (!trimmed) {
-      setDispatchError('Enter a task description before dispatching.');
+      setDispatchError('Enter task instructions before submitting.');
       return;
     }
-    if (unavailabilityReason) {
+    if (!activeAgent) {
+      setDispatchError('Select a registered agent first.');
+      return;
+    }
+    const targetWs = effectiveWorkspace.trim();
+    if (!targetWs) {
+      setDispatchError('Project / Workspace path is required.');
+      return;
+    }
+    if (shouldDispatch && unavailabilityReason) {
       setDispatchError(unavailabilityReason);
       return;
     }
-    if (!activeAgent) return;
 
-    setBusy('dispatch');
+    setBusy(shouldDispatch ? 'dispatch' : 'draft');
     try {
-      const targetWs = effectiveWorkspace.trim() || activeAgent.workspaceRoot || '.';
-      if (targetWs) {
-        await canonicalizeRuntimeWorkspace(targetWs);
-      }
+      const canon = await canonicalizeRuntimeWorkspace(targetWs);
       const now = new Date().toISOString();
-      const taskId = makeTaskId();
+      const taskId = makeClientId('task');
       const title = trimmed.split('\n')[0].slice(0, 64);
       await upsertTask({
         id: taskId,
@@ -230,24 +321,37 @@ const DispatchTaskCard: FC<DispatchTaskCardProps> = ({
         acceptanceCriteria: null,
         ownerAgentId: activeAgent.id,
         parentTaskId: null,
-        priority: 1,
+        priority: 2,
         status: 'todo',
         executionMode,
         dependenciesJson: '[]',
+        projectWorkspace: canon.workspaceRoot,
+        modelOverride: supportsModelOverride && effectiveModel ? effectiveModel : null,
+        checkpointThreadId: executionMode === 'langgraph' ? taskId : null,
+        createdSource: 'right_panel',
         createdAt: now,
         updatedAt: now,
       });
-      await dispatchOrchestratorTask(taskId, { wait: false, timeoutS: 300 });
+      if (shouldDispatch) {
+        await dispatchOrchestratorTask(taskId, { wait: false, timeoutS: 300 });
+        onNotify?.(`Dispatched "${title}" to ${activeAgent.displayName}`);
+      } else {
+        onNotify?.(`Saved draft task "${title}"`);
+      }
       setPrompt('');
-      onNotify?.(`Dispatched "${title}" to ${activeAgent.displayName}`);
       await onRefreshOrchestration?.();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setDispatchError(msg);
-      onNotify?.(`Dispatch failed: ${msg}`);
+      onNotify?.(shouldDispatch ? `Dispatch failed: ${msg}` : `Draft save failed: ${msg}`);
     } finally {
       setBusy(null);
     }
+  };
+
+  const handleDispatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitCanonicalTask(true);
   };
 
   const handleCancel = async (taskId: string) => {
@@ -282,123 +386,202 @@ const DispatchTaskCard: FC<DispatchTaskCardProps> = ({
   const policyLabel = activeAgent ? parsePolicyProfileName(activeAgent.policyProfileJson) : 'workspace_approve_writes';
 
   return (
-    <div className="glass-card space-y-2.5" data-testid="right-dispatch-card">
+    <div className="glass-card space-y-3" data-testid="right-dispatch-card">
       <div className="flex items-center justify-between gap-2">
-        <div className="panel-section-title" style={{ marginBottom: 0 }}>Dispatch Task</div>
-        <span className="text-[9.5px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
-          {orchestratorStatus
-            ? `${orchestratorStatus.activeCount}/${orchestratorStatus.maxConcurrentCliAgents} active`
-            : sidecarState === 'ready'
-              ? 'Sidecar ready'
-              : `Sidecar ${sidecarState}`}
-        </span>
+        <div>
+          <div className="panel-section-title" style={{ marginBottom: 1 }}>Command Desk</div>
+          <div className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>
+            Canonical Task Composition
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {orchestratorStatus && (
+            <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded" style={{ background: 'rgba(212, 98, 43, 0.16)', color: '#fdba74' }}>
+              {orchestratorStatus.activeCount}/{orchestratorStatus.maxConcurrentCliAgents} active
+            </span>
+          )}
+          {onOpenTasksNav && (
+            <button
+              type="button"
+              onClick={onOpenTasksNav}
+              className="btn text-[9.5px] py-0.5 px-2"
+              title="Open full Tasks workspace"
+            >
+              Tasks
+            </button>
+          )}
+        </div>
       </div>
 
-      <form onSubmit={(e) => void handleDispatch(e)} className="space-y-2">
-        <textarea
-          data-testid="right-dispatch-prompt"
-          rows={2}
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          placeholder="Describe a bounded coding or verification task..."
-          className="w-full px-2.5 py-1.5 rounded-md border bg-transparent text-[11px] resize-none"
-          style={{ borderColor: 'var(--line)', color: 'var(--charcoal)' }}
-        />
+      <form onSubmit={(e) => void handleDispatch(e)} className="space-y-2.5">
+        <div>
+          <label
+            htmlFor="right-dispatch-prompt"
+            className="block text-[10px] font-medium mb-1"
+            style={{ color: 'var(--charcoal-2)' }}
+          >
+            Task Instruction
+          </label>
+          <textarea
+            id="right-dispatch-prompt"
+            data-testid="right-dispatch-prompt"
+            rows={3}
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            placeholder="Describe what should be implemented, verified, or fixed in this workspace…"
+            className="atelier-control w-full resize-none"
+          />
+        </div>
 
-        <div className="grid grid-cols-2 gap-1.5">
-          <div>
-            <label className="block text-[9px] uppercase mb-0.5" style={{ color: 'var(--charcoal-3)' }}>
+        {/* Row 1: Agent & Model */}
+        <div className="grid grid-cols-2 gap-2">
+          <div className="min-w-0">
+            <label
+              htmlFor="right-dispatch-agent"
+              className="block text-[10px] font-medium mb-1"
+              style={{ color: 'var(--charcoal-2)' }}
+            >
               Agent
             </label>
             <select
+              id="right-dispatch-agent"
               data-testid="right-dispatch-agent"
               value={effectiveAgentId}
               onChange={(e) => setSelectedAgentId(e.target.value)}
               disabled={runtimeAgents.length === 0}
-              className="w-full px-2 py-1 rounded border text-[10.5px] font-mono"
-              style={{ borderColor: 'var(--line)', color: 'var(--charcoal)', background: 'var(--bg-2)' }}
+              className="atelier-control w-full truncate font-mono text-[10.5px]"
             >
               {runtimeAgents.length === 0 ? (
-                <option value="">No registered agents</option>
+                <option value="">None</option>
               ) : (
-                runtimeAgents.map((ag) => (
-                  <option key={ag.id} value={ag.id}>
-                    {ag.displayName} ({ag.runtimeAdapter})
-                  </option>
-                ))
+                runtimeAgents.map((ag) => {
+                  const inst = installByAdapter.get(ag.runtimeAdapter);
+                  const readyTag =
+                    ag.state === 'archived' || ag.state === 'failed'
+                      ? ag.state
+                      : inst && inst.installationState !== 'ready'
+                        ? inst.installationState
+                        : ag.state;
+                  return (
+                    <option key={ag.id} value={ag.id}>
+                      {ag.displayName} · {ag.runtimeAdapter} ({readyTag})
+                    </option>
+                  );
+                })
               )}
             </select>
           </div>
 
-          <div>
-            <label className="block text-[9px] uppercase mb-0.5" style={{ color: 'var(--charcoal-3)' }}>
-              Mode
+          <div className="min-w-0">
+            <label
+              htmlFor="right-dispatch-model"
+              className="block text-[10px] font-medium mb-1"
+              style={{ color: 'var(--charcoal-2)' }}
+            >
+              Model
+            </label>
+            {supportsModelOverride ? (
+              <select
+                id="right-dispatch-model"
+                data-testid="right-dispatch-model"
+                value={effectiveModel}
+                onChange={(e) => setSelectedModel(e.target.value)}
+                className="atelier-control w-full truncate font-mono text-[10.5px]"
+              >
+                <option value="">Agent / CLI Default</option>
+                {modelChoices.map((m) => (
+                  <option key={m.value} value={m.modelId}>
+                    {m.providerName}: {m.displayName}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div
+                id="right-dispatch-model"
+                data-testid="right-dispatch-model-native"
+                title={
+                  executionMode === 'direct'
+                    ? 'Native CLI runtime manages its own configured model'
+                    : 'Configure an enabled provider model in AI Runtime & Providers'
+                }
+                className="atelier-control w-full truncate font-mono text-[10px] flex items-center"
+                style={{ color: 'var(--charcoal-3)', opacity: 0.9 }}
+              >
+                {executionMode === 'direct' ? 'CLI native config' : 'No gateway models'}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Row 2: Execution Mode & Project / Workspace */}
+        <div className="grid grid-cols-2 gap-2">
+          <div className="min-w-0">
+            <label
+              htmlFor="right-dispatch-mode"
+              className="block text-[10px] font-medium mb-1"
+              style={{ color: 'var(--charcoal-2)' }}
+            >
+              Execution Mode
             </label>
             <select
+              id="right-dispatch-mode"
               data-testid="right-dispatch-mode"
               value={executionMode}
               onChange={(e) => setExecutionMode(e.target.value as 'direct' | 'langgraph')}
-              className="w-full px-2 py-1 rounded border text-[10.5px] font-mono"
-              style={{ borderColor: 'var(--line)', color: 'var(--charcoal)', background: 'var(--bg-2)' }}
+              className="atelier-control w-full truncate font-mono text-[10.5px]"
             >
-              <option value="direct">Direct CLI (ACP)</option>
-              <option value="langgraph">LangGraph (Gateway)</option>
+              <option value="direct">Direct CLI</option>
+              <option value="langgraph">LangGraph</option>
             </select>
           </div>
-        </div>
 
-        <div>
-          <label className="block text-[9px] uppercase mb-0.5" style={{ color: 'var(--charcoal-3)' }}>
-            Project / Workspace
-          </label>
-          <input
-            data-testid="right-dispatch-workspace"
-            list="right-dispatch-workspaces"
-            value={effectiveWorkspace}
-            onChange={(e) => setWorkspaceOverride(e.target.value)}
-            placeholder="Canonical workspace root"
-            className="w-full px-2 py-1 rounded border bg-transparent text-[10px] font-mono"
-            style={{ borderColor: 'var(--line)', color: 'var(--charcoal)' }}
-          />
-          {workspaceChoices.length > 0 && (
-            <datalist id="right-dispatch-workspaces">
-              {workspaceChoices.map((ws) => (
-                <option key={ws} value={ws} />
-              ))}
-            </datalist>
-          )}
-        </div>
-
-        {activeAgent && (
-          <div
-            className="px-2 py-1.5 rounded text-[9.5px] font-mono space-y-0.5"
-            style={{ background: 'rgba(0, 0, 0, 0.28)', color: 'var(--charcoal-2)' }}
-          >
-            <div className="flex justify-between gap-2">
-              <span style={{ color: 'var(--charcoal-3)' }}>Runtime</span>
-              <span className="truncate">
-                {activeAgent.runtimeAdapter}
-                {activeInstallation
-                  ? ` · ${activeInstallation.installationState === 'ready' ? `v${activeInstallation.version ?? 'ready'}` : activeInstallation.installationState}`
-                  : ''}
-              </span>
-            </div>
-            <div className="flex justify-between gap-2">
-              <span style={{ color: 'var(--charcoal-3)' }}>Policy / Isolation</span>
-              <span className="truncate">
-                {policyLabel} · {activeAgent.isolationMode}
-              </span>
-            </div>
+          <div className="min-w-0">
+            <label
+              htmlFor="right-dispatch-workspace"
+              className="block text-[10px] font-medium mb-1"
+              style={{ color: 'var(--charcoal-2)' }}
+            >
+              Project / Workspace
+            </label>
+            <input
+              id="right-dispatch-workspace"
+              data-testid="right-dispatch-workspace"
+              list="right-dispatch-workspaces"
+              value={effectiveWorkspace}
+              onChange={(e) => setWorkspaceOverride(e.target.value)}
+              placeholder="Select workspace root"
+              className="atelier-control w-full font-mono text-[10.5px]"
+            />
+            {workspaceChoices.length > 0 && (
+              <datalist id="right-dispatch-workspaces">
+                {workspaceChoices.map((ws) => (
+                  <option key={ws} value={ws} />
+                ))}
+              </datalist>
+            )}
           </div>
-        )}
+        </div>
+
+        <div className="text-[9.5px] font-mono px-2 py-1.5 rounded space-y-0.5" style={{ background: 'rgba(0, 0, 0, 0.28)', color: 'var(--charcoal-3)' }}>
+          <div className="flex justify-between gap-2">
+            <span>Isolation / Policy</span>
+            <span className="truncate" style={{ color: 'var(--charcoal-2)' }}>
+              {activeAgent
+                ? `${activeAgent.isolationMode} · ${policyLabel}`
+                : executionMode === 'direct'
+                  ? 'host_supervised (Windows Job Object)'
+                  : 'gateway_api checkpoint'}
+            </span>
+          </div>
+        </div>
 
         {unavailabilityReason && (
           <div
             data-testid="right-dispatch-unavailable"
-            className="px-2 py-1.5 rounded border text-[9.5px] leading-snug"
+            className="px-2.5 py-2 rounded-md border text-[10px] leading-snug"
             style={{
               borderColor: 'rgba(251, 191, 36, 0.35)',
-              background: 'rgba(251, 191, 36, 0.09)',
+              background: 'rgba(251, 191, 36, 0.08)',
               color: '#fde68a',
             }}
           >
@@ -406,7 +589,7 @@ const DispatchTaskCard: FC<DispatchTaskCardProps> = ({
             {runtimeAgents.length === 0 && onOpenAgentsNav && (
               <button
                 type="button"
-                className="mt-1 underline text-[9.5px] font-semibold"
+                className="mt-1 underline text-[10px] font-semibold bg-transparent border-0 p-0 cursor-pointer text-inherit"
                 onClick={onOpenAgentsNav}
               >
                 Open Home → Agents to register
@@ -417,7 +600,8 @@ const DispatchTaskCard: FC<DispatchTaskCardProps> = ({
 
         {dispatchError && (
           <div
-            className="px-2 py-1.5 rounded border text-[9.5px] leading-snug"
+            role="alert"
+            className="px-2.5 py-1.5 rounded-md border text-[10px] leading-snug"
             style={{
               borderColor: 'rgba(239, 68, 68, 0.42)',
               background: 'rgba(239, 68, 68, 0.12)',
@@ -428,21 +612,43 @@ const DispatchTaskCard: FC<DispatchTaskCardProps> = ({
           </div>
         )}
 
-        <button
-          type="submit"
-          data-testid="right-dispatch-submit"
-          disabled={Boolean(unavailabilityReason) || !prompt.trim() || busy === 'dispatch'}
-          className="btn btn-accent w-full justify-center text-[11px] disabled:opacity-45 disabled:cursor-not-allowed"
-        >
-          <i className={`fa-solid ${busy === 'dispatch' ? 'fa-circle-notch fa-spin' : 'fa-paper-plane'} text-[10px]`}></i>
-          {busy === 'dispatch' ? 'Dispatching…' : 'Dispatch Task'}
-        </button>
+        <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+          <button
+            type="submit"
+            data-testid="right-dispatch-submit"
+            disabled={Boolean(unavailabilityReason) || !prompt.trim() || busy !== null}
+            className="btn btn-accent col-span-2 justify-center text-[11px] disabled:opacity-45 disabled:cursor-not-allowed"
+          >
+            <i className={`fa-solid ${busy === 'dispatch' ? 'fa-circle-notch fa-spin' : 'fa-paper-plane'} text-[10px]`}></i>
+            {busy === 'dispatch' ? 'Dispatching…' : 'Dispatch Task'}
+          </button>
+          <button
+            type="button"
+            data-testid="right-dispatch-draft"
+            disabled={!isDesktop || !prompt.trim() || !activeAgent || !effectiveWorkspace.trim() || busy !== null}
+            onClick={() => void submitCanonicalTask(false)}
+            className="btn justify-center text-[10.5px] disabled:opacity-45 disabled:cursor-not-allowed"
+            title="Save as draft task in Tasks workspace without dispatching"
+          >
+            {busy === 'draft' ? 'Saving…' : 'Save Draft'}
+          </button>
+        </div>
       </form>
 
       {visibleTasks.length > 0 && (
         <div className="pt-2 border-t space-y-1.5" data-testid="right-dispatch-tasks" style={{ borderColor: 'var(--line-soft)' }}>
-          <div className="text-[9.5px] uppercase font-semibold" style={{ color: 'var(--charcoal-3)' }}>
-            Dispatched Tasks ({orchestratorTasks.length})
+          <div className="flex items-center justify-between text-[9.5px] uppercase font-semibold" style={{ color: 'var(--charcoal-3)' }}>
+            <span>Recent Canonical Tasks ({orchestratorTasks.length})</span>
+            {onOpenProcessesNav && (
+              <button
+                type="button"
+                onClick={onOpenProcessesNav}
+                className="text-[9.5px] underline bg-transparent border-0 p-0 cursor-pointer"
+                style={{ color: '#fdba74' }}
+              >
+                Processes
+              </button>
+            )}
           </div>
           {visibleTasks.map((t) => {
             const tone = taskStatusTone(t.status);
@@ -536,6 +742,10 @@ export const RightPanel: FC<RightPanelProps> = ({
   viewMode = '3d',
   placedItems,
   selectedId,
+  hoveredId = null,
+  onClearPin,
+  subagentActivations = [],
+  liveSessions = [],
   maxCapacity,
   roomArea,
   openCost,
@@ -561,21 +771,45 @@ export const RightPanel: FC<RightPanelProps> = ({
   orchestratorTasks = [],
   runtimeInstallations = [],
   orchestratorStatus = null,
+  providers = [],
   sidecarState = 'stopped',
   availableWorkspaces = [],
   onRefreshOrchestration,
   onOpenInspector,
   onOpenAgentsNav,
+  onOpenTasksNav,
+  onOpenProcessesNav,
   onOpenRuntimeTerminalForAgent,
+  selectedChildActivation = null,
+  onSelectChildActivation,
+  projectorBindings = {},
+  onUpdateProjectorBinding,
   onNotify,
 }) => {
+  const desktopRuntime = isTauriDesktop();
   const seats = placedItems.reduce((s, i) => s + i.seats, 0);
   const total = placedItems.reduce((s, i) => s + i.price, 0);
   const pct = maxCapacity > 0 ? Math.min(100, Math.round((seats / maxCapacity) * 100)) : 0;
   const overCapacity = seats > maxCapacity;
 
   const employees = placedItems.filter(isStaffEmployee);
-  const selectedEmployee = placedItems.find((i) => i.id === selectedId && isStaffEmployee(i));
+  const inspectedId = resolveInspectedAgentId(selectedId, hoveredId);
+  const isHoverPreview = Boolean(hoveredId && hoveredId !== selectedId);
+  const selectedEmployee = placedItems.find((i) => i.id === inspectedId && isStaffEmployee(i));
+  const selectedDisplay = selectedId
+    ? placedItems.find(
+      (i) => i.id === selectedId && (i.type === 'wall_screen' || i.type === 'projector_screen'),
+    ) ?? null
+    : null;
+  const activeProjectorBinding: ProjectorSourceBinding | null = selectedDisplay
+    ? projectorBindings[selectedDisplay.id] ?? {
+      displayId: selectedDisplay.id,
+      label: selectedDisplay.name,
+      sourceKind: 'room_default',
+      allowInput: false,
+    }
+    : null;
+  const pinnedEmployee = selectedId ? placedItems.find((i) => i.id === selectedId && isStaffEmployee(i)) : undefined;
   const selectedRuntime = selectedEmployee ? agentRuntimeMap[selectedEmployee.id] : undefined;
   const selectedBot = helperBots.find((b) => b.id === selectedBotId) ?? null;
 
@@ -586,8 +820,8 @@ export const RightPanel: FC<RightPanelProps> = ({
     tasks.filter((t) => t.status === 'running' || t.status === 'queued').length +
     orchestratorTasks.filter((t) => t.status === 'doing' || t.status === 'queued').length;
   const activeBotsCount = helperBots.filter((b) => b.state !== 'idle').length;
-  const errorCount = employees.filter((e) => e.status === 'error').length;
-  const systemHealth = isConnected ? Math.max(10, 100 - errorCount * 20) : null;
+  const configuredProvidersCount = providers.filter((p) => p.enabled).length;
+  const readyAgentsCount = runtimeAgents.filter((ag) => ag.state !== 'archived' && ag.state !== 'failed').length;
   const isOnLeave = selectedEmployee?.status === 'on_leave';
 
   const linkedPersistentAgent = useMemo(() => {
@@ -596,6 +830,40 @@ export const RightPanel: FC<RightPanelProps> = ({
       runtimeAgents.find((a) => a.deskItemId === selectedEmployee.id || a.id === selectedEmployee.id) ?? null
     );
   }, [runtimeAgents, selectedEmployee]);
+
+  const linkedTask = useMemo(() => {
+    if (!selectedEmployee) return null;
+    const targetIds = new Set([selectedEmployee.id, linkedPersistentAgent?.id].filter(Boolean));
+    return (
+      orchestratorTasks.find(
+        (t) =>
+          targetIds.has(t.ownerAgentId ?? '') &&
+          (t.status === 'doing' || t.status === 'queued' || t.status === 'review'),
+      ) ??
+      orchestratorTasks.find((t) => targetIds.has(t.ownerAgentId ?? '')) ??
+      null
+    );
+  }, [orchestratorTasks, selectedEmployee, linkedPersistentAgent]);
+
+  const linkedActivation = useMemo(() => {
+    if (!selectedEmployee) return null;
+    const targetIds = new Set([selectedEmployee.id, linkedPersistentAgent?.id].filter(Boolean));
+    return (
+      subagentActivations.find((a) => targetIds.has(a.childAgentId) || targetIds.has(a.parentAgentId)) ??
+      null
+    );
+  }, [subagentActivations, selectedEmployee, linkedPersistentAgent]);
+
+  const linkedLiveSession = useMemo(() => {
+    if (!linkedActivation?.sessionId && !linkedPersistentAgent?.id) return null;
+    return (
+      liveSessions.find(
+        (s) =>
+          (linkedActivation?.sessionId && s.sessionId === linkedActivation.sessionId) ||
+          s.workspaceRoot === linkedPersistentAgent?.workspaceRoot,
+      ) ?? null
+    );
+  }, [liveSessions, linkedActivation, linkedPersistentAgent]);
 
   if (mode === 'main') {
     const is2d = viewMode === '2d';
@@ -608,44 +876,49 @@ export const RightPanel: FC<RightPanelProps> = ({
 
     return (
       <aside style={{ display: 'flex', flexDirection: 'column', gap: 10, background: 'transparent', border: 'none' }}>
-        {/* 1. Company Status Card */}
-        <div className="glass-card">
+        {/* 1. Company Status Card — Precise Desktop / Gateway / Provider / Agent / Task State */}
+        <div className="glass-card" data-testid="company-status-card">
           <div className="panel-section-title">Company Status</div>
           <div className="space-y-1">
             <div className="status-stat-row">
               <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
-                <i className="fa-solid fa-users text-[10px]"></i> Total Employees
+                <i className="fa-solid fa-desktop text-[10px]" style={{ color: desktopRuntime ? 'var(--success)' : '#fbbf24' }}></i>{' '}
+                Desktop Runtime
               </span>
-              <span className="font-mono font-bold text-[12px]" style={{ color: 'var(--charcoal)' }}>
-                {employees.length}
-              </span>
-            </div>
-            <div className="status-stat-row">
-              <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
-                <span className="w-2 h-2 rounded-full" style={{ background: 'var(--success)' }}></span> Working
-              </span>
-              <span className="font-mono font-bold text-[12px]" style={{ color: 'var(--success)' }}>
-                {workingCount}
+              <span className="font-mono font-semibold text-[11px]" style={{ color: desktopRuntime ? 'var(--success)' : '#fbbf24' }}>
+                {desktopRuntime ? 'Active' : 'Web Preview'}
               </span>
             </div>
             <div className="status-stat-row">
               <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
-                <span className="w-2 h-2 rounded-full" style={{ background: 'var(--charcoal-3)' }}></span> Idle
+                <span className="w-2 h-2 rounded-full" style={{ background: isConnected ? 'var(--success)' : sidecarState === 'ready' ? '#c084fc' : 'var(--charcoal-3)' }}></span>{' '}
+                Gateway
               </span>
-              <span className="font-mono font-bold text-[12px]" style={{ color: 'var(--charcoal)' }}>
-                {idleCount}
+              <span
+                className="font-mono font-semibold text-[11px]"
+                style={{ color: isConnected ? 'var(--success)' : sidecarState === 'error' ? '#fca5a5' : 'var(--charcoal-2)' }}
+              >
+                {isConnected ? 'Connected' : sidecarState === 'ready' ? 'Standby' : sidecarState === 'error' ? 'Error' : 'Stopped'}
               </span>
             </div>
-            {onLeaveCount > 0 && (
-              <div className="status-stat-row">
-                <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
-                  <span className="w-2 h-2 rounded-full" style={{ background: '#fbbf24' }}></span> On Leave
-                </span>
-                <span className="font-mono font-bold text-[12px]" style={{ color: '#fbbf24' }}>
-                  {onLeaveCount}
-                </span>
-              </div>
-            )}
+            <div className="status-stat-row">
+              <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
+                <i className="fa-solid fa-key text-[10px]" style={{ color: configuredProvidersCount > 0 ? '#7dd3fc' : 'var(--charcoal-3)' }}></i>{' '}
+                Provider
+              </span>
+              <span className="font-mono font-semibold text-[11px]" style={{ color: configuredProvidersCount > 0 ? '#7dd3fc' : 'var(--charcoal-3)' }}>
+                {configuredProvidersCount > 0 ? `${configuredProvidersCount} Active` : 'None'}
+              </span>
+            </div>
+            <div className="status-stat-row">
+              <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
+                <i className="fa-solid fa-robot text-[10px]" style={{ color: readyAgentsCount > 0 ? '#c084fc' : 'var(--charcoal-3)' }}></i>{' '}
+                Agent
+              </span>
+              <span className="font-mono font-semibold text-[11px]" style={{ color: readyAgentsCount > 0 ? 'var(--charcoal)' : 'var(--charcoal-3)' }}>
+                {runtimeAgents.length > 0 ? `${readyAgentsCount}/${runtimeAgents.length} Ready` : 'None'}
+              </span>
+            </div>
             <div className="status-stat-row">
               <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
                 <span className="w-2 h-2 rounded-full" style={{ background: '#38bdf8' }}></span> Active Tasks
@@ -654,43 +927,42 @@ export const RightPanel: FC<RightPanelProps> = ({
                 {activeTasksCount}
               </span>
             </div>
+            <div className="status-stat-row pt-1 mt-1 border-t" style={{ borderColor: 'rgba(118, 88, 72, 0.2)' }}>
+              <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
+                <i className="fa-solid fa-users text-[10px]"></i> Floor Staff ({employees.length})
+              </span>
+              <span className="font-mono text-[10.5px]" style={{ color: 'var(--charcoal-2)' }}>
+                {workingCount}W · {idleCount}I{onLeaveCount > 0 ? ` · ${onLeaveCount}L` : ''}
+              </span>
+            </div>
             {is2d && (
               <div className="status-stat-row">
                 <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
-                  <i className="fa-solid fa-robot text-[10px]" style={{ color: '#38bdf8' }}></i> Helper Bots
+                  <i className="fa-solid fa-microchip text-[10px]" style={{ color: '#38bdf8' }}></i> Helper Bots
                 </span>
-                <span className="font-mono font-bold text-[12px]" style={{ color: 'var(--charcoal)' }}>
+                <span className="font-mono font-bold text-[11px]" style={{ color: 'var(--charcoal)' }}>
                   {helperBots.length} ({activeBotsCount} active)
                 </span>
               </div>
             )}
-            <div className="status-stat-row">
-              <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
-                <i className="fa-solid fa-gear text-[10px]" style={{ color: isConnected ? '#fbbf24' : 'var(--danger)' }}></i>{' '}
-                System Health
-              </span>
-              <span
-                className="font-mono font-bold text-[12px]"
-                style={{ color: isConnected ? 'var(--success)' : 'var(--danger)' }}
-              >
-                {isConnected ? `${systemHealth}%` : 'Offline'}
-              </span>
-            </div>
           </div>
         </div>
 
-        {/* 2. Phase 4 Right Panel Dispatch Task (Real Phase 3 Orchestrator APIs) */}
+        {/* 2. Redesigned Command Desk (Canonical Task Composition) */}
         <DispatchTaskCard
           selectedEmployee={selectedEmployee}
           runtimeAgents={runtimeAgents}
           orchestratorTasks={orchestratorTasks}
           runtimeInstallations={runtimeInstallations}
           orchestratorStatus={orchestratorStatus}
+          providers={providers}
           sidecarState={sidecarState}
           availableWorkspaces={availableWorkspaces}
           onRefreshOrchestration={onRefreshOrchestration}
           onOpenInspector={onOpenInspector}
           onOpenAgentsNav={onOpenAgentsNav}
+          onOpenTasksNav={onOpenTasksNav}
+          onOpenProcessesNav={onOpenProcessesNav}
           onOpenRuntimeTerminalForAgent={onOpenRuntimeTerminalForAgent}
           onNotify={onNotify}
         />
@@ -785,6 +1057,7 @@ export const RightPanel: FC<RightPanelProps> = ({
                 <div className="text-[9.5px] uppercase mb-1.5" style={{ color: 'var(--charcoal-3)' }}>
                   Capabilities &amp; Dispatch (or Drag on Map)
                 </div>
+
                 <div className="grid grid-cols-2 gap-1.5">
                   <button type="button" className="btn justify-center text-[10px]" onClick={() => onBotCapability?.(selectedBot.id, 'carry_documents')}>Carry Docs</button>
                   <button type="button" className="btn justify-center text-[10px]" onClick={() => onBotCapability?.(selectedBot.id, 'deliver_object')}>Deliver Item</button>
@@ -798,16 +1071,285 @@ export const RightPanel: FC<RightPanelProps> = ({
           </div>
         )}
 
+        {/* 3b. Selected Room Projector / Display Inspector (P9-08) */}
+        {selectedDisplay && activeProjectorBinding && (
+          <div className="glass-card space-y-2.5" data-testid="projector-inspector-card">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="panel-section-title" style={{ marginBottom: 0 }}>
+                  {selectedDisplay.type === 'projector_screen' ? 'Projector Screen' : 'Wall Display'}
+                </div>
+                <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                  ID: {selectedDisplay.id} · Read-Only Default
+                </div>
+              </div>
+              {onClearPin && (
+                <button
+                  type="button"
+                  className="text-[10px] font-mono"
+                  style={{ color: 'var(--charcoal-3)' }}
+                  onClick={onClearPin}
+                >
+                  Close
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-1.5 text-[10.5px]">
+              <label className="block space-y-0.5">
+                <span style={{ color: 'var(--charcoal-3)' }}>Display Source</span>
+                <select
+                  aria-label="Projector display source"
+                  data-testid="projector-source-select"
+                  value={activeProjectorBinding.sourceKind}
+                  onChange={(e) =>
+                    onUpdateProjectorBinding?.(selectedDisplay.id, {
+                      ...activeProjectorBinding,
+                      displayId: selectedDisplay.id,
+                      label: selectedDisplay.name,
+                      sourceKind: e.target.value as ProjectorSourceKind,
+                      updatedAt: new Date().toISOString(),
+                    })
+                  }
+                  className="w-full rounded px-2 py-1 text-[11px] bg-[#141110] border text-[#f5ede4]"
+                  style={{ borderColor: 'var(--line-soft)' }}
+                >
+                  <option value="room_default">Room Default Overview</option>
+                  <option value="agent_terminal">Agent Terminal Tail</option>
+                  <option value="task_board">Task Board</option>
+                  <option value="process_trace">Process Trace</option>
+                  <option value="team_status">Team Status</option>
+                  <option value="execution_logs">Execution Logs</option>
+                  <option value="memory_search">Memory Search Result</option>
+                  <option value="code_diff">Code Diff Summary</option>
+                  <option value="team_summary">Multi-Agent Team Summary</option>
+                </select>
+              </label>
+
+              {activeProjectorBinding.sourceKind !== 'room_default' && (
+                <>
+                  <label className="block space-y-0.5">
+                    <span style={{ color: 'var(--charcoal-3)' }}>Target Agent / Owner</span>
+                    <select
+                      aria-label="Projector owner agent"
+                      data-testid="projector-agent-select"
+                      value={activeProjectorBinding.agentId ?? ''}
+                      onChange={(e) =>
+                        onUpdateProjectorBinding?.(selectedDisplay.id, {
+                          ...activeProjectorBinding,
+                          agentId: e.target.value || undefined,
+                          updatedAt: new Date().toISOString(),
+                        })
+                      }
+                      className="w-full rounded px-2 py-1 text-[11px] bg-[#141110] border text-[#f5ede4]"
+                      style={{ borderColor: 'var(--line-soft)' }}
+                    >
+                      <option value="">All / Workspace</option>
+                      {runtimeAgents.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.displayName} ({a.runtimeAdapter})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  {activeProjectorBinding.sourceKind === 'task_board' && (
+                    <label className="block space-y-0.5">
+                      <span style={{ color: 'var(--charcoal-3)' }}>Task Filter</span>
+                      <select
+                        value={activeProjectorBinding.taskId ?? ''}
+                        onChange={(e) =>
+                          onUpdateProjectorBinding?.(selectedDisplay.id, {
+                            ...activeProjectorBinding,
+                            taskId: e.target.value || undefined,
+                            updatedAt: new Date().toISOString(),
+                          })
+                        }
+                        className="w-full rounded px-2 py-1 text-[11px] bg-[#141110] border text-[#f5ede4]"
+                        style={{ borderColor: 'var(--line-soft)' }}
+                      >
+                        <option value="">All Tasks</option>
+                        {orchestratorTasks.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.title} [{t.status}]
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+
+                  {activeProjectorBinding.sourceKind === 'agent_terminal' && (
+                    <label className="block space-y-0.5">
+                      <span style={{ color: 'var(--charcoal-3)' }}>Session Filter</span>
+                      <select
+                        value={activeProjectorBinding.sessionId ?? ''}
+                        onChange={(e) =>
+                          onUpdateProjectorBinding?.(selectedDisplay.id, {
+                            ...activeProjectorBinding,
+                            sessionId: e.target.value || undefined,
+                            updatedAt: new Date().toISOString(),
+                          })
+                        }
+                        className="w-full rounded px-2 py-1 text-[11px] bg-[#141110] border text-[#f5ede4]"
+                        style={{ borderColor: 'var(--line-soft)' }}
+                      >
+                        <option value="">Latest live session</option>
+                        {liveSessions.map((s) => (
+                          <option key={s.sessionId} value={s.sessionId}>
+                            {s.adapterId} · {s.sessionId.slice(0, 10)} ({s.state})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+
+                  {activeProjectorBinding.sourceKind === 'memory_search' && (
+                    <input
+                      type="text"
+                      value={activeProjectorBinding.query ?? ''}
+                      onChange={(e) =>
+                        onUpdateProjectorBinding?.(selectedDisplay.id, {
+                          ...activeProjectorBinding,
+                          query: e.target.value,
+                          updatedAt: new Date().toISOString(),
+                        })
+                      }
+                      placeholder="Memory search query…"
+                      className="w-full rounded px-2 py-1 text-[11px] bg-[#141110] border text-[#f5ede4]"
+                      style={{ borderColor: 'var(--line-soft)' }}
+                    />
+                  )}
+
+                  {activeProjectorBinding.sourceKind === 'agent_terminal' && (
+                    <label className="flex items-center gap-1.5 text-[10px] cursor-pointer pt-0.5" style={{ color: 'var(--charcoal-2)' }}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(activeProjectorBinding.allowInput)}
+                        onChange={(e) =>
+                          onUpdateProjectorBinding?.(selectedDisplay.id, {
+                            ...activeProjectorBinding,
+                            allowInput: e.target.checked,
+                            updatedAt: new Date().toISOString(),
+                          })
+                        }
+                      />
+                      <span>Grant explicit terminal input from projector</span>
+                    </label>
+                  )}
+
+                  <button
+                    type="button"
+                    data-testid="projector-clear-binding-btn"
+                    className="btn w-full justify-center text-[10px]"
+                    onClick={() => onUpdateProjectorBinding?.(selectedDisplay.id, null)}
+                  >
+                    Clear Binding (Keep Agent Running)
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* 3c. Child Worker Compact Inspector Card (P9-08) */}
+        {selectedChildActivation && (
+          <div className="glass-card space-y-2" data-testid="child-worker-inspector-card">
+            <div className="flex items-center justify-between gap-2">
+              <span className="panel-section-title" style={{ marginBottom: 0 }}>
+                Child Worker ({selectedChildActivation.roleProfileId || 'worker'})
+              </span>
+              <button
+                type="button"
+                className="text-[10px] font-mono"
+                style={{ color: 'var(--charcoal-3)' }}
+                onClick={() => onSelectChildActivation?.(null)}
+              >
+                Close
+              </button>
+            </div>
+            <div className="text-[10.5px] font-mono space-y-0.5" style={{ color: 'var(--charcoal-2)' }}>
+              <div>ID: {selectedChildActivation.childAgentId}</div>
+              <div>Parent: {selectedChildActivation.parentAgentId}</div>
+              <div>Runtime: {selectedChildActivation.providerAdapter} · {selectedChildActivation.modelResolved || 'default'}</div>
+              <div>Task: {selectedChildActivation.taskId || 'none'} · Status: {selectedChildActivation.status}</div>
+            </div>
+            <div className="flex gap-1.5">
+              {onOpenInspector && (
+                <button
+                  type="button"
+                  className="btn btn-primary flex-1 justify-center text-[10px]"
+                  onClick={() =>
+                    onOpenInspector({
+                      agentId: selectedChildActivation.childAgentId,
+                      taskId: selectedChildActivation.taskId ?? undefined,
+                      sessionId: selectedChildActivation.sessionId ?? undefined,
+                    })
+                  }
+                >
+                  Open Inspector
+                </button>
+              )}
+              {selectedChildActivation.sessionId && onOpenRuntimeTerminalForAgent && (
+                <button
+                  type="button"
+                  className="btn flex-1 justify-center text-[10px]"
+                  onClick={() =>
+                    onOpenRuntimeTerminalForAgent({
+                      id: selectedChildActivation.childAgentId,
+                      name: selectedChildActivation.childAgentId,
+                      harness: selectedChildActivation.providerAdapter,
+                      model: selectedChildActivation.modelResolved ?? undefined,
+                    })
+                  }
+                >
+                  Terminal
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* 4. Employee Workstation Inspection & Movement Control Card */}
         <div className="glass-card" data-testid="employee-inspection-card">
-          <div className="panel-section-title">
-            {is2d ? 'Employee Inspection' : 'Employee Workstation'}
+          <div className="panel-section-title flex items-center justify-between gap-2">
+            <span>{is2d ? 'Employee Inspection' : 'Employee Workstation'}</span>
+            {isHoverPreview ? (
+              <span
+                data-testid="agent-hover-preview-badge"
+                className="text-[9.5px] font-mono px-1.5 py-0.5 rounded"
+                style={{ background: 'rgba(245, 158, 11, 0.18)', color: '#fbbf24' }}
+              >
+                Hover Preview{pinnedEmployee ? ` · Pin: ${pinnedEmployee.config?.name || pinnedEmployee.name}` : ''}
+              </span>
+            ) : selectedEmployee ? (
+              <div className="flex items-center gap-1.5">
+                <span
+                  data-testid="agent-pinned-badge"
+                  className="text-[9.5px] font-mono px-1.5 py-0.5 rounded"
+                  style={{ background: 'rgba(124, 58, 237, 0.22)', color: '#d8b4fe' }}
+                >
+                  Pinned
+                </span>
+                {onClearPin && (
+                  <button
+                    type="button"
+                    data-testid="clear-pin-agent-btn"
+                    onClick={onClearPin}
+                    className="text-[9.5px] px-1.5 py-0.5 rounded border"
+                    style={{ borderColor: 'var(--line-soft)', color: 'var(--charcoal-3)' }}
+                    title="Clear pinned agent"
+                  >
+                    Unpin
+                  </button>
+                )}
+              </div>
+            ) : null}
           </div>
           {!selectedEmployee ? (
             <div className="text-[11px] py-2 leading-relaxed" style={{ color: 'var(--charcoal-3)' }}>
               {is2d
-                ? 'Click any employee on the floor to inspect details, or drag them onto any destination to walk there.'
-                : 'Select an employee in the office to view their details.'}
+                ? 'Hover or click any agent on the floor to inspect live runtime state, or drag to walk.'
+                : 'Hover or click an agent/workstation in the office to preview or pin details.'}
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -899,6 +1441,89 @@ export const RightPanel: FC<RightPanelProps> = ({
                 </div>
               )}
 
+              {(linkedPersistentAgent || linkedTask || linkedActivation || linkedLiveSession || selectedEmployee.config?.harness) && (
+                <div
+                  data-testid="agent-inspection-runtime-details"
+                  className="text-[10px] font-mono space-y-1 p-2 rounded border"
+                  style={{ borderColor: 'var(--line-soft)', background: 'rgba(255,255,255,0.025)' }}
+                >
+                  <div className="flex justify-between gap-2">
+                    <span style={{ color: 'var(--charcoal-3)' }}>Runtime</span>
+                    <span style={{ color: 'var(--charcoal)' }}>
+                      {linkedPersistentAgent?.runtimeAdapter ?? selectedEmployee.config?.harness ?? 'gateway_api'}
+                    </span>
+                  </div>
+                  {(linkedPersistentAgent?.modelPreference || selectedEmployee.config?.model) && (
+                    <div className="flex justify-between gap-2">
+                      <span style={{ color: 'var(--charcoal-3)' }}>Model</span>
+                      <span className="truncate" style={{ color: 'var(--charcoal)' }}>
+                        {linkedPersistentAgent?.modelPreference ?? selectedEmployee.config?.model}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex justify-between gap-2">
+                    <span style={{ color: 'var(--charcoal-3)' }}>Task</span>
+                    <span className="truncate" style={{ color: linkedTask ? '#fdba74' : 'var(--charcoal-3)' }}>
+                      {linkedTask ? `${linkedTask.title} (${linkedTask.status})` : 'No active task'}
+                    </span>
+                  </div>
+                  {(linkedActivation || linkedLiveSession) && (
+                    <div className="flex justify-between gap-2">
+                      <span style={{ color: 'var(--charcoal-3)' }}>Session</span>
+                      <span className="truncate" style={{ color: '#86efac' }}>
+                        {linkedActivation
+                          ? `Mode B · ${linkedActivation.status}`
+                          : `${linkedLiveSession?.adapterId} · PID ${linkedLiveSession?.pid}`}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {subagentActivations.filter((a) => a.parentAgentId === (linkedPersistentAgent?.id ?? selectedEmployee.id)).length > 0 && (
+                <CollapsibleInspectorSection
+                  id="right-subagents"
+                  title="Child Workers"
+                  icon="fa-people-arrows"
+                  badge={String(
+                    subagentActivations.filter(
+                      (a) => a.parentAgentId === (linkedPersistentAgent?.id ?? selectedEmployee.id),
+                    ).length,
+                  )}
+                  badgeTone="ai"
+                  defaultOpen
+                >
+                  <div className="space-y-1 max-h-32 overflow-y-auto scroll-thin">
+                    {subagentActivations
+                      .filter((a) => a.parentAgentId === (linkedPersistentAgent?.id ?? selectedEmployee.id))
+                      .slice(0, 6)
+                      .map((child) => (
+                        <div
+                          key={child.activationId}
+                          className="flex items-center justify-between gap-1.5 text-[10px] font-mono rounded px-1.5 py-1 border"
+                          style={{ borderColor: 'var(--line-soft)' }}
+                        >
+                          <button
+                            type="button"
+                            className="truncate text-left hover:underline"
+                            style={{ color: 'var(--charcoal)' }}
+                            onClick={() =>
+                              onOpenInspector?.({
+                                agentId: child.childAgentId,
+                                taskId: child.taskId ?? undefined,
+                                sessionId: child.sessionId ?? undefined,
+                              })
+                            }
+                          >
+                            {child.roleProfileId || child.childAgentId}
+                          </button>
+                          <StatusPill value={child.status} />
+                        </div>
+                      ))}
+                  </div>
+                </CollapsibleInspectorSection>
+              )}
+
               <div className="grid grid-cols-2 gap-1.5">
                 <button type="button" className="btn btn-primary justify-center text-[10px]" onClick={() => onConfigure(selectedEmployee.id)}>
                   <i className="fa-solid fa-sliders text-[10px]"></i> Config
@@ -952,10 +1577,11 @@ export const RightPanel: FC<RightPanelProps> = ({
                 )}
               </div>
 
-              <div className="pt-1.5 border-t" style={{ borderColor: 'var(--line-soft)' }}>
-                <div className="text-[9.5px] uppercase mb-1.5" style={{ color: 'var(--charcoal-3)' }}>
-                  {isOnLeave ? 'Deactivated (On Leave) — Reactivate to assign movement' : 'Move / Navigate'}
-                </div>
+              <CollapsibleInspectorSection
+                id="right-navigate"
+                title={isOnLeave ? 'Move (Deactivated — Reactivate first)' : 'Move / Navigate'}
+                icon="fa-route"
+              >
                 <div className="grid grid-cols-2 gap-1.5">
                   <button type="button" disabled={isOnLeave} className="btn justify-center text-[10px] disabled:opacity-40" onClick={() => onWalkTo(selectedEmployee.id, 'meeting_table')}>Meeting</button>
                   <button type="button" disabled={isOnLeave} className="btn justify-center text-[10px] disabled:opacity-40" onClick={() => onWalkTo(selectedEmployee.id, 'knowledge_center')}>Knowledge</button>
@@ -968,7 +1594,7 @@ export const RightPanel: FC<RightPanelProps> = ({
                   )}
                   <button type="button" disabled={isOnLeave} className="btn justify-center text-[10px] disabled:opacity-40" onClick={() => onWalkTo(selectedEmployee.id, 'desk')}>Return Desk</button>
                 </div>
-              </div>
+              </CollapsibleInspectorSection>
 
               {is2d && onSummonHelperBot && helperBots.length > 0 && (
                 <div className="pt-1.5 border-t" style={{ borderColor: 'var(--line-soft)' }}>

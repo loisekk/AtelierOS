@@ -150,6 +150,10 @@ class CreateTaskSpec(BaseModel):
     priority: int = Field(default=2, ge=1, le=5)
     execution_mode: Literal["direct", "langgraph"] = "direct"
     dependencies: list[str] = Field(default_factory=list)
+    project_workspace: str | None = Field(default=None, max_length=1024)
+    model_override: str | None = Field(default=None, max_length=160)
+    checkpoint_thread_id: str | None = Field(default=None, max_length=120)
+    created_source: str = Field(default="api", max_length=64)
 
 
 class LifecycleStore:
@@ -274,6 +278,12 @@ class LifecycleStore:
     async def create_task(self, spec: CreateTaskSpec) -> dict[str, Any]:
         now_iso = utc_now_iso()
         task_id = spec.id or f"task-{uuid.uuid4().hex[:10]}"
+        project_ws = spec.project_workspace
+        if project_ws and project_ws.strip():
+            ws_info = await self._sup.canonicalize_workspace(project_ws.strip())
+            project_ws = str(ws_info["workspaceRoot"])
+        else:
+            project_ws = None
         saved = await self._sup.db_upsert_task(
             {
                 "id": task_id,
@@ -288,6 +298,10 @@ class LifecycleStore:
                 "dependenciesJson": json.dumps(spec.dependencies),
                 "artifactsJson": "[]",
                 "verificationJson": "{}",
+                "projectWorkspace": project_ws,
+                "modelOverride": spec.model_override,
+                "checkpointThreadId": spec.checkpoint_thread_id,
+                "createdSource": spec.created_source or "api",
                 "createdAt": now_iso,
                 "updatedAt": now_iso,
             }
@@ -319,12 +333,26 @@ class LifecycleStore:
         result_summary: str | None = None,
         artifacts: list[str] | None = None,
         verification: dict[str, Any] | None = None,
+        checkpoint_thread_id: str | None = None,
+        latest_run_id: str | None = None,
+        error_summary: str | None = None,
+        reviewed_at: str | None = None,
         run_id: str | None = None,
         session_id: str | None = None,
     ) -> dict[str, Any]:
         current = await self.get_task(task_id)
         validate_task_transition(str(current["status"]), next_status)
         now_iso = utc_now_iso()
+        extra_kwargs: dict[str, Any] = {}
+        if checkpoint_thread_id is not None:
+            extra_kwargs["checkpoint_thread_id"] = checkpoint_thread_id
+        resolved_run_id = latest_run_id or run_id
+        if resolved_run_id is not None:
+            extra_kwargs["latest_run_id"] = resolved_run_id
+        if error_summary is not None:
+            extra_kwargs["error_summary"] = error_summary
+        if reviewed_at is not None:
+            extra_kwargs["reviewed_at"] = reviewed_at
         updated = await self._sup.db_transition_task(
             task_id,
             next_status,
@@ -332,6 +360,7 @@ class LifecycleStore:
             artifacts_json=json.dumps(artifacts) if artifacts is not None else None,
             verification_json=json.dumps(verification) if verification is not None else None,
             now_iso=now_iso,
+            **extra_kwargs,
         )
         ev_type = TASK_STATUS_EVENT_MAP.get(next_status)
         if ev_type:

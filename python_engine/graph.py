@@ -225,25 +225,27 @@ async def _plan_with_llm(task_id: str, prompt: str, context: str) -> List[Dict[s
 
 
 async def decompose_task(state: TaskState):
-    """The CEO Brain decomposes the prompt, querying Semantic Memory (Qdrant) first."""
+    """The CEO Brain decomposes the prompt, preserving injected Phase 6 scoped context."""
     prompt = state["prompt"]
 
-    # 1. Query optional semantic memory only when explicitly configured
-    context = "No prior context found."
-    qclient = get_qdrant_client()
-    if qclient is not None:
-        try:
-            search_response = qclient.query_points(
-                collection_name="atelier_memory",
-                query=[0.1, 0.2, 0.3, 0.4],
-                limit=1,
-            )
-            if search_response.points:
-                payload = search_response.points[0].payload
-                if payload is not None:
-                    context = payload.get("context", "No prior context found.")
-        except Exception:
-            context = "Semantic memory offline."
+    # 1. Preserve Phase 6 SQLite FTS5 scoped context if already assembled by orchestrator
+    context = str(state.get("context") or "").strip()
+    if not context:
+        context = "No prior context found."
+        qclient = get_qdrant_client()
+        if qclient is not None:
+            try:
+                search_response = qclient.query_points(
+                    collection_name="atelier_memory",
+                    query=[0.1, 0.2, 0.3, 0.4],
+                    limit=1,
+                )
+                if search_response.points:
+                    payload = search_response.points[0].payload
+                    if payload is not None:
+                        context = payload.get("context", "No prior context found.")
+            except Exception:
+                context = "Semantic memory offline."
 
     state["context"] = context
 

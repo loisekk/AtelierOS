@@ -61,6 +61,10 @@ class _LifecycleMockSupervisor(_PersistingMockSupervisor):
         result_summary: str | None = None,
         artifacts_json: str | None = None,
         verification_json: str | None = None,
+        checkpoint_thread_id: str | None = None,
+        latest_run_id: str | None = None,
+        error_summary: str | None = None,
+        reviewed_at: str | None = None,
         now_iso: str = "",
     ) -> dict:
         rec = self.db_tasks[task_id]
@@ -72,6 +76,14 @@ class _LifecycleMockSupervisor(_PersistingMockSupervisor):
             rec["artifactsJson"] = artifacts_json
         if verification_json is not None:
             rec["verificationJson"] = verification_json
+        if checkpoint_thread_id is not None:
+            rec["checkpointThreadId"] = checkpoint_thread_id
+        if latest_run_id is not None:
+            rec["latestRunId"] = latest_run_id
+        if error_summary is not None:
+            rec["errorSummary"] = error_summary
+        if reviewed_at is not None:
+            rec["reviewedAt"] = reviewed_at
         rec["updatedAt"] = now_iso
         return rec
 

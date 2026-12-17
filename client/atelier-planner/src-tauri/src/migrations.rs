@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::runtime_supervisor::redactor::StreamRedactor;
 
 #[cfg_attr(not(test), allow(dead_code))]
-pub const LATEST_SCHEMA_VERSION: i64 = 4;
+pub const LATEST_SCHEMA_VERSION: i64 = 8;
 pub const MAX_EXECUTION_EVENT_PAYLOAD_BYTES: usize = 16 * 1024;
 
 pub const ALLOWED_PROVIDER_TYPES: &[&str] = &[
@@ -185,6 +185,594 @@ const MIGRATION_V4_SQL: &str = "
     CREATE INDEX IF NOT EXISTS idx_approvals_agent ON approval_requests(agent_id, decision);
 ";
 
+const MIGRATION_V5_SQL: &str = "
+    ALTER TABLE tasks ADD COLUMN project_workspace TEXT;
+    ALTER TABLE tasks ADD COLUMN model_override TEXT;
+    ALTER TABLE tasks ADD COLUMN checkpoint_thread_id TEXT;
+    ALTER TABLE tasks ADD COLUMN latest_run_id TEXT REFERENCES process_runs(id);
+    ALTER TABLE tasks ADD COLUMN created_source TEXT NOT NULL DEFAULT 'ui';
+    ALTER TABLE tasks ADD COLUMN error_summary TEXT;
+    ALTER TABLE tasks ADD COLUMN reviewed_at TEXT;
+
+    ALTER TABLE process_runs ADD COLUMN parent_run_id TEXT REFERENCES process_runs(id);
+
+    CREATE INDEX IF NOT EXISTS idx_tasks_status_priority_updated
+        ON tasks (status, priority, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_tasks_latest_run
+        ON tasks (latest_run_id);
+
+    CREATE TABLE IF NOT EXISTS inbox_items (
+        id TEXT PRIMARY KEY,
+        item_type TEXT NOT NULL,
+        source_kind TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        dedup_key TEXT NOT NULL UNIQUE,
+        agent_id TEXT REFERENCES agents(id),
+        task_id TEXT REFERENCES tasks(id),
+        run_id TEXT REFERENCES process_runs(id),
+        session_id TEXT REFERENCES agent_sessions(id),
+        approval_id TEXT REFERENCES approval_requests(id),
+        severity TEXT NOT NULL DEFAULT 'info',
+        status TEXT NOT NULL DEFAULT 'unread',
+        title TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        payload_ref TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        read_at TEXT,
+        acknowledged_at TEXT,
+        resolved_at TEXT,
+        archived_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_inbox_status_severity
+        ON inbox_items (status, severity, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_inbox_agent
+        ON inbox_items (agent_id, status);
+    CREATE INDEX IF NOT EXISTS idx_inbox_task
+        ON inbox_items (task_id, status);
+";
+
+const MIGRATION_V6_SQL: &str = "
+    CREATE TABLE IF NOT EXISTS memories (
+        id               TEXT PRIMARY KEY,
+        scope_type       TEXT NOT NULL CHECK (scope_type IN ('user_global', 'project', 'agent_private', 'shared')),
+        scope_id         TEXT NOT NULL,
+        owner_agent_id   TEXT REFERENCES agents(id),
+        category         TEXT NOT NULL CHECK (category IN (
+            'user_preference',
+            'project_fact',
+            'architecture_decision',
+            'technical_convention',
+            'environment_knowledge',
+            'workflow_lesson',
+            'troubleshooting_knowledge',
+            'agent_operating_knowledge',
+            'explicit_instruction'
+        )),
+        title            TEXT NOT NULL,
+        content          TEXT NOT NULL,
+        normalized_hash  TEXT NOT NULL,
+        source_type      TEXT NOT NULL CHECK (source_type IN (
+            'explicit_user_instruction',
+            'completed_task',
+            'execution_event',
+            'agent_proposal',
+            'consolidation',
+            'manual_edit'
+        )),
+        source_id        TEXT NOT NULL,
+        created_by       TEXT NOT NULL,
+        review_status    TEXT NOT NULL DEFAULT 'active' CHECK (review_status IN ('active', 'archived', 'superseded', 'deleted')),
+        sensitivity      TEXT NOT NULL DEFAULT 'standard' CHECK (sensitivity IN ('standard', 'restricted')),
+        trust_class      TEXT NOT NULL CHECK (trust_class IN ('user_authored', 'verified_task', 'agent_approved')),
+        superseded_by    TEXT REFERENCES memories(id),
+        revision         INTEGER NOT NULL DEFAULT 1,
+        expires_at       TEXT,
+        last_accessed_at TEXT,
+        last_verified_at TEXT,
+        created_at       TEXT NOT NULL,
+        updated_at       TEXT NOT NULL,
+        deleted_at       TEXT
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_memories_active_dedup
+        ON memories (scope_type, scope_id, normalized_hash)
+        WHERE deleted_at IS NULL AND review_status = 'active';
+
+    CREATE INDEX IF NOT EXISTS idx_memories_scope_status
+        ON memories (scope_type, scope_id, review_status, category, updated_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_memories_owner
+        ON memories (owner_agent_id, review_status, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS memory_revisions (
+        id            TEXT PRIMARY KEY,
+        memory_id     TEXT NOT NULL REFERENCES memories(id),
+        revision      INTEGER NOT NULL,
+        operation     TEXT NOT NULL CHECK (operation IN ('create', 'patch', 'archive', 'supersede', 'delete', 'restore')),
+        previous_hash TEXT,
+        new_hash      TEXT NOT NULL,
+        title         TEXT NOT NULL,
+        content       TEXT NOT NULL,
+        actor_id      TEXT NOT NULL,
+        reason        TEXT,
+        candidate_id  TEXT,
+        created_at    TEXT NOT NULL,
+        UNIQUE (memory_id, revision)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_memory_revisions_mem
+        ON memory_revisions (memory_id, revision DESC);
+
+    CREATE TABLE IF NOT EXISTS memory_candidates (
+        id                     TEXT PRIMARY KEY,
+        target_memory_id       TEXT REFERENCES memories(id),
+        target_revision        INTEGER,
+        target_hash            TEXT,
+        operation              TEXT NOT NULL CHECK (operation IN ('create', 'patch', 'archive', 'supersede')),
+        scope_type             TEXT NOT NULL CHECK (scope_type IN ('user_global', 'project', 'agent_private', 'shared')),
+        scope_id               TEXT NOT NULL,
+        category               TEXT NOT NULL CHECK (category IN (
+            'user_preference',
+            'project_fact',
+            'architecture_decision',
+            'technical_convention',
+            'environment_knowledge',
+            'workflow_lesson',
+            'troubleshooting_knowledge',
+            'agent_operating_knowledge',
+            'explicit_instruction'
+        )),
+        title                  TEXT NOT NULL,
+        proposed_content       TEXT NOT NULL,
+        normalized_hash        TEXT NOT NULL,
+        change_digest          TEXT NOT NULL,
+        source_type            TEXT NOT NULL CHECK (source_type IN (
+            'explicit_user_instruction',
+            'completed_task',
+            'execution_event',
+            'agent_proposal',
+            'consolidation',
+            'manual_edit'
+        )),
+        source_id              TEXT NOT NULL,
+        proposer_agent_id      TEXT NOT NULL,
+        extraction_confidence  REAL NOT NULL DEFAULT 0.0,
+        security_scan_status   TEXT NOT NULL CHECK (security_scan_status IN ('passed', 'flagged', 'rejected')),
+        security_findings_json TEXT NOT NULL DEFAULT '[]',
+        status                 TEXT NOT NULL DEFAULT 'pending_review' CHECK (status IN ('candidate', 'pending_review', 'approved', 'rejected', 'expired')),
+        decided_by             TEXT,
+        decision_reason        TEXT,
+        expires_at             TEXT,
+        created_at             TEXT NOT NULL,
+        decided_at             TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_memory_candidates_status
+        ON memory_candidates (status, scope_type, scope_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS memory_embeddings (
+        memory_id    TEXT PRIMARY KEY REFERENCES memories(id) ON DELETE CASCADE,
+        model_id     TEXT NOT NULL,
+        dimensions   INTEGER NOT NULL,
+        content_hash TEXT NOT NULL,
+        vector_blob  BLOB NOT NULL,
+        updated_at   TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_events_task_seq
+        ON execution_events (task_id, seq DESC);
+
+    CREATE TABLE IF NOT EXISTS skill_registry (
+        id                     TEXT PRIMARY KEY,
+        slug                   TEXT NOT NULL,
+        name                   TEXT NOT NULL,
+        description            TEXT NOT NULL,
+        origin                 TEXT NOT NULL CHECK (origin IN ('bundled', 'user_created', 'project_local', 'agent_specific', 'imported')),
+        source_root            TEXT NOT NULL,
+        skill_dir              TEXT NOT NULL UNIQUE,
+        content_hash           TEXT NOT NULL,
+        version                TEXT,
+        enabled                INTEGER NOT NULL DEFAULT 1,
+        locked                 INTEGER NOT NULL DEFAULT 0,
+        trust_state            TEXT NOT NULL CHECK (trust_state IN ('trusted', 'unverified', 'flagged', 'blocked')),
+        validation_status      TEXT NOT NULL CHECK (validation_status IN ('valid', 'invalid')),
+        validation_errors_json TEXT NOT NULL DEFAULT '[]',
+        adapter_compat_json    TEXT NOT NULL DEFAULT '{}',
+        last_validated_at      TEXT NOT NULL,
+        last_used_at           TEXT,
+        created_at             TEXT NOT NULL,
+        updated_at             TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_skills_slug_origin
+        ON skill_registry (slug, origin, enabled);
+
+    CREATE TABLE IF NOT EXISTS skill_write_candidates (
+        id                     TEXT PRIMARY KEY,
+        skill_id               TEXT,
+        slug                   TEXT NOT NULL,
+        target_root            TEXT NOT NULL,
+        operation              TEXT NOT NULL CHECK (operation IN ('create', 'update')),
+        base_content_hash      TEXT,
+        proposed_files_json    TEXT NOT NULL,
+        diff_text              TEXT NOT NULL,
+        change_digest          TEXT NOT NULL,
+        proposer_agent_id      TEXT NOT NULL,
+        security_scan_status   TEXT NOT NULL CHECK (security_scan_status IN ('passed', 'flagged', 'rejected')),
+        security_findings_json TEXT NOT NULL DEFAULT '[]',
+        status                 TEXT NOT NULL DEFAULT 'pending_review' CHECK (status IN ('pending_review', 'approved', 'rejected', 'expired')),
+        decided_by             TEXT,
+        decision_reason        TEXT,
+        created_at             TEXT NOT NULL,
+        decided_at             TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS mcp_servers (
+        id                  TEXT PRIMARY KEY,
+        workspace_root      TEXT NOT NULL,
+        display_name        TEXT NOT NULL,
+        transport           TEXT NOT NULL CHECK (transport IN ('streamable_http', 'stdio_unsupported', 'stdio_supervised')),
+        endpoint_or_target  TEXT NOT NULL,
+        secret_ref          TEXT,
+        protocol_version    TEXT,
+        enabled             INTEGER NOT NULL DEFAULT 0,
+        trust_state         TEXT NOT NULL CHECK (trust_state IN ('untrusted', 'pending_trust', 'trusted', 'revoked', 'blocked')),
+        connection_state    TEXT NOT NULL CHECK (connection_state IN (
+            'discovered', 'disabled', 'pending_authorization', 'connecting',
+            'connected', 'degraded', 'failed', 'disconnected', 'unavailable',
+            'revoked', 'unsupported_transport'
+        )),
+        tool_list_hash      TEXT,
+        tools_manifest_json TEXT NOT NULL DEFAULT '[]',
+        last_error          TEXT,
+        last_discovered_at  TEXT,
+        created_at          TEXT NOT NULL,
+        updated_at          TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS capability_registry (
+        capability_id        TEXT PRIMARY KEY,
+        provider_id          TEXT NOT NULL,
+        kind                 TEXT NOT NULL CHECK (kind IN ('builtin', 'mcp', 'knowledge', 'provider', 'extension')),
+        name                 TEXT NOT NULL,
+        display_name         TEXT NOT NULL,
+        description          TEXT NOT NULL,
+        version              TEXT NOT NULL,
+        input_schema_json    TEXT NOT NULL,
+        output_schema_json   TEXT,
+        source_ref           TEXT NOT NULL,
+        trust_state          TEXT NOT NULL,
+        availability         TEXT NOT NULL,
+        required_scopes_json TEXT NOT NULL DEFAULT '[]',
+        risk_class           TEXT NOT NULL CHECK (risk_class IN (
+            'read_only_local', 'read_only_external', 'workspace_write',
+            'process_exec', 'external_write', 'destructive', 'sensitive_access'
+        )),
+        approval_policy      TEXT NOT NULL CHECK (approval_policy IN ('auto_allow', 'grant_or_approve', 'always_approve', 'deny')),
+        timeout_ms           INTEGER NOT NULL DEFAULT 30000,
+        enabled              INTEGER NOT NULL DEFAULT 1,
+        updated_at           TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS agent_capability_profiles (
+        agent_id                     TEXT PRIMARY KEY REFERENCES agents(id),
+        allowed_capabilities_json    TEXT NOT NULL DEFAULT '[]',
+        denied_capabilities_json     TEXT NOT NULL DEFAULT '[]',
+        allowed_mcp_servers_json     TEXT NOT NULL DEFAULT '[]',
+        allowed_skills_json          TEXT NOT NULL DEFAULT '[]',
+        allowed_memory_scopes_json   TEXT NOT NULL DEFAULT '[\"user_global\",\"project\",\"shared\"]',
+        allowed_workspace_roots_json TEXT NOT NULL DEFAULT '[]',
+        default_approval_level       TEXT NOT NULL DEFAULT 'workspace_approve_writes',
+        updated_at                   TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS capability_grants (
+        id                      TEXT PRIMARY KEY,
+        capability_id           TEXT NOT NULL,
+        provider_version        TEXT NOT NULL,
+        agent_id                TEXT NOT NULL REFERENCES agents(id),
+        workspace_root          TEXT NOT NULL,
+        allowed_operations_json TEXT NOT NULL DEFAULT '[]',
+        resource_scope          TEXT NOT NULL,
+        approval_policy         TEXT NOT NULL,
+        granted_by              TEXT NOT NULL,
+        revoked_at              TEXT,
+        expires_at              TEXT,
+        created_at              TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_capability_grants_lookup
+        ON capability_grants (agent_id, capability_id, revoked_at);
+
+    CREATE TABLE IF NOT EXISTS run_capability_snapshots (
+        run_id          TEXT PRIMARY KEY,
+        agent_id        TEXT NOT NULL,
+        task_id         TEXT,
+        snapshot_digest TEXT NOT NULL,
+        snapshot_json   TEXT NOT NULL,
+        created_at      TEXT NOT NULL
+    );
+";
+
+const MIGRATION_V7_SQL: &str = "
+    ALTER TABLE agents ADD COLUMN is_root INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE agents ADD COLUMN root_agent_id TEXT REFERENCES agents(id);
+    ALTER TABLE agents ADD COLUMN depth INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE agents ADD COLUMN role_profile_id TEXT;
+    ALTER TABLE agents ADD COLUMN delegation_policy_json TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE agents ADD COLUMN usage_budget_json TEXT NOT NULL DEFAULT '{}';
+
+    ALTER TABLE tasks ADD COLUMN team_id TEXT;
+    ALTER TABLE tasks ADD COLUMN root_agent_id TEXT REFERENCES agents(id);
+    ALTER TABLE tasks ADD COLUMN assigned_workspace TEXT;
+    ALTER TABLE tasks ADD COLUMN write_scope_json TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE tasks ADD COLUMN expected_output_schema_json TEXT;
+    ALTER TABLE tasks ADD COLUMN evidence_json TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE tasks ADD COLUMN revision INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE tasks ADD COLUMN claimed_by_activation_id TEXT;
+    ALTER TABLE tasks ADD COLUMN claimed_at TEXT;
+    ALTER TABLE tasks ADD COLUMN lease_expires_at TEXT;
+
+    CREATE TABLE IF NOT EXISTS role_profiles (
+        id                         TEXT PRIMARY KEY,
+        name                       TEXT NOT NULL UNIQUE,
+        display_role               TEXT NOT NULL,
+        description                TEXT NOT NULL DEFAULT '',
+        instructions               TEXT NOT NULL DEFAULT '',
+        default_adapter            TEXT NOT NULL DEFAULT 'gateway_api',
+        provider_id                TEXT,
+        model_policy_json          TEXT NOT NULL DEFAULT '{}',
+        allowed_memory_scopes_json TEXT NOT NULL DEFAULT '[\"project\",\"shared\"]',
+        allowed_skills_json        TEXT NOT NULL DEFAULT '[]',
+        capability_profile_json    TEXT NOT NULL DEFAULT '{}',
+        workspace_policy_json      TEXT NOT NULL DEFAULT '{}',
+        approval_policy            TEXT NOT NULL DEFAULT 'workspace_approve_writes',
+        budget_profile_json        TEXT NOT NULL DEFAULT '{}',
+        output_schema_json         TEXT,
+        enabled                    INTEGER NOT NULL DEFAULT 1,
+        created_at                 TEXT NOT NULL,
+        updated_at                 TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS subagent_activations (
+        activation_id              TEXT PRIMARY KEY,
+        idempotency_key            TEXT UNIQUE,
+        child_agent_id             TEXT NOT NULL REFERENCES agents(id),
+        parent_agent_id            TEXT NOT NULL REFERENCES agents(id),
+        root_agent_id              TEXT NOT NULL REFERENCES agents(id),
+        parent_activation_id       TEXT REFERENCES subagent_activations(activation_id),
+        team_id                    TEXT NOT NULL,
+        depth                      INTEGER NOT NULL CHECK (depth >= 0),
+        role_profile_id            TEXT,
+        provider_adapter           TEXT NOT NULL,
+        model_resolved             TEXT,
+        task_id                    TEXT REFERENCES tasks(id),
+        run_id                     TEXT,
+        session_id                 TEXT,
+        workspace_id               TEXT,
+        workspace_root             TEXT NOT NULL,
+        worktree_path              TEXT,
+        write_scope_json           TEXT NOT NULL DEFAULT '[]',
+        capability_snapshot_digest TEXT,
+        status                     TEXT NOT NULL CHECK (status IN (
+            'created', 'queued', 'starting', 'running',
+            'waiting_for_input', 'waiting_for_approval', 'blocked',
+            'completing', 'completed', 'failed', 'cancelled', 'interrupted', 'timed_out'
+        )),
+        exit_reason                TEXT,
+        result_json                TEXT,
+        usage_json                 TEXT,
+        last_heartbeat_at          TEXT,
+        created_at                 TEXT NOT NULL,
+        started_at                 TEXT,
+        finished_at                TEXT,
+        updated_at                 TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_activations_parent ON subagent_activations (parent_agent_id, status);
+    CREATE INDEX IF NOT EXISTS idx_activations_root ON subagent_activations (root_agent_id, status);
+    CREATE INDEX IF NOT EXISTS idx_activations_task ON subagent_activations (task_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_activations_session ON subagent_activations (session_id);
+
+    CREATE TABLE IF NOT EXISTS agent_messages (
+        id                 TEXT PRIMARY KEY,
+        idempotency_key    TEXT UNIQUE,
+        team_id            TEXT NOT NULL,
+        root_agent_id      TEXT NOT NULL REFERENCES agents(id),
+        sender_agent_id    TEXT NOT NULL REFERENCES agents(id),
+        recipient_agent_id TEXT NOT NULL REFERENCES agents(id),
+        task_id            TEXT REFERENCES tasks(id),
+        activation_id      TEXT REFERENCES subagent_activations(activation_id),
+        in_reply_to        TEXT REFERENCES agent_messages(id),
+        message_type       TEXT NOT NULL CHECK (message_type IN (
+            'task_handoff', 'clarification_request', 'progress_update',
+            'completion_delivery', 'failure_report', 'escalation', 'direct_message', 'reply'
+        )),
+        payload_json       TEXT NOT NULL,
+        delivery_state     TEXT NOT NULL DEFAULT 'pending' CHECK (delivery_state IN (
+            'pending', 'delivered', 'acknowledged', 'failed', 'expired'
+        )),
+        retry_count        INTEGER NOT NULL DEFAULT 0,
+        hops               INTEGER NOT NULL DEFAULT 0,
+        error_detail       TEXT,
+        created_at         TEXT NOT NULL,
+        delivered_at       TEXT,
+        acknowledged_at    TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_messages_recipient ON agent_messages (recipient_agent_id, delivery_state, created_at ASC);
+    CREATE INDEX IF NOT EXISTS idx_messages_root ON agent_messages (root_agent_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS workspace_leases (
+        id               TEXT PRIMARY KEY,
+        workspace_root   TEXT NOT NULL,
+        worktree_path    TEXT,
+        branch_name      TEXT,
+        activation_id    TEXT REFERENCES subagent_activations(activation_id),
+        agent_id         TEXT NOT NULL REFERENCES agents(id),
+        task_id          TEXT REFERENCES tasks(id),
+        lease_mode       TEXT NOT NULL CHECK (lease_mode IN (
+            'read_only_shared', 'worktree_isolated', 'exclusive_write', 'scoped_write'
+        )),
+        write_scope_json TEXT NOT NULL DEFAULT '[]',
+        status           TEXT NOT NULL DEFAULT 'active' CHECK (status IN (
+            'active', 'released', 'cleaned', 'conflict_blocked', 'orphaned'
+        )),
+        acquired_at      TEXT NOT NULL,
+        released_at      TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_leases_ws_status ON workspace_leases (workspace_root, status);
+
+    CREATE TABLE IF NOT EXISTS usage_ledger (
+        id                 TEXT PRIMARY KEY,
+        source_kind        TEXT NOT NULL CHECK (source_kind IN (
+            'gateway_api', 'cli_session', 'voice_stt', 'voice_tts', 'subagent_run'
+        )),
+        provider_id        TEXT NOT NULL,
+        adapter_id         TEXT,
+        model              TEXT,
+        agent_id           TEXT,
+        activation_id      TEXT,
+        session_id         TEXT,
+        task_id            TEXT,
+        input_tokens       INTEGER,
+        output_tokens      INTEGER,
+        reasoning_tokens   INTEGER,
+        cached_tokens      INTEGER,
+        cache_write_tokens INTEGER,
+        total_tokens       INTEGER,
+        cost_usd           REAL,
+        billing_source     TEXT NOT NULL,
+        estimated          INTEGER NOT NULL DEFAULT 0,
+        metadata_json      TEXT NOT NULL DEFAULT '{}',
+        occurred_at        TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_usage_ledger_time ON usage_ledger (occurred_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_usage_ledger_agent ON usage_ledger (agent_id, occurred_at DESC);
+
+    CREATE TABLE IF NOT EXISTS cli_quota_snapshots (
+        provider_key     TEXT PRIMARY KEY,
+        measurement_kind TEXT NOT NULL,
+        payload_json     TEXT NOT NULL,
+        freshness_status TEXT NOT NULL,
+        error_detail     TEXT,
+        fetched_at       TEXT NOT NULL,
+        expires_at       TEXT
+    );
+";
+
+const MIGRATION_V8_SQL: &str = "
+    ALTER TABLE mcp_servers ADD COLUMN config_version INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE mcp_servers ADD COLUMN scope TEXT NOT NULL DEFAULT 'project' CHECK (scope IN ('personal', 'project'));
+    ALTER TABLE mcp_servers ADD COLUMN args_json TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE mcp_servers ADD COLUMN env_refs_json TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE mcp_servers ADD COLUMN settings_json TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE mcp_servers ADD COLUMN allowed_tools_json TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE mcp_servers ADD COLUMN permission_meta_json TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE mcp_servers ADD COLUMN last_health_at TEXT;
+    ALTER TABLE mcp_servers ADD COLUMN active_pid INTEGER;
+
+    CREATE TABLE IF NOT EXISTS integrations (
+        id                  TEXT PRIMARY KEY,
+        provider_key        TEXT NOT NULL,
+        display_name        TEXT NOT NULL,
+        category            TEXT NOT NULL,
+        auth_kind           TEXT NOT NULL CHECK (auth_kind IN (
+            'oauth2_pkce', 'oauth2_client', 'pat_or_token', 'mcp_oauth', 'webhook_hmac', 'api_key'
+        )),
+        status              TEXT NOT NULL CHECK (status IN (
+            'available', 'not_configured', 'requires_auth', 'connected', 'unsupported', 'error'
+        )),
+        enabled             INTEGER NOT NULL DEFAULT 0,
+        scopes_json         TEXT NOT NULL DEFAULT '[]',
+        granted_scopes_json TEXT NOT NULL DEFAULT '[]',
+        secret_ref          TEXT,
+        refresh_secret_ref  TEXT,
+        account_label       TEXT,
+        mcp_server_id       TEXT,
+        config_json         TEXT NOT NULL DEFAULT '{}',
+        capabilities_json   TEXT NOT NULL DEFAULT '[]',
+        limitations_json    TEXT NOT NULL DEFAULT '[]',
+        last_tested_at      TEXT,
+        last_error          TEXT,
+        created_at          TEXT NOT NULL,
+        updated_at          TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_integrations_status ON integrations (status, enabled);
+
+    CREATE TABLE IF NOT EXISTS oauth_pkce_states (
+        state          TEXT PRIMARY KEY,
+        integration_id TEXT NOT NULL REFERENCES integrations(id) ON DELETE CASCADE,
+        code_challenge TEXT NOT NULL,
+        redirect_uri   TEXT NOT NULL,
+        scopes_json    TEXT NOT NULL DEFAULT '[]',
+        expires_at     TEXT NOT NULL,
+        consumed_at    TEXT,
+        created_at     TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_oauth_pkce_integration ON oauth_pkce_states (integration_id, expires_at);
+
+    CREATE TABLE IF NOT EXISTS automations (
+        id                  TEXT PRIMARY KEY,
+        name                TEXT NOT NULL,
+        description         TEXT NOT NULL DEFAULT '',
+        enabled             INTEGER NOT NULL DEFAULT 1,
+        workspace_root      TEXT NOT NULL,
+        trigger_type        TEXT NOT NULL CHECK (trigger_type IN (
+            'manual', 'interval', 'cron', 'event', 'task_completed', 'integration_event', 'webhook'
+        )),
+        trigger_config_json TEXT NOT NULL DEFAULT '{}',
+        execution_target    TEXT NOT NULL DEFAULT 'ceo' CHECK (execution_target IN ('ceo', 'agent', 'delegation')),
+        target_agent_id     TEXT,
+        prompt_template     TEXT NOT NULL,
+        requires_approval   INTEGER NOT NULL DEFAULT 0,
+        max_retries         INTEGER NOT NULL DEFAULT 1,
+        retry_backoff_s     INTEGER NOT NULL DEFAULT 30,
+        cooldown_s          INTEGER NOT NULL DEFAULT 0,
+        last_run_at         TEXT,
+        next_run_at         TEXT,
+        last_status         TEXT,
+        last_error          TEXT,
+        created_at          TEXT NOT NULL,
+        updated_at          TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_automations_enabled_next ON automations (enabled, trigger_type, next_run_at);
+
+    CREATE TABLE IF NOT EXISTS automation_runs (
+        id                   TEXT PRIMARY KEY,
+        automation_id        TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
+        idempotency_key      TEXT NOT NULL UNIQUE,
+        trigger_source       TEXT NOT NULL,
+        trigger_payload_json TEXT NOT NULL DEFAULT '{}',
+        task_id              TEXT REFERENCES tasks(id),
+        activation_id        TEXT,
+        status               TEXT NOT NULL CHECK (status IN (
+            'queued', 'waiting_approval', 'running', 'retrying', 'completed', 'failed', 'cancelled', 'dead_letter'
+        )),
+        attempt              INTEGER NOT NULL DEFAULT 1,
+        approval_id          TEXT,
+        error_detail         TEXT,
+        result_summary       TEXT,
+        started_at           TEXT NOT NULL,
+        finished_at          TEXT,
+        updated_at           TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_automation_runs_auto_time ON automation_runs (automation_id, started_at DESC);
+
+    CREATE TABLE IF NOT EXISTS webhook_nonces (
+        automation_id TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
+        nonce         TEXT NOT NULL,
+        received_at   TEXT NOT NULL,
+        PRIMARY KEY (automation_id, nonce)
+    );
+";
+
 struct MigrationSpec {
     version: i64,
     name: &'static str,
@@ -206,6 +794,26 @@ const MIGRATIONS: &[MigrationSpec] = &[
         version: 4,
         name: "core_engine_v4_orchestration_approvals",
         sql: MIGRATION_V4_SQL,
+    },
+    MigrationSpec {
+        version: 5,
+        name: "core_engine_v5_management_control",
+        sql: MIGRATION_V5_SQL,
+    },
+    MigrationSpec {
+        version: 6,
+        name: "core_engine_v6_memory_capabilities",
+        sql: MIGRATION_V6_SQL,
+    },
+    MigrationSpec {
+        version: 7,
+        name: "core_engine_v7_multi_agent_teams",
+        sql: MIGRATION_V7_SQL,
+    },
+    MigrationSpec {
+        version: 8,
+        name: "core_engine_v8_integrations_mcp_automations",
+        sql: MIGRATION_V8_SQL,
     },
 ];
 
@@ -270,7 +878,7 @@ pub fn current_utc_iso() -> String {
     unix_secs_to_iso(secs)
 }
 
-fn unix_secs_to_iso(secs: i64) -> String {
+pub(crate) fn unix_secs_to_iso(secs: i64) -> String {
     // Howard Hinnant civil-from-days algorithm in pure std so no date crate is required.
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);
@@ -369,7 +977,7 @@ pub fn vacuum_into_verified_snapshot(
     Ok(())
 }
 
-fn table_exists(conn: &Connection, table: &str) -> Result<bool, String> {
+pub(crate) fn table_exists(conn: &Connection, table: &str) -> Result<bool, String> {
     let count: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
@@ -395,15 +1003,198 @@ fn migration_checksum_if_applied(conn: &Connection, version: i64) -> Result<Opti
     }
 }
 
+pub fn sqlite_fts5_available(conn: &Connection) -> bool {
+    conn.query_row(
+        "SELECT CASE WHEN sqlite_compileoption_used('ENABLE_FTS5') = 1 OR sqlite_compileoption_used('FTS5') = 1 THEN 1 ELSE 0 END",
+        [],
+        |row| row.get::<_, i64>(0),
+    )
+    .unwrap_or(0)
+        == 1
+}
+
+fn ensure_v5_fts5_indexes(tx: &rusqlite::Transaction<'_>) -> Result<(), String> {
+    if !sqlite_fts5_available(tx) {
+        return Ok(());
+    }
+    tx.execute_batch(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS tasks_fts USING fts5(
+            title,
+            description,
+            acceptance_criteria,
+            error_summary,
+            content='tasks',
+            content_rowid='rowid',
+            tokenize='unicode61'
+        );
+        CREATE TRIGGER IF NOT EXISTS tasks_fts_ai AFTER INSERT ON tasks BEGIN
+            INSERT INTO tasks_fts(rowid, title, description, acceptance_criteria, error_summary)
+            VALUES (new.rowid, COALESCE(new.title,''), COALESCE(new.description,''), COALESCE(new.acceptance_criteria,''), COALESCE(new.error_summary,''));
+        END;
+        CREATE TRIGGER IF NOT EXISTS tasks_fts_ad AFTER DELETE ON tasks BEGIN
+            INSERT INTO tasks_fts(tasks_fts, rowid, title, description, acceptance_criteria, error_summary)
+            VALUES ('delete', old.rowid, COALESCE(old.title,''), COALESCE(old.description,''), COALESCE(old.acceptance_criteria,''), COALESCE(old.error_summary,''));
+        END;
+        CREATE TRIGGER IF NOT EXISTS tasks_fts_au AFTER UPDATE OF title, description, acceptance_criteria, error_summary ON tasks BEGIN
+            INSERT INTO tasks_fts(tasks_fts, rowid, title, description, acceptance_criteria, error_summary)
+            VALUES ('delete', old.rowid, COALESCE(old.title,''), COALESCE(old.description,''), COALESCE(old.acceptance_criteria,''), COALESCE(old.error_summary,''));
+            INSERT INTO tasks_fts(rowid, title, description, acceptance_criteria, error_summary)
+            VALUES (new.rowid, COALESCE(new.title,''), COALESCE(new.description,''), COALESCE(new.acceptance_criteria,''), COALESCE(new.error_summary,''));
+        END;
+        INSERT INTO tasks_fts(tasks_fts) VALUES ('rebuild');
+
+        CREATE VIRTUAL TABLE IF NOT EXISTS inbox_items_fts USING fts5(
+            title,
+            summary,
+            item_type,
+            content='inbox_items',
+            content_rowid='rowid',
+            tokenize='unicode61'
+        );
+        CREATE TRIGGER IF NOT EXISTS inbox_items_fts_ai AFTER INSERT ON inbox_items BEGIN
+            INSERT INTO inbox_items_fts(rowid, title, summary, item_type)
+            VALUES (new.rowid, COALESCE(new.title,''), COALESCE(new.summary,''), COALESCE(new.item_type,''));
+        END;
+        CREATE TRIGGER IF NOT EXISTS inbox_items_fts_ad AFTER DELETE ON inbox_items BEGIN
+            INSERT INTO inbox_items_fts(inbox_items_fts, rowid, title, summary, item_type)
+            VALUES ('delete', old.rowid, COALESCE(old.title,''), COALESCE(old.summary,''), COALESCE(old.item_type,''));
+        END;
+        CREATE TRIGGER IF NOT EXISTS inbox_items_fts_au AFTER UPDATE OF title, summary, item_type ON inbox_items BEGIN
+            INSERT INTO inbox_items_fts(inbox_items_fts, rowid, title, summary, item_type)
+            VALUES ('delete', old.rowid, COALESCE(old.title,''), COALESCE(old.summary,''), COALESCE(old.item_type,''));
+            INSERT INTO inbox_items_fts(rowid, title, summary, item_type)
+            VALUES (new.rowid, COALESCE(new.title,''), COALESCE(new.summary,''), COALESCE(new.item_type,''));
+        END;
+        INSERT INTO inbox_items_fts(inbox_items_fts) VALUES ('rebuild');",
+    )
+    .map_err(|e| format!("Failed initializing v5 FTS5 indexes: {e}"))?;
+    Ok(())
+}
+
+fn ensure_v6_fts5_indexes(tx: &rusqlite::Transaction<'_>) -> Result<(), String> {
+    if !sqlite_fts5_available(tx) {
+        return Ok(());
+    }
+    tx.execute_batch(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+            title,
+            content,
+            category,
+            scope_type,
+            scope_id,
+            content='memories',
+            content_rowid='rowid',
+            tokenize='unicode61'
+        );
+        CREATE TRIGGER IF NOT EXISTS memory_fts_ai AFTER INSERT ON memories
+        WHEN new.review_status = 'active' AND new.deleted_at IS NULL
+        BEGIN
+            INSERT INTO memory_fts(rowid, title, content, category, scope_type, scope_id)
+            VALUES (
+                new.rowid,
+                COALESCE(new.title, ''),
+                COALESCE(new.content, ''),
+                COALESCE(new.category, ''),
+                COALESCE(new.scope_type, ''),
+                COALESCE(new.scope_id, '')
+            );
+        END;
+        CREATE TRIGGER IF NOT EXISTS memory_fts_ad AFTER DELETE ON memories
+        WHEN old.review_status = 'active' AND old.deleted_at IS NULL
+        BEGIN
+            INSERT INTO memory_fts(memory_fts, rowid, title, content, category, scope_type, scope_id)
+            VALUES (
+                'delete',
+                old.rowid,
+                COALESCE(old.title, ''),
+                COALESCE(old.content, ''),
+                COALESCE(old.category, ''),
+                COALESCE(old.scope_type, ''),
+                COALESCE(old.scope_id, '')
+            );
+        END;
+        CREATE TRIGGER IF NOT EXISTS memory_fts_au_del AFTER UPDATE ON memories
+        WHEN old.review_status = 'active' AND old.deleted_at IS NULL
+        BEGIN
+            INSERT INTO memory_fts(memory_fts, rowid, title, content, category, scope_type, scope_id)
+            VALUES (
+                'delete',
+                old.rowid,
+                COALESCE(old.title, ''),
+                COALESCE(old.content, ''),
+                COALESCE(old.category, ''),
+                COALESCE(old.scope_type, ''),
+                COALESCE(old.scope_id, '')
+            );
+        END;
+        CREATE TRIGGER IF NOT EXISTS memory_fts_au_ins AFTER UPDATE ON memories
+        WHEN new.review_status = 'active' AND new.deleted_at IS NULL
+        BEGIN
+            INSERT INTO memory_fts(rowid, title, content, category, scope_type, scope_id)
+            VALUES (
+                new.rowid,
+                COALESCE(new.title, ''),
+                COALESCE(new.content, ''),
+                COALESCE(new.category, ''),
+                COALESCE(new.scope_type, ''),
+                COALESCE(new.scope_id, '')
+            );
+        END;
+        INSERT INTO memory_fts(memory_fts) VALUES ('delete-all');
+        INSERT INTO memory_fts(rowid, title, content, category, scope_type, scope_id)
+        SELECT rowid, COALESCE(title, ''), COALESCE(content, ''), COALESCE(category, ''), COALESCE(scope_type, ''), COALESCE(scope_id, '')
+        FROM memories
+        WHERE review_status = 'active' AND deleted_at IS NULL;
+
+        CREATE VIRTUAL TABLE IF NOT EXISTS execution_events_fts USING fts5(
+            event_type,
+            source,
+            payload_json,
+            content='execution_events',
+            content_rowid='seq',
+            tokenize='unicode61'
+        );
+        CREATE TRIGGER IF NOT EXISTS execution_events_fts_ai AFTER INSERT ON execution_events BEGIN
+            INSERT INTO execution_events_fts(rowid, event_type, source, payload_json)
+            VALUES (new.seq, COALESCE(new.event_type, ''), COALESCE(new.source, ''), COALESCE(new.payload_json, ''));
+        END;
+        CREATE TRIGGER IF NOT EXISTS execution_events_fts_ad AFTER DELETE ON execution_events BEGIN
+            INSERT INTO execution_events_fts(execution_events_fts, rowid, event_type, source, payload_json)
+            VALUES ('delete', old.seq, COALESCE(old.event_type, ''), COALESCE(old.source, ''), COALESCE(old.payload_json, ''));
+        END;
+        CREATE TRIGGER IF NOT EXISTS execution_events_fts_au AFTER UPDATE OF event_type, source, payload_json ON execution_events BEGIN
+            INSERT INTO execution_events_fts(execution_events_fts, rowid, event_type, source, payload_json)
+            VALUES ('delete', old.seq, COALESCE(old.event_type, ''), COALESCE(old.source, ''), COALESCE(old.payload_json, ''));
+            INSERT INTO execution_events_fts(rowid, event_type, source, payload_json)
+            VALUES (new.seq, COALESCE(new.event_type, ''), COALESCE(new.source, ''), COALESCE(new.payload_json, ''));
+        END;
+        INSERT INTO execution_events_fts(execution_events_fts) VALUES ('rebuild');",
+    )
+    .map_err(|e| format!("Failed initializing v6 FTS5 indexes: {e}"))?;
+    Ok(())
+}
+
 pub fn apply_pending_migrations(
     db_path: &Path,
     conn: &mut Connection,
+    now_iso: &str,
+) -> Result<MigrationReport, String> {
+    apply_migrations_up_to(db_path, conn, i64::MAX, now_iso)
+}
+
+pub(crate) fn apply_migrations_up_to(
+    db_path: &Path,
+    conn: &mut Connection,
+    max_version: i64,
     now_iso: &str,
 ) -> Result<MigrationReport, String> {
     let mut pending: Vec<&MigrationSpec> = Vec::new();
     let mut highest_applied = 1_i64;
 
     for spec in MIGRATIONS {
+        if spec.version > max_version {
+            continue;
+        }
         let expected = fnv1a_64_hex(spec.sql);
         match migration_checksum_if_applied(conn, spec.version)? {
             Some(recorded) => {
@@ -473,6 +1264,12 @@ pub fn apply_pending_migrations(
         let checksum = fnv1a_64_hex(spec.sql);
         tx.execute_batch(spec.sql)
             .map_err(|e| format!("Failed applying migration v{} ({}): {e}", spec.version, spec.name))?;
+        if spec.version == 5 {
+            ensure_v5_fts5_indexes(&tx)?;
+        }
+        if spec.version == 6 {
+            ensure_v6_fts5_indexes(&tx)?;
+        }
         tx.execute(
             "INSERT INTO schema_migrations (version, name, checksum, applied_at)
              VALUES (?1, ?2, ?3, ?4)",
@@ -753,6 +1550,8 @@ pub struct ProcessRunRecord {
     pub session_id: Option<String>,
     #[serde(default)]
     pub task_id: Option<String>,
+    #[serde(default)]
+    pub parent_run_id: Option<String>,
     pub adapter_id: String,
     pub executable_path: String,
     #[serde(default)]
@@ -852,6 +1651,10 @@ fn default_execution_mode() -> String {
     "direct".to_string()
 }
 
+fn default_created_source() -> String {
+    "ui".to_string()
+}
+
 fn default_approval_decision() -> String {
     "pending".to_string()
 }
@@ -883,6 +1686,20 @@ pub struct TaskRecord {
     pub verification_json: String,
     #[serde(default)]
     pub result_summary: Option<String>,
+    #[serde(default)]
+    pub project_workspace: Option<String>,
+    #[serde(default)]
+    pub model_override: Option<String>,
+    #[serde(default)]
+    pub checkpoint_thread_id: Option<String>,
+    #[serde(default)]
+    pub latest_run_id: Option<String>,
+    #[serde(default = "default_created_source")]
+    pub created_source: String,
+    #[serde(default)]
+    pub error_summary: Option<String>,
+    #[serde(default)]
+    pub reviewed_at: Option<String>,
     #[serde(default)]
     pub created_at: String,
     #[serde(default)]
@@ -947,6 +1764,14 @@ pub struct TransitionTaskInput {
     #[serde(default)]
     pub verification_json: Option<String>,
     #[serde(default)]
+    pub checkpoint_thread_id: Option<String>,
+    #[serde(default)]
+    pub latest_run_id: Option<String>,
+    #[serde(default)]
+    pub error_summary: Option<String>,
+    #[serde(default)]
+    pub reviewed_at: Option<String>,
+    #[serde(default)]
     pub now_iso: String,
 }
 
@@ -957,6 +1782,50 @@ pub struct DecideApprovalInput {
     pub decision: String,
     #[serde(default)]
     pub decided_by: Option<String>,
+    #[serde(default)]
+    pub now_iso: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxItemRecord {
+    pub id: String,
+    pub item_type: String,
+    pub source_kind: String,
+    pub source_id: String,
+    pub dedup_key: String,
+    #[serde(default)]
+    pub agent_id: Option<String>,
+    #[serde(default)]
+    pub task_id: Option<String>,
+    #[serde(default)]
+    pub run_id: Option<String>,
+    #[serde(default)]
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub approval_id: Option<String>,
+    pub severity: String,
+    pub status: String,
+    pub title: String,
+    pub summary: String,
+    #[serde(default = "default_empty_json_obj")]
+    pub payload_ref: String,
+    pub created_at: String,
+    #[serde(default)]
+    pub read_at: Option<String>,
+    #[serde(default)]
+    pub acknowledged_at: Option<String>,
+    #[serde(default)]
+    pub resolved_at: Option<String>,
+    #[serde(default)]
+    pub archived_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransitionInboxInput {
+    pub inbox_id: String,
+    pub next_status: String,
     #[serde(default)]
     pub now_iso: String,
 }
@@ -1561,14 +2430,15 @@ pub fn upsert_process_run_conn(
 
     conn.execute(
         "INSERT INTO process_runs (
-            id, agent_id, session_id, task_id, adapter_id,
+            id, agent_id, session_id, task_id, parent_run_id, adapter_id,
             executable_path, executable_version, isolation_mode, transport_mode,
             process_id, lifecycle_state, exit_code, error_code,
             resource_summary, started_at, ended_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
         ON CONFLICT(id) DO UPDATE SET
             session_id = COALESCE(excluded.session_id, process_runs.session_id),
             task_id = COALESCE(excluded.task_id, process_runs.task_id),
+            parent_run_id = COALESCE(excluded.parent_run_id, process_runs.parent_run_id),
             executable_version = COALESCE(excluded.executable_version, process_runs.executable_version),
             process_id = COALESCE(excluded.process_id, process_runs.process_id),
             lifecycle_state = excluded.lifecycle_state,
@@ -1581,6 +2451,7 @@ pub fn upsert_process_run_conn(
             &agent_id,
             &session_id,
             &rec.task_id,
+            &rec.parent_run_id,
             rec.adapter_id.trim(),
             rec.executable_path.trim(),
             &rec.executable_version,
@@ -1682,7 +2553,7 @@ pub fn append_execution_event_conn(
         .map_err(|e| format!("Failed to advance session event cursor for {sid}: {e}"))?;
     }
 
-    Ok(Some(ExecutionEventRecord {
+    let event = ExecutionEventRecord {
         seq,
         event_id,
         schema_version: input.schema_version.max(1),
@@ -1696,7 +2567,13 @@ pub fn append_execution_event_conn(
         occurred_at,
         payload_json,
         redacted,
-    }))
+    };
+
+    if table_exists(conn, "inbox_items").unwrap_or(false) {
+        project_event_to_inbox_conn(conn, &event)?;
+    }
+
+    Ok(Some(event))
 }
 
 fn map_execution_event_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ExecutionEventRecord> {
@@ -1773,11 +2650,23 @@ pub fn list_execution_events_conn(
     Ok(rows)
 }
 
+#[allow(dead_code)]
 pub fn list_process_runs_conn(
     conn: &Connection,
     agent_id: Option<&str>,
     task_id: Option<&str>,
     session_id: Option<&str>,
+    limit: usize,
+) -> Result<Vec<ProcessRunRecord>, String> {
+    list_process_runs_filtered_conn(conn, agent_id, task_id, session_id, None, limit)
+}
+
+pub fn list_process_runs_filtered_conn(
+    conn: &Connection,
+    agent_id: Option<&str>,
+    task_id: Option<&str>,
+    session_id: Option<&str>,
+    lifecycle_state: Option<&str>,
     limit: usize,
 ) -> Result<Vec<ProcessRunRecord>, String> {
     let safe_agent = match agent_id.filter(|s| !s.trim().is_empty()) {
@@ -1792,10 +2681,11 @@ pub fn list_process_runs_conn(
         Some(raw) => Some(sanitize_runtime_id("sessionId", raw)?),
         None => None,
     };
+    let state_clean = lifecycle_state.map(str::trim).filter(|s| !s.is_empty());
     let capped_limit = limit.clamp(1, 200) as i64;
     let mut stmt = conn
         .prepare(
-            "SELECT id, agent_id, session_id, task_id, adapter_id,
+            "SELECT id, agent_id, session_id, task_id, parent_run_id, adapter_id,
                     executable_path, executable_version, isolation_mode, transport_mode,
                     process_id, lifecycle_state, exit_code, error_code,
                     resource_summary, started_at, ended_at
@@ -1803,31 +2693,33 @@ pub fn list_process_runs_conn(
              WHERE (?1 IS NULL OR agent_id = ?1)
                AND (?2 IS NULL OR task_id = ?2)
                AND (?3 IS NULL OR session_id = ?3)
+               AND (?4 IS NULL OR lifecycle_state = ?4)
              ORDER BY started_at DESC
-             LIMIT ?4",
+             LIMIT ?5",
         )
         .map_err(|e| format!("Failed to prepare process_runs query: {e}"))?;
     let rows = stmt
         .query_map(
-            params![&safe_agent, &safe_task, &safe_sid, capped_limit],
+            params![&safe_agent, &safe_task, &safe_sid, &state_clean, capped_limit],
             |row| {
                 Ok(ProcessRunRecord {
                     id: row.get(0)?,
                     agent_id: row.get(1)?,
                     session_id: row.get(2)?,
                     task_id: row.get(3)?,
-                    adapter_id: row.get(4)?,
-                    executable_path: row.get(5)?,
-                    executable_version: row.get(6)?,
-                    isolation_mode: row.get(7)?,
-                    transport_mode: row.get(8)?,
-                    process_id: row.get(9)?,
-                    lifecycle_state: row.get(10)?,
-                    exit_code: row.get(11)?,
-                    error_code: row.get(12)?,
-                    resource_summary: row.get(13)?,
-                    started_at: row.get(14)?,
-                    ended_at: row.get(15)?,
+                    parent_run_id: row.get(4)?,
+                    adapter_id: row.get(5)?,
+                    executable_path: row.get(6)?,
+                    executable_version: row.get(7)?,
+                    isolation_mode: row.get(8)?,
+                    transport_mode: row.get(9)?,
+                    process_id: row.get(10)?,
+                    lifecycle_state: row.get(11)?,
+                    exit_code: row.get(12)?,
+                    error_code: row.get(13)?,
+                    resource_summary: row.get(14)?,
+                    started_at: row.get(15)?,
+                    ended_at: row.get(16)?,
                 })
             },
         )
@@ -2096,10 +2988,26 @@ pub fn reconcile_stale_runtime_state_conn(
         }
     }
 
+    if table_exists(&tx, "subagent_activations").unwrap_or(false) {
+        let _ = crate::phase7_store::reconcile_phase7_on_startup_conn(&tx, live_pids, now_iso)?;
+    }
+
+    if table_exists(&tx, "automation_runs").unwrap_or(false) {
+        let _ = crate::phase8_store::reconcile_phase8_on_startup_conn(&tx, now_iso)?;
+    }
+
     tx.commit()
         .map_err(|e| format!("Failed to commit runtime recovery transaction: {e}"))?;
     Ok(report)
 }
+
+const TASK_SELECT_COLUMNS: &str =
+    "id, title, description, acceptance_criteria, owner_agent_id,
+     parent_task_id, priority, status, execution_mode, dependencies_json,
+     artifacts_json, verification_json, result_summary,
+     project_workspace, model_override, checkpoint_thread_id, latest_run_id,
+     created_source, error_summary, reviewed_at,
+     created_at, updated_at, completed_at";
 
 fn map_task_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskRecord> {
     Ok(TaskRecord {
@@ -2116,10 +3024,158 @@ fn map_task_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskRecord> {
         artifacts_json: row.get(10)?,
         verification_json: row.get(11)?,
         result_summary: row.get(12)?,
-        created_at: row.get(13)?,
-        updated_at: row.get(14)?,
-        completed_at: row.get(15)?,
+        project_workspace: row.get(13)?,
+        model_override: row.get(14)?,
+        checkpoint_thread_id: row.get(15)?,
+        latest_run_id: row.get(16)?,
+        created_source: row.get(17)?,
+        error_summary: row.get(18)?,
+        reviewed_at: row.get(19)?,
+        created_at: row.get(20)?,
+        updated_at: row.get(21)?,
+        completed_at: row.get(22)?,
     })
+}
+
+fn parse_task_dependency_ids(raw: &str) -> Result<Vec<String>, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "[]" {
+        return Ok(Vec::new());
+    }
+    let parsed: Vec<String> = serde_json::from_str(trimmed)
+        .map_err(|e| format!("Invalid task dependenciesJson array: {e}"))?;
+    let mut clean = Vec::with_capacity(parsed.len());
+    let mut seen = HashSet::new();
+    for item in parsed {
+        let dep_id = sanitize_runtime_id("dependencyTaskId", &item)?;
+        if seen.insert(dep_id.clone()) {
+            clean.push(dep_id);
+        }
+    }
+    Ok(clean)
+}
+
+fn validate_task_dependencies_and_cycles(
+    conn: &Connection,
+    task_id: &str,
+    deps: &[String],
+) -> Result<(), String> {
+    let mut queue = std::collections::VecDeque::new();
+    let mut visited = HashSet::new();
+    for dep_id in deps {
+        if dep_id == task_id {
+            return Err(format!("Task '{task_id}' cannot depend on itself"));
+        }
+        let exists: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM tasks WHERE id = ?1",
+                params![dep_id],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Failed validating dependency '{dep_id}': {e}"))?;
+        if exists == 0 {
+            return Err(format!(
+                "Dependency task '{dep_id}' referenced by '{task_id}' does not exist"
+            ));
+        }
+        queue.push_back(dep_id.clone());
+    }
+    while let Some(cur) = queue.pop_front() {
+        if cur == task_id {
+            return Err(format!(
+                "Circular task dependency detected involving '{task_id}'"
+            ));
+        }
+        if !visited.insert(cur.clone()) {
+            continue;
+        }
+        let next_raw: Option<String> = match conn.query_row(
+            "SELECT dependencies_json FROM tasks WHERE id = ?1 LIMIT 1",
+            params![&cur],
+            |row| row.get(0),
+        ) {
+            Ok(v) => Some(v),
+            Err(rusqlite::Error::QueryReturnedNoRows) => None,
+            Err(e) => return Err(format!("Failed traversing dependency '{cur}': {e}")),
+        };
+        if let Some(raw) = next_raw {
+            for next_dep in parse_task_dependency_ids(&raw).unwrap_or_default() {
+                if next_dep == task_id {
+                    return Err(format!(
+                        "Circular task dependency cycle detected between '{task_id}' and '{cur}'"
+                    ));
+                }
+                if !visited.contains(&next_dep) {
+                    queue.push_back(next_dep);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_dependencies_satisfied(conn: &Connection, task_id: &str) -> Result<(), String> {
+    let raw: String = conn
+        .query_row(
+            "SELECT dependencies_json FROM tasks WHERE id = ?1 LIMIT 1",
+            params![task_id],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Failed checking dependencies for '{task_id}': {e}"))?;
+    let deps = parse_task_dependency_ids(&raw)?;
+    let mut incomplete = Vec::new();
+    for dep_id in deps {
+        let status: Option<String> = match conn.query_row(
+            "SELECT status FROM tasks WHERE id = ?1 LIMIT 1",
+            params![&dep_id],
+            |row| row.get(0),
+        ) {
+            Ok(s) => Some(s),
+            Err(rusqlite::Error::QueryReturnedNoRows) => None,
+            Err(e) => return Err(format!("Failed reading dependency '{dep_id}': {e}")),
+        };
+        match status.as_deref() {
+            Some("done") => {}
+            Some(other) => incomplete.push(format!("{dep_id} ({other})")),
+            None => incomplete.push(format!("{dep_id} (missing)")),
+        }
+    }
+    if !incomplete.is_empty() {
+        return Err(format!(
+            "Task '{task_id}' is blocked by unfinished dependencies: {}",
+            incomplete.join(", ")
+        ));
+    }
+    Ok(())
+}
+
+pub fn build_fts5_prefix_query(raw: &str) -> Option<String> {
+    let tokens: Vec<String> = raw
+        .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
+        .map(|part| part.trim_matches(|c: char| c == '-' || c == '_'))
+        .filter(|part| !part.is_empty())
+        .take(8)
+        .map(|part| format!("\"{}\"*", part.replace('"', "")))
+        .collect();
+    if tokens.is_empty() {
+        None
+    } else {
+        Some(tokens.join(" AND "))
+    }
+}
+
+pub fn escape_like_pattern(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() + 4);
+    for ch in raw.chars() {
+        match ch {
+            '\\' | '%' | '_' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
 pub fn upsert_task_conn(conn: &Connection, rec: &TaskRecord) -> Result<TaskRecord, String> {
@@ -2133,9 +3189,27 @@ pub fn upsert_task_conn(conn: &Connection, rec: &TaskRecord) -> Result<TaskRecor
         None => None,
     };
     let parent_task_id = match rec.parent_task_id.as_deref().filter(|s| !s.trim().is_empty()) {
-        Some(raw) => Some(sanitize_runtime_id("parentTaskId", raw)?),
+        Some(raw) => {
+            let pid = sanitize_runtime_id("parentTaskId", raw)?;
+            if pid == id {
+                return Err(format!("Task '{id}' cannot be its own parent"));
+            }
+            let parent_exists: i64 = conn
+                .query_row("SELECT COUNT(*) FROM tasks WHERE id = ?1", params![&pid], |row| {
+                    row.get(0)
+                })
+                .map_err(|e| format!("Failed verifying parentTaskId '{pid}': {e}"))?;
+            if parent_exists == 0 {
+                return Err(format!("Parent task '{pid}' does not exist"));
+            }
+            Some(pid)
+        }
         None => None,
     };
+    let deps = parse_task_dependency_ids(&rec.dependencies_json)?;
+    validate_task_dependencies_and_cycles(conn, &id, &deps)?;
+    let normalized_deps_json =
+        serde_json::to_string(&deps).map_err(|e| format!("Failed serializing dependencies: {e}"))?;
     let status = if rec.status.trim().is_empty() {
         "todo"
     } else {
@@ -2152,6 +3226,33 @@ pub fn upsert_task_conn(conn: &Connection, rec: &TaskRecord) -> Result<TaskRecor
     if !matches!(exec_mode, "direct" | "langgraph") {
         return Err(format!("Unsupported task executionMode '{exec_mode}'"));
     }
+    let project_workspace = rec
+        .project_workspace
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string());
+    let model_override = rec
+        .model_override
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string());
+    let checkpoint_thread_id = rec
+        .checkpoint_thread_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string());
+    let latest_run_id = match rec.latest_run_id.as_deref().filter(|s| !s.trim().is_empty()) {
+        Some(raw) => Some(sanitize_runtime_id("latestRunId", raw)?),
+        None => None,
+    };
+    let created_source = if rec.created_source.trim().is_empty() {
+        "ui"
+    } else {
+        rec.created_source.trim()
+    };
     let now_fallback = current_utc_iso();
     let created = if rec.created_at.trim().is_empty() {
         now_fallback.as_str()
@@ -2169,8 +3270,10 @@ pub fn upsert_task_conn(conn: &Connection, rec: &TaskRecord) -> Result<TaskRecor
             id, title, description, acceptance_criteria, owner_agent_id,
             parent_task_id, priority, status, execution_mode, dependencies_json,
             artifacts_json, verification_json, result_summary,
+            project_workspace, model_override, checkpoint_thread_id, latest_run_id,
+            created_source, error_summary, reviewed_at,
             created_at, updated_at, completed_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)
         ON CONFLICT(id) DO UPDATE SET
             title = excluded.title,
             description = excluded.description,
@@ -2180,6 +3283,12 @@ pub fn upsert_task_conn(conn: &Connection, rec: &TaskRecord) -> Result<TaskRecor
             priority = excluded.priority,
             execution_mode = excluded.execution_mode,
             dependencies_json = excluded.dependencies_json,
+            project_workspace = COALESCE(excluded.project_workspace, tasks.project_workspace),
+            model_override = excluded.model_override,
+            checkpoint_thread_id = COALESCE(excluded.checkpoint_thread_id, tasks.checkpoint_thread_id),
+            latest_run_id = COALESCE(excluded.latest_run_id, tasks.latest_run_id),
+            error_summary = COALESCE(excluded.error_summary, tasks.error_summary),
+            reviewed_at = COALESCE(excluded.reviewed_at, tasks.reviewed_at),
             updated_at = excluded.updated_at",
         params![
             &id,
@@ -2191,10 +3300,17 @@ pub fn upsert_task_conn(conn: &Connection, rec: &TaskRecord) -> Result<TaskRecor
             rec.priority.clamp(1, 5),
             status,
             exec_mode,
-            &rec.dependencies_json,
+            &normalized_deps_json,
             &rec.artifacts_json,
             &rec.verification_json,
             &rec.result_summary,
+            &project_workspace,
+            &model_override,
+            &checkpoint_thread_id,
+            &latest_run_id,
+            created_source,
+            &rec.error_summary,
+            &rec.reviewed_at,
             created,
             updated,
             &rec.completed_at,
@@ -2226,37 +3342,76 @@ pub fn transition_task_conn(
             "Illegal task state transition '{current_status}' -> '{next}' for '{task_id}'"
         ));
     }
+    if matches!(next, "queued" | "doing") {
+        check_dependencies_satisfied(conn, &task_id)?;
+    }
     let now_iso = if input.now_iso.trim().is_empty() {
         current_utc_iso()
     } else {
         input.now_iso.trim().to_string()
     };
-    let completed_at = if matches!(next, "done" | "failed" | "cancelled") {
-        Some(now_iso.as_str())
-    } else {
-        None
+    let latest_run_id = match input.latest_run_id.as_deref().filter(|s| !s.trim().is_empty()) {
+        Some(raw) => Some(sanitize_runtime_id("latestRunId", raw)?),
+        None => None,
     };
-
-    conn.execute(
-        "UPDATE tasks
-         SET status = ?1,
-             result_summary = COALESCE(?2, result_summary),
-             artifacts_json = COALESCE(?3, artifacts_json),
-             verification_json = COALESCE(?4, verification_json),
-             completed_at = COALESCE(?5, completed_at),
-             updated_at = ?6
-         WHERE id = ?7",
-        params![
-            next,
-            &input.result_summary,
-            &input.artifacts_json,
-            &input.verification_json,
-            &completed_at,
-            &now_iso,
-            &task_id,
-        ],
-    )
-    .map_err(|e| format!("Failed transitioning task {task_id}: {e}"))?;
+    let is_retry_reset =
+        matches!(current_status.as_str(), "failed" | "blocked") && matches!(next, "todo" | "queued");
+    if is_retry_reset {
+        conn.execute(
+            "UPDATE tasks
+             SET status = ?1,
+                 completed_at = NULL,
+                 error_summary = NULL,
+                 result_summary = COALESCE(?2, result_summary),
+                 checkpoint_thread_id = COALESCE(?3, checkpoint_thread_id),
+                 latest_run_id = COALESCE(?4, latest_run_id),
+                 updated_at = ?5
+             WHERE id = ?6",
+            params![
+                next,
+                &input.result_summary,
+                &input.checkpoint_thread_id,
+                &latest_run_id,
+                &now_iso,
+                &task_id,
+            ],
+        )
+        .map_err(|e| format!("Failed retrying task {task_id}: {e}"))?;
+    } else {
+        let completed_at = if matches!(next, "done" | "failed" | "cancelled") {
+            Some(now_iso.as_str())
+        } else {
+            None
+        };
+        conn.execute(
+            "UPDATE tasks
+             SET status = ?1,
+                 result_summary = COALESCE(?2, result_summary),
+                 artifacts_json = COALESCE(?3, artifacts_json),
+                 verification_json = COALESCE(?4, verification_json),
+                 checkpoint_thread_id = COALESCE(?5, checkpoint_thread_id),
+                 latest_run_id = COALESCE(?6, latest_run_id),
+                 error_summary = COALESCE(?7, error_summary),
+                 reviewed_at = COALESCE(?8, reviewed_at),
+                 completed_at = COALESCE(?9, completed_at),
+                 updated_at = ?10
+             WHERE id = ?11",
+            params![
+                next,
+                &input.result_summary,
+                &input.artifacts_json,
+                &input.verification_json,
+                &input.checkpoint_thread_id,
+                &latest_run_id,
+                &input.error_summary,
+                &input.reviewed_at,
+                &completed_at,
+                &now_iso,
+                &task_id,
+            ],
+        )
+        .map_err(|e| format!("Failed transitioning task {task_id}: {e}"))?;
+    }
 
     get_task_conn(conn, &task_id)?
         .ok_or_else(|| format!("Task '{task_id}' disappeared after transition"))
@@ -2264,17 +3419,8 @@ pub fn transition_task_conn(
 
 pub fn get_task_conn(conn: &Connection, task_id: &str) -> Result<Option<TaskRecord>, String> {
     let id = sanitize_runtime_id("taskId", task_id)?;
-    match conn.query_row(
-        "SELECT id, title, description, acceptance_criteria, owner_agent_id,
-                parent_task_id, priority, status, execution_mode, dependencies_json,
-                artifacts_json, verification_json, result_summary,
-                created_at, updated_at, completed_at
-         FROM tasks
-         WHERE id = ?1
-         LIMIT 1",
-        params![&id],
-        map_task_row,
-    ) {
+    let sql = format!("SELECT {TASK_SELECT_COLUMNS} FROM tasks WHERE id = ?1 LIMIT 1");
+    match conn.query_row(&sql, params![&id], map_task_row) {
         Ok(rec) => Ok(Some(rec)),
         Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
         Err(e) => Err(format!("Failed reading task {id}: {e}")),
@@ -2287,25 +3433,88 @@ pub fn list_tasks_conn(
     status_filter: Option<&str>,
     limit: usize,
 ) -> Result<Vec<TaskRecord>, String> {
+    search_tasks_conn(conn, None, owner_agent_id, status_filter, limit)
+}
+
+pub fn search_tasks_conn(
+    conn: &Connection,
+    query_text: Option<&str>,
+    owner_agent_id: Option<&str>,
+    status_filter: Option<&str>,
+    limit: usize,
+) -> Result<Vec<TaskRecord>, String> {
     let capped = limit.clamp(1, 200) as i64;
     let owner_clean = match owner_agent_id.filter(|s| !s.trim().is_empty()) {
         Some(raw) => Some(sanitize_runtime_id("ownerAgentId", raw)?),
         None => None,
     };
     let status_clean = status_filter.map(str::trim).filter(|s| !s.is_empty());
+    let raw_query = query_text.map(str::trim).filter(|s| !s.is_empty());
 
-    let mut stmt = conn
-        .prepare(
-            "SELECT id, title, description, acceptance_criteria, owner_agent_id,
-                    parent_task_id, priority, status, execution_mode, dependencies_json,
-                    artifacts_json, verification_json, result_summary,
-                    created_at, updated_at, completed_at
+    if let Some(q) = raw_query {
+        let can_fts = sqlite_fts5_available(conn) && table_exists(conn, "tasks_fts").unwrap_or(false);
+        if can_fts {
+            if let Some(fts_expr) = build_fts5_prefix_query(q) {
+                let prefixed_cols = TASK_SELECT_COLUMNS
+                    .split(',')
+                    .map(|c| format!("t.{}", c.trim()))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let sql = format!(
+                    "SELECT {prefixed_cols}
+                     FROM tasks_fts
+                     JOIN tasks t ON t.rowid = tasks_fts.rowid
+                     WHERE tasks_fts MATCH ?1
+                       AND (?2 IS NULL OR t.owner_agent_id = ?2)
+                       AND (?3 IS NULL OR t.status = ?3)
+                     ORDER BY bm25(tasks_fts), t.priority ASC, t.updated_at DESC
+                     LIMIT ?4"
+                );
+                let mut stmt = conn
+                    .prepare(&sql)
+                    .map_err(|e| format!("Failed preparing FTS5 tasks search: {e}"))?;
+                let rows = stmt
+                    .query_map(params![&fts_expr, &owner_clean, &status_clean, capped], map_task_row)
+                    .map_err(|e| format!("Failed executing FTS5 tasks search: {e}"))?
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| format!("Failed decoding FTS5 tasks search: {e}"))?;
+                return Ok(rows);
+            }
+        }
+        let like_pattern = format!("%{}%", escape_like_pattern(q));
+        let sql = format!(
+            "SELECT {TASK_SELECT_COLUMNS}
              FROM tasks
-             WHERE (?1 IS NULL OR owner_agent_id = ?1)
-               AND (?2 IS NULL OR status = ?2)
-             ORDER BY priority ASC, created_at DESC
-             LIMIT ?3",
-        )
+             WHERE (title LIKE ?1 ESCAPE '\\' OR description LIKE ?1 ESCAPE '\\'
+                    OR COALESCE(acceptance_criteria, '') LIKE ?1 ESCAPE '\\'
+                    OR COALESCE(error_summary, '') LIKE ?1 ESCAPE '\\'
+                    OR id LIKE ?1 ESCAPE '\\')
+               AND (?2 IS NULL OR owner_agent_id = ?2)
+               AND (?3 IS NULL OR status = ?3)
+             ORDER BY priority ASC, updated_at DESC
+             LIMIT ?4"
+        );
+        let mut stmt = conn
+            .prepare(&sql)
+            .map_err(|e| format!("Failed preparing LIKE tasks search: {e}"))?;
+        let rows = stmt
+            .query_map(params![&like_pattern, &owner_clean, &status_clean, capped], map_task_row)
+            .map_err(|e| format!("Failed executing LIKE tasks search: {e}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Failed decoding LIKE tasks search: {e}"))?;
+        return Ok(rows);
+    }
+
+    let sql = format!(
+        "SELECT {TASK_SELECT_COLUMNS}
+         FROM tasks
+         WHERE (?1 IS NULL OR owner_agent_id = ?1)
+           AND (?2 IS NULL OR status = ?2)
+         ORDER BY priority ASC, created_at DESC
+         LIMIT ?3"
+    );
+    let mut stmt = conn
+        .prepare(&sql)
         .map_err(|e| format!("Failed preparing tasks query: {e}"))?;
     let rows = stmt
         .query_map(params![&owner_clean, &status_clean, capped], map_task_row)
@@ -2381,8 +3590,12 @@ pub fn create_approval_request_conn(
     )
     .map_err(|e| format!("Failed creating approval_request {id}: {e}"))?;
 
-    get_approval_request_conn(conn, &id)?
-        .ok_or_else(|| format!("ApprovalRequest {id} disappeared after insert"))
+    let created_rec = get_approval_request_conn(conn, &id)?
+        .ok_or_else(|| format!("ApprovalRequest {id} disappeared after insert"))?;
+    if table_exists(conn, "inbox_items").unwrap_or(false) {
+        let _ = project_approval_to_inbox_conn(conn, &created_rec);
+    }
+    Ok(created_rec)
 }
 
 pub fn get_approval_request_conn(
@@ -2481,6 +3694,17 @@ pub fn decide_approval_request_conn(
     if resolved_decision == "expired" && decision == "approved" {
         return Err(format!("ApprovalRequest '{id}' expired at {}", rec.expires_at));
     }
+    if table_exists(conn, "inbox_items").unwrap_or(false) {
+        let dedup = format!("approval:{id}");
+        let _ = conn.execute(
+            "UPDATE inbox_items
+             SET status = 'resolved',
+                 resolved_at = COALESCE(resolved_at, ?1)
+             WHERE (approval_id = ?2 OR dedup_key = ?3)
+               AND status != 'archived'",
+            params![&now_iso, &id, &dedup],
+        );
+    }
     get_approval_request_conn(conn, &id)?
         .ok_or_else(|| format!("ApprovalRequest '{id}' disappeared after decision"))
 }
@@ -2538,4 +3762,479 @@ pub fn consume_approved_action_conn(
         .map_err(|e| format!("Failed committing approval consumption: {e}"))?;
     get_approval_request_conn(conn, &id)?
         .ok_or_else(|| format!("ApprovalRequest '{id}' missing after consumption"))
+}
+
+pub fn is_known_inbox_status(s: &str) -> bool {
+    matches!(
+        s,
+        "unread" | "read" | "acknowledged" | "action_required" | "resolved" | "archived"
+    )
+}
+
+fn existing_fk_id(conn: &Connection, table: &str, id_opt: Option<&str>) -> Option<String> {
+    let raw = id_opt.map(str::trim).filter(|s| !s.is_empty())?;
+    let sql = format!("SELECT 1 FROM {table} WHERE id = ?1 LIMIT 1");
+    match conn.query_row(&sql, params![raw], |r| r.get::<_, i64>(0)) {
+        Ok(_) => Some(raw.to_string()),
+        Err(_) => None,
+    }
+}
+
+fn classify_actionable_event_for_inbox(event_type: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    match event_type {
+        "approval.requested" => Some(("approval_required", "high", "Approval Required")),
+        "agent.waiting_approval" => Some(("approval_required", "high", "Agent Waiting Approval")),
+        "task.blocked" => Some(("execution_blocked", "high", "Execution Blocked")),
+        "task.failed" | "agent.failed" => Some(("process_failure", "high", "Execution Failed")),
+        "task.review_required" => Some(("verification_required", "normal", "Task Needs Review")),
+        "verification.completed" => Some(("verification_required", "normal", "Verification Complete")),
+        "task.completed" => Some(("completion_report", "info", "Task Completed")),
+        "breaker.tripped" => Some(("agent_escalation", "critical", "Circuit Breaker Tripped")),
+        "agent.waiting_input" => Some(("clarification_request", "high", "Agent Needs Input")),
+        "agent.handoff" => Some(("agent_handoff", "normal", "Agent Handoff")),
+        "agent.message" => Some(("agent_message", "normal", "Agent Message")),
+        "system.alert" => Some(("system_notification", "high", "System Notification")),
+        _ => None,
+    }
+}
+
+fn map_inbox_item_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<InboxItemRecord> {
+    Ok(InboxItemRecord {
+        id: row.get(0)?,
+        item_type: row.get(1)?,
+        source_kind: row.get(2)?,
+        source_id: row.get(3)?,
+        dedup_key: row.get(4)?,
+        agent_id: row.get(5)?,
+        task_id: row.get(6)?,
+        run_id: row.get(7)?,
+        session_id: row.get(8)?,
+        approval_id: row.get(9)?,
+        severity: row.get(10)?,
+        status: row.get(11)?,
+        title: row.get(12)?,
+        summary: row.get(13)?,
+        payload_ref: row.get(14)?,
+        created_at: row.get(15)?,
+        read_at: row.get(16)?,
+        acknowledged_at: row.get(17)?,
+        resolved_at: row.get(18)?,
+        archived_at: row.get(19)?,
+    })
+}
+
+const INBOX_SELECT_COLUMNS: &str =
+    "id, item_type, source_kind, source_id, dedup_key, agent_id, task_id, run_id, session_id, approval_id, severity, status, title, summary, payload_ref, created_at, read_at, acknowledged_at, resolved_at, archived_at";
+
+pub fn insert_inbox_item_idempotent_conn(
+    conn: &Connection,
+    rec: &InboxItemRecord,
+) -> Result<Option<InboxItemRecord>, String> {
+    let id = sanitize_runtime_id("inboxId", &rec.id)?;
+    let status = rec.status.trim();
+    if !is_known_inbox_status(status) {
+        return Err(format!("Unsupported inbox status '{status}'"));
+    }
+    let agent_fk = existing_fk_id(conn, "agents", rec.agent_id.as_deref());
+    let task_fk = existing_fk_id(conn, "tasks", rec.task_id.as_deref());
+    let run_fk = existing_fk_id(conn, "process_runs", rec.run_id.as_deref());
+    let session_fk = existing_fk_id(conn, "agent_sessions", rec.session_id.as_deref());
+    let approval_fk = existing_fk_id(conn, "approval_requests", rec.approval_id.as_deref());
+
+    conn.execute(
+        "INSERT OR IGNORE INTO inbox_items (
+            id, item_type, source_kind, source_id, dedup_key,
+            agent_id, task_id, run_id, session_id, approval_id,
+            severity, status, title, summary, payload_ref, created_at,
+            read_at, acknowledged_at, resolved_at, archived_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
+        params![
+            &id,
+            rec.item_type.trim(),
+            rec.source_kind.trim(),
+            rec.source_id.trim(),
+            rec.dedup_key.trim(),
+            &agent_fk,
+            &task_fk,
+            &run_fk,
+            &session_fk,
+            &approval_fk,
+            rec.severity.trim(),
+            status,
+            rec.title.trim(),
+            rec.summary.trim(),
+            &rec.payload_ref,
+            rec.created_at.trim(),
+            &rec.read_at,
+            &rec.acknowledged_at,
+            &rec.resolved_at,
+            &rec.archived_at,
+        ],
+    )
+    .map_err(|e| format!("Failed inserting inbox item {id}: {e}"))?;
+
+    if conn.changes() == 0 {
+        return Ok(None);
+    }
+    get_inbox_item_conn(conn, &id)
+}
+
+pub fn project_approval_to_inbox_conn(
+    conn: &Connection,
+    rec: &ApprovalRequestRecord,
+) -> Result<Option<InboxItemRecord>, String> {
+    let severity = match rec.risk_class.trim() {
+        "critical" => "critical",
+        "high" => "high",
+        "low" => "info",
+        _ => "high",
+    };
+    let title = format!("Approval required: {}", rec.action_type.trim());
+    let item = InboxItemRecord {
+        id: format!("inb-apr-{}", rec.id),
+        item_type: "approval_required".to_string(),
+        source_kind: "approval_request".to_string(),
+        source_id: rec.id.clone(),
+        dedup_key: format!("approval:{}", rec.id),
+        agent_id: Some(rec.agent_id.clone()),
+        task_id: rec.task_id.clone(),
+        run_id: rec.run_id.clone(),
+        session_id: rec.session_id.clone(),
+        approval_id: Some(rec.id.clone()),
+        severity: severity.to_string(),
+        status: "unread".to_string(),
+        title,
+        summary: rec.request_summary.clone(),
+        payload_ref: serde_json::json!({
+            "approvalId": rec.id,
+            "actionType": rec.action_type,
+            "riskClass": rec.risk_class,
+            "expiresAt": rec.expires_at,
+        })
+        .to_string(),
+        created_at: rec.created_at.clone(),
+        read_at: None,
+        acknowledged_at: None,
+        resolved_at: None,
+        archived_at: None,
+    };
+    insert_inbox_item_idempotent_conn(conn, &item)
+}
+
+pub fn project_event_to_inbox_conn(
+    conn: &Connection,
+    ev: &ExecutionEventRecord,
+) -> Result<Option<InboxItemRecord>, String> {
+    let Some((item_type, default_severity, default_title)) =
+        classify_actionable_event_for_inbox(ev.event_type.as_str())
+    else {
+        return Ok(None);
+    };
+
+    let parsed: serde_json::Value =
+        serde_json::from_str(&ev.payload_json).unwrap_or(serde_json::Value::Null);
+    let approval_id = parsed
+        .get("approvalId")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string());
+
+    let dedup_key = if let Some(ref apr_id) = approval_id {
+        format!("approval:{apr_id}")
+    } else {
+        format!("event:{}", ev.event_id)
+    };
+
+    let summary_text = parsed
+        .get("summary")
+        .or_else(|| parsed.get("resultSummary"))
+        .or_else(|| parsed.get("reason"))
+        .or_else(|| parsed.get("message"))
+        .or_else(|| parsed.get("detail"))
+        .or_else(|| parsed.get("requestSummary"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&ev.event_type)
+        .chars()
+        .take(360)
+        .collect::<String>();
+
+    let custom_title = parsed
+        .get("title")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(120).collect::<String>())
+        .unwrap_or_else(|| format!("{default_title} ({})", ev.agent_id));
+
+    let severity = parsed
+        .get("severity")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| matches!(*s, "critical" | "high" | "normal" | "info"))
+        .unwrap_or(default_severity)
+        .to_string();
+
+    let id = format!("inb-{}", fnv1a_64_hex(&dedup_key));
+    let item = InboxItemRecord {
+        id,
+        item_type: item_type.to_string(),
+        source_kind: "execution_event".to_string(),
+        source_id: ev.event_id.clone(),
+        dedup_key,
+        agent_id: Some(ev.agent_id.clone()),
+        task_id: ev.task_id.clone(),
+        run_id: ev.run_id.clone(),
+        session_id: ev.session_id.clone(),
+        approval_id,
+        severity,
+        status: "unread".to_string(),
+        title: custom_title,
+        summary: summary_text,
+        payload_ref: serde_json::json!({
+            "eventId": ev.event_id,
+            "eventType": ev.event_type,
+            "source": ev.source,
+            "seq": ev.seq,
+            "rawAgentId": ev.agent_id,
+            "rawTaskId": ev.task_id,
+            "rawRunId": ev.run_id,
+            "rawSessionId": ev.session_id,
+            "payload": parsed,
+        })
+        .to_string(),
+        created_at: ev.occurred_at.clone(),
+        read_at: None,
+        acknowledged_at: None,
+        resolved_at: None,
+        archived_at: None,
+    };
+    insert_inbox_item_idempotent_conn(conn, &item)
+}
+
+pub fn get_inbox_item_conn(conn: &Connection, inbox_id: &str) -> Result<Option<InboxItemRecord>, String> {
+    let id = sanitize_runtime_id("inboxId", inbox_id)?;
+    let sql = format!("SELECT {INBOX_SELECT_COLUMNS} FROM inbox_items WHERE id = ?1 LIMIT 1");
+    match conn.query_row(&sql, params![&id], map_inbox_item_row) {
+        Ok(rec) => Ok(Some(rec)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(e) => Err(format!("Failed reading inbox item {id}: {e}")),
+    }
+}
+
+pub fn transition_inbox_item_conn(
+    conn: &Connection,
+    input: &TransitionInboxInput,
+) -> Result<InboxItemRecord, String> {
+    let id = sanitize_runtime_id("inboxId", &input.inbox_id)?;
+    let next = input.next_status.trim();
+    if !is_known_inbox_status(next) {
+        return Err(format!("Unsupported inbox status '{next}'"));
+    }
+    let now_iso = if input.now_iso.trim().is_empty() {
+        current_utc_iso()
+    } else {
+        input.now_iso.trim().to_string()
+    };
+    let read_stamp = if matches!(next, "read" | "acknowledged" | "resolved") {
+        Some(now_iso.as_str())
+    } else {
+        None
+    };
+    let ack_stamp = if matches!(next, "acknowledged" | "resolved") {
+        Some(now_iso.as_str())
+    } else {
+        None
+    };
+    let resolved_stamp = if next == "resolved" { Some(now_iso.as_str()) } else { None };
+    let archived_stamp = if next == "archived" { Some(now_iso.as_str()) } else { None };
+
+    let upd = conn
+        .execute(
+            "UPDATE inbox_items
+             SET status = ?1,
+                 read_at = CASE WHEN ?1 = 'unread' THEN NULL ELSE COALESCE(read_at, ?2) END,
+                 acknowledged_at = COALESCE(acknowledged_at, ?3),
+                 resolved_at = COALESCE(resolved_at, ?4),
+                 archived_at = COALESCE(archived_at, ?5)
+             WHERE id = ?6",
+            params![next, &read_stamp, &ack_stamp, &resolved_stamp, &archived_stamp, &id],
+        )
+        .map_err(|e| format!("Failed transitioning inbox item {id}: {e}"))?;
+    if upd == 0 {
+        return Err(format!("Inbox item '{id}' not found"));
+    }
+    get_inbox_item_conn(conn, &id)?
+        .ok_or_else(|| format!("Inbox item '{id}' disappeared after transition"))
+}
+
+pub fn mark_all_inbox_read_conn(conn: &Connection, now_iso: &str) -> Result<usize, String> {
+    let stamp = if now_iso.trim().is_empty() {
+        current_utc_iso()
+    } else {
+        now_iso.trim().to_string()
+    };
+    conn.execute(
+        "UPDATE inbox_items
+         SET status = 'read',
+             read_at = COALESCE(read_at, ?1)
+         WHERE status = 'unread'",
+        params![&stamp],
+    )
+    .map_err(|e| format!("Failed marking all inbox items read: {e}"))
+}
+
+pub fn count_unread_inbox_items_conn(conn: &Connection) -> Result<usize, String> {
+    if !table_exists(conn, "inbox_items").unwrap_or(false) {
+        return Ok(0);
+    }
+    let count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM inbox_items WHERE status = 'unread'",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Failed counting unread inbox items: {e}"))?;
+    Ok(count.max(0) as usize)
+}
+
+pub fn search_inbox_items_conn(
+    conn: &Connection,
+    query_text: Option<&str>,
+    item_type: Option<&str>,
+    status_filter: Option<&str>,
+    agent_id: Option<&str>,
+    task_id: Option<&str>,
+    limit: usize,
+) -> Result<Vec<InboxItemRecord>, String> {
+    let capped = limit.clamp(1, 200) as i64;
+    let type_clean = item_type.map(str::trim).filter(|s| !s.is_empty() && *s != "all");
+    let status_clean = status_filter.map(str::trim).filter(|s| !s.is_empty());
+    let agent_clean = match agent_id.filter(|s| !s.trim().is_empty() && s.trim() != "all") {
+        Some(raw) => Some(sanitize_runtime_id("agentId", raw)?),
+        None => None,
+    };
+    let task_clean = match task_id.filter(|s| !s.trim().is_empty() && s.trim() != "all") {
+        Some(raw) => Some(sanitize_runtime_id("taskId", raw)?),
+        None => None,
+    };
+    let (all_rows, exact_status): (bool, Option<&str>) = match status_clean {
+        None | Some("active") => (false, None),
+        Some("all") => (true, None),
+        Some(exact) => (true, Some(exact)),
+    };
+
+    let raw_query = query_text.map(str::trim).filter(|s| !s.is_empty());
+    if let Some(q) = raw_query {
+        let can_fts =
+            sqlite_fts5_available(conn) && table_exists(conn, "inbox_items_fts").unwrap_or(false);
+        if can_fts {
+            if let Some(fts_expr) = build_fts5_prefix_query(q) {
+                let prefixed_cols = INBOX_SELECT_COLUMNS
+                    .split(',')
+                    .map(|c| format!("i.{}", c.trim()))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let sql = format!(
+                    "SELECT {prefixed_cols}
+                     FROM inbox_items_fts
+                     JOIN inbox_items i ON i.rowid = inbox_items_fts.rowid
+                     WHERE inbox_items_fts MATCH ?1
+                       AND (?2 IS NULL OR i.item_type = ?2)
+                       AND (?3 = 1 OR i.status != 'archived')
+                       AND (?4 IS NULL OR i.status = ?4)
+                       AND (?5 IS NULL OR i.agent_id = ?5)
+                       AND (?6 IS NULL OR i.task_id = ?6)
+                     ORDER BY i.created_at DESC
+                     LIMIT ?7"
+                );
+                let mut stmt = conn
+                    .prepare(&sql)
+                    .map_err(|e| format!("Failed preparing FTS5 inbox search: {e}"))?;
+                let rows = stmt
+                    .query_map(
+                        params![
+                            &fts_expr,
+                            &type_clean,
+                            if all_rows { 1_i64 } else { 0_i64 },
+                            &exact_status,
+                            &agent_clean,
+                            &task_clean,
+                            capped,
+                        ],
+                        map_inbox_item_row,
+                    )
+                    .map_err(|e| format!("Failed executing FTS5 inbox search: {e}"))?
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| format!("Failed decoding FTS5 inbox search: {e}"))?;
+                return Ok(rows);
+            }
+        }
+        let like_pattern = format!("%{}%", escape_like_pattern(q));
+        let sql = format!(
+            "SELECT {INBOX_SELECT_COLUMNS}
+             FROM inbox_items
+             WHERE (title LIKE ?1 ESCAPE '\\' OR summary LIKE ?1 ESCAPE '\\' OR item_type LIKE ?1 ESCAPE '\\')
+               AND (?2 IS NULL OR item_type = ?2)
+               AND (?3 = 1 OR status != 'archived')
+               AND (?4 IS NULL OR status = ?4)
+               AND (?5 IS NULL OR agent_id = ?5)
+               AND (?6 IS NULL OR task_id = ?6)
+             ORDER BY created_at DESC
+             LIMIT ?7"
+        );
+        let mut stmt = conn
+            .prepare(&sql)
+            .map_err(|e| format!("Failed preparing LIKE inbox search: {e}"))?;
+        let rows = stmt
+            .query_map(
+                params![
+                    &like_pattern,
+                    &type_clean,
+                    if all_rows { 1_i64 } else { 0_i64 },
+                    &exact_status,
+                    &agent_clean,
+                    &task_clean,
+                    capped,
+                ],
+                map_inbox_item_row,
+            )
+            .map_err(|e| format!("Failed executing LIKE inbox search: {e}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Failed decoding LIKE inbox search: {e}"))?;
+        return Ok(rows);
+    }
+
+    let sql = format!(
+        "SELECT {INBOX_SELECT_COLUMNS}
+         FROM inbox_items
+         WHERE (?1 IS NULL OR item_type = ?1)
+           AND (?2 = 1 OR status != 'archived')
+           AND (?3 IS NULL OR status = ?3)
+           AND (?4 IS NULL OR agent_id = ?4)
+           AND (?5 IS NULL OR task_id = ?5)
+         ORDER BY created_at DESC
+         LIMIT ?6"
+    );
+    let mut stmt = conn
+        .prepare(&sql)
+        .map_err(|e| format!("Failed preparing inbox items query: {e}"))?;
+    let rows = stmt
+        .query_map(
+            params![
+                &type_clean,
+                if all_rows { 1_i64 } else { 0_i64 },
+                &exact_status,
+                &agent_clean,
+                &task_clean,
+                capped,
+            ],
+            map_inbox_item_row,
+        )
+        .map_err(|e| format!("Failed querying inbox items: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed decoding inbox items: {e}"))?;
+    Ok(rows)
 }

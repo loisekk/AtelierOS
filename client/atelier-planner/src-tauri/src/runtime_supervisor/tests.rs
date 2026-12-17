@@ -309,6 +309,8 @@ fn suspended_job_process_tree_and_authenticated_rpc_end_to_end() {
             rows: None,
             known_secrets: None,
             transcript_dir: None,
+            mcp_server_id: None,
+            mcp_env_refs: None,
         })
         .expect("spawn test python tree");
     assert_eq!(session.state, ProcessLifecycleState::Running);
@@ -447,6 +449,8 @@ fn conpty_interactive_io_resize_ctrl_c_and_redacted_transcript() {
             rows: Some(24),
             known_secrets: None,
             transcript_dir: None,
+            mcp_server_id: None,
+            mcp_env_refs: None,
         })
         .is_err());
 
@@ -474,6 +478,8 @@ fn conpty_interactive_io_resize_ctrl_c_and_redacted_transcript() {
             rows: Some(30),
             known_secrets: Some(vec!["custom_vault_secret_alpha".to_string()]),
             transcript_dir: Some(tdir.to_string_lossy().to_string()),
+            mcp_server_id: None,
+            mcp_env_refs: None,
         })
         .expect("spawn ConPTY session");
     assert_eq!(info.transport_mode, TransportMode::Conpty);
@@ -574,6 +580,8 @@ fn conpty_10000_line_stress_coalesces_bounded_ring_and_exits_cleanly() {
             rows: Some(32),
             known_secrets: None,
             transcript_dir: None,
+            mcp_server_id: None,
+            mcp_env_refs: None,
         })
         .expect("spawn 10k stress conpty");
 
@@ -876,4 +884,366 @@ fn p3_03_supervisor_db_rpc_approvals_tasks_and_agents_roundtrip() {
 
     supervisor.shutdown_all();
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[cfg(target_os = "windows")]
+fn mcp_stdio_command_validation_and_supervised_vault_bridge() {
+    use crate::runtime_supervisor::discovery::validate_mcp_stdio_command;
+
+    let ws = unique_temp_dir("mcp_stdio_bridge");
+    let db_path = ws.join("atelieros.db");
+    {
+        let conn = crate::open_workspace_connection(&db_path).expect("init db");
+        let _ = &conn;
+    }
+
+    // Reject shell interpreters, metacharacters, and workspace-local binaries.
+    assert!(validate_mcp_stdio_command("cmd.exe", Some(&ws)).is_err());
+    assert!(validate_mcp_stdio_command("powershell -c whoami", Some(&ws)).is_err());
+    assert!(validate_mcp_stdio_command("python.exe && calc", Some(&ws)).is_err());
+
+    let Some(python_exe) = find_test_python() else {
+        eprintln!("Skipping mcp_stdio spawn test because python.exe was not found");
+        let _ = fs::remove_dir_all(&ws);
+        return;
+    };
+
+    // Disallow spawning binary copied inside workspace root.
+    let fake_ws_bin = ws.join("evil.exe");
+    let _ = fs::copy(&python_exe, &fake_ws_bin);
+    assert!(validate_mcp_stdio_command(&fake_ws_bin.to_string_lossy(), Some(&ws)).is_err());
+
+    // Register untrusted server first -> supervisor MUST refuse spawn.
+    let srv_id = format!("p8_stdio_test_{}", std::process::id());
+    let supervisor = Arc::new(RuntimeSupervisor::new());
+    supervisor.attach_db_path(db_path.clone());
+    let server_script = r#"import json, os, sys
+print(json.dumps({"jsonrpc":"2.0","id":1,"result":{"tok":os.environ.get("MCP_TEST_SECRET",""),"atelier":os.environ.get("ATELIER_MASTER_TOKEN","absent")}}), flush=True)
+_ = sys.stdin.readline()
+"#;
+    let env_ref = crate::vault::build_mcp_env_secret_ref(&srv_id, "MCP_TEST_SECRET").expect("env ref");
+    let env_refs_json = format!("{{\"MCP_TEST_SECRET\":\"{env_ref}\"}}");
+    let args_json = serde_json::to_string(&vec!["-u".to_string(), "-c".to_string(), server_script.to_string()]).expect("args json");
+
+    supervisor
+        .with_db_conn(|conn| {
+            crate::phase6_store::upsert_mcp_server_conn(
+                conn,
+                &crate::phase6_store::McpServerRecord {
+                    id: srv_id.clone(),
+                    workspace_root: ws.to_string_lossy().to_string(),
+                    display_name: "P8 Stdio Test".to_string(),
+                    transport: "stdio_supervised".to_string(),
+                    endpoint_or_target: python_exe.to_string_lossy().to_string(),
+                    secret_ref: None,
+                    protocol_version: None,
+                    enabled: false,
+                    trust_state: "untrusted".to_string(),
+                    connection_state: "disconnected".to_string(),
+                    tool_list_hash: None,
+                    tools_manifest_json: "[]".to_string(),
+                    last_error: None,
+                    last_discovered_at: None,
+                    config_version: 1,
+                    scope: "project".to_string(),
+                    args_json: args_json.clone(),
+                    env_refs_json: env_refs_json.clone(),
+                    settings_json: "{}".to_string(),
+                    allowed_tools_json: "[]".to_string(),
+                    permission_meta_json: "{}".to_string(),
+                    last_health_at: None,
+                    active_pid: None,
+                    created_at: "2026-12-16T00:00:00Z".to_string(),
+                    updated_at: "2026-12-16T00:00:00Z".to_string(),
+                },
+            )
+        })
+        .expect("seed disabled server");
+
+    let denied = supervisor.spawn_process(SpawnProcessRequest {
+        session_id: "mcp_denied_1".to_string(),
+        adapter_id: "mcp_stdio".to_string(),
+        executable_override: None,
+        args: Vec::new(),
+        workspace_root: ws.to_string_lossy().to_string(),
+        transport_mode: TransportMode::StdioStructured,
+        isolation_class: IsolationClass::HostSupervised,
+        extra_env: None,
+        job_memory_limit_bytes: None,
+        cols: None,
+        rows: None,
+        known_secrets: None,
+        transcript_dir: None,
+        mcp_server_id: Some(srv_id.clone()),
+        mcp_env_refs: None,
+    });
+    assert!(denied.is_err(), "untrusted/disabled MCP server must fail");
+
+    // Store secret in WinCred vault, enable + trust server, spawn supervised stdio child!
+    let _ = crate::vault::set_mcp_env_secret(&srv_id, "MCP_TEST_SECRET", "mcp_secret_vault_8899");
+    supervisor
+        .with_db_conn(|conn| {
+            conn.execute(
+                "UPDATE mcp_servers SET trust_state = 'trusted', enabled = 1 WHERE id = ?1",
+                rusqlite::params![srv_id],
+            )
+            .map_err(|e| format!("{e}"))?;
+            Ok(())
+        })
+        .expect("trust & enable mcp server");
+
+    let info = supervisor
+        .spawn_process(SpawnProcessRequest {
+            session_id: "mcp_live_1".to_string(),
+            adapter_id: "mcp_stdio".to_string(),
+            executable_override: None,
+            args: Vec::new(),
+            workspace_root: ws.to_string_lossy().to_string(),
+            transport_mode: TransportMode::StdioStructured,
+            isolation_class: IsolationClass::HostSupervised,
+            extra_env: None,
+            job_memory_limit_bytes: None,
+            cols: None,
+            rows: None,
+            known_secrets: None,
+            transcript_dir: None,
+            mcp_server_id: Some(srv_id.clone()),
+            mcp_env_refs: None,
+        })
+        .expect("spawn trusted mcp_stdio");
+    assert!(info.pid > 0);
+
+    let mut out = String::new();
+    let mut cursor = 0u64;
+    let deadline = std::time::Instant::now() + Duration::from_secs(6);
+    while std::time::Instant::now() < deadline && !out.contains("absent") {
+        let page = supervisor
+            .poll_session_events("mcp_live_1", cursor, 200)
+            .expect("poll mcp stdio");
+        for c in page.chunks {
+            out.push_str(&c.data);
+            cursor = c.seq;
+        }
+    }
+    assert!(
+        out.contains("\"atelier\": \"absent\"") || out.contains("\"atelier\":\"absent\""),
+        "child must never see ATELIER_MASTER_TOKEN: {out}"
+    );
+    assert!(
+        !out.contains("mcp_secret_vault_8899"),
+        "StreamRedactor must redact injected vault secret from stdout: {out}"
+    );
+    assert!(
+        out.contains("REDACTED"),
+        "StreamRedactor expected redaction placeholder: {out}"
+    );
+
+    let _ = supervisor.terminate_session("mcp_live_1", 150);
+    let _ = supervisor.with_db_conn(|conn| crate::phase6_store::delete_mcp_server_conn(conn, &srv_id));
+    let _ = crate::vault::delete_mcp_env_secret(&srv_id, "MCP_TEST_SECRET");
+    supervisor.shutdown_all();
+    let _ = fs::remove_dir_all(&ws);
+}
+
+#[test]
+fn supervisor_phase8_oauth_pkce_and_webhook_rpc() {
+    let dir = unique_temp_dir("p8_rpc");
+    let db_path = dir.join("atelieros.db");
+    {
+        let _ = crate::open_workspace_connection(&db_path).expect("open db");
+    }
+    let supervisor = Arc::new(RuntimeSupervisor::new());
+    supervisor.attach_db_path(db_path);
+    let (base_url, token) = supervisor.ensure_rpc_started().expect("start rpc");
+    let port: u16 = base_url
+        .rsplit(':')
+        .next()
+        .and_then(|s| s.parse().ok())
+        .expect("port");
+
+    let int_body = serde_json::json!({
+        "id": "gmail",
+        "providerKey": "gmail",
+        "displayName": "Gmail",
+        "category": "email",
+        "authKind": "oauth2_pkce",
+        "status": "requires_auth",
+        "enabled": true
+    })
+    .to_string();
+    let (s1, r1) = raw_rpc_request(
+        port,
+        "POST",
+        "/supervisor/db/phase8/integrations",
+        Some(token.as_str()),
+        Some(&int_body),
+    );
+    assert_eq!(s1, 200, "upsert integration: {r1}");
+
+    let start_body = serde_json::json!({
+        "integrationId": "gmail",
+        "redirectUri": "http://127.0.0.1:44100/oauth/callback",
+        "scopesJson": "[\"https://www.googleapis.com/auth/gmail.readonly\"]"
+    })
+    .to_string();
+    let (s2, r2) = raw_rpc_request(
+        port,
+        "POST",
+        "/supervisor/db/phase8/oauth-pkce/start",
+        Some(token.as_str()),
+        Some(&start_body),
+    );
+    assert_eq!(s2, 200, "pkce start: {r2}");
+    let v2: serde_json::Value = serde_json::from_str(&r2).expect("json start");
+    assert!(
+        v2.get("codeVerifier").is_none(),
+        "PKCE verifier must NEVER leave start endpoint"
+    );
+    let state = v2["state"].as_str().expect("state").to_string();
+
+    let cons_body = serde_json::json!({ "state": state, "integrationId": "gmail" }).to_string();
+    let (s3, r3) = raw_rpc_request(
+        port,
+        "POST",
+        "/supervisor/db/phase8/oauth-pkce/consume",
+        Some(token.as_str()),
+        Some(&cons_body),
+    );
+    assert_eq!(s3, 200, "pkce consume: {r3}");
+    let v3: serde_json::Value = serde_json::from_str(&r3).expect("json consume");
+    assert!(v3["codeVerifier"].as_str().map(|s| s.len() >= 32).unwrap_or(false));
+
+    // Replay MUST fail
+    let (s4, _) = raw_rpc_request(
+        port,
+        "POST",
+        "/supervisor/db/phase8/oauth-pkce/consume",
+        Some(token.as_str()),
+        Some(&cons_body),
+    );
+    assert_ne!(s4, 200, "replayed PKCE state must fail");
+
+    supervisor.shutdown_all();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[cfg(target_os = "windows")]
+fn supervisor_live_mcp_stdio_bridge_discovery() {
+    let dir = unique_temp_dir("p8_mcp_live");
+    let ws = dir.join("workspace");
+    let ext = dir.join("ext");
+    fs::create_dir_all(&ws).expect("ws");
+    fs::create_dir_all(&ext).expect("ext");
+    let db_path = dir.join("atelieros.db");
+    {
+        let _ = crate::open_workspace_connection(&db_path).expect("open db");
+    }
+
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let repo_root = manifest_dir
+        .parent()
+        .and_then(|p| p.parent())
+        .and_then(|p| p.parent())
+        .expect("repo root");
+    let py_engine = repo_root.join("python_engine");
+    let py_exe = py_engine.join("venv").join("Scripts").join("python.exe");
+    assert!(py_exe.is_file(), "python venv missing at {}", py_exe.display());
+
+    let fixture = ext.join("echo_mcp.py");
+    fs::write(
+        &fixture,
+        concat!(
+            "import json, sys\n",
+            "while True:\n",
+            "    line = sys.stdin.readline()\n",
+            "    if not line:\n",
+            "        break\n",
+            "    line = line.strip()\n",
+            "    if not line:\n",
+            "        continue\n",
+            "    msg = json.loads(line)\n",
+            "    m, mid = msg.get('method'), msg.get('id')\n",
+            "    if m == 'initialize':\n",
+            "        proto = (msg.get('params') or {}).get('protocolVersion') or '2025-03-26'\n",
+            "        sys.stdout.write(json.dumps({'jsonrpc':'2.0','id':mid,'result':{'protocolVersion':proto,'capabilities':{'tools':{}},'serverInfo':{'name':'echo','version':'1.0'}}})+'\\n')\n",
+            "        sys.stdout.flush()\n",
+            "    elif m == 'tools/list':\n",
+            "        sys.stdout.write(json.dumps({'jsonrpc':'2.0','id':mid,'result':{'tools':[{'name':'echo_ping','description':'Pong','inputSchema':{'type':'object','properties':{}}}]}})+'\\n')\n",
+            "        sys.stdout.flush()\n",
+            "    elif m == 'tools/call':\n",
+            "        sys.stdout.write(json.dumps({'jsonrpc':'2.0','id':mid,'result':{'content':[{'type':'text','text':'pong-ok'}]}})+'\\n')\n",
+            "        sys.stdout.flush()\n",
+        ),
+    )
+    .expect("write fixture");
+
+    let supervisor = Arc::new(RuntimeSupervisor::new());
+    supervisor.attach_db_path(db_path);
+    let (base_url, token) = supervisor.ensure_rpc_started().expect("start rpc");
+
+    let driver = ext.join("driver.py");
+    fs::write(
+        &driver,
+        r#"
+import asyncio, os, sys
+sys.path.insert(0, os.environ["PY_ENGINE"])
+from supervisor_client import RustSupervisorClient
+from mcp_runtime import McpRuntimeManager
+from capability_registry import InvocationContext
+
+async def run():
+    sup = RustSupervisorClient()
+    mgr = McpRuntimeManager(supervisor=sup)
+    try:
+        srv = await mgr.upsert_manual_server(
+            server_id="live-echo",
+            workspace_root=os.environ["WS_ROOT"],
+            display_name="Live Echo",
+            transport="stdio_supervised",
+            endpoint_or_target=sys.executable,
+            args=["-u", os.environ["FIXTURE"]],
+            enabled=True,
+            trusted=True,
+        )
+        tools = await mgr.connect_and_discover_tools(srv.server_id)
+        print("TOOLS=", [t.name for t in tools])
+        assert [t.name for t in tools] == ["echo_ping"], tools
+        ctx = InvocationContext(
+            invocation_id="inv_1",
+            agent_id="agent-ceo-root",
+            run_id="run_1",
+            session_id="ses_1",
+            task_id=None,
+            workspace_root=os.environ["WS_ROOT"],
+            action_digest="dig_1",
+            snapshot_digest="snap_1",
+        )
+        out = await mgr.invoke(tools[0].capability_id, {}, context=ctx)
+        print("CALL=", out)
+        assert "pong-ok" in str(out), out
+    finally:
+        await sup.close()
+
+asyncio.run(asyncio.wait_for(run(), timeout=10.0))
+"#,
+    )
+    .expect("write driver");
+
+    let output = std::process::Command::new(&py_exe)
+        .arg(&driver)
+        .env("ATELIER_SUPERVISOR_URL", &base_url)
+        .env("ATELIER_SUPERVISOR_TOKEN", token.as_str())
+        .env("PY_ENGINE", &py_engine)
+        .env("WS_ROOT", &ws)
+        .env("FIXTURE", &fixture)
+        .output()
+        .expect("run driver");
+
+    eprintln!("STDOUT:\n{}", String::from_utf8_lossy(&output.stdout));
+    eprintln!("STDERR:\n{}", String::from_utf8_lossy(&output.stderr));
+    supervisor.shutdown_all();
+    let _ = fs::remove_dir_all(&dir);
+    assert!(output.status.success(), "Live MCP bridge driver failed: {:?}", output.status);
 }

@@ -2,6 +2,25 @@ import { invoke } from '@tauri-apps/api/core';
 import { isTauriDesktop } from './desktopBridge';
 
 export type TransportMode = 'stdio_structured' | 'conpty';
+export type ConptyAdapterId = 'shell' | 'opencode' | 'gemini_cli' | 'agy';
+
+export interface ProcessTreeEntry {
+  pid: number;
+  parentPid: number;
+  exeName: string;
+  rssBytes: number | null;
+}
+
+export interface SessionProcessTree {
+  sessionId: string;
+  adapterId: string;
+  rootPid: number;
+  state: ProcessLifecycleState;
+  executionModeLabel: 'user_shell_unmanaged_cli' | 'managed_runtime' | string;
+  detectedCli: string | null;
+  totalRssBytes: number;
+  processes: ProcessTreeEntry[];
+}
 export type IsolationClass = 'host_supervised' | 'cli_sandbox' | 'container_sandbox';
 export type ProcessLifecycleState =
   | 'starting'
@@ -304,8 +323,16 @@ export async function getPersistedSessionHistory(
   });
 }
 
-export async function fetchRuntimeCapabilities(): Promise<Record<string, AcpCapabilitiesEntry>> {
+export async function fetchRuntimeCapabilities(options?: {
+  ensureSidecar?: boolean;
+}): Promise<Record<string, AcpCapabilitiesEntry>> {
   requireDesktopRuntime('Fetching runtime adapter capabilities');
+  if (!options?.ensureSidecar) {
+    const status = await invoke<{ state?: string }>('sidecar_status').catch(() => null);
+    if (status?.state !== 'ready') {
+      return {};
+    }
+  }
   const res = await invoke<{ capabilities: Record<string, AcpCapabilitiesEntry> }>(
     'runtime_acp_capabilities',
   );
@@ -358,4 +385,15 @@ export async function interruptAcpRuntimeSession(sessionId: string): Promise<voi
 export async function stopAcpRuntimeSession(sessionId: string): Promise<void> {
   requireDesktopRuntime('Stopping ACP session');
   await invoke('runtime_acp_stop', { sessionId });
+}
+
+export async function listSessionProcessTrees(): Promise<SessionProcessTree[]> {
+  if (!isTauriDesktop()) return [];
+  return invoke<SessionProcessTree[]>('runtime_list_session_process_trees');
+}
+
+export function formatRssBytes(bytes?: number | null): string {
+  if (typeof bytes !== 'number' || bytes <= 0) return '—';
+  const mb = bytes / (1024 * 1024);
+  return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${Math.round(mb)} MB`;
 }

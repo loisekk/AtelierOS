@@ -141,6 +141,10 @@ const ALLOW_IDLE_SPIN = false;
 interface EngineCallbacks {
   onStatsUpdate: (items: PlacedItemMeta[]) => void;
   onSelect: (id: string | null) => void;
+  onHoverAgent?: (id: string | null) => void;
+  onAgentAnchorsUpdate?: (
+    anchors: Array<{ id: string; screenX: number; screenY: number; distance: number; visible: boolean }>,
+  ) => void;
   /** Live ghost yaw (0–360°) — drives the rotation HUD readout while placing. */
   onGhostRotate?: (degrees: number) => void;
   onContextLost?: () => void;
@@ -231,6 +235,11 @@ export class AtelierEngine {
   private avatars = new Map<string, THREE.Group>();
   private selectedId: string | null = null;
   private draggingId: string | null = null;
+  private lastHoverProbeAt = 0;
+  private lastHoveredAgentId: string | null = null;
+  private badgeProjScratch = new THREE.Vector3();
+  private lastBadgeAnchorSig = '';
+  private lastBadgeAnchorEmitAt = 0;
   private doorManager: DoorMeshManager | null = null;
   private glassArchitecture: ArchitecturalGlazingBundle | null = null;
   private wallArtGallery: WallArtGallery | null = null;
@@ -2624,6 +2633,19 @@ export class AtelierEngine {
               this.draggingId = pid;
               this.rebuildStaticBatches(pid);
             }
+          } else if (!this.customizing && item) {
+            if (item.type === 'wall_screen' || item.type === 'projector_screen') {
+              if (this.selectedId === item.id) this.setSelected(null);
+              else this.setSelected(item.id);
+            } else {
+              const occupantId = this.workstationRegistry?.getByDeskItemId(item.id)?.spec.occupiedByAgentId ?? null;
+              if (occupantId && this.placedItems.some((i) => i.id === occupantId && isStaffEmployee(i))) {
+                if (this.selectedId === occupantId) this.setSelected(null);
+                else this.setSelected(occupantId);
+              } else {
+                this.setSelected(null);
+              }
+            }
           } else {
             this.setSelected(null);
           }
@@ -2661,6 +2683,43 @@ export class AtelierEngine {
           }
         }
         return;
+      }
+
+      if (!this.selectedItemType && !this.orbitInteracting && !this.renderingPaused && this.callbacks.onHoverAgent) {
+        const nowMs = performance.now();
+        if (nowMs - this.lastHoverProbeAt >= 48) {
+          this.lastHoverProbeAt = nowMs;
+          const rect = this.renderer.domElement.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            this.mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            this.mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+            this.raycaster.setFromCamera(this.mouse, this.activeCamera);
+            const hoverHits = this.raycaster.intersectObjects(
+              [...this.meshes.values(), ...this.staticBatcher.group.children],
+              true,
+            );
+            let hoveredId: string | null = null;
+            if (hoverHits.length > 0) {
+              const pid = resolvePlacedIdFromIntersection(hoverHits[0]);
+              if (pid) {
+                const hitItem = this.placedItems.find((i) => i.id === pid);
+                if (hitItem && isStaffEmployee(hitItem)) {
+                  hoveredId = hitItem.id;
+                } else if (hitItem) {
+                  const occupantId = this.workstationRegistry?.getByDeskItemId(hitItem.id)?.spec.occupiedByAgentId ?? null;
+                  hoveredId =
+                    occupantId && this.placedItems.some((i) => i.id === occupantId && isStaffEmployee(i))
+                      ? occupantId
+                      : null;
+                }
+              }
+            }
+            if (hoveredId !== this.lastHoveredAgentId) {
+              this.lastHoveredAgentId = hoveredId;
+              this.callbacks.onHoverAgent(hoveredId);
+            }
+          }
+        }
       }
 
       if (this.selectedItemType) {
@@ -3751,6 +3810,8 @@ export class AtelierEngine {
 
     if (prof) prof.markAndMeasure('frame_total', frameStart, performance.now());
 
+    this.emitScreenAgentAnchors();
+
     // Re-check whether continuous rendering is still needed; otherwise sleep completely (0% idle GPU)
     agentsMoving = this.agentController.hasActiveAnimation();
     cameraMoving =
@@ -3822,6 +3883,49 @@ export class AtelierEngine {
     return { continueLoop: true, delayMs: 0 };
   }
 
+  private emitScreenAgentAnchors(): void {
+    const cb = this.callbacks.onAgentAnchorsUpdate;
+    if (!cb || this.renderingPaused || this.isCeoFirstPerson) return;
+    const now = performance.now();
+    if (this.lastBadgeAnchorSig !== '' && now - this.lastBadgeAnchorEmitAt < 48) return;
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+    if (w <= 0 || h <= 0) return;
+
+    const anchors: Array<{ id: string; screenX: number; screenY: number; distance: number; visible: boolean }> = [];
+    const sigParts: string[] = [];
+    for (const item of this.placedItems) {
+      if (!isStaffEmployee(item)) continue;
+      const av = this.avatars.get(item.id);
+      if (!av || !av.visible) continue;
+      av.getWorldPosition(this.badgeProjScratch);
+      this.badgeProjScratch.y += 1.98;
+      const distance = Math.round(this.activeCamera.position.distanceTo(this.badgeProjScratch) * 10) / 10;
+      this.badgeProjScratch.project(this.activeCamera);
+      const visible =
+        this.badgeProjScratch.z >= -1 &&
+        this.badgeProjScratch.z <= 1 &&
+        Math.abs(this.badgeProjScratch.x) <= 1.05 &&
+        Math.abs(this.badgeProjScratch.y) <= 1.05;
+      const screenX = Math.round((this.badgeProjScratch.x * 0.5 + 0.5) * w);
+      const screenY = Math.round((-this.badgeProjScratch.y * 0.5 + 0.5) * h);
+      anchors.push({
+        id: item.id,
+        screenX,
+        screenY,
+        distance,
+        visible,
+      });
+      sigParts.push(`${item.id}:${Math.round(screenX / 2) * 2},${Math.round(screenY / 2) * 2},${visible ? 1 : 0}`);
+    }
+    const sig = sigParts.join('|');
+    this.lastBadgeAnchorEmitAt = now;
+    if (sig !== this.lastBadgeAnchorSig) {
+      this.lastBadgeAnchorSig = sig;
+      cb(anchors);
+    }
+  }
+
   public resize() {
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
@@ -3835,6 +3939,9 @@ export class AtelierEngine {
     this.renderer.setSize(w, h);
     this.postfx.resize(w, h); // Phase 13 H1 — keep the composer buffers in sync
     this.markSoftwareRenderDirty();
+    this.lastBadgeAnchorSig = '';
+    this.lastBadgeAnchorEmitAt = 0;
+    this.emitScreenAgentAnchors();
   }
 
   public dispose() {

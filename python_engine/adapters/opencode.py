@@ -238,7 +238,14 @@ class OpenCodeAdapter:
             supports_effort_selection=True,  # Available via `opencode run --format json --variant`
             supports_usage_telemetry=True,   # Emits ACP `usage_update` / `prompt.usage` & NDJSON `step_finish.tokens` when reported by provider
             supports_cli_sandbox=False,
-            notes="Dedicated opencode acp process per session; --auto disabled by supervisor policy.",
+            supports_custom_context=True,
+            supports_memory_context=True,
+            supports_tool_schema_injection=False,
+            supports_native_mcp=True,
+            supports_skill_injection=True,
+            supports_permission_interception=True,
+            supports_cancellation=True,
+            notes="Dedicated opencode acp process per session; ACP supports context/skills/permission_hook; headless NDJSON & ConPTY are not per-tool intercepted.",
         )
 
     async def start(self, config: StartSessionConfig) -> dict[str, Any]:

@@ -350,3 +350,60 @@ Python orchestrator calls the Rust Native Supervisor over an authenticated loopb
 ### 5.3 Bridging Existing Spatial State (`PlacedItemMeta` & `RoomBoards`)
 - Existing `PlacedItemMeta` and `AtelierEngine` stay untouched for furniture placement and 3D/2D movement.
 - Optional linkage: an `Agent.desk_item_id` references a furniture/bot entity ID (`id` in `workspaces`), and `RoomLiveContext` in `RoomBoards.ts` subscribes to real `RuntimeEvent` summaries filtered by `ProjectorSource` (read-only by default).
+
+---
+
+## 6. Phase 6 Extensions (Memory, Skills, Capabilities, MCP & Adapter Flags)
+
+1. **`RuntimeCapabilities` Extended Flags (`python_engine/adapters/base.py`):**
+   Added `supports_custom_context`, `supports_memory_context`, `supports_tool_schema_injection`, `supports_native_mcp`, `supports_skill_injection`, `supports_permission_interception`, and `supports_cancellation`. ACP adapters (`opencode`, `antigravity_cli`, `gemini_cli`) expose custom context/memory/skills/native-MCP/ACP permission hooks truthfully (`supports_tool_schema_injection=False`, noting headless/ConPTY internal tool calls remain unintercepted).
+2. **Phase 6 Audit Events (`execution_events` + `execution_events_fts`):**
+   Added `memory.{committed,patched,archived,superseded,deleted,restored}`, `memory.candidate.{staged,decided}`, `reflection.{skipped,completed}`, `consolidation.proposed`, `skill.{loaded,write.applied}`, `capability.snapshot.locked`, `tool.invocation.{approval_required,approved,denied,completed,failed,cancelled}`, and `mcp.server.state_changed`.
+3. **Private Loopback Supervisor Routes (`runtime_supervisor/rpc.rs`):**
+   Added percent-decoded query parsing plus `/supervisor/db/{memories*,memory-candidates*,memory-embeddings*,recall/*,skills*,skill-candidates*,mcp-servers*,capabilities*,capability-profiles*,capability-grants*,capability-snapshots*}` and `/supervisor/secrets/mcp/<server_id>` (trusted+enabled gated).
+
+---
+
+## 7. Phase 7 Extensions (CEO Root, Subagents, Mailbox, Mode A Shell, Telemetry & Voice)
+
+1. **Mode A vs Mode B Contract:**
+   - **Mode A (`user_shell_unmanaged_cli`):** ConPTY `"shell"` adapter in `discovery.rs`/`process.rs` + Win32 `SessionProcessTree` (`GET /supervisor/processes/trees`, Tauri `runtime_list_session_process_trees`). Tracks PID tree, detected executable, duration, RSS, and source-attributed CLI telemetry (`Unknown` when unsupported).
+   - **Mode B (Managed Subagents):** Centralized `SubagentManager` (`subagent_activations`, `role_profiles`, `agent_messages`, `workspace_leases`, `usage_ledger`, `cli_quota_snapshots`) backed by SQLite `v7` (`migrations.rs`, `phase7_store.rs`).
+2. **Phase 7 `execution_events` Event Types:**
+   `agent.activation.{created,started,waiting,completed,failed,cancelled,interrupted,timed_out}`, `agent.message.{created,delivered,acknowledged,failed}`, `delegation.{requested,accepted,rejected,completed}`, `team.task.{claimed,reassigned,completed,blocked}`, `agent.usage.{updated}`, `agent.budget.{warning,exhausted}`, `voice.session.{started,transcribed,completed,interrupted,failed}`.
+3. **Phase 7 Tauri IPC & Sidecar HTTP Surface:**
+   - **Tauri Commands (`lib.rs`):** `voice_arm_microphone`, `db_ensure_root_ceo`, `db_list_agent_hierarchies`, `db_set_agent_hierarchy`, `db_list_role_profiles`, `db_upsert_role_profile`, `db_list_subagent_activations`, `db_list_agent_messages`, `db_ack_agent_message`, `db_list_workspace_leases`, `db_list_usage_ledger`, `db_list_cli_quota_snapshots`, `runtime_list_session_process_trees`, `ceo_turn`, `ceo_voice_turn`, `ceo_delegate_batch`, `subagent_cancel`, `subagent_send_message`, `usage_refresh_cli_quotas`, `usage_summary`.
+   - **Sidecar Endpoints (`python_engine/main.py`):** `/api/ceo/turn`, `/api/voice/turn`, `/api/voice/turn/{turn_id}/cancel`, `/api/delegation/batch`, `/api/subagents`, `/api/subagents/{activation_id}`, `/api/subagents/{activation_id}/cancel`, `/api/messages`, `/api/usage/refresh`, `/api/usage/summary`.
+
+---
+
+## 8. Phase 8 Extensions (MCP v2, Integrations Catalog, Skills & Automations)
+
+1. **SQLite `v8` Canonical Schema (`migrations.rs`, `phase8_store.rs`):**
+   - Extends `mcp_servers` with `config_version`, `scope` (`personal` | `project`), `args_json`, `env_refs_json`, `settings_json`, `allowed_tools_json`, `permission_meta_json`, `last_health_at`, and `active_pid`.
+   - Adds `integrations` (honest 6-state status: `available` | `not_configured` | `requires_auth` | `connected` | `unsupported` | `error`), `oauth_pkce_states`, `automations` (`manual` | `interval` | `cron` | `event` | `task_completed` | `integration_event` | `webhook`), `automation_runs` (`queued` | `waiting_approval` | `running` | `retrying` | `completed` | `failed` | `cancelled` | `dead_letter`, unique `idempotency_key`), and `webhook_nonces`.
+2. **Rust Supervisor RPC & Vault Extensions (`runtime_supervisor/rpc.rs`, `vault.rs`):**
+   - Adds `session_kind = "mcp_stdio"` supervised pipe spawning on `/supervisor/processes/spawn`.
+   - Adds `/supervisor/db/phase8/{integrations,integrations/{id},oauth-pkce/start,oauth-pkce/consume,automations,automations/{id},automation-runs,automation-runs/update,automation-runs/{id},webhooks/verify-nonce}` and Vault endpoints `/supervisor/secrets/{mcp,integration,integration-refresh,webhook}/*`.
+3. **Phase 8 Tauri IPC & Sidecar HTTP Surface:**
+   - **Tauri Vault & Read Commands (`lib.rs`):** `vault_set_mcp_env_secret`, `vault_delete_mcp_env_secret`, `vault_mcp_env_status`, `db_delete_mcp_server`, `vault_set_integration_secret`, `vault_delete_integration_secret`, `vault_integration_status`, `vault_set_integration_refresh_secret`, `vault_delete_integration_refresh_secret`, `vault_integration_refresh_status`, `vault_set_webhook_secret`, `vault_delete_webhook_secret`, `vault_webhook_status`, `db_list_integrations`, `db_list_automations`, `db_list_automation_runs`, `open_external_https_url`.
+   - **Tauri Sidecar Control Commands (`lib.rs`):** `mcp_{list_servers,upsert_server,set_server_enabled,delete_server,discover_server,health_check_server,disconnect_server,import_config,export_config}`, `integrations_list_catalog`, `integration_{configure,start_oauth,poll_oauth,complete_oauth,test_connection,disconnect}`, `skills_catalog_{list,inspect}`, `skill_set_enabled`, `capabilities_list_permissions`, `automations_list`, `automation_{upsert,delete,run_now,cancel_run,resume_run,scheduler_tick}`.
+   - **Sidecar Endpoints (`python_engine/main.py`):** `/api/mcp/{servers,servers/{id},servers/{id}/enable,servers/{id}/discover,servers/{id}/health,servers/{id}/disconnect,config/import,config/export}`, `/api/integrations`, `/api/integrations/{id}/{configure,oauth/start,oauth/poll,oauth/complete,test,disconnect}`, `/api/skills/{catalog,{slug},{skill_id}/enable}`, `/api/capabilities/permissions`, `/api/automations{,/{id},/{id}/run,/scheduler/tick,/runs/{run_id}/cancel,/runs/{run_id}/resume,/webhook/{id}}`.
+4. **Execution Events, Persistence & Scheduler Semantics (`automation_runs`, `tasks`, `execution_events`):**
+   - Automations create real canonical `tasks` rows (`tasks.status` transitions `queued/todo -> done/failed/cancelled`) and `approval_requests` gates, tracking run states in `automation_runs` (`queued`, `waiting_approval`, `running`, `retrying`, `completed`, `failed`, `cancelled`, `dead_letter`) alongside MCP/Skill/Tool `execution_events` (`mcp.server.state_changed`, `skill.loaded`, `skill.write.applied`, `tool.invocation.*`) and executing through `CeoOrchestrator`, `AsyncOrchestrator`, and `SubagentManager`.
+   - Scheduled/interval/cron evaluation explicitly carries `executionScope: "in_app_while_running"` (evaluates while AtelierOS is active; no background OS daemon installed).
+
+---
+
+## 9. Phase 9 Extensions (Unified Agent Workbench, Checker Review, Projects Git & Spatial Projector Bindings)
+
+1. **Tauri Settings & Fail-Closed Test Guard ([lib.rs](file:///c:/Users/yashb/Desktop/open-agents/client/atelier-planner/src-tauri/src/lib.rs), [desktopBridge.ts](file:///c:/Users/yashb/Desktop/open-agents/client/atelier-planner/src/platform/desktopBridge.ts)):**
+   - Added `"atelier.projectorBindings.v1"` to `ALLOWED_SETTING_KEYS` and exposed generic `getDesktopSetting` / `setDesktopSetting` helpers over existing `db_get_setting` / `db_set_setting` (requiring no SQLite `v9` migration).
+   - Added startup `validate_isolated_launch_guard()` returning process exit code `78` whenever `ATELIEROS_REQUIRE_ISOLATED_DATA_DIR=1` lacks valid non-host `ATELIEROS_DATA_DIR` + `WEBVIEW2_USER_DATA_FOLDER` paths.
+2. **Phase 9 Tauri IPC & Sidecar Surface:**
+   - **Tauri Commands (`lib.rs`):** `workspace_git_status(workspaceRoot)` (canonicalized read-only Git branch/HEAD/status/diff with `StreamRedactor`), `orchestrator_request_review(taskId, objective?, reviewerAgentId?, approvalMode?)`, `db_get_team_task_meta(taskId)`.
+   - **Python Sidecar Endpoint (`python_engine/main.py`, `delegation_service.py`):** `POST /api/orchestrator/tasks/{task_id}/request-review` invoking `DelegationService.request_independent_review(...)`.
+3. **Checker Review & Spatial Contracts (`orchestration.ts`, `phase6_store.rs`):**
+   - **Independent Checker Output (`team_tasks_meta.evidence_json` + `execution_events`):** Persists structured `"checkerReview"` (`verdict: "PASS" | "FAIL"`, `insufficientEvidence`, `reviewerAgentId`, `findings[]`, `evidenceRefs[]`, `checkedAt`) without altering worker `ownerAgentId`/`resultSummary`/`artifactsJson`; emits `task.review.completed`.
+   - **Memory Enum Alignment (`MemoryWorkspace.tsx`, `phase6_store.rs`):** Direct memory authoring enforces Rust `ALLOWED_MEMORY_CATEGORIES` (`architecture_decision`, `technical_convention`, `project_fact`, `user_preference`, `environment_knowledge`, `workflow_lesson`, `troubleshooting_knowledge`, `agent_operating_knowledge`, `explicit_instruction`), valid `sourceType: "explicit_user_instruction"`, and deterministic `scopeId` resolution.
+   - **Projector Source Binding (`ProjectorSourceBinding`):** Keyed by stable display/furniture ID (`wall_screen` / `projector_screen`) with `{ screenId, sourceKind, agentId?, sessionId?, taskId?, projectRoot?, label, readOnly }` synced identically across 3D (`AtelierEngine.ts`, `RoomBoards.ts`) and 2D (`OfficeScene.ts`, `Office2DRenderer.ts`, `hitTest.ts`).

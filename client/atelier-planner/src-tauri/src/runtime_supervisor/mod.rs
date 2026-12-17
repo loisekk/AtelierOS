@@ -18,8 +18,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::migrations::{current_utc_iso, reconcile_stale_runtime_state_conn};
 use crate::open_workspace_connection;
-use crate::vault::ZeroizingSecret;
-use discovery::{discover_all_clis, discover_single_cli, validate_cli_executable, RuntimeInstallation};
+use crate::phase6_store::{get_mcp_server_conn, is_mcp_server_trusted_and_enabled};
+use crate::phase8_store::{get_integration_conn, OAuthPkceMemoryStore};
+use crate::vault::{
+    build_mcp_env_secret_ref, build_mcp_secret_ref, make_mcp_env_vault_id,
+    read_integration_secret_internal, read_mcp_env_secret_internal, read_mcp_secret_internal,
+    ZeroizingSecret,
+};
+use discovery::{
+    discover_all_clis, discover_single_cli, validate_cli_executable, validate_mcp_stdio_command,
+    RuntimeInstallation,
+};
+use environment::build_mcp_child_env;
 use process::{
     validate_adapter_launch_for_transport, IsolationClass, ProcessEventsPage,
     ProcessLifecycleState, SupervisedProcess, SupervisedSessionInfo, TransportMode,
@@ -54,6 +64,10 @@ pub struct SpawnProcessRequest {
     pub known_secrets: Option<Vec<String>>,
     #[serde(default)]
     pub transcript_dir: Option<String>,
+    #[serde(default)]
+    pub mcp_server_id: Option<String>,
+    #[serde(default)]
+    pub mcp_env_refs: Option<HashMap<String, String>>,
 }
 
 fn default_transport_mode() -> TransportMode {
@@ -69,6 +83,28 @@ fn default_isolation_class() -> IsolationClass {
 pub struct CanonicalWorkspaceResponse {
     pub workspace_root: String,
     pub resolved_target: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessTreeEntry {
+    pub pid: u32,
+    pub parent_pid: u32,
+    pub exe_name: String,
+    pub rss_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionProcessTree {
+    pub session_id: String,
+    pub adapter_id: String,
+    pub root_pid: u32,
+    pub state: ProcessLifecycleState,
+    pub execution_mode_label: String,
+    pub detected_cli: Option<String>,
+    pub total_rss_bytes: u64,
+    pub processes: Vec<ProcessTreeEntry>,
 }
 
 pub fn validate_session_id(raw: &str) -> Result<String, String> {
@@ -146,6 +182,7 @@ pub struct RuntimeSupervisor {
     rpc: Mutex<Option<RpcServerHandle>>,
     db_path: Mutex<Option<PathBuf>>,
     reconciled_db_path: Mutex<Option<PathBuf>>,
+    pkce_store: Arc<OAuthPkceMemoryStore>,
 }
 
 impl Default for RuntimeSupervisor {
@@ -172,7 +209,12 @@ impl RuntimeSupervisor {
             rpc: Mutex::new(None),
             db_path: Mutex::new(None),
             reconciled_db_path: Mutex::new(None),
+            pkce_store: Arc::new(OAuthPkceMemoryStore::new()),
         }
+    }
+
+    pub fn pkce_store(&self) -> Arc<OAuthPkceMemoryStore> {
+        Arc::clone(&self.pkce_store)
     }
 
     pub fn attach_db_path(&self, path: PathBuf) {
@@ -378,7 +420,101 @@ impl RuntimeSupervisor {
             guard.cli_overrides.get(&req.adapter_id).cloned()
         };
 
-        let exe_path = if let Some(ref raw_override) = req.executable_override {
+        let mut effective_args = req.args.clone();
+        let mut mcp_resolved_secrets: Vec<(String, String)> = Vec::new();
+        let mut verified_mcp_server_id: Option<String> = None;
+
+        let exe_path = if req.adapter_id == "mcp_stdio" {
+            let server_id = req
+                .mcp_server_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    "Local MCP stdio spawn requires a trusted, enabled mcpServerId".to_string()
+                })?;
+
+            let (db_server, trusted_enabled) = self.with_db_conn(|conn| {
+                let trusted = is_mcp_server_trusted_and_enabled(conn, server_id)?;
+                let server = get_mcp_server_conn(conn, server_id)?;
+                Ok((server, trusted))
+            })?;
+            if !trusted_enabled {
+                return Err(format!(
+                    "Security policy rejected spawn for MCP server '{server_id}': server is disabled or untrusted"
+                ));
+            }
+            let server = db_server.ok_or_else(|| format!("Unknown MCP server '{server_id}'"))?;
+            if server.transport != "stdio_supervised" {
+                return Err(format!(
+                    "MCP server '{server_id}' uses '{}' transport, not stdio_supervised",
+                    server.transport
+                ));
+            }
+
+            if let Some(ref raw_override) = req.executable_override {
+                if raw_override.trim() != server.endpoint_or_target.trim() {
+                    return Err(format!(
+                        "Security policy forbids overriding command for registered MCP server '{server_id}'"
+                    ));
+                }
+            }
+            if effective_args.is_empty() && !server.args_json.trim().is_empty() {
+                if let Ok(parsed_args) = serde_json::from_str::<Vec<String>>(&server.args_json) {
+                    effective_args = parsed_args;
+                }
+            }
+
+            let (canon_exe, mut prefix_args) =
+                validate_mcp_stdio_command(&server.endpoint_or_target, Some(&ws.canonical_root))?;
+            if !prefix_args.is_empty() {
+                prefix_args.extend(effective_args);
+                effective_args = prefix_args;
+            }
+
+            let mut env_refs: HashMap<String, String> =
+                serde_json::from_str(&server.env_refs_json).unwrap_or_default();
+            if let Some(ref extra_refs) = req.mcp_env_refs {
+                for (k, v) in extra_refs {
+                    env_refs.insert(k.clone(), v.clone());
+                }
+            }
+
+            for (env_key, vault_ref) in env_refs {
+                let trimmed_ref = vault_ref.trim();
+                let expected_env_ref = build_mcp_env_secret_ref(server_id, &env_key)?;
+                let expected_srv_ref = build_mcp_secret_ref(server_id)?;
+                let secret_opt = if trimmed_ref == expected_env_ref {
+                    let vid = make_mcp_env_vault_id(server_id, &env_key)?;
+                    read_mcp_env_secret_internal(&vid)?
+                } else if trimmed_ref == expected_srv_ref {
+                    read_mcp_secret_internal(server_id)?
+                } else if let Some(int_id) = trimmed_ref.strip_prefix("atelier:integration:") {
+                    let allowed_int = self.with_db_conn(|conn| {
+                        match get_integration_conn(conn, int_id)? {
+                            Some(rec) => Ok(rec.enabled && rec.mcp_server_id.as_deref() == Some(server_id)),
+                            None => Ok(false),
+                        }
+                    })?;
+                    if !allowed_int {
+                        return Err(format!(
+                            "MCP server '{server_id}' is not authorized to read vault reference '{trimmed_ref}'"
+                        ));
+                    }
+                    read_integration_secret_internal(int_id)?
+                } else {
+                    return Err(format!(
+                        "Unsupported or unauthorized vault reference '{trimmed_ref}' for MCP server '{server_id}'"
+                    ));
+                };
+                if let Some(secret) = secret_opt {
+                    mcp_resolved_secrets.push((env_key, secret.as_str().to_string()));
+                }
+            }
+
+            verified_mcp_server_id = Some(server.id);
+            canon_exe
+        } else if let Some(ref raw_override) = req.executable_override {
             validate_cli_executable(
                 std::path::Path::new(raw_override.trim()),
                 &req.adapter_id,
@@ -419,6 +555,9 @@ impl RuntimeSupervisor {
         }
 
         let mut redaction_secrets: Vec<String> = req.known_secrets.unwrap_or_default();
+        for (_, val) in &mcp_resolved_secrets {
+            redaction_secrets.push(val.clone());
+        }
         redaction_secrets.extend(self.collected_runtime_secrets());
 
         let transcript_path = req
@@ -431,18 +570,37 @@ impl RuntimeSupervisor {
 
         let session_handle = match req.transport_mode {
             TransportMode::StdioStructured => {
-                Arc::new(SupervisedSession::Stdio(SupervisedProcess::spawn_stdio_suspended(
-                    session_id.clone(),
-                    req.adapter_id,
-                    &exe_path,
-                    &req.args,
-                    &ws.canonical_root,
-                    isolation_class,
-                    req.extra_env.as_ref(),
-                    req.job_memory_limit_bytes,
-                    redaction_secrets,
-                    transcript_path,
-                )?))
+                if req.adapter_id == "mcp_stdio" {
+                    let env_pairs =
+                        build_mcp_child_env(req.extra_env.as_ref(), &mcp_resolved_secrets)?;
+                    Arc::new(SupervisedSession::Stdio(
+                        SupervisedProcess::spawn_stdio_suspended_with_env_pairs(
+                            session_id.clone(),
+                            req.adapter_id,
+                            &exe_path,
+                            &effective_args,
+                            &ws.canonical_root,
+                            isolation_class,
+                            env_pairs,
+                            req.job_memory_limit_bytes,
+                            redaction_secrets,
+                            transcript_path,
+                        )?,
+                    ))
+                } else {
+                    Arc::new(SupervisedSession::Stdio(SupervisedProcess::spawn_stdio_suspended(
+                        session_id.clone(),
+                        req.adapter_id,
+                        &exe_path,
+                        &effective_args,
+                        &ws.canonical_root,
+                        isolation_class,
+                        req.extra_env.as_ref(),
+                        req.job_memory_limit_bytes,
+                        redaction_secrets,
+                        transcript_path,
+                    )?))
+                }
             }
             TransportMode::Conpty => {
                 let cols = req.cols.unwrap_or(120);
@@ -451,7 +609,7 @@ impl RuntimeSupervisor {
                     session_id.clone(),
                     req.adapter_id,
                     &exe_path,
-                    &req.args,
+                    &effective_args,
                     &ws.canonical_root,
                     isolation_class,
                     req.extra_env.as_ref(),
@@ -465,6 +623,17 @@ impl RuntimeSupervisor {
         };
 
         let info = session_handle.info();
+        if let Some(mcp_id) = verified_mcp_server_id {
+            let pid_i64 = i64::from(info.pid);
+            let now = current_utc_iso();
+            let _ = self.with_db_conn(|conn| {
+                let _ = conn.execute(
+                    "UPDATE mcp_servers SET active_pid = ?1, connection_state = 'connected', last_health_at = ?2, updated_at = ?2 WHERE id = ?3",
+                    rusqlite::params![pid_i64, now, mcp_id],
+                );
+                Ok(())
+            });
+        }
         let mut guard = self
             .inner
             .lock()
@@ -526,6 +695,16 @@ impl RuntimeSupervisor {
                    )",
                 rusqlite::params![&ended, &info.session_id],
             );
+            if info.adapter_id == "mcp_stdio" && info.pid > 0 {
+                let _ = conn.execute(
+                    "UPDATE mcp_servers
+                     SET active_pid = NULL,
+                         connection_state = CASE WHEN transport = 'stdio_supervised' AND connection_state = 'connected' THEN 'disconnected' ELSE connection_state END,
+                         updated_at = ?1
+                     WHERE active_pid = ?2",
+                    rusqlite::params![&ended, i64::from(info.pid)],
+                );
+            }
             Ok(())
         });
         if synced.is_ok() {
@@ -541,6 +720,71 @@ impl RuntimeSupervisor {
             .lock()
             .map_err(|_| "RuntimeSupervisor mutex poisoned".to_string())?;
         Ok(guard.sessions.values().map(|s| s.info()).collect())
+    }
+
+    pub fn list_session_process_trees(&self) -> Result<Vec<SessionProcessTree>, String> {
+        let infos = self.list_sessions()?;
+        let mut out = Vec::with_capacity(infos.len());
+        for info in infos {
+            let live = matches!(
+                info.state,
+                ProcessLifecycleState::Starting
+                    | ProcessLifecycleState::Running
+                    | ProcessLifecycleState::Stopping
+            );
+            let raw_entries = if live && info.pid > 0 {
+                job::collect_process_tree_entries(info.pid)
+            } else {
+                Vec::new()
+            };
+            let mut total_rss = 0_u64;
+            let mut detected_cli: Option<String> = None;
+            let processes: Vec<ProcessTreeEntry> = raw_entries
+                .into_iter()
+                .map(|(pid, parent_pid, exe_name, rss_bytes)| {
+                    if let Some(rss) = rss_bytes {
+                        total_rss = total_rss.saturating_add(rss);
+                    }
+                    if detected_cli.is_none() && pid != info.pid {
+                        let lower = exe_name.to_ascii_lowercase();
+                        for (needle, label) in [
+                            ("opencode", "opencode"),
+                            ("claude", "claude"),
+                            ("agy", "agy"),
+                            ("gemini", "gemini"),
+                            ("codex", "codex"),
+                        ] {
+                            if lower.contains(needle) {
+                                detected_cli = Some(label.to_string());
+                                break;
+                            }
+                        }
+                    }
+                    ProcessTreeEntry {
+                        pid,
+                        parent_pid,
+                        exe_name,
+                        rss_bytes,
+                    }
+                })
+                .collect();
+            let mode_label = if info.adapter_id == "shell" {
+                "user_shell_unmanaged_cli"
+            } else {
+                "managed_runtime"
+            };
+            out.push(SessionProcessTree {
+                session_id: info.session_id,
+                adapter_id: info.adapter_id,
+                root_pid: info.pid,
+                state: info.state,
+                execution_mode_label: mode_label.to_string(),
+                detected_cli,
+                total_rss_bytes: total_rss,
+                processes,
+            });
+        }
+        Ok(out)
     }
 
     pub fn session_info(&self, session_id: &str) -> Result<SupervisedSessionInfo, String> {

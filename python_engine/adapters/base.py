@@ -24,6 +24,13 @@ class RuntimeCapabilities(BaseModel):
     supports_effort_selection: bool
     supports_usage_telemetry: bool
     supports_cli_sandbox: bool
+    supports_custom_context: bool = False
+    supports_memory_context: bool = False
+    supports_tool_schema_injection: bool = False
+    supports_native_mcp: bool = False
+    supports_skill_injection: bool = False
+    supports_permission_interception: bool = False
+    supports_cancellation: bool = True
     notes: str | None = None
 
 

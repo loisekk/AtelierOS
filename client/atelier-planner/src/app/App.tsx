@@ -2,7 +2,7 @@ import { lazy, Profiler, Suspense, useCallback, useEffect, useRef, useState } fr
 import { ITEM_CATALOG } from '../features/furniture/catalog';
 import { AtelierEngine } from '../features/canvas/engine/AtelierEngine';
 import { useAtelier } from '../features/workspace/hooks/useAtelier';
-import { getGatewayConfig, setGatewayConfig, useGateway } from '../features/workspace/hooks/useGateway';
+import { getGatewayConfig, useGateway } from '../features/workspace/hooks/useGateway';
 import type { GatewayMessage } from '../features/workspace/hooks/useGateway';
 import { appendCappedLogs, GatewayStreamBatcher } from '../features/workspace/gatewayStreamBuffer';
 import type { Update } from '@tauri-apps/plugin-updater';
@@ -15,8 +15,10 @@ import {
   flushDesktopPersistence,
   getDesktopRecoveryNotice,
   getDesktopRuntimeInfo,
+  getDesktopSetting,
   isTauriDesktop,
   revealDesktopWindow,
+  setDesktopSetting,
   setNativeDesktopFullscreen,
   type DesktopRuntimeInfo,
 } from '../platform/desktopBridge';
@@ -24,7 +26,6 @@ import {
   checkForDesktopUpdate,
   classifyUpdaterError,
   downloadDesktopUpdate,
-  formatLastCheckedLabel,
   formatUpdaterTimestamp,
   getLastUpdateCheckAt,
   installDownloadedUpdate,
@@ -45,48 +46,38 @@ import { LeftPanel, type HomeNavId } from '../features/workspace/components/Left
 import { RightPanel, type InspectorTargetContext } from '../features/workspace/components/RightPanel';
 import { AgentModal } from '../features/workspace/components/AgentModal';
 import type { WorkstationChoice } from '../features/workspace/components/AgentModal';
-import { ProviderSettingsSection } from '../features/workspace/components/ProviderSettingsSection';
-import { RuntimeSettingsSection } from '../features/workspace/components/RuntimeSettingsSection';
 import type { LinkedRuntimeAgent } from '../features/workspace/components/RuntimeTerminalWorkspace';
-import type { CapabilitiesTabId } from '../features/workspace/components/CapabilitiesCenter';
 import {
+  getInboxUnreadCount,
   listApprovals,
   listLiveSupervisedSessions,
   listRuntimeAgents,
+  listSubagentActivations,
   listTasks,
+  parseProjectorBindings,
+  PROJECTOR_BINDINGS_SETTING_KEY,
+  serializeProjectorBindings,
   type OrchestratorStatus,
+  type ProjectorSourceBinding,
   type RuntimeAgentRecord,
+  type SubagentActivationRecord,
   type TaskRecord,
 } from '../platform/orchestration';
-import { probeCliRuntimes, type RuntimeInstallation } from '../platform/runtimeSupervisor';
+import { probeCliRuntimes, type RuntimeInstallation, type SupervisedSessionInfo } from '../platform/runtimeSupervisor';
+import {
+  publishAgentAnchors,
+  type ProjectedAgentAnchor,
+} from '../features/workspace/agentBadgeModel';
+import { AgentBadgeOverlay } from '../features/workspace/components/AgentBadgeOverlay';
 
-const RuntimeTerminalWorkspace = lazy(() =>
-  import('../features/workspace/components/RuntimeTerminalWorkspace').then((mod) => ({
-    default: mod.RuntimeTerminalWorkspace,
-  })),
-);
-
-const AgentOrchestrationWorkspace = lazy(() =>
-  import('../features/workspace/components/AgentOrchestrationWorkspace').then((mod) => ({
-    default: mod.AgentOrchestrationWorkspace,
-  })),
-);
-
-const AgentInspectorView = lazy(() =>
-  import('../features/workspace/components/AgentInspectorView').then((mod) => ({
-    default: mod.AgentInspectorView,
-  })),
-);
-
-const CapabilitiesCenter = lazy(() =>
-  import('../features/workspace/components/CapabilitiesCenter').then((mod) => ({
-    default: mod.CapabilitiesCenter,
+const WorkspaceStageHost = lazy(() =>
+  import('../features/workspace/components/WorkspaceStageHost').then((mod) => ({
+    default: mod.WorkspaceStageHost,
   })),
 );
 import {
   getSidecarStatus,
   listProvidersWithVault,
-  stopSidecar,
   type ProviderWithVaultView,
   type SidecarStatus,
 } from '../platform/providerGateway';
@@ -107,8 +98,6 @@ import type {
 import { BOUNDS } from '../features/canvas/architecture/SpatialConfig';
 import type { RoomId } from '../features/canvas/architecture/SpatialConfig';
 import {
-  DAY_LENGTH_OPTIONS,
-  DAY_PHASE_PRESETS,
   simulationTime,
   type SimulationTimeState,
 } from '../features/simulation/SimulationTimeService';
@@ -117,16 +106,21 @@ import {
   loadSavedTargetFps,
   peekSavedQualityTier,
   QUALITY_TIER_CONFIGS,
-  QUALITY_TIER_LIST,
   type QualityMode,
   type QualityTier,
   type TargetFpsOption,
 } from '../features/simulation/qualitySettings';
 import {
-  BRAIN_PRESET_LIST,
   loadSavedBrainPresetId,
   type BrainColorPresetId,
 } from '../features/simulation/brainPresets';
+import {
+  applyAppearancePreferences,
+  DEFAULT_APPEARANCE_PREFERENCES,
+  loadAppearancePreferences,
+  saveAppearancePreferences,
+  type AppearancePreferences,
+} from '../features/workspace/appearanceSettings';
 import { isStaffEmployee, type AgentStatus, type AgentConfig, type PlacedItemMeta, type Task } from '../features/ai-agents/types';
 
 const ROOM_AREA = 1800;
@@ -152,7 +146,23 @@ interface DagStep {
 
 function App() {
   const containerRef = useRef<HTMLDivElement>(null);
-  const { engineRef, placedItems, selectedId, ghostDegrees, webglContextLost, engineError, sceneReady, qualityReport } = useAtelier(containerRef);
+  const {
+    engineRef,
+    placedItems,
+    selectedId,
+    hoveredAgent3DId,
+    ghostDegrees,
+    webglContextLost,
+    engineError,
+    sceneReady,
+    qualityReport,
+  } = useAtelier(containerRef);
+  const [hoveredAgent2DId, setHoveredAgent2DId] = useState<string | null>(null);
+  const [hoveredBadgeId, setHoveredBadgeId] = useState<string | null>(null);
+  const publish2dAgentAnchors = useCallback(
+    (anchors: ProjectedAgentAnchor[]) => publishAgentAnchors('2d', anchors),
+    [],
+  );
   const placedItemsRef = useRef(placedItems);
   useEffect(() => { placedItemsRef.current = placedItems; }, [placedItems]);
   const toastTimer = useRef<number | null>(null);
@@ -223,6 +233,16 @@ function App() {
   const pendingView3DRef = useRef<'office' | 'ceo' | 'command' | 'knowledge' | 'top'>('office');
   const [brandColor, setBrandColor] = useState('#C75D3F');
   const [brainPreset, setBrainPreset] = useState<BrainColorPresetId>(() => loadSavedBrainPresetId());
+  const [appearance, setAppearance] = useState<AppearancePreferences>(() => loadAppearancePreferences());
+  useEffect(() => {
+    applyAppearancePreferences(appearance);
+  }, [appearance]);
+  const handleUpdateAppearance = useCallback((next: AppearancePreferences) => {
+    setAppearance(saveAppearancePreferences(next));
+  }, []);
+  const handleResetAppearance = useCallback(() => {
+    setAppearance(saveAppearancePreferences(DEFAULT_APPEARANCE_PREFERENCES));
+  }, []);
   const [qualityMode, setQualityMode] = useState<QualityMode>(() => loadSavedQualityMode());
   const [qualityTier, setQualityTier] = useState<QualityTier>(() => peekSavedQualityTier());
   const [targetFps, setTargetFps] = useState<TargetFpsOption>(() => loadSavedTargetFps());
@@ -232,8 +252,6 @@ function App() {
   const [fireActive, setFireActive] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'workspace' | 'providers'>('workspace');
   const [providers, setProviders] = useState<ProviderWithVaultView[]>([]);
   const [providersLoading, setProvidersLoading] = useState(false);
   const [providersError, setProvidersError] = useState<string | null>(null);
@@ -255,24 +273,25 @@ function App() {
   const [availableWorkstations, setAvailableWorkstations] = useState<WorkstationChoice[]>([]);
   const [offboardTarget, setOffboardTarget] = useState<PlacedItemMeta | null>(null);
   const [terminalAgent, setTerminalAgent] = useState<LinkedRuntimeAgent | null>(null);
-  const [terminalOpen, setTerminalOpen] = useState(false);
-  const [orchestrationOpen, setOrchestrationOpen] = useState(false);
-  const [orchestrationTab, setOrchestrationTab] = useState<'agents' | 'tasks' | 'approvals'>('tasks');
-  const [activeHomeNav, setActiveHomeNav] = useState<HomeNavId | null>(null);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [activeWorkspace, setActiveWorkspace] = useState<HomeNavId>('office_home');
   const [inspectorContext, setInspectorContext] = useState<InspectorTargetContext | null>(null);
-  const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
-  const [capabilitiesTab, setCapabilitiesTab] = useState<CapabilitiesTabId>('providers');
   const [runtimeAgents, setRuntimeAgents] = useState<RuntimeAgentRecord[]>([]);
   const [orchestratorTasks, setOrchestratorTasks] = useState<TaskRecord[]>([]);
+  const [subagentActivations, setSubagentActivations] = useState<SubagentActivationRecord[]>([]);
+  const [liveSessionsList, setLiveSessionsList] = useState<SupervisedSessionInfo[]>([]);
   const [runtimeInstallations, setRuntimeInstallations] = useState<RuntimeInstallation[]>([]);
   const [orchestratorStatus] = useState<OrchestratorStatus | null>(null);
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
   const [liveSessionsCount, setLiveSessionsCount] = useState(0);
+  const [unreadInboxCount, setUnreadInboxCount] = useState(0);
   const [auditLog, setAuditLog] = useState<Array<{ id: string; text: string; time: string }>>([]);
   const [agentRuntimeMap, setAgentRuntimeMap] = useState<Record<string, AgentRuntimeState2D>>({});
   const [helperBots, setHelperBots] = useState<HelperBotSnapshot[]>([]);
   const [selectedBotId, setSelectedBotId] = useState<string | null>(null);
+  const [selectedChildActivationId, setSelectedChildActivationId] = useState<string | null>(null);
+  const [projectorBindings, setProjectorBindings] = useState<Record<string, ProjectorSourceBinding>>(() =>
+    parseProjectorBindings(getDesktopSetting(PROJECTOR_BINDINGS_SETTING_KEY, '{}')),
+  );
   const [sceneAction2D, setSceneAction2D] = useState<SceneAction2D | null>(null);
 
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -505,7 +524,7 @@ function App() {
       await startDownloadUpdate(true);
       return;
     }
-    setSettingsOpen(false);
+    setActiveWorkspace('office_home');
     setShowUpdatePrompt(false);
     setUpdateError(null);
     setUpdatingScreenActive(true);
@@ -583,7 +602,8 @@ function App() {
   }, [sceneReady]);
 
   useEffect(() => {
-    if (!settingsOpen && !sceneReady && !qualityReport) return;
+    const isAppearanceSettings = activeWorkspace === 'settings_appearance';
+    if (!isAppearanceSettings && !sceneReady && !qualityReport) return;
     const gfx = engineRef.current?.getHardwareGraphicsStatus() ?? null;
     if (gfx) {
       queueMicrotask(() => {
@@ -593,7 +613,12 @@ function App() {
         setTargetFps(gfx.targetFps);
       });
     }
-  }, [settingsOpen, sceneReady, qualityReport, engineRef]);
+  }, [activeWorkspace, sceneReady, qualityReport, engineRef]);
+
+  useEffect(() => {
+    const shouldPause3d = viewMode === '2d' || activeWorkspace !== 'office_home';
+    engineRef.current?.setRenderingPaused(shouldPause3d);
+  }, [viewMode, activeWorkspace, engineRef]);
 
   const lastQualityToastNonceRef = useRef(0);
   const lastAdvisoryNonceRef = useRef(0);
@@ -633,6 +658,7 @@ function App() {
   const handleToggleCeoView = useCallback(() => {
     const engine = engineRef.current;
     if (!engine) return;
+    setActiveWorkspace('office_home');
     if (viewMode === '2d') {
       setPixelTransition(null);
       setFullscreen2d(false);
@@ -761,28 +787,42 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!settingsOpen && !agentModalOpen && !(capabilitiesOpen && (capabilitiesTab === 'providers' || capabilitiesTab === 'integrations'))) return;
+    const needsProviders =
+      agentModalOpen ||
+      activeWorkspace === 'settings_runtime' ||
+      activeWorkspace === 'providers' ||
+      activeWorkspace === 'integrations';
+    if (!needsProviders) return;
     const timer = window.setTimeout(() => {
       void refreshProviderRuntime();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [settingsOpen, agentModalOpen, capabilitiesOpen, capabilitiesTab, gatewayEnabled, refreshProviderRuntime]);
+  }, [activeWorkspace, agentModalOpen, gatewayEnabled, refreshProviderRuntime]);
 
   const refreshPhase4State = useCallback(async () => {
     if (!isTauriDesktop()) return;
     try {
-      const [agentsRows, tasksRows, pendingRows, liveRows, installs] = await Promise.all([
+      const [agentsRows, tasksRows, pendingRows, liveRows, installs, inboxUnread, vaultProviders, activationRows] = await Promise.all([
         listRuntimeAgents(),
         listTasks(null, null, 80),
         listApprovals('pending', null, 50),
         listLiveSupervisedSessions(),
         probeCliRuntimes(false),
+        getInboxUnreadCount().catch(() => 0),
+        listProvidersWithVault().catch(() => null),
+        listSubagentActivations({ limit: 80 }).catch(() => []),
       ]);
       setRuntimeAgents(agentsRows);
       setOrchestratorTasks(tasksRows);
+      setSubagentActivations(activationRows);
+      setLiveSessionsList(liveRows);
       setPendingApprovalsCount(pendingRows.length);
       setLiveSessionsCount(liveRows.filter((s) => s.state === 'running' || s.state === 'starting').length);
+      setUnreadInboxCount(inboxUnread);
       setRuntimeInstallations(installs);
+      if (vaultProviders) {
+        setProviders(vaultProviders);
+      }
     } catch {
       // Leave previous state intact; surface actionable errors in views when opened
     }
@@ -850,41 +890,137 @@ function App() {
       auditLog,
       brainResponses,
       dagNodes: dagStepsRef.current,
+      projectorBindings,
+      runtimeAgents: runtimeAgents.map((a) => ({
+        id: a.id,
+        displayName: a.displayName,
+        role: a.role,
+        state: a.state,
+        runtimeAdapter: a.runtimeAdapter,
+      })),
+      orchestratorTasks: orchestratorTasks.map((t) => ({
+        id: t.id,
+        title: t.title,
+        status: t.status,
+        ownerAgentId: t.ownerAgentId,
+        priority: t.priority,
+      })),
+      liveSessions: liveSessionsList.map((s) => ({
+        sessionId: s.sessionId,
+        adapterId: s.adapterId,
+        state: s.state,
+        workspaceRoot: s.workspaceRoot,
+        pid: s.pid,
+      })),
+      subagentActivations: subagentActivations.map((act) => ({
+        activationId: act.activationId,
+        childAgentId: act.childAgentId,
+        parentAgentId: act.parentAgentId,
+        roleProfileId: act.roleProfileId,
+        status: act.status,
+        taskId: act.taskId,
+        sessionId: act.sessionId,
+      })),
     });
-  }, [engineRef, isConnected, tasks, auditLog, brainResponses, placedItems]);
+  }, [
+    engineRef,
+    isConnected,
+    tasks,
+    auditLog,
+    brainResponses,
+    placedItems,
+    projectorBindings,
+    runtimeAgents,
+    orchestratorTasks,
+    liveSessionsList,
+    subagentActivations,
+  ]);
 
-  const handleTranscript = useCallback((text: string) => {
-    showToast(`Heard: "${text}"`);
-    const employees = placedItems.filter(isStaffEmployee);
+  const handleUpdateProjectorBinding = useCallback(
+    (displayId: string, nextBinding: ProjectorSourceBinding | null) => {
+      setProjectorBindings((prev) => {
+        const updated = { ...prev };
+        if (!nextBinding || nextBinding.sourceKind === 'room_default') {
+          delete updated[displayId];
+        } else {
+          updated[displayId] = nextBinding;
+        }
+        setDesktopSetting(PROJECTOR_BINDINGS_SETTING_KEY, serializeProjectorBindings(updated));
+        return updated;
+      });
+      showToast(
+        nextBinding && nextBinding.sourceKind !== 'room_default'
+          ? `Display pinned to ${nextBinding.sourceKind.replace('_', ' ')}`
+          : 'Display reset to room default',
+      );
+    },
+    [showToast],
+  );
 
-    // Phase 15A — the router gets first refusal; only unhandled free speech
-    // falls through to the legacy dispatch-to-first-employee path.
-    const handled = routeVoiceCommand(text, {
-      employees,
-      dispatch: (prompt, assigneeIds) => handleDispatch({ prompt, assigneeIds, priority: 'high' }),
-      engine: engineRef.current,
-      // Inline mirror of handleView's 3D branch (handleView is declared
-      // below this callback — referencing it here would hit the TDZ).
-      setView: (v) => {
-        setViewMode('3d');
-        engineRef.current?.setRenderingPaused(false);
-        setView(v);
-        engineRef.current?.setView(v);
-      },
-      speak,
-      toast: showToast,
-    });
-    if (handled) return;
+  const activeCeoProvider = providers.find((p) => p.enabled) ?? null;
+  const activeCeoProviderLabel = activeCeoProvider
+    ? `${activeCeoProvider.displayName}${activeCeoProvider.defaultModel ? ` (${activeCeoProvider.defaultModel})` : ''}`
+    : 'CEO Session (Offline / Unconfigured)';
 
-    if (employees.length > 0) {
-      handleDispatch({ prompt: text, assigneeIds: [employees[0].id], priority: 'high' });
-      showToast(`Task dispatched via voice!`);
-    } else {
-      showToast('Hire an employee first!');
-    }
-  }, [placedItems, handleDispatch, showToast, speak, engineRef]);
+  const handleQuickVoiceCommand = useCallback(
+    (text: string): boolean => {
+      // Only handle short explicit 3D camera/stage UI commands locally; send questions,
+      // status checks, and delegation requests through the Phase 7 CeoOrchestrator session.
+      const trimmed = text.trim();
+      const isUiCameraOrStageCmd =
+        /^(?:show me the )?(?:top view|bird'?s[ -]?eye|overhead|office view|command view|knowledge view)$/i.test(trimmed) ||
+        /^(?:switch to|show|go to)\s+(?:the\s+)?(?:brain|ceo view|office view)$/i.test(trimmed) ||
+        /^(?:start a?\s*stand-?up|gather (?:the|your) (?:team|crew)|reset (?:the )?(?:office|layout|floor plan))$/i.test(trimmed);
+      if (!isUiCameraOrStageCmd) return false;
+      const employees = placedItems.filter(isStaffEmployee);
+      return routeVoiceCommand(text, {
+        employees,
+        dispatch: (prompt, assigneeIds) => handleDispatch({ prompt, assigneeIds, priority: 'high' }),
+        engine: engineRef.current,
+        setView: (v) => {
+          setViewMode('3d');
+          engineRef.current?.setRenderingPaused(false);
+          setView(v);
+          engineRef.current?.setView(v);
+        },
+        speak,
+        toast: showToast,
+      });
+    },
+    [placedItems, handleDispatch, showToast, speak, engineRef],
+  );
 
-  const { isListening, startListening, stopListening, getAudioData } = useVoice(handleTranscript);
+  const {
+    isListening,
+    voiceState,
+    languageHint,
+    setLanguageHint,
+    lastTranscript,
+    lastReply,
+    lastError: voiceError,
+    startListening,
+    stopListening,
+    cancelTurn: cancelVoiceTurn,
+    stopPlayback: stopVoicePlayback,
+    submitTextFallback: submitVoiceTextFallback,
+    retryLastTurn: retryVoiceTurn,
+    getAudioData,
+  } = useVoice({
+    onQuickCommand: handleQuickVoiceCommand,
+    onSpeakFallback: (reply, aid) => speak(reply, aid),
+    onNotify: showToast,
+    getCeoProviderConfig: () => ({
+      providerId: activeCeoProvider?.id ?? null,
+      model: activeCeoProvider?.defaultModel ?? null,
+      sttProviderId: activeCeoProvider?.providerType === 'openai' ? activeCeoProvider.id : null,
+      ttsProviderId: activeCeoProvider?.providerType === 'openai' ? activeCeoProvider.id : null,
+      workspaceRoot: desktopInfoRef.current?.defaultWorkspaceRoot ?? '.',
+      persistTranscript: false,
+    }),
+    onDelegationComplete: () => {
+      void refreshPhase4State();
+    },
+  });
   const isListeningRef = useRef(isListening);
   useEffect(() => {
     isListeningRef.current = isListening;
@@ -892,11 +1028,8 @@ function App() {
 
   const isUserActivelyBusy =
     isCustomizing ||
-    orchestrationOpen ||
-    inspectorOpen ||
-    capabilitiesOpen ||
+    activeWorkspace !== 'office_home' ||
     agentModalOpen ||
-    settingsOpen ||
     exportOpen ||
     helpOpen ||
     isListening;
@@ -957,8 +1090,6 @@ function App() {
   // task runs or a HITL approval pends. (DAG steps live in a ref, not state —
   // tasks/approvalData are the React-visible truth of "the Brain is busy".)
   const brainActive = tasks.some(t => t.status === 'running') || approvalData !== null;
-  const errorCount = employees.filter(e => e.status === 'error').length;
-  const systemHealth = isConnected ? Math.max(10, 100 - errorCount * 20) : null;
 
   const applyModeSwitch = useCallback((toMode: '2d' | '3d') => {
     if (toMode === '2d') {
@@ -982,6 +1113,7 @@ function App() {
     v: 'office' | 'ceo' | 'command' | 'knowledge' | 'top' | '2d',
     origin?: { x: number; y: number },
   ) => {
+    setActiveWorkspace('office_home');
     if (ceoViewActive) {
       engineRef.current?.exitCeoView();
     }
@@ -1006,12 +1138,14 @@ function App() {
   };
 
   const handleSelectRoom2D = useCallback((roomId: string | 'overview') => {
+    setActiveWorkspace('office_home');
     setActiveNavRoom(roomId);
     if (roomId === 'overview') sendCameraCmd('overview');
     else sendCameraCmd('room', roomId);
   }, [sendCameraCmd]);
 
   const handleFocusRoom3D = useCallback((roomId: string | 'overview') => {
+    setActiveWorkspace('office_home');
     setActiveNavRoom(roomId);
     const engine = engineRef.current;
     if (!engine) return;
@@ -1220,7 +1354,7 @@ function App() {
       if (ceoViewActive) return;
       const inInput = isEditableKeyboardTarget(e);
       const inXterm = e.target instanceof HTMLElement && Boolean(e.target.closest('[data-testid="xterm-conpty-container"]'));
-      const anyModalOpen = helpOpen || settingsOpen || agentModalOpen || orchestrationOpen || inspectorOpen || capabilitiesOpen || exportOpen || terminalOpen || Boolean(offboardTarget);
+      const anyModalOpen = helpOpen || activeWorkspace !== 'office_home' || agentModalOpen || exportOpen || Boolean(offboardTarget);
       if (e.key === 'Escape') {
         if (inXterm) return;
         if (fullscreen2d) {
@@ -1229,8 +1363,8 @@ function App() {
           if (document.fullscreenElement) document.exitFullscreen?.().catch(() => { });
           return;
         }
-        setExportOpen(false); setHelpOpen(false); setSettingsOpen(false);
-        setAgentModalOpen(false); setOrchestrationOpen(false); setInspectorOpen(false); setCapabilitiesOpen(false); setTerminalOpen(false); setSelectedType(null);
+        setExportOpen(false); setHelpOpen(false);
+        setAgentModalOpen(false); setSelectedType(null);
         engineRef.current?.setSelectedItemType(null);
         if (isCustomizing) handleExitCustomize();
         return;
@@ -1273,20 +1407,24 @@ function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [ceoViewActive, helpOpen, settingsOpen, agentModalOpen, orchestrationOpen, inspectorOpen, capabilitiesOpen, exportOpen, terminalOpen, offboardTarget, engineRef, isCustomizing, handleExitCustomize, fullscreen2d, viewMode, toggleFullscreen2d, sendCameraCmd]);
+  }, [ceoViewActive, helpOpen, activeWorkspace, agentModalOpen, exportOpen, offboardTarget, engineRef, isCustomizing, handleExitCustomize, fullscreen2d, viewMode, toggleFullscreen2d, sendCameraCmd]);
 
   const handleOpenInspector = useCallback((ctx?: InspectorTargetContext) => {
     setInspectorContext(ctx ?? null);
-    setActiveHomeNav('inspectors');
-    setOrchestrationOpen(false);
-    setCapabilitiesOpen(false);
-    setTerminalOpen(false);
-    setInspectorOpen(true);
+    setActiveWorkspace('inspectors');
     void refreshPhase4State();
   }, [refreshPhase4State]);
 
+  const handleOpenTerminal = useCallback((ag?: LinkedRuntimeAgent | null) => {
+    if (ag) setTerminalAgent(ag);
+    setActiveWorkspace('terminals');
+  }, []);
+
   const handleSelectHomeNav = useCallback((navId: HomeNavId) => {
-    setActiveHomeNav(navId);
+    if (navId === 'office_home') {
+      setActiveWorkspace('office_home');
+      return;
+    }
     const selectedEmp = placedItems.find((i) => i.id === selectedId && isStaffEmployee(i));
     const linked = selectedEmp
       ? {
@@ -1298,32 +1436,13 @@ function App() {
       : null;
     if (linked) setTerminalAgent(linked);
 
-    if (navId === 'agents' || navId === 'tasks' || navId === 'approvals') {
-      setOrchestrationTab(navId);
-      setInspectorOpen(false);
-      setCapabilitiesOpen(false);
-      setTerminalOpen(false);
-      setOrchestrationOpen(true);
-      return;
-    }
-    if (navId === 'terminals') {
-      setOrchestrationOpen(false);
-      setInspectorOpen(false);
-      setCapabilitiesOpen(false);
-      setTerminalOpen(true);
-      return;
-    }
     if (navId === 'inspectors') {
       handleOpenInspector({
         agentId: selectedEmp?.id ?? runtimeAgents[0]?.id ?? null,
       });
       return;
     }
-    setOrchestrationOpen(false);
-    setInspectorOpen(false);
-    setTerminalOpen(false);
-    setCapabilitiesTab(navId);
-    setCapabilitiesOpen(true);
+    setActiveWorkspace(navId);
     void refreshPhase4State();
   }, [placedItems, selectedId, runtimeAgents, handleOpenInspector, refreshPhase4State]);
 
@@ -1406,7 +1525,7 @@ function App() {
         )}
         {(viewMode === '2d' || hasOpened2D) && (
           <Office2DCanvas
-            active={viewMode === '2d'}
+            active={viewMode === '2d' && activeWorkspace === 'office_home'}
             engineRef={engineRef}
             items={placedItems}
             selectedId={selectedId}
@@ -1421,6 +1540,8 @@ function App() {
             sceneAction={sceneAction2D}
             onSelect={handle2DSelect}
             onSelectBot={handle2DSelectBot}
+            onHoverAgent={setHoveredAgent2DId}
+            onAgentAnchorsUpdate={publish2dAgentAnchors}
             onAgentRuntimeUpdate={(snap) => {
               const next: Record<string, AgentRuntimeState2D> = {};
               for (const row of snap) next[row.id] = row;
@@ -1431,11 +1552,34 @@ function App() {
             onSceneReady={setReady2D}
           />
         )}
+        <AgentBadgeOverlay
+          viewMode={viewMode}
+          items={placedItems}
+          runtimeAgents={runtimeAgents}
+          tasks={orchestratorTasks}
+          activations={subagentActivations}
+          pinnedId={selectedId}
+          hoveredId={hoveredBadgeId ?? (viewMode === '2d' ? hoveredAgent2DId : hoveredAgent3DId)}
+          labelsVisible={labelsVisible && activeWorkspace === 'office_home' && !ceoViewActive}
+          onHoverAgent={setHoveredBadgeId}
+          onPinAgent={(id) => handle2DSelect(id)}
+          onSelectChildWorker={(badge) => {
+            if (badge.activationId) {
+              setSelectedChildActivationId(badge.activationId);
+            } else {
+              handleOpenInspector({
+                agentId: badge.agentId,
+                taskId: badge.taskId ?? undefined,
+                sessionId: badge.sessionId ?? undefined,
+              });
+            }
+          }}
+        />
         <TopBar
           view={view} viewMode={viewMode} setView={handleView} brandColor={brandColor} setBrandColor={handleBrand}
           toggleFire={handleToggleFire} fireActive={fireActive}
           openExport={() => setExportOpen(true)} openHelp={() => setHelpOpen(true)}
-          openSettings={() => setSettingsOpen(true)}
+          openSettings={() => handleSelectHomeNav('settings_runtime')}
           simTime={simTime}
           onToggleTimePause={() => simulationTime.togglePaused()}
           onSetTimeMinutes={(m) => engineRef.current?.setSimulationTimeMinutes(m) ?? simulationTime.setTimeMinutes(m)}
@@ -1443,6 +1587,18 @@ function App() {
           ceoViewActive={ceoViewActive}
           onToggleCeoView={handleToggleCeoView}
           isListening={isListening} toggleListening={toggleListening}
+          voiceState={voiceState}
+          voiceTranscript={lastTranscript}
+          voiceReply={lastReply}
+          voiceError={voiceError}
+          voiceLanguageHint={languageHint}
+          onVoiceLanguageChange={setLanguageHint}
+          onVoiceCancel={cancelVoiceTurn}
+          onVoiceStopPlayback={stopVoicePlayback}
+          onVoiceRetry={() => void retryVoiceTurn()}
+          onVoiceSubmitText={(t) => void submitVoiceTextFallback(t)}
+          ceoProviderLabel={activeCeoProviderLabel}
+          liveSessionsCount={liveSessionsCount}
           labelsVisible={labelsVisible} toggleLabels={toggleLabels}
           fullscreen2d={fullscreen2d} toggleFullscreen2d={toggleFullscreen2d}
         />
@@ -1469,6 +1625,13 @@ function App() {
             employeesCount={employees.length}
             onHireClick={handleHireClick}
             onOpenHireModal={handleOpenHireModal}
+            onEnterCustomize={() => {
+              setActiveWorkspace('office_home');
+              setIsCustomizing(true);
+              engineRef.current?.setCustomizing(true);
+              appendAudit('Entered Customization Mode');
+              showToast('Entered Customization Mode');
+            }}
             setView={(v) => handleView(v)}
             onSelectRoom2D={handleSelectRoom2D}
             onFocusRoom3D={handleFocusRoom3D}
@@ -1476,10 +1639,13 @@ function App() {
             gatewayEnabled={gatewayEnabled}
             gatewayConnected={isConnected}
             sidecarState={sidecarStatus.state}
-            activeHomeNav={activeHomeNav}
+            activeHomeNav={activeWorkspace === 'office_home' ? null : activeWorkspace}
             onSelectHomeNav={handleSelectHomeNav}
             pendingApprovalsCount={pendingApprovalsCount}
             liveSessionsCount={liveSessionsCount}
+            unreadInboxCount={unreadInboxCount}
+            activeProcessesCount={liveSessionsCount}
+            navHoverRevealEnabled={appearance.navHoverReveal}
             onOpenOrchestration={() => {
               const selectedEmp = placedItems.find((i) => i.id === selectedId && isStaffEmployee(i));
               if (selectedEmp) {
@@ -1490,28 +1656,12 @@ function App() {
                   model: selectedEmp.config?.model,
                 });
               }
-              setOrchestrationTab('tasks');
-              setActiveHomeNav('tasks');
-              setOrchestrationOpen(true);
+              handleSelectHomeNav('agents');
             }}
           />
         </div>
 
-        <div className="stage-hud-layer" style={{ display: ceoViewActive ? 'none' : undefined }}>
-          {viewMode === '3d' && (
-            <div className="hud hud-tr">
-              <div className="flex items-center gap-4 text-[10.5px]">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full" style={{ background: isConnected ? 'var(--success)' : 'var(--danger)' }}></span>
-                  <span className="font-mono" style={{ color: 'var(--charcoal)' }}>
-                    System Health: {isConnected ? `${systemHealth}%` : 'Offline'}
-                  </span>
-                </div>
-                <div className="font-mono" style={{ color: 'var(--charcoal-3)' }}>{employees.length} Agents</div>
-              </div>
-            </div>
-          )}
-
+        <div className="stage-hud-layer" style={{ display: ceoViewActive || activeWorkspace !== 'office_home' ? 'none' : undefined }}>
           {fullscreen2d && (
             <div className="fullscreen-2d-pill glass-chip">
               {viewMode === '2d' && (
@@ -1605,26 +1755,29 @@ function App() {
           />
         </div>
 
-        <div className="floating-right" style={{ display: ceoViewActive ? 'none' : undefined }}>
+        <div className="floating-right" style={{ display: ceoViewActive || activeWorkspace !== 'office_home' ? 'none' : undefined }}>
           <RightPanel
             mode={isCustomizing ? 'settings' : 'main'}
             viewMode={viewMode}
             placedItems={placedItems}
             selectedId={selectedId}
+            hoveredId={hoveredBadgeId ?? (viewMode === '2d' ? hoveredAgent2DId : hoveredAgent3DId)}
+            onClearPin={() => handle2DSelect(null)}
+            subagentActivations={subagentActivations}
+            liveSessions={liveSessionsList}
             maxCapacity={MAX_CAPACITY}
             roomArea={ROOM_AREA}
-            openCost={() => setSettingsOpen(true)}
+            openCost={() => handleSelectHomeNav('settings_appearance')}
             onStatusChange={handleStatusChange}
             onConfigure={handleConfigure}
             onOpenTerminal={(id) => {
               const target = placedItems.find((i) => i.id === id);
-              setTerminalAgent({
+              handleOpenTerminal({
                 id,
                 name: target?.config?.name || target?.name || id,
                 harness: target?.config?.harness,
                 model: target?.config?.model,
               });
-              setTerminalOpen(true);
             }}
             onWalkTo={(id, dest) => {
               const targetItem = placedItems.find(i => i.id === id);
@@ -1695,16 +1848,23 @@ function App() {
             orchestratorTasks={orchestratorTasks}
             runtimeInstallations={runtimeInstallations}
             orchestratorStatus={orchestratorStatus}
+            providers={providers}
             sidecarState={sidecarStatus.state}
             availableWorkspaces={Array.from(new Set(runtimeAgents.map((a) => a.workspaceRoot).filter(Boolean)))}
             onRefreshOrchestration={refreshPhase4State}
             onOpenInspector={handleOpenInspector}
             onOpenAgentsNav={() => handleSelectHomeNav('agents')}
-            onOpenRuntimeTerminalForAgent={(ag) => {
-              setTerminalAgent(ag);
-              setActiveHomeNav('terminals');
-              setTerminalOpen(true);
-            }}
+            onOpenTasksNav={() => handleSelectHomeNav('tasks')}
+            onOpenProcessesNav={() => handleSelectHomeNav('processes')}
+            onOpenRuntimeTerminalForAgent={(ag) => handleOpenTerminal(ag)}
+            selectedChildActivation={
+              selectedChildActivationId
+                ? subagentActivations.find((a) => a.activationId === selectedChildActivationId) ?? null
+                : null
+            }
+            onSelectChildActivation={(act) => setSelectedChildActivationId(act?.activationId ?? null)}
+            projectorBindings={projectorBindings}
+            onUpdateProjectorBinding={handleUpdateProjectorBinding}
             onNotify={showToast}
           />
         </div>
@@ -1723,10 +1883,7 @@ function App() {
           onUpdate={handleUpdateAgent} selectedEmployee={selectedItem && isStaffEmployee(selectedItem) ? selectedItem : null} hiringType={hiringType}
           availableWorkstations={availableWorkstations}
           configuredProviders={providers}
-          onOpenProviderSettings={() => {
-            setSettingsTab('providers');
-            setSettingsOpen(true);
-          }}
+          onOpenProviderSettings={() => handleSelectHomeNav('settings_runtime')}
         />
 
         {/* Offboard Employee Confirmation Dialog */}
@@ -1809,492 +1966,6 @@ function App() {
           </div>
         </div>
 
-        <div className={`export-modal ${settingsOpen ? 'open' : ''}`} onClick={(e) => { if (e.target === e.currentTarget) setSettingsOpen(false); }}>
-          <div className="export-sheet" style={{ width: 660 }}>
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="panel-section-title" style={{ margin: 0 }}>Settings & Analytics</h3>
-              <button className="btn btn-icon" onClick={() => setSettingsOpen(false)}><i className="fa-solid fa-xmark"></i></button>
-            </div>
-            <div className="flex items-center gap-1.5 mb-4 pb-2.5 border-b" style={{ borderColor: 'var(--line-soft)' }}>
-              <button
-                type="button"
-                data-testid="settings-tab-workspace"
-                className={`btn text-[11px] ${settingsTab === 'workspace' ? 'btn-primary' : ''}`}
-                onClick={() => setSettingsTab('workspace')}
-              >
-                <i className="fa-solid fa-sliders text-[10px]" /> Workspace &amp; Runtime
-              </button>
-              <button
-                type="button"
-                data-testid="settings-tab-providers"
-                className={`btn text-[11px] ${settingsTab === 'providers' ? 'btn-primary' : ''}`}
-                onClick={() => setSettingsTab('providers')}
-              >
-                <i className="fa-solid fa-key text-[10px]" /> Providers &amp; Vault
-                {providers.length > 0 && (
-                  <span className="text-[9.5px] font-mono opacity-80">({providers.length})</span>
-                )}
-              </button>
-            </div>
-            {settingsTab === 'providers' ? (
-              <ProviderSettingsSection
-                providers={providers}
-                loading={providersLoading}
-                loadError={providersError}
-                sidecarStatus={sidecarStatus}
-                onRefresh={refreshProviderRuntime}
-                onNotify={showToast}
-              />
-            ) : (
-            <div className="grid grid-cols-1 gap-4">
-              <div>
-                <h4 className="text-[12px] font-semibold mb-2" style={{ color: 'var(--charcoal)' }}>Workspace</h4>
-                <div className="p-3 rounded-lg border" style={{ borderColor: 'var(--line-soft)', background: 'var(--surface-2)' }}>
-                  <div className="flex items-center justify-between mb-2">
-                    <div>
-                      <div className="text-[12px] font-semibold" style={{ color: 'var(--charcoal)' }}>Customize Office Layout</div>
-                      <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>Switch to furniture placement mode</div>
-                    </div>
-                  </div>
-                  <button className="btn btn-primary w-full justify-center" onClick={() => { setIsCustomizing(true); engineRef.current?.setCustomizing(true); setSettingsOpen(false); appendAudit("Entered Customization Mode"); showToast("Entered Customization Mode"); }}>
-                    <i className="fa-solid fa-couch text-[11px]"></i> Enter Customization Mode
-                  </button>
-                  <button className="btn w-full justify-center mt-2" onClick={() => { engineRef.current?.resetOffice('default'); setSettingsOpen(false); showToast('Office reset to official Starter Workspace v1'); }}>
-                    <i className="fa-solid fa-rotate text-[11px]"></i> Reset Office Layout
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <h4 className="text-[12px] font-semibold mb-2" style={{ color: 'var(--charcoal)' }}>Desktop Storage &amp; Runtime</h4>
-                <div className="p-3 rounded-lg border space-y-2.5" style={{ borderColor: 'var(--line-soft)', background: 'var(--surface-2)' }}>
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <div className="text-[12px] font-semibold" style={{ color: 'var(--charcoal)' }}>
-                        {desktopInfo ? `AtelierOS Desktop v${desktopInfo.appVersion}` : 'Local Web Storage Mode'}
-                      </div>
-                      <div className="text-[10px] font-mono break-all" style={{ color: 'var(--charcoal-3)' }}>
-                        {desktopInfo ? `SQLite AppData · ${desktopInfo.appConfigDir}` : 'Runs offline in browser storage'}
-                      </div>
-                      {isTauriDesktop() && (
-                        <div
-                          data-testid="settings-updater-status"
-                          className="text-[10px] font-mono mt-1"
-                          style={{
-                            color: storeManagedUpdates
-                              ? 'var(--charcoal-3)'
-                              : updateStatus === 'error'
-                                ? '#fca5a5'
-                                : updateStatus === 'ready'
-                                  ? '#86efac'
-                                  : updateStatus === 'available' || updateStatus === 'downloading'
-                                    ? '#fed7aa'
-                                    : 'var(--charcoal-3)',
-                          }}
-                        >
-                          {storeManagedUpdates
-                            ? 'Updates are managed automatically by Microsoft Store'
-                            : updateStatus === 'checking'
-                              ? 'Checking for updates...'
-                              : updateStatus === 'downloading' && updateMetadata
-                                ? `Downloading v${updateMetadata.version} (${updateProgress.percent ?? 0}%)...`
-                                : updateStatus === 'ready' && updateMetadata
-                                  ? `Update v${updateMetadata.version} ready to install`
-                                  : updateStatus === 'available' && updateMetadata
-                                    ? `Update v${updateMetadata.version} available`
-                                    : updateStatus === 'up-to-date'
-                                      ? `Up to date · ${formatLastCheckedLabel(lastUpdateCheckAt)}`
-                                      : updateStatus === 'error'
-                                        ? updateError ?? 'Update check failed'
-                                        : formatLastCheckedLabel(lastUpdateCheckAt)}
-                        </div>
-                      )}
-                    </div>
-                    {isTauriDesktop() && (
-                      <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
-                        {storeManagedUpdates ? (
-                          <button
-                            type="button"
-                            data-testid="check-updates-btn"
-                            className="btn shrink-0"
-                            disabled
-                            title="Updates are handled automatically by the Microsoft Store"
-                          >
-                            <i className="fa-solid fa-bag-shopping text-[11px]" />
-                            Managed by Store
-                          </button>
-                        ) : updateStatus === 'ready' && updateMetadata ? (
-                          <button
-                            type="button"
-                            data-testid="settings-restart-update-btn"
-                            className="btn btn-accent shrink-0"
-                            onClick={() => void confirmRestartToUpdate()}
-                          >
-                            <i className="fa-solid fa-rotate text-[11px]" />
-                            Restart to Update
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            data-testid="check-updates-btn"
-                            className="btn shrink-0"
-                            disabled={updateStatus === 'checking' || updateStatus === 'downloading'}
-                            onClick={() => void runUpdateCheck(true)}
-                          >
-                            <i className={`fa-solid ${updateStatus === 'checking' ? 'fa-circle-notch fa-spin' : 'fa-arrows-rotate'} text-[11px]`} />
-                            {updateStatus === 'checking' ? 'Checking...' : 'Check for Updates'}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          data-testid="desktop-backup-btn"
-                          className="btn shrink-0"
-                          onClick={() => {
-                            void createManualDatabaseBackup('manual')
-                              .then((path) => showToast(path ? 'SQLite database backup saved' : 'Database not initialized yet'))
-                              .catch(() => showToast('Failed to create database backup'));
-                          }}
-                        >
-                          <i className="fa-solid fa-shield-halved text-[11px]" /> Backup DB
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t" style={{ borderColor: 'var(--line-soft)' }}>
-                    <div>
-                      <div className="text-[11.5px] font-semibold" style={{ color: 'var(--charcoal)' }}>Optional Developer Gateway</div>
-                      <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
-                        {gatewayEnabled
-                          ? isConnected
-                            ? `Connected to Python engine (${sidecarStatus.port ? `127.0.0.1:${sidecarStatus.port}` : 'authenticated WS'})`
-                            : connectionError || 'Connecting to local Python engine…'
-                          : 'Disabled (Standalone local workspace mode)'}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        data-testid="open-providers-tab-btn"
-                        className="btn text-[10.5px] shrink-0"
-                        onClick={() => setSettingsTab('providers')}
-                      >
-                        <i className="fa-solid fa-key text-[10px]" /> Providers
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="gateway-toggle-btn"
-                        className="btn shrink-0"
-                        onClick={() => {
-                          const next = !gatewayEnabled;
-                          setGatewayEnabled(next);
-                          setGatewayConfig(next);
-                          if (!next && isTauriDesktop()) {
-                            void stopSidecar().then(setSidecarStatus).catch(() => {});
-                          }
-                          showToast(next ? 'Developer Cognitive Gateway enabled' : 'Switched to standalone offline mode');
-                        }}
-                      >
-                        {gatewayEnabled ? 'Disable' : 'Enable'}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <RuntimeSettingsSection
-                onNotify={showToast}
-                onOpenRuntimeWorkspace={() => {
-                  const selectedEmp = placedItems.find((i) => i.id === selectedId && isStaffEmployee(i));
-                  setTerminalAgent(
-                    selectedEmp
-                      ? {
-                          id: selectedEmp.id,
-                          name: selectedEmp.config?.name || selectedEmp.name,
-                          harness: selectedEmp.config?.harness,
-                          model: selectedEmp.config?.model,
-                        }
-                      : null,
-                  );
-                  setSettingsOpen(false);
-                  setTerminalOpen(true);
-                }}
-              />
-
-              <div className="p-3 rounded-lg border flex items-center justify-between gap-2" style={{ borderColor: 'var(--line-soft)', background: 'var(--surface-2)' }}>
-                <div>
-                  <div className="text-[12px] font-semibold" style={{ color: 'var(--charcoal)' }}>Agent Orchestrator &amp; Approvals</div>
-                  <div className="text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>Persistent agent lifecycle, bounded concurrent dispatch, exact-action approval gate &amp; verification.</div>
-                </div>
-                <button
-                  type="button"
-                  data-testid="open-orchestration-settings-btn"
-                  className="btn btn-accent text-[11px] shrink-0"
-                  onClick={() => {
-                    setSettingsOpen(false);
-                    setOrchestrationTab('tasks');
-                    setActiveHomeNav('tasks');
-                    setOrchestrationOpen(true);
-                  }}
-                >
-                  <i className="fa-solid fa-diagram-project text-[10px]"></i>
-                  Open Orchestrator
-                </button>
-              </div>
-
-              <div>
-                <h4 className="text-[12px] font-semibold mb-2" style={{ color: 'var(--charcoal)' }}>Brain Core Neural Theme</h4>
-                <div className="grid grid-cols-3 gap-2">
-                  {BRAIN_PRESET_LIST.map(preset => {
-                    const selected = brainPreset === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        data-testid={`brain-preset-${preset.id}`}
-                        onClick={() => {
-                          setBrainPreset(preset.id);
-                          engineRef.current?.setBrainPreset(preset.id);
-                          appendAudit(`Brain preset: ${preset.label}`);
-                          showToast(`Brain preset: ${preset.label}`);
-                        }}
-                        className="p-2.5 rounded-lg border text-left transition-all"
-                        style={{
-                          borderColor: selected ? preset.ringHex : 'var(--line-soft)',
-                          background: selected ? 'rgba(255,255,255,0.06)' : 'var(--surface-2)',
-                        }}
-                      >
-                        <div className="flex items-center gap-1.5 mb-1">
-                          <span className="w-3 h-3 rounded-full" style={{ background: preset.primaryHex }} />
-                          <span className="w-3 h-3 rounded-full" style={{ background: preset.secondaryHex }} />
-                          <span className="w-3 h-3 rounded-full" style={{ background: preset.highlightHex }} />
-                        </div>
-                        <div className="text-[11px] font-semibold" style={{ color: 'var(--charcoal)' }}>{preset.label}</div>
-                        <div className="text-[9.5px] leading-tight mt-0.5" style={{ color: 'var(--charcoal-3)' }}>{preset.description}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <h4 className="text-[12px] font-semibold mb-2" style={{ color: 'var(--charcoal)' }}>Time & Atmosphere</h4>
-                <div className="p-3 rounded-lg border space-y-2.5" style={{ borderColor: 'var(--line-soft)', background: 'var(--surface-2)' }}>
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <div className="text-[12px] font-mono font-semibold" style={{ color: 'var(--charcoal)' }}>
-                        {simTime.formattedTime} · {simTime.phaseLabel} (Day {simTime.dayCount})
-                      </div>
-                      <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
-                        {simTime.isNightShiftHours ? 'Night shift schedule window' : 'Day shift schedule window'}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <select
-                        data-testid="day-length-select"
-                        value={simTime.dayLengthRealMinutes}
-                        onChange={(e) => {
-                          const val = Number(e.target.value);
-                          engineRef.current?.setDayLengthRealMinutes(val);
-                          simulationTime.setDayLengthRealMinutes(val);
-                        }}
-                        className="rounded-md px-2 py-1 text-[11px] font-mono border"
-                        style={{ borderColor: 'var(--line-soft)', background: 'var(--surface)', color: 'var(--charcoal)' }}
-                      >
-                        {DAY_LENGTH_OPTIONS.map(opt => (
-                          <option key={opt.realMinutes} value={opt.realMinutes}>{opt.label}</option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        data-testid="settings-time-pause"
-                        className="btn btn-icon"
-                        onClick={() => simulationTime.togglePaused()}
-                        title={simTime.paused ? 'Resume clock' : 'Pause clock'}
-                      >
-                        <i className={`fa-solid ${simTime.paused ? 'fa-play' : 'fa-pause'} text-[11px]`} />
-                      </button>
-                    </div>
-                  </div>
-                  <input
-                    data-testid="settings-time-scrubber"
-                    type="range"
-                    min={0}
-                    max={1439}
-                    step={5}
-                    value={Math.floor(simTime.minutesOfDay)}
-                    onChange={(e) => {
-                      const mins = Number(e.target.value);
-                      if (engineRef.current) engineRef.current.setSimulationTimeMinutes(mins);
-                      else simulationTime.setTimeMinutes(mins);
-                    }}
-                    className="w-full accent-[#D4622B] cursor-pointer"
-                  />
-                  <div className="grid grid-cols-6 gap-1.5">
-                    {DAY_PHASE_PRESETS.map(p => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        data-testid={`settings-phase-${p.id}`}
-                        onClick={() => {
-                          if (engineRef.current) engineRef.current.setDayPhase(p.id);
-                          else simulationTime.setPhasePreset(p.id);
-                        }}
-                        className="px-2 py-1.5 rounded-md text-[10.5px] font-semibold border text-center transition-all"
-                        style={{
-                          borderColor: simTime.phase === p.id ? p.badgeColor : 'var(--line-soft)',
-                          background: simTime.phase === p.id ? 'rgba(255,255,255,0.09)' : 'var(--surface)',
-                          color: 'var(--charcoal)',
-                        }}
-                      >
-                        {p.shortLabel}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                  <h4 className="text-[12px] font-semibold" style={{ color: 'var(--charcoal)' }}>Graphics & Environment Quality</h4>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      data-testid="quality-mode-auto"
-                      onClick={() => {
-                        engineRef.current?.setQualityMode('auto');
-                        const gfx = engineRef.current?.getHardwareGraphicsStatus() ?? null;
-                        if (gfx) {
-                          setHardwareGraphics(gfx);
-                          setQualityMode(gfx.qualityMode);
-                          setQualityTier(gfx.requestedTier);
-                        } else {
-                          setQualityMode('auto');
-                        }
-                        showToast('Graphics mode: Auto (Recommended)');
-                      }}
-                      className="px-2 py-1 rounded text-[10px] font-semibold border transition-all"
-                      style={{
-                        borderColor: qualityMode === 'auto' ? 'var(--accent)' : 'var(--line-soft)',
-                        background: qualityMode === 'auto' ? 'rgba(212, 98, 43, 0.18)' : 'var(--surface-2)',
-                        color: 'var(--charcoal)',
-                      }}
-                    >
-                      Auto (Recommended)
-                    </button>
-                    <select
-                      data-testid="target-fps-select"
-                      aria-label="Target Frame Rate"
-                      value={targetFps}
-                      onChange={(e) => {
-                        const next = Number(e.target.value) as TargetFpsOption;
-                        setTargetFps(next);
-                        engineRef.current?.setTargetFps(next);
-                        showToast(next === 0 ? 'Frame rate cap: Native Refresh' : `Frame rate cap: ${next} FPS`);
-                      }}
-                      className="rounded px-2 py-1 text-[10px] font-mono border"
-                      style={{ borderColor: 'var(--line-soft)', background: 'var(--surface)', color: 'var(--charcoal)' }}
-                    >
-                      <option value={60}>60 FPS (Balanced)</option>
-                      <option value={30}>30 FPS (Battery)</option>
-                      <option value={0}>Native Refresh</option>
-                    </select>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {QUALITY_TIER_LIST.map(q => {
-                    const selected = qualityTier === q.id;
-                    const isRecommended = hardwareGraphics?.recommendedTier === q.id;
-                    return (
-                      <button
-                        key={q.id}
-                        type="button"
-                        data-testid={`quality-tier-${q.id}`}
-                        onClick={() => {
-                          setQualityMode('manual');
-                          setQualityTier(q.id);
-                          engineRef.current?.setQualityTier(q.id);
-                          const gfx = engineRef.current?.getHardwareGraphicsStatus() ?? null;
-                          if (gfx) setHardwareGraphics(gfx);
-                          appendAudit(`Graphics quality: ${q.label} (Manual)`);
-                          showToast(`Graphics quality: ${q.label} (Manual)`);
-                        }}
-                        className="p-2.5 rounded-lg border text-left transition-all"
-                        style={{
-                          borderColor: selected ? 'var(--accent)' : 'var(--line-soft)',
-                          background: selected ? 'rgba(212, 98, 43, 0.14)' : 'var(--surface-2)',
-                        }}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-1">
-                          <span className="text-[11px] font-semibold" style={{ color: 'var(--charcoal)' }}>{q.label}</span>
-                          {(q.badge || isRecommended) && (
-                            <span className="text-[8.5px] px-1.5 py-0.5 rounded font-mono shrink-0" style={{ background: selected ? 'var(--accent)' : 'var(--surface)', color: selected ? '#fff' : 'var(--charcoal-3)' }}>
-                              {isRecommended ? 'Best Fit' : q.badge}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[9.5px] leading-tight mt-1" style={{ color: 'var(--charcoal-3)' }}>{q.description}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-                {hardwareGraphics && (
-                  <div className="mt-2 text-[10px] font-mono px-2.5 py-1.5 rounded border space-y-0.5" style={{ borderColor: 'var(--line-soft)', background: 'var(--surface-2)', color: 'var(--charcoal-3)' }}>
-                    <div>
-                      {hardwareGraphics.isSoftwareRenderer
-                        ? 'Software WebGL -> Eco Safety Profile'
-                        : hardwareGraphics.gpuClass === 'integrated'
-                          ? `Integrated GPU (${hardwareGraphics.effectiveDpr}x DPR${hardwareGraphics.antialias ? ', AA' : ', No-MSAA'})`
-                          : hardwareGraphics.gpuClass === 'discrete'
-                            ? `Discrete GPU (${hardwareGraphics.effectiveDpr}x DPR${hardwareGraphics.antialias ? ', MSAA' : ''})`
-                            : `Hardware WebGL (${hardwareGraphics.effectiveDpr}x DPR)`}
-                      {' · Mode: '}
-                      {hardwareGraphics.qualityMode === 'auto' ? 'Auto' : 'Manual'}
-                      {' · Cap: '}
-                      {hardwareGraphics.targetFps === 0 ? 'Native' : `${hardwareGraphics.targetFps} FPS`}
-                      {' · Recommended: '}
-                      {QUALITY_TIER_CONFIGS[hardwareGraphics.recommendedTier].label}
-                      {hardwareGraphics.autoAdapted ? ' · Auto-Adapted' : ''}
-                    </div>
-                    <div className="truncate opacity-80">{hardwareGraphics.renderer}</div>
-                    {hardwareGraphics.manualLagAdvisory && hardwareGraphics.qualityMode === 'manual' && (
-                      <div style={{ color: '#fbbf24' }}>
-                        Tip: {QUALITY_TIER_CONFIGS[hardwareGraphics.requestedTier].label} is heavy on this GPU — switch to Auto or assign High Performance GPU in Windows Graphics Settings.
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <h4 className="text-[12px] font-semibold mb-2" style={{ color: 'var(--charcoal)' }}>Cost Breakdown</h4>
-                <div className="p-3 rounded-lg border" style={{ borderColor: 'var(--line-soft)', background: 'var(--surface-2)' }}>
-                  {Object.keys(breakdown).length === 0 ? (
-                    <div className="text-[11px] text-center py-2" style={{ color: 'var(--charcoal-3)' }}>No items placed yet.</div>
-                  ) : (
-                    <div className="space-y-2 max-h-40 overflow-y-auto scroll-thin">
-                      {Object.entries(breakdown).map(([name, { count, unit }]) => (
-                        <div key={name} className="flex items-center justify-between p-2 rounded-md border" style={{ borderColor: 'var(--line-soft)', background: 'var(--surface)' }}>
-                          <div>
-                            <div className="text-[12px] font-semibold" style={{ color: 'var(--charcoal)' }}>{name}</div>
-                            <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>× {count} @ ${unit}</div>
-                          </div>
-                          <div className="font-display font-bold text-[13px]" style={{ color: 'var(--charcoal)' }}>${(count * unit).toLocaleString()}</div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  <div className="flex items-baseline justify-between mt-3 pt-2 border-t" style={{ borderColor: 'var(--line-soft)' }}>
-                    <span className="text-[11px]" style={{ color: 'var(--charcoal-3)' }}>Estimated total</span>
-                    <span className="font-display font-black text-lg" style={{ color: 'var(--charcoal)' }}>${total.toLocaleString()}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-            )}
-          </div>
-        </div>
-
         <div className={`export-modal ${helpOpen ? 'open' : ''}`} onClick={(e) => { if (e.target === e.currentTarget) setHelpOpen(false); }}>
           <div className="export-sheet">
             <div className="flex items-center justify-between mb-4">
@@ -2364,106 +2035,100 @@ function App() {
           />
         )}
 
-        {terminalOpen && (
+        {activeWorkspace !== 'office_home' && (
           <Suspense fallback={null}>
-            <RuntimeTerminalWorkspace
-              key={terminalAgent?.id ?? 'workspace'}
-              open={terminalOpen}
-              onClose={() => {
-                setTerminalOpen(false);
+            <WorkspaceStageHost
+              activeRoute={activeWorkspace}
+              onSelectRoute={(route) => handleSelectHomeNav(route)}
+              onBackHome={() => {
+                setActiveWorkspace('office_home');
                 void refreshPhase4State();
               }}
-              linkedAgent={terminalAgent}
-              onOpenInspector={handleOpenInspector}
-              onNotify={showToast}
-            />
-          </Suspense>
-        )}
-
-        {orchestrationOpen && (
-          <Suspense fallback={null}>
-            <AgentOrchestrationWorkspace
-              key={`${terminalAgent?.id ?? 'orchestrator'}:${orchestrationTab}`}
-              open={orchestrationOpen}
-              initialTab={orchestrationTab}
-              preselectedAgent={terminalAgent}
-              onClose={() => {
-                setOrchestrationOpen(false);
-                void refreshPhase4State();
-              }}
-              onOpenTerminal={(ag) => {
-                setTerminalAgent(ag);
-                setOrchestrationOpen(false);
-                setActiveHomeNav('terminals');
-                setTerminalOpen(true);
-              }}
-              onOpenInspector={(ctx) => handleOpenInspector(ctx)}
-              onNotify={showToast}
-            />
-          </Suspense>
-        )}
-
-        {inspectorOpen && (
-          <Suspense fallback={null}>
-            <AgentInspectorView
-              key={`${inspectorContext?.agentId ?? ''}:${inspectorContext?.taskId ?? ''}:${inspectorContext?.sessionId ?? ''}`}
-              open={inspectorOpen}
-              initialContext={inspectorContext}
-              agents={runtimeAgents}
-              tasks={orchestratorTasks}
-              onClose={() => {
-                setInspectorOpen(false);
-                void refreshPhase4State();
-              }}
-              onOpenTerminal={(ag) => {
-                setTerminalAgent(ag);
-                setInspectorOpen(false);
-                setActiveHomeNav('terminals');
-                setTerminalOpen(true);
-              }}
-              onRefreshWorkspace={refreshPhase4State}
-              onNotify={showToast}
-            />
-          </Suspense>
-        )}
-
-        {capabilitiesOpen && (
-          <Suspense fallback={null}>
-            <CapabilitiesCenter
-              open={capabilitiesOpen}
-              activeTab={capabilitiesTab}
-              onSelectTab={(tab) => {
-                setCapabilitiesTab(tab);
-                setActiveHomeNav(tab);
-              }}
-              onClose={() => {
-                setCapabilitiesOpen(false);
-                void refreshPhase4State();
-              }}
+              terminalAgent={terminalAgent}
+              inspectorContext={inspectorContext}
+              selectedId={selectedId}
+              runtimeAgents={runtimeAgents}
+              orchestratorTasks={orchestratorTasks}
+              orchestratorStatus={orchestratorStatus}
               providers={providers}
               providersLoading={providersLoading}
               providersError={providersError}
               sidecarStatus={sidecarStatus}
+              onSetSidecarStatus={setSidecarStatus}
               onRefreshProviders={refreshProviderRuntime}
-              runtimeAgents={runtimeAgents}
-              tasks={orchestratorTasks}
-              selectedAgentId={selectedId}
-              orchestratorStatus={orchestratorStatus}
-              onOpenOrchestration={(tab) => {
-                setCapabilitiesOpen(false);
-                setOrchestrationTab(tab);
-                setActiveHomeNav(tab);
-                setOrchestrationOpen(true);
-              }}
-              onOpenInspector={(ctx) => handleOpenInspector(ctx)}
-              onOpenTerminal={(ag) => {
-                if (ag) setTerminalAgent(ag);
-                setCapabilitiesOpen(false);
-                setActiveHomeNav('terminals');
-                setTerminalOpen(true);
-              }}
               onRefreshWorkspace={refreshPhase4State}
+              onOpenInspector={handleOpenInspector}
+              onOpenTerminal={handleOpenTerminal}
+              onPinToProjector={({ agentId, sessionId, label }) => {
+                const targetDisp =
+                  placedItems.find(
+                    (it) =>
+                      it.id === selectedId &&
+                      (it.type === 'wall_screen' || it.type === 'projector_screen'),
+                  ) ??
+                  placedItems.find(
+                    (it) => it.type === 'projector_screen' || it.type === 'wall_screen',
+                  );
+                if (!targetDisp) {
+                  showToast('No room projector or wall display placed in this office.');
+                  return;
+                }
+                handleUpdateProjectorBinding(targetDisp.id, {
+                  displayId: targetDisp.id,
+                  label,
+                  sourceKind: 'agent_terminal',
+                  agentId,
+                  sessionId,
+                  allowInput: false,
+                  updatedAt: new Date().toISOString(),
+                });
+                handle2DSelect(targetDisp.id);
+                setActiveWorkspace('office_home');
+              }}
               onNotify={showToast}
+              engineRef={engineRef}
+              desktopInfo={desktopInfo}
+              storeManagedUpdates={storeManagedUpdates}
+              updateStatus={updateStatus}
+              updateMetadata={updateMetadata}
+              updateProgress={updateProgress}
+              updateError={updateError}
+              lastUpdateCheckAt={lastUpdateCheckAt}
+              onRunUpdateCheck={runUpdateCheck}
+              onConfirmRestartToUpdate={confirmRestartToUpdate}
+              gatewayEnabled={gatewayEnabled}
+              onSetGatewayEnabled={setGatewayEnabled}
+              isConnected={isConnected}
+              connectionError={connectionError}
+              brainPreset={brainPreset}
+              onSetBrainPreset={setBrainPreset}
+              simTime={simTime}
+              qualityMode={qualityMode}
+              onSetQualityMode={setQualityMode}
+              qualityTier={qualityTier}
+              onSetQualityTier={setQualityTier}
+              targetFps={targetFps}
+              onSetTargetFps={setTargetFps}
+              hardwareGraphics={hardwareGraphics}
+              onSetHardwareGraphics={setHardwareGraphics}
+              breakdown={breakdown}
+              totalCost={total}
+              onEnterCustomize={() => {
+                setIsCustomizing(true);
+                engineRef.current?.setCustomizing(true);
+                setActiveWorkspace('office_home');
+                appendAudit('Entered Customization Mode');
+                showToast('Entered Customization Mode');
+              }}
+              onResetOffice={() => {
+                engineRef.current?.resetOffice('default');
+                setActiveWorkspace('office_home');
+                showToast('Office reset to official Starter Workspace v1');
+              }}
+              onAppendAudit={appendAudit}
+              appearance={appearance}
+              onUpdateAppearance={handleUpdateAppearance}
+              onResetAppearance={handleResetAppearance}
             />
           </Suspense>
         )}

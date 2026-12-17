@@ -73,6 +73,8 @@ class AsyncOrchestrator:
         self._active_runs: dict[str, ActiveRunState] = {}
         self._active_monitors: dict[str, ExecutionMonitor] = {}
         self._agent_active_sessions: dict[str, str] = {}
+        self._run_snapshots: dict[str, Any] = {}
+        self._phase6_cache: dict[str, Any] = {}
         self._queued_count = 0
         self._verify_hook: VerifyHook | None = None
         self._policy_hook: PolicyHook | None = None
@@ -113,6 +115,83 @@ class AsyncOrchestrator:
         if self._checkpointer is None:
             self._checkpointer = SqliteCheckpointSaver()
         return self._checkpointer
+
+    def ensure_phase6_services(self, workspace_root: str = ".") -> dict[str, Any]:
+        """Lazily instantiates Phase 6 memory/skills/MCP/capability/pipeline services without touching idle startup."""
+        from pathlib import Path
+        from builtin_capabilities import BuiltinCapabilityProvider, KnowledgeCapabilityProvider
+        from capability_registry import CapabilityRegistry
+        from context_assembler import ContextAssembler
+        from integrations_service import IntegrationCapabilityProvider, IntegrationsService
+        from invocation_pipeline import ToolInvocationPipeline
+        from mcp_runtime import McpRuntimeManager
+        from memory_service import MemoryService
+        from reflection_service import ReflectionConfig, ReflectionService
+        from skills_service import SkillsService, default_skill_roots
+
+        sup, _ = self._ensure_lifecycle()
+        if not self._phase6_cache:
+            mem_svc = MemoryService(sup)
+            roots = default_skill_roots(workspace_root)
+            skills_svc = SkillsService(roots=roots, supervisor=sup)
+            mcp_mgr = McpRuntimeManager(supervisor=sup)
+            integrations_svc = IntegrationsService(sup)
+            reg = CapabilityRegistry(supervisor=sup)
+            reg.register_provider(BuiltinCapabilityProvider())
+            reg.register_provider(KnowledgeCapabilityProvider(memory_service=mem_svc, skills_service=skills_svc))
+            reg.register_provider(mcp_mgr)
+            reg.register_provider(IntegrationCapabilityProvider(integrations_svc))
+            pipeline = ToolInvocationPipeline(registry=reg, approval_gate=approval_gate, supervisor=sup)
+            assembler = ContextAssembler(memory_service=mem_svc, skills_service=skills_svc)
+            reflection = ReflectionService(
+                memory_service=mem_svc,
+                supervisor=sup,
+                config=ReflectionConfig(enabled=False),
+            )
+            self._phase6_cache = {
+                "memory": mem_svc,
+                "skills": skills_svc,
+                "mcp": mcp_mgr,
+                "integrations": integrations_svc,
+                "registry": reg,
+                "pipeline": pipeline,
+                "assembler": assembler,
+                "reflection": reflection,
+            }
+        return self._phase6_cache
+
+    async def invoke_run_capability(
+        self,
+        *,
+        run_id: str,
+        capability_id: str,
+        arguments: dict[str, Any],
+        session_id: str,
+        approval_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Routes any agent-requested capability invocation strictly through the Phase 6 pipeline."""
+        snap = self._run_snapshots.get(run_id)
+        if snap is None:
+            raise KeyError(f"No locked RunCapabilitySnapshot for run '{run_id}'")
+        p6 = self.ensure_phase6_services(snap.workspace_root)
+        res = await p6["pipeline"].invoke(
+            snapshot=snap,
+            capability_id=capability_id,
+            arguments=arguments,
+            session_id=session_id,
+            approval_id=approval_id,
+        )
+        return {
+            "ok": res.ok,
+            "capabilityId": res.capability_id,
+            "invocationId": res.invocation_id,
+            "actionDigest": res.action_digest,
+            "snapshotDigest": res.snapshot_digest,
+            "output": res.output,
+            "approvalId": res.approval_id,
+            "latencyMs": res.latency_ms,
+            "redacted": res.redacted,
+        }
 
     def _get_agent_lock(self, agent_id: str) -> asyncio.Lock:
         lock = self._agent_locks.get(agent_id)
@@ -212,6 +291,27 @@ class AsyncOrchestrator:
             if str(agent["state"]) in ("archived", "failed"):
                 raise LifecycleTransitionError(
                     f"Agent '{owner_agent_id}' is in state '{agent['state']}' and cannot accept tasks"
+                )
+
+        # Dependency gate: do not dispatch blocked tasks whose dependencies are not 'done'
+        raw_deps = task.get("dependenciesJson") or "[]"
+        try:
+            dep_ids = json.loads(raw_deps) if isinstance(raw_deps, str) else list(raw_deps)
+        except Exception:
+            dep_ids = []
+        if isinstance(dep_ids, list) and dep_ids:
+            incomplete: list[str] = []
+            for dep_id in dep_ids:
+                try:
+                    dep_task = await lifecycle.get_task(str(dep_id))
+                    dep_status = str(dep_task.get("status") or "unknown")
+                    if dep_status != "done":
+                        incomplete.append(f"{dep_id} ({dep_status})")
+                except Exception:
+                    incomplete.append(f"{dep_id} (missing)")
+            if incomplete:
+                raise ValueError(
+                    f"Task '{task_id}' cannot dispatch until dependencies complete: {', '.join(incomplete)}"
                 )
 
         if str(task.get("status")) in ("todo", "blocked", "failed"):
@@ -355,7 +455,12 @@ class AsyncOrchestrator:
         try:
             t_cur = await lifecycle.get_task(task_id)
             if t_cur["status"] in ("queued", "doing", "review", "blocked"):
-                await lifecycle.transition_task(task_id, "failed", result_summary=message)
+                await lifecycle.transition_task(
+                    task_id,
+                    "failed",
+                    result_summary=message,
+                    error_summary=message[:500],
+                )
         except Exception:
             pass
         if agent_id:
@@ -383,7 +488,8 @@ class AsyncOrchestrator:
         async with agent_lock:
             agent = await lifecycle.get_agent(agent_id)
             assert agent is not None
-            canon_ws_info = await sup.canonicalize_workspace(str(agent["workspaceRoot"]))
+            raw_ws = str(task.get("projectWorkspace") or agent["workspaceRoot"])
+            canon_ws_info = await sup.canonicalize_workspace(raw_ws)
             canon_ws = str(canon_ws_info["workspaceRoot"])
 
             if self._policy_hook is not None:
@@ -430,9 +536,10 @@ class AsyncOrchestrator:
                         agent_id=agent_id,
                         adapter_id=adapter_id,
                         workspace_root=canon_ws,
+                        task_id=task_id,
                         transport_mode="stdio_structured",
                         protocol_mode="acp",
-                        model=agent.get("modelPreference"),
+                        model=task.get("modelOverride") or agent.get("modelPreference"),
                         effort=agent.get("effortPreference"),
                         sandbox_mode=isolation,
                     )
@@ -441,6 +548,15 @@ class AsyncOrchestrator:
                 self._agent_active_sessions[agent_id] = session_id
 
             run_state.session_id = session_id
+            t_cur = await lifecycle.get_task(task_id)
+            if t_cur["status"] in ("todo", "queued", "blocked", "review"):
+                await lifecycle.transition_task(
+                    task_id,
+                    "doing",
+                    run_id=run_state.run_id,
+                    latest_run_id=run_state.run_id,
+                    session_id=session_id,
+                )
             await lifecycle.transition_agent(
                 agent_id,
                 "working",
@@ -453,6 +569,36 @@ class AsyncOrchestrator:
             prompt_text = str(task["description"])
             if task.get("acceptanceCriteria"):
                 prompt_text += f"\n\nAcceptance criteria: {task['acceptanceCriteria']}"
+
+            p6_citations: list[dict[str, Any]] = []
+            p6_snapshot_digest: str | None = None
+            if hasattr(sup, "db_search_memories"):
+                try:
+                    p6 = self.ensure_phase6_services(canon_ws)
+                    await p6["skills"].discover_skills(persist=False)
+                    await p6["registry"].refresh_capabilities(persist=False)
+                    snap = await p6["registry"].build_run_snapshot(
+                        agent_id=agent_id,
+                        run_id=run_state.run_id,
+                        workspace_root=canon_ws,
+                        task_id=task_id,
+                        persist=True,
+                    )
+                    self._run_snapshots[run_state.run_id] = snap
+                    p6_snapshot_digest = snap.snapshot_digest
+                    assembled = await p6["assembler"].assemble(
+                        mode="acp",
+                        agent_id=agent_id,
+                        project_workspace=canon_ws,
+                        task_prompt=prompt_text,
+                        profile=snap.profile,
+                        snapshot=snap,
+                    )
+                    p6_citations = assembled.memory_citations
+                    if assembled.reference_context:
+                        prompt_text = assembled.prompt_with_context
+                except Exception:
+                    pass
 
             budget = BudgetConfig.parse(
                 agent.get("budgetProfile") or agent.get("budgetProfileJson")
@@ -491,6 +637,8 @@ class AsyncOrchestrator:
                 "usage": monitor.cli_native_usage,
                 "usageKnown": monitor.cli_native_usage is not None,
                 "budgetSnapshot": monitor.snapshot(),
+                "memoryCitations": p6_citations,
+                "snapshotDigest": p6_snapshot_digest,
             }
 
             summary = f"CLI runtime completed turn (stopReason={prompt_result.get('stopReason', 'completed')})"
@@ -564,6 +712,22 @@ class AsyncOrchestrator:
                     task_id=task_id,
                 )
 
+            if final_status == "done" and hasattr(sup, "db_stage_memory_candidate"):
+                try:
+                    p6 = self.ensure_phase6_services(canon_ws)
+                    await p6["reflection"].reflect_on_completed_run(
+                        task_id=task_id,
+                        run_id=run_state.run_id,
+                        agent_id=agent_id,
+                        project_workspace=canon_ws,
+                        task_status=final_status,
+                        verified=True,
+                        resolved_after_failures=False,
+                        result_summary=str(verification.get("summary") or summary),
+                    )
+                except Exception:
+                    pass
+
             run_state.status = "completed"
             return {
                 "taskId": task_id,
@@ -583,11 +747,44 @@ class AsyncOrchestrator:
         event_sink: Callable[[dict[str, Any]], None] | None = None,
     ) -> dict[str, Any]:
         """Durable multi-step LangGraph workflow using ProviderGateway (`gateway_api`) & isolated checkpoints."""
-        _, lifecycle = self._ensure_lifecycle()
+        sup, lifecycle = self._ensure_lifecycle()
         task_id = run_state.task_id
         owner_agent_id = run_state.agent_id
         checkpointer = self._ensure_checkpointer()
         durable_app = compile_durable_cognitive_app(checkpointer=checkpointer)
+
+        p6_context = ""
+        p6_citations: list[dict[str, Any]] = []
+        p6_snapshot_digest: str | None = None
+        if hasattr(sup, "db_search_memories"):
+            try:
+                ws = str(task.get("projectWorkspace") or ".")
+                canon_ws = str((await sup.canonicalize_workspace(ws))["workspaceRoot"]) if ws != "." else "."
+                p6 = self.ensure_phase6_services(canon_ws)
+                await p6["skills"].discover_skills(persist=False)
+                await p6["registry"].refresh_capabilities(persist=False)
+                eff_agent = owner_agent_id or "system_gateway"
+                snap = await p6["registry"].build_run_snapshot(
+                    agent_id=eff_agent,
+                    run_id=run_state.run_id,
+                    workspace_root=canon_ws,
+                    task_id=task_id,
+                    persist=True,
+                )
+                self._run_snapshots[run_state.run_id] = snap
+                p6_snapshot_digest = snap.snapshot_digest
+                assembled = await p6["assembler"].assemble(
+                    mode="gateway_api",
+                    agent_id=eff_agent,
+                    project_workspace=canon_ws if canon_ws != "." else None,
+                    task_prompt=str(task["description"]),
+                    profile=snap.profile,
+                    snapshot=snap,
+                )
+                p6_context = assembled.reference_context
+                p6_citations = assembled.memory_citations
+            except Exception:
+                pass
 
         if owner_agent_id:
             ag = await lifecycle.get_agent(owner_agent_id)
@@ -607,14 +804,21 @@ class AsyncOrchestrator:
                     task_id=task_id,
                 )
 
-        await lifecycle.transition_task(task_id, "doing", run_id=run_state.run_id)
-        config = {"configurable": {"thread_id": task_id}}
+        thread_id = str(task.get("checkpointThreadId") or task_id)
+        await lifecycle.transition_task(
+            task_id,
+            "doing",
+            checkpoint_thread_id=thread_id,
+            latest_run_id=run_state.run_id,
+            run_id=run_state.run_id,
+        )
+        config = {"configurable": {"thread_id": thread_id}}
         initial_state = {
             "task_id": task_id,
             "prompt": str(task["description"]),
             "sub_tasks": [],
             "current_index": 0,
-            "context": "",
+            "context": p6_context,
         }
         final_state = await durable_app.ainvoke(initial_state, config=config)
         sub_tasks = final_state.get("sub_tasks", [])
@@ -632,7 +836,12 @@ class AsyncOrchestrator:
             task_id,
             "review",
             result_summary=summary,
-            verification={"authContext": "gateway_api", "checkpointThreadId": task_id},
+            verification={
+                "authContext": "gateway_api",
+                "checkpointThreadId": task_id,
+                "memoryCitations": p6_citations,
+                "snapshotDigest": p6_snapshot_digest,
+            },
             run_id=run_state.run_id,
         )
         if owner_agent_id:
@@ -684,8 +893,8 @@ class AsyncOrchestrator:
         sup, lifecycle = self._ensure_lifecycle()
         task = await lifecycle.get_task(task_id)
         owner_id = task.get("ownerAgentId")
-        ws = "."
-        if owner_id:
+        ws = str(task.get("projectWorkspace") or ".")
+        if ws == "." and owner_id:
             ag = await lifecycle.get_agent(str(owner_id))
             if ag and ag.get("workspaceRoot"):
                 ws = str(ag["workspaceRoot"])
@@ -714,9 +923,29 @@ class AsyncOrchestrator:
                 )
             except LifecycleTransitionError:
                 pass
+        if hasattr(sup, "db_stage_memory_candidate") and str(updated.get("status")) == "done":
+            try:
+                p6 = self.ensure_phase6_services(canon_ws)
+                await p6["reflection"].reflect_on_completed_run(
+                    task_id=task_id,
+                    run_id=str(updated.get("latestRunId") or task_id),
+                    agent_id=str(owner_id or "orchestrator"),
+                    project_workspace=canon_ws,
+                    task_status="done",
+                    verified=bool(report.passed),
+                    resolved_after_failures=False,
+                    result_summary="; ".join(report.reasons),
+                )
+            except Exception:
+                pass
         return {"task": updated, "verification": report.to_dict()}
 
     async def shutdown(self) -> None:
+        if "registry" in self._phase6_cache:
+            try:
+                await self._phase6_cache["registry"].shutdown_all()
+            except Exception:
+                pass
         for tid in list(self._active_runs.keys()):
             try:
                 await self.cancel_task(tid)

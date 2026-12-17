@@ -273,7 +273,14 @@ class AntigravityCliAdapter:
             supports_effort_selection=True,
             supports_usage_telemetry=True,
             supports_cli_sandbox=True,
-            notes="Runs `agy acp --stdio --process-per-session` safely; --dangerously-skip-permissions is forbidden.",
+            supports_custom_context=True,
+            supports_memory_context=True,
+            supports_tool_schema_injection=False,
+            supports_native_mcp=True,
+            supports_skill_injection=True,
+            supports_permission_interception=True,
+            supports_cancellation=True,
+            notes="Runs `agy acp --stdio --process-per-session` safely; --dangerously-skip-permissions is forbidden; headless stream-json & ConPTY internal tools unintercepted.",
         )
 
     async def start(self, config: StartSessionConfig) -> dict[str, Any]:

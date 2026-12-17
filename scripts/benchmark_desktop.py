@@ -26,6 +26,7 @@ import base64
 import csv
 import ctypes
 import ctypes.wintypes as wt
+import hashlib
 import io
 import json
 import os
@@ -774,15 +775,51 @@ def read_db_snapshot(db_path: Path) -> dict[str, Any]:
         conn.close()
 
 
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while True:
+            chunk = f.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest().upper()
+
+
+def assert_isolated_dirs(data_dir: Path, webview_dir: Path) -> None:
+    """Fail closed unless both SQLite data dir and WebView2 profile dir are disjoint from host user profile."""
+    if not data_dir.is_absolute() or not webview_dir.is_absolute():
+        raise RuntimeError(f"Isolation requires absolute dirs: data={data_dir}, wv2={webview_dir}")
+    protected_roots = []
+    for env_key in ("APPDATA", "LOCALAPPDATA"):
+        val = os.environ.get(env_key, "").strip()
+        if val:
+            protected_roots.append((Path(val) / "com.atelieros.desktop").resolve())
+    resolved_data = data_dir.resolve()
+    resolved_wv2 = webview_dir.resolve()
+    for root in protected_roots:
+        for label, target in (("ATELIEROS_DATA_DIR", resolved_data), ("WEBVIEW2_USER_DATA_FOLDER", resolved_wv2)):
+            if target == root or root in target.parents:
+                raise RuntimeError(f"Refusing launch: {label} ({target}) overlaps host profile ({root})")
+
+
 def launch_atelier(
     exe_path: Path,
     user_data_dir: Path,
+    data_dir: Path | None = None,
     cdp_port: int | None = None,
 ) -> tuple[subprocess.Popen[Any], float, int, dict[str, Any]]:
-    """Launch exe with isolated WebView2 user-data dir, wait for main HWND, return startup timing."""
+    """Launch exe with strictly isolated SQLite + WebView2 user-data dirs, fail closed if unisolated."""
+    if data_dir is None:
+        raise RuntimeError("Fail-closed isolation guard: launch_atelier requires an explicit isolated data_dir")
+    data_dir.mkdir(parents=True, exist_ok=True)
+    user_data_dir.mkdir(parents=True, exist_ok=True)
+    assert_isolated_dirs(data_dir, user_data_dir)
     kill_existing_atelier()
     env = os.environ.copy()
+    env["ATELIEROS_DATA_DIR"] = str(data_dir)
     env["WEBVIEW2_USER_DATA_FOLDER"] = str(user_data_dir)
+    env["ATELIEROS_REQUIRE_ISOLATED_DATA_DIR"] = "1"
     if cdp_port is not None:
         env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={cdp_port}"
     else:
@@ -792,6 +829,11 @@ def launch_atelier(
     proc = subprocess.Popen([str(exe_path)], env=env)
     hwnd: int | None = None
     while time.perf_counter() - t0 < 25.0:
+        rc = proc.poll()
+        if rc is not None:
+            raise RuntimeError(
+                f"AtelierOS exited early (code={rc}) before window creation — ensure binary was built with `--features test-isolation`"
+            )
         hwnd = find_main_hwnd_for_pid(proc.pid)
         if hwnd is not None:
             break
@@ -827,10 +869,12 @@ def run_pass1a(
     temp_root = Path(tempfile.mkdtemp(prefix="atelier_bench_p1a_"))
     try:
         for run_idx in range(runs):
-            cold_dir = temp_root / f"cold_{run_idx}"
+            cold_dir = temp_root / f"cold_{run_idx}_wv2"
+            cold_data = temp_root / f"cold_{run_idx}_data"
             cold_dir.mkdir(parents=True, exist_ok=True)
+            cold_data.mkdir(parents=True, exist_ok=True)
             # A. Cold startup
-            proc, t_vis_ms, hwnd, win_m = launch_atelier(exe_path, cold_dir, cdp_port=None)
+            proc, t_vis_ms, hwnd, win_m = launch_atelier(exe_path, cold_dir, data_dir=cold_data, cdp_port=None)
             try:
                 time.sleep(2.0)
                 if run_idx == 0:
@@ -878,8 +922,8 @@ def run_pass1a(
             finally:
                 terminate_tree(proc)
 
-            # B. Warm startup (reuse same WebView2 user-data folder)
-            proc, w_vis_ms, hwnd, w_win_m = launch_atelier(exe_path, cold_dir, cdp_port=None)
+            # B. Warm startup (reuse same isolated WebView2 + SQLite dirs)
+            proc, w_vis_ms, hwnd, w_win_m = launch_atelier(exe_path, cold_dir, data_dir=cold_data, cdp_port=None)
             try:
                 warm_boot = sample_process_tree(proc.pid, 10.0, adapters, interval_s=0.5)
                 results["warm_startup"].append({
@@ -930,9 +974,11 @@ async def _cdp_eval(ws: Any, msg_id: int, expr: str) -> Any:
 
 async def run_pass2_async(exe_path: Path, port: int, screenshots_dir: Path) -> dict[str, Any]:
     temp_dir = Path(tempfile.mkdtemp(prefix="atelier_bench_p2_"))
+    wv2_dir = temp_dir / "wv2"
+    data_dir = temp_dir / "data"
     proc: subprocess.Popen[Any] | None = None
     try:
-        proc, t_vis_ms, hwnd, _ = launch_atelier(exe_path, temp_dir, cdp_port=port)
+        proc, t_vis_ms, hwnd, _ = launch_atelier(exe_path, wv2_dir, data_dir=data_dir, cdp_port=port)
         # Wait for CDP HTTP target list
         page_ws_url: str | None = None
         t_wait = time.perf_counter()
@@ -1347,9 +1393,11 @@ def run_pass1b(
         return {"skipped_reason": f"Missing calibrated button coordinates: {buttons}"}
 
     temp_dir = Path(tempfile.mkdtemp(prefix="atelier_bench_p1b_"))
+    wv2_dir = temp_dir / "wv2"
+    data_dir = temp_dir / "data"
     try:
         for run_idx in range(runs):
-            proc, _, hwnd, _ = launch_atelier(exe_path, temp_dir, cdp_port=None)
+            proc, _, hwnd, _ = launch_atelier(exe_path, wv2_dir, data_dir=data_dir, cdp_port=None)
             try:
                 time.sleep(11.0)
                 # E. Switch 3D -> 2D
@@ -1409,6 +1457,7 @@ def main() -> int:
         return 1
 
     db_before = read_db_snapshot(args.db)
+    host_sha_before = sha256_file(args.db) if args.db.exists() else None
     adapters = get_dxgi_adapters()
 
     report: dict[str, Any] = {
@@ -1417,6 +1466,7 @@ def main() -> int:
         "runs": args.runs,
         "dxgi_adapters": adapters,
         "db_before": db_before,
+        "host_db_sha256_before": host_sha_before,
     }
     try:
         if not args.pass2_only:
@@ -1434,6 +1484,8 @@ def main() -> int:
         kill_existing_atelier()
 
     report["db_after"] = read_db_snapshot(args.db)
+    host_sha_after = sha256_file(args.db) if args.db.exists() else None
+    report["host_db_sha256_after"] = host_sha_after
 
     # Compact summary medians & worst-cases across runs
     summary: dict[str, Any] = {}
@@ -1501,6 +1553,9 @@ def main() -> int:
     print(f"Benchmark report saved to {args.out_json}")
 
     # Verify DB integrity (item & employee counts never decreased)
+    if host_sha_before and host_sha_after and host_sha_before != host_sha_after:
+        print(f"CRITICAL: Host DB mutated during isolated benchmark! {host_sha_before} -> {host_sha_after}", file=sys.stderr)
+        return 3
     if db_before.get("exists") and report["db_after"].get("exists"):
         before_items = db_before.get("workspace_items_count", 0)
         after_items = report["db_after"].get("workspace_items_count", 0)

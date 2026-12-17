@@ -1,5 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { DAY_PHASE_PRESETS, type DayPhaseId, type SimulationTimeState } from '../../simulation/SimulationTimeService';
+import type { CeoVoiceState, VoiceLanguageHint } from '../hooks/useVoice';
+import {
+  fetchUsageSummary,
+  refreshUsageQuotas,
+  type UsageSummaryResponse,
+} from '../../../platform/orchestration';
+import { formatRssBytes } from '../../../platform/runtimeSupervisor';
 import {
   closeDesktopWindow,
   isTauriDesktop,
@@ -12,7 +19,7 @@ import {
 export type ViewKey = 'office' | 'ceo' | 'command' | 'knowledge' | 'top' | '2d';
 export type ViewMode = '3d' | '2d';
 
-export const TopBar: React.FC<{ 
+export const TopBar: React.FC<{
   view: ViewKey; viewMode: ViewMode; setView: (v: ViewKey, origin?: { x: number; y: number }) => void;
   brandColor: string; setBrandColor: (c: string) => void;
   toggleFire: () => void; fireActive: boolean;
@@ -21,6 +28,18 @@ export const TopBar: React.FC<{
   openDispatch?: () => void;
   isListening: boolean;
   toggleListening: () => void;
+  voiceState?: CeoVoiceState;
+  voiceTranscript?: string;
+  voiceReply?: string;
+  voiceError?: string | null;
+  voiceLanguageHint?: VoiceLanguageHint;
+  onVoiceLanguageChange?: (lang: VoiceLanguageHint) => void;
+  onVoiceCancel?: () => void;
+  onVoiceStopPlayback?: () => void;
+  onVoiceRetry?: () => void;
+  onVoiceSubmitText?: (text: string) => void;
+  ceoProviderLabel?: string;
+  liveSessionsCount?: number;
   labelsVisible: boolean;
   toggleLabels: () => void;
   fullscreen2d?: boolean;
@@ -31,11 +50,19 @@ export const TopBar: React.FC<{
   onSetDayPhase?: (phase: DayPhaseId) => void;
   ceoViewActive?: boolean;
   onToggleCeoView?: () => void;
-}> = ({ view, viewMode, setView, brandColor, setBrandColor, toggleFire, fireActive, openExport, openHelp, openSettings, isListening, toggleListening, labelsVisible, toggleLabels, fullscreen2d = false, toggleFullscreen2d, simTime, onToggleTimePause, onSetTimeMinutes, onSetDayPhase, ceoViewActive = false, onToggleCeoView }) => {
+}> = ({ view, viewMode, setView, brandColor, setBrandColor, toggleFire, fireActive, openExport, openHelp, openSettings, isListening, toggleListening, voiceState = 'idle', voiceTranscript = '', voiceReply = '', voiceError = null, voiceLanguageHint = 'hi-en', onVoiceLanguageChange, onVoiceCancel, onVoiceStopPlayback, onVoiceRetry, onVoiceSubmitText, ceoProviderLabel = 'CEO Gateway', liveSessionsCount = 0, labelsVisible, toggleLabels, fullscreen2d = false, toggleFullscreen2d, simTime, onToggleTimePause, onSetTimeMinutes, onSetDayPhase, ceoViewActive = false, onToggleCeoView }) => {
   const [timeMenuOpen, setTimeMenuOpen] = useState(false);
+  const [voicePopoverOpen, setVoicePopoverOpen] = useState(false);
+  const [voiceTextInput, setVoiceTextInput] = useState('');
+  const [usagePopoverOpen, setUsagePopoverOpen] = useState(false);
+  const [usageSummary, setUsageSummary] = useState<UsageSummaryResponse | null>(null);
+  const [usageLoading, setUsageLoading] = useState(false);
+  const [usageError, setUsageError] = useState<string | null>(null);
   const [windowMaximized, setWindowMaximized] = useState(true);
   const desktopMode = isTauriDesktop();
   const timePopoverRef = useRef<HTMLDivElement>(null);
+  const voicePopoverRef = useRef<HTMLDivElement>(null);
+  const usagePopoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!desktopMode) return;
@@ -54,15 +81,50 @@ export const TopBar: React.FC<{
   };
 
   useEffect(() => {
-    if (!timeMenuOpen) return;
+    if (!timeMenuOpen && !voicePopoverOpen && !usagePopoverOpen) return;
     const onDocDown = (e: MouseEvent) => {
-      if (timePopoverRef.current && !timePopoverRef.current.contains(e.target as Node)) {
+      if (timeMenuOpen && timePopoverRef.current && !timePopoverRef.current.contains(e.target as Node)) {
         setTimeMenuOpen(false);
+      }
+      if (voicePopoverOpen && voicePopoverRef.current && !voicePopoverRef.current.contains(e.target as Node)) {
+        setVoicePopoverOpen(false);
+      }
+      if (usagePopoverOpen && usagePopoverRef.current && !usagePopoverRef.current.contains(e.target as Node)) {
+        setUsagePopoverOpen(false);
       }
     };
     window.addEventListener('mousedown', onDocDown);
     return () => window.removeEventListener('mousedown', onDocDown);
-  }, [timeMenuOpen]);
+  }, [timeMenuOpen, voicePopoverOpen, usagePopoverOpen]);
+
+  const loadUsageSummaryLazy = async (forceRefresh = false) => {
+    if (!desktopMode) return;
+    setUsageLoading(true);
+    setUsageError(null);
+    try {
+      if (forceRefresh) {
+        await refreshUsageQuotas(true);
+      }
+      const summary = await fetchUsageSummary();
+      if (summary) setUsageSummary(summary);
+    } catch (err) {
+      setUsageError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setUsageLoading(false);
+    }
+  };
+
+  const voiceLabelMap: Record<CeoVoiceState, string> = {
+    idle: 'Speak',
+    requesting_microphone: 'Mic…',
+    listening: 'Listening…',
+    transcribing: 'Transcribing…',
+    thinking: 'Thinking…',
+    delegating: 'Delegating…',
+    speaking: 'Speaking…',
+    interrupted: 'Stopped',
+    error: 'Voice Error',
+  };
 
   const phaseIcon = simTime?.phase === 'night'
     ? 'fa-moon'
@@ -106,15 +168,151 @@ export const TopBar: React.FC<{
       <div className="flex-1 min-w-[16px] h-full" data-tauri-drag-region />
 
       <div className="topbar-scroll" data-no-drag="true">
-        <div className="glass-chip">
+        <div className="glass-chip relative" ref={voicePopoverRef}>
           <button
+            type="button"
+            data-testid="speak-btn"
             className={`btn whitespace-nowrap ${isListening ? 'active' : ''}`}
-            style={{ border: 'none', background: isListening ? 'var(--danger)' : 'transparent', color: isListening ? 'white' : 'var(--charcoal)', boxShadow: isListening ? '0 4px 12px rgba(220, 38, 38, 0.3)' : 'none' }}
-            onClick={toggleListening}
+            style={{
+              border: 'none',
+              background: isListening
+                ? 'var(--danger)'
+                : voiceState === 'speaking'
+                  ? 'rgba(124, 58, 237, 0.35)'
+                  : 'transparent',
+              color: isListening ? 'white' : 'var(--charcoal)',
+              boxShadow: isListening ? '0 4px 12px rgba(220, 38, 38, 0.3)' : 'none',
+            }}
+            onClick={() => {
+              toggleListening();
+              setVoicePopoverOpen(true);
+            }}
+            title={`CEO Voice (${ceoProviderLabel})`}
           >
-            <i className={`fa-solid ${isListening ? 'fa-wave-square' : 'fa-microphone'} text-[11px]`}></i>
-            <span>{isListening ? 'Listening...' : 'Speak'}</span>
+            <i className={`fa-solid ${isListening ? 'fa-wave-square' : voiceState === 'speaking' ? 'fa-volume-high' : 'fa-microphone'} text-[11px]`}></i>
+            <span>{voiceLabelMap[voiceState]}</span>
           </button>
+          <button
+            type="button"
+            data-testid="speak-drawer-toggle-btn"
+            aria-label="Toggle CEO Voice drawer"
+            className="btn btn-icon px-1.5"
+            style={{ border: 'none', background: 'transparent', color: 'var(--charcoal-3)' }}
+            onClick={() => setVoicePopoverOpen((v) => !v)}
+          >
+            <i className={`fa-solid fa-chevron-${voicePopoverOpen ? 'up' : 'down'} text-[9px]`} />
+          </button>
+
+          {voicePopoverOpen && (
+            <div
+              data-testid="ceo-voice-popover"
+              className="fixed left-4 top-[58px] w-[340px] rounded-xl p-3 border z-50 text-xs space-y-2"
+              style={{
+                borderColor: 'var(--line)',
+                background: 'rgba(18, 15, 14, 0.96)',
+                backdropFilter: 'blur(20px)',
+                boxShadow: '0 20px 48px rgba(0, 0, 0, 0.72)',
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="font-semibold text-[12px]" style={{ color: 'var(--charcoal)' }}>
+                    CEO Voice Session · {voiceLabelMap[voiceState]}
+                  </div>
+                  <div className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>
+                    Model: {ceoProviderLabel} · Raw audio never stored
+                  </div>
+                </div>
+                {onVoiceLanguageChange && (
+                  <select
+                    data-testid="voice-language-select"
+                    value={voiceLanguageHint}
+                    onChange={(e) => onVoiceLanguageChange(e.target.value as VoiceLanguageHint)}
+                    className="rounded px-1.5 py-0.5 text-[10px] border bg-[#141110]"
+                    style={{ borderColor: 'var(--line-soft)', color: 'var(--charcoal)' }}
+                  >
+                    <option value="hi-en">Hinglish / Auto</option>
+                    <option value="en">English</option>
+                    <option value="hi">Hindi</option>
+                  </select>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={toggleListening}
+                  className="btn text-[10.5px] py-1 px-2"
+                >
+                  {isListening ? 'Stop Recording' : 'Start Mic'}
+                </button>
+                {voiceState === 'speaking' && onVoiceStopPlayback && (
+                  <button type="button" onClick={onVoiceStopPlayback} className="btn text-[10.5px] py-1 px-2">
+                    Stop Audio
+                  </button>
+                )}
+                {(voiceState === 'listening' || voiceState === 'thinking' || voiceState === 'delegating' || voiceState === 'transcribing') &&
+                  onVoiceCancel && (
+                    <button type="button" onClick={onVoiceCancel} className="btn text-[10.5px] py-1 px-2">
+                      Cancel Turn
+                    </button>
+                  )}
+                {voiceState === 'error' && onVoiceRetry && (
+                  <button type="button" onClick={onVoiceRetry} className="btn text-[10.5px] py-1 px-2">
+                    Retry
+                  </button>
+                )}
+              </div>
+
+              {voiceTranscript && (
+                <div className="rounded p-2 text-[11px]" style={{ background: 'rgba(255,255,255,0.04)', color: 'var(--charcoal-2)' }}>
+                  <div className="text-[9.5px] uppercase opacity-70">You said</div>
+                  <div>{voiceTranscript}</div>
+                </div>
+              )}
+
+              {voiceReply && (
+                <div
+                  className="rounded p-2 text-[11px] max-h-28 overflow-y-auto scroll-thin"
+                  style={{ background: 'rgba(124, 58, 237, 0.12)', border: '1px solid rgba(124, 58, 237, 0.3)', color: 'var(--charcoal)' }}
+                >
+                  <div className="text-[9.5px] uppercase opacity-75">CEO response</div>
+                  <div>{voiceReply}</div>
+                </div>
+              )}
+
+              {voiceError && (
+                <div className="rounded p-2 text-[10.5px]" style={{ background: 'rgba(239, 68, 68, 0.12)', color: '#fca5a5' }}>
+                  {voiceError}
+                </div>
+              )}
+
+              {onVoiceSubmitText && (
+                <form
+                  className="flex gap-1.5"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!voiceTextInput.trim()) return;
+                    onVoiceSubmitText(voiceTextInput.trim());
+                    setVoiceTextInput('');
+                  }}
+                >
+                  <input
+                    type="text"
+                    data-testid="voice-text-fallback"
+                    value={voiceTextInput}
+                    onChange={(e) => setVoiceTextInput(e.target.value)}
+                    placeholder="Speak or type to CEO…"
+                    className="flex-1 rounded px-2 py-1 text-[11px] border bg-[#141110]"
+                    style={{ borderColor: 'var(--line-soft)', color: 'var(--charcoal)' }}
+                  />
+                  <button type="submit" className="btn btn-primary text-[10.5px] py-1 px-2">
+                    Send
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="glass-chip">
@@ -128,7 +326,7 @@ export const TopBar: React.FC<{
             const is3D = v === 'top';
             const isAct = !ceoViewActive && (is2D ? viewMode === '2d' : is3D ? viewMode === '3d' : view === v && viewMode === '3d');
             const clickTarget = is2D ? '2d' : is3D ? 'office' : v;
-            
+
             return (
               <button
                 key={v}
@@ -304,6 +502,142 @@ export const TopBar: React.FC<{
               )}
             </div>
           )}
+          <div className="relative" ref={usagePopoverRef}>
+            <button
+              type="button"
+              data-testid="topbar-usage-btn"
+              className="btn whitespace-nowrap"
+              onClick={() => {
+                const next = !usagePopoverOpen;
+                setUsagePopoverOpen(next);
+                if (next) void loadUsageSummaryLazy(false);
+              }}
+              title="Usage, Quotas & Active Coding CLI Sessions"
+            >
+              <i className="fa-solid fa-gauge-high text-[10px]" style={{ color: liveSessionsCount > 0 ? '#86efac' : 'var(--charcoal-3)' }} />
+              <span>{liveSessionsCount > 0 ? `${liveSessionsCount} CLI` : 'Usage'}</span>
+            </button>
+            {usagePopoverOpen && (
+              <div
+                data-testid="topbar-usage-popover"
+                className="fixed right-4 top-[58px] w-[340px] rounded-xl p-3 border z-50 text-xs space-y-2.5"
+                style={{
+                  borderColor: 'var(--line)',
+                  background: 'rgba(18, 15, 14, 0.96)',
+                  backdropFilter: 'blur(20px)',
+                  boxShadow: '0 20px 48px rgba(0, 0, 0, 0.72)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-[12px]" style={{ color: 'var(--charcoal)' }}>
+                      Usage &amp; Quota Telemetry
+                    </div>
+                    <div className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>
+                      {usageSummary?.generatedAt ? `Updated ${usageSummary.generatedAt}` : 'Lazy read-only snapshot'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="usage-refresh-btn"
+                    disabled={!desktopMode || usageLoading}
+                    onClick={() => void loadUsageSummaryLazy(true)}
+                    className="btn text-[10px] py-1 px-2 disabled:opacity-40"
+                  >
+                    {usageLoading ? 'Refreshing…' : 'Refresh'}
+                  </button>
+                </div>
+
+                {usageError && (
+                  <div className="rounded p-2 text-[10.5px]" style={{ background: 'rgba(239, 68, 68, 0.12)', color: '#fca5a5' }}>
+                    {usageError}
+                  </div>
+                )}
+
+                {usageSummary ? (
+                  <div className="space-y-2 max-h-72 overflow-y-auto scroll-thin pr-1">
+                    <div className="rounded p-2 border" style={{ borderColor: 'var(--line-soft)', background: 'rgba(255,255,255,0.03)' }}>
+                      <div className="text-[10px] font-semibold uppercase" style={{ color: 'var(--charcoal-3)' }}>
+                        AtelierOS Gateway Consumption
+                      </div>
+                      <div className="flex justify-between mt-1">
+                        <span>Tokens (reported)</span>
+                        <span className="font-mono">
+                          {usageSummary.gatewayUsage.hasReportedTokens
+                            ? (usageSummary.gatewayUsage.totalTokens ?? 0).toLocaleString()
+                            : 'Unknown'}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Spend</span>
+                        <span className="font-mono">
+                          {usageSummary.gatewayUsage.hasReportedCost && usageSummary.gatewayUsage.spendUsd !== null
+                            ? `$${usageSummary.gatewayUsage.spendUsd.toFixed(4)}`
+                            : 'Unknown'}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-[10px]" style={{ color: 'var(--charcoal-3)' }}>
+                        <span>Official Account Credits</span>
+                        <span className="font-mono">{usageSummary.gatewayUsage.accountCreditsRemaining}</span>
+                      </div>
+                    </div>
+
+                    <div className="rounded p-2 border" style={{ borderColor: 'var(--line-soft)', background: 'rgba(255,255,255,0.03)' }}>
+                      <div className="text-[10px] font-semibold uppercase" style={{ color: 'var(--charcoal-3)' }}>
+                        External CLI Quotas &amp; Sessions
+                      </div>
+                      {Object.values(usageSummary.cliProviders).length === 0 ? (
+                        <div className="text-[10.5px] mt-1" style={{ color: 'var(--charcoal-3)' }}>
+                          Click Refresh to probe installed CLI quota sources cleanly.
+                        </div>
+                      ) : (
+                        Object.values(usageSummary.cliProviders).map((cli) => (
+                          <div key={cli.providerKey} className="mt-1.5 pt-1.5 border-t" style={{ borderColor: 'var(--line-soft)' }}>
+                            <div className="flex justify-between font-medium">
+                              <span>{cli.displayName}</span>
+                              <span className="font-mono text-[10px]">
+                                {cli.accountQuota.available
+                                  ? cli.accountQuota.remainingLabel
+                                  : cli.sessionConsumption.totalTokens != null
+                                    ? `${cli.sessionConsumption.totalTokens} tok · Quota Unknown`
+                                    : cli.accountQuota.remainingLabel}
+                              </span>
+                            </div>
+                            <div className="text-[9.5px] flex justify-between" style={{ color: 'var(--charcoal-3)' }}>
+                              <span>{cli.freshnessStatus}{cli.version ? ` · v${cli.version}` : ''}</span>
+                              {cli.accountQuota.resetAt && <span>Reset {cli.accountQuota.resetAt}</span>}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+
+                    {usageSummary.activeTerminals.length > 0 && (
+                      <div className="rounded p-2 border" style={{ borderColor: 'var(--line-soft)', background: 'rgba(255,255,255,0.03)' }}>
+                        <div className="text-[10px] font-semibold uppercase" style={{ color: 'var(--charcoal-3)' }}>
+                          Active Terminal Trees ({usageSummary.activeTerminals.length})
+                        </div>
+                        {usageSummary.activeTerminals.map((t) => (
+                          <div key={t.sessionId} className="mt-1 flex justify-between text-[10.5px]">
+                            <span className="truncate">
+                              {t.detectedCli ? `${t.detectedCli} (${t.executionModeLabel})` : `${t.adapterId} (${t.executionModeLabel})`}
+                            </span>
+                            <span className="font-mono shrink-0">{formatRssBytes(t.totalRssBytes)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>
+                    {desktopMode
+                      ? 'Click Refresh to query documented read-only CLI telemetry and Gateway ledger.'
+                      : 'Usage telemetry requires the native AtelierOS desktop runtime.'}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
           <button className="btn btn-primary" onClick={openExport}><i className="fa-solid fa-file-arrow-down text-[11px]"></i><span>Export</span></button>
           <button className="btn btn-icon" onClick={openHelp}><i className="fa-solid fa-keyboard text-[11px]"></i></button>
           <button className="btn btn-icon" onClick={openSettings} title="Settings"><i className="fa-solid fa-gear text-[11px]"></i></button>

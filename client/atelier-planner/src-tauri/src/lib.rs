@@ -1,4 +1,7 @@
 mod migrations;
+mod phase6_store;
+mod phase7_store;
+mod phase8_store;
 mod runtime_supervisor;
 mod sidecar;
 mod vault;
@@ -29,9 +32,14 @@ const ALLOWED_SETTING_KEYS: &[&str] = &[
     "atelier.qualityMode.v1",
     "atelier.targetFps.v1",
     "atelier.brainPreset.v1",
+    "atelier.appearance.v1",
     "atelier.simTime.v1",
     "atelier.gatewayEnabled.v1",
     "atelier.gatewayUrl.v1",
+    "atelier.voiceTranscriptRetention.v1",
+    "atelier.voiceConfig.v1",
+    "atelier.localUsageBudgetUsd.v1",
+    "atelier.projectorBindings.v1",
 ];
 
 const SCHEMA_SQL: &str = "
@@ -82,6 +90,9 @@ pub struct DesktopRuntimeInfo {
     pub arch: String,
     pub debug_build: bool,
     pub distribution_channel: String,
+    pub default_workspace_root: String,
+    pub isolated_data_mode: bool,
+    pub active_data_dir: String,
 }
 
 #[cfg(target_os = "windows")]
@@ -425,6 +436,75 @@ pub fn sanitize_backup_reason(raw: &str) -> String {
     }
 }
 
+fn normalize_dir_for_guard(path: &Path) -> String {
+    let raw = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let s = raw.to_string_lossy().to_string();
+    s.strip_prefix(r"\\?\")
+        .unwrap_or(&s)
+        .trim_end_matches(['\\', '/'])
+        .to_ascii_lowercase()
+}
+
+pub fn validate_isolated_launch_guard(
+    require_isolated: bool,
+    override_dir: Option<&Path>,
+    webview_dir: Option<&str>,
+    standard_dirs: &[&Path],
+) -> Result<(), String> {
+    if !require_isolated {
+        return Ok(());
+    }
+    let data_dir = override_dir.ok_or_else(|| {
+        "ATELIEROS_REQUIRE_ISOLATED_DATA_DIR=1 set, but active ATELIEROS_DATA_DIR override is inactive (binary lacks --features test-isolation or env var is unset)".to_string()
+    })?;
+    if !data_dir.is_absolute() {
+        return Err(format!(
+            "ATELIEROS_REQUIRE_ISOLATED_DATA_DIR=1 requires an absolute ATELIEROS_DATA_DIR, got '{}'",
+            data_dir.display()
+        ));
+    }
+    let wv2_trimmed = webview_dir
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            "ATELIEROS_REQUIRE_ISOLATED_DATA_DIR=1 requires an explicit non-empty WEBVIEW2_USER_DATA_FOLDER".to_string()
+        })?;
+    let wv2_path = Path::new(wv2_trimmed);
+    if !wv2_path.is_absolute() {
+        return Err(format!(
+            "ATELIEROS_REQUIRE_ISOLATED_DATA_DIR=1 requires an absolute WEBVIEW2_USER_DATA_FOLDER, got '{wv2_trimmed}'"
+        ));
+    }
+    let norm_data = normalize_dir_for_guard(data_dir);
+    let norm_wv2 = normalize_dir_for_guard(wv2_path);
+    for std_dir in standard_dirs {
+        let norm_std = normalize_dir_for_guard(std_dir);
+        if norm_std.is_empty() {
+            continue;
+        }
+        if norm_data == norm_std
+            || norm_data.starts_with(&format!("{norm_std}\\"))
+            || norm_data.starts_with(&format!("{norm_std}/"))
+        {
+            return Err(format!(
+                "Isolated ATELIEROS_DATA_DIR '{}' overlaps protected user directory '{}'",
+                data_dir.display(),
+                std_dir.display()
+            ));
+        }
+        if norm_wv2 == norm_std
+            || norm_wv2.starts_with(&format!("{norm_std}\\"))
+            || norm_wv2.starts_with(&format!("{norm_std}/"))
+        {
+            return Err(format!(
+                "Isolated WEBVIEW2_USER_DATA_FOLDER '{wv2_trimmed}' overlaps protected user directory '{}'",
+                std_dir.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn resolve_override_data_dir(allow_override: bool, raw_env: Option<&str>) -> Option<PathBuf> {
     if !allow_override {
         return None;
@@ -523,6 +603,22 @@ fn get_desktop_runtime_info(app: tauri::AppHandle) -> Result<DesktopRuntimeInfo,
         sqlite_db_url,
         db_dir.join(DB_FILENAME).display()
     );
+    let default_ws_candidate = std::env::current_dir()
+        .ok()
+        .filter(|p| {
+            let s = p.to_string_lossy().to_ascii_lowercase();
+            !s.contains("\\windows\\system32") && !s.contains("\\windowsapps\\")
+        })
+        .or_else(|| app.path().home_dir().ok())
+        .unwrap_or_else(|| db_dir.clone());
+    let default_ws_canon = std::fs::canonicalize(&default_ws_candidate)
+        .unwrap_or(default_ws_candidate)
+        .to_string_lossy()
+        .to_string();
+    let default_workspace_root = default_ws_canon
+        .strip_prefix(r"\\?\")
+        .unwrap_or(&default_ws_canon)
+        .to_string();
     Ok(DesktopRuntimeInfo {
         app_name: app.package_info().name.clone(),
         app_version: app.package_info().version.to_string(),
@@ -535,6 +631,9 @@ fn get_desktop_runtime_info(app: tauri::AppHandle) -> Result<DesktopRuntimeInfo,
         arch: std::env::consts::ARCH.to_string(),
         debug_build: cfg!(debug_assertions),
         distribution_channel: resolve_distribution_channel().to_string(),
+        default_workspace_root,
+        isolated_data_mode: active_test_data_dir().is_some(),
+        active_data_dir: db_dir.display().to_string(),
     })
 }
 
@@ -1055,6 +1154,8 @@ async fn runtime_start_terminal_session(
             rows: input.rows,
             known_secrets: None,
             transcript_dir: Some(transcript_dir.to_string_lossy().to_string()),
+            mcp_server_id: None,
+            mcp_env_refs: None,
         })?;
 
         let now_iso = migrations::current_utc_iso();
@@ -1137,6 +1238,7 @@ async fn runtime_start_terminal_session(
                 agent_id: agent_id.clone(),
                 session_id: Some(session_id.clone()),
                 task_id: None,
+                parent_run_id: None,
                 adapter_id: info.adapter_id.clone(),
                 executable_path: info.executable_path.clone(),
                 executable_version: None,
@@ -1506,6 +1608,34 @@ async fn orchestrator_verify_task(
 }
 
 #[tauri::command]
+async fn orchestrator_request_review(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    task_id: String,
+    options: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let valid_tid = validate_orchestrator_id(&task_id, "taskId")?;
+    let sup_arc = Arc::clone(&sup);
+    let mgr_arc = Arc::clone(&mgr);
+    let body = options.unwrap_or_else(|| serde_json::json!({}));
+    let path = format!("/api/orchestrator/tasks/{valid_tid}/request-review");
+    tauri::async_runtime::spawn_blocking(move || {
+        call_sidecar_runtime_json(
+            &app,
+            &sup_arc,
+            &mgr_arc,
+            "POST",
+            &path,
+            Some(&body),
+            Duration::from_secs(180),
+        )
+    })
+    .await
+    .map_err(|e| format!("Orchestrator review join failed: {e}"))?
+}
+
+#[tauri::command]
 async fn orchestrator_decide_approval(
     app: tauri::AppHandle,
     sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
@@ -1758,11 +1888,38 @@ fn db_list_tasks(
 }
 
 #[tauri::command]
+fn db_search_tasks(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    query: Option<String>,
+    owner_agent_id: Option<String>,
+    status_filter: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<migrations::TaskRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    migrations::search_tasks_conn(
+        &conn,
+        query.as_deref(),
+        owner_agent_id.as_deref(),
+        status_filter.as_deref(),
+        limit.unwrap_or(100),
+    )
+}
+
+#[tauri::command]
 fn db_upsert_task(
     app: tauri::AppHandle,
     sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
-    task: migrations::TaskRecord,
+    mut task: migrations::TaskRecord,
 ) -> Result<migrations::TaskRecord, String> {
+    if let Some(ws) = task.project_workspace.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let canon = runtime_supervisor::workspace::canonicalize_workspace_root(ws)?;
+        task.project_workspace = Some(canon.display_root);
+    } else {
+        task.project_workspace = None;
+    }
     let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
     sup.attach_db_path(db_path.clone());
     let conn = open_workspace_connection(&db_path)?;
@@ -1813,6 +1970,67 @@ fn db_decide_approval(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn db_search_inbox_items(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    query: Option<String>,
+    item_type: Option<String>,
+    status_filter: Option<String>,
+    agent_id: Option<String>,
+    task_id: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<migrations::InboxItemRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    migrations::search_inbox_items_conn(
+        &conn,
+        query.as_deref(),
+        item_type.as_deref(),
+        status_filter.as_deref(),
+        agent_id.as_deref(),
+        task_id.as_deref(),
+        limit.unwrap_or(100),
+    )
+}
+
+#[tauri::command]
+fn db_transition_inbox_item(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    input: migrations::TransitionInboxInput,
+) -> Result<migrations::InboxItemRecord, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    migrations::transition_inbox_item_conn(&conn, &input)
+}
+
+#[tauri::command]
+fn db_mark_all_inbox_read(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    now_iso: Option<String>,
+) -> Result<usize, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    migrations::mark_all_inbox_read_conn(&conn, now_iso.as_deref().unwrap_or(""))
+}
+
+#[tauri::command]
+fn db_inbox_unread_count(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+) -> Result<usize, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    migrations::count_unread_inbox_items_conn(&conn)
+}
+
+#[tauri::command]
 fn db_list_execution_events(
     app: tauri::AppHandle,
     sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
@@ -1835,6 +2053,155 @@ fn db_list_execution_events(
     )
 }
 
+fn resolve_supervised_session_for_process_control(
+    conn: &rusqlite::Connection,
+    session_id: Option<&str>,
+    run_id: Option<&str>,
+) -> Result<(String, Option<String>), String> {
+    let clean_rid = match run_id.filter(|s| !s.trim().is_empty()) {
+        Some(raw) => Some(migrations::sanitize_runtime_id("runId", raw)?),
+        None => None,
+    };
+    let clean_sid = match session_id.filter(|s| !s.trim().is_empty()) {
+        Some(raw) => Some(migrations::sanitize_runtime_id("sessionId", raw)?),
+        None => None,
+    };
+    if let Some(sid) = clean_sid {
+        return Ok((sid, clean_rid));
+    }
+    let Some(rid) = clean_rid else {
+        return Err("Either sessionId or runId is required to control a supervised process".to_string());
+    };
+    let mapped_sid: Option<String> = conn
+        .query_row(
+            "SELECT session_id FROM process_runs WHERE id = ?1 LIMIT 1",
+            rusqlite::params![&rid],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Failed resolving session for run '{rid}': {e}"))?;
+    let sid = mapped_sid.ok_or_else(|| {
+        format!("Process run '{rid}' has no associated supervised session handle")
+    })?;
+    Ok((sid, Some(rid)))
+}
+
+#[tauri::command]
+async fn runtime_interrupt_process(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    session_id: Option<String>,
+    run_id: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let sup_arc = Arc::clone(&sup);
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    tauri::async_runtime::spawn_blocking(move || -> Result<serde_json::Value, String> {
+        sup_arc.attach_db_path(db_path.clone());
+        let conn = open_workspace_connection(&db_path)?;
+        let (sid, resolved_rid) = resolve_supervised_session_for_process_control(
+            &conn,
+            session_id.as_deref(),
+            run_id.as_deref(),
+        )?;
+        sup_arc.interrupt_session(&sid)?;
+        let now_iso = migrations::current_utc_iso();
+        let _ = conn.execute(
+            "UPDATE process_runs
+             SET lifecycle_state = 'interrupting'
+             WHERE (id = ?1 OR session_id = ?2)
+               AND lifecycle_state IN ('spawning', 'running')",
+            rusqlite::params![&resolved_rid, &sid],
+        );
+        let agent_id = migrations::get_agent_session_conn(&conn, &sid)?
+            .map(|s| s.agent_id)
+            .unwrap_or_else(|| "unknown".to_string());
+        let secrets = sup_arc.collected_runtime_secrets();
+        let _ = migrations::append_execution_event_conn(
+            &conn,
+            &migrations::ExecutionEventInput {
+                event_id: format!("ev-proc-int-{sid}-{}", now_iso.replace([':', '-'], "")),
+                schema_version: 1,
+                correlation_id: resolved_rid.clone().unwrap_or_else(|| sid.clone()),
+                agent_id,
+                run_id: resolved_rid.clone(),
+                session_id: Some(sid.clone()),
+                task_id: None,
+                event_type: "process.interrupted".to_string(),
+                source: "rust_supervisor".to_string(),
+                occurred_at: now_iso,
+                payload_json: serde_json::json!({
+                    "reason": "operator_graceful_interrupt",
+                    "sessionId": &sid,
+                })
+                .to_string(),
+                redacted: false,
+            },
+            &secrets,
+        );
+        Ok(serde_json::json!({
+            "ok": true,
+            "sessionId": sid,
+            "runId": resolved_rid,
+        }))
+    })
+    .await
+    .map_err(|e| format!("Process interrupt join failed: {e}"))?
+}
+
+#[tauri::command]
+async fn runtime_terminate_process(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    session_id: Option<String>,
+    run_id: Option<String>,
+    grace_ms: Option<u64>,
+) -> Result<runtime_supervisor::process::SupervisedSessionInfo, String> {
+    let sup_arc = Arc::clone(&sup);
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    let grace = grace_ms.unwrap_or(500).min(5000);
+    tauri::async_runtime::spawn_blocking(
+        move || -> Result<runtime_supervisor::process::SupervisedSessionInfo, String> {
+            sup_arc.attach_db_path(db_path.clone());
+            let conn = open_workspace_connection(&db_path)?;
+            let (sid, resolved_rid) = resolve_supervised_session_for_process_control(
+                &conn,
+                session_id.as_deref(),
+                run_id.as_deref(),
+            )?;
+            let info = sup_arc.terminate_session(&sid, grace)?;
+            let now_iso = migrations::current_utc_iso();
+            let secrets = sup_arc.collected_runtime_secrets();
+            let agent_id = migrations::get_agent_session_conn(&conn, &sid)?
+                .map(|s| s.agent_id)
+                .unwrap_or_else(|| "unknown".to_string());
+            let _ = migrations::append_execution_event_conn(
+                &conn,
+                &migrations::ExecutionEventInput {
+                    event_id: format!("ev-proc-term-{sid}"),
+                    schema_version: 1,
+                    correlation_id: resolved_rid.clone().unwrap_or_else(|| sid.clone()),
+                    agent_id,
+                    run_id: resolved_rid.or_else(|| Some(format!("run-{sid}"))),
+                    session_id: Some(sid),
+                    task_id: None,
+                    event_type: "session.closed".to_string(),
+                    source: "rust_supervisor".to_string(),
+                    occurred_at: now_iso,
+                    payload_json: serde_json::json!({
+                        "reason": "operator_terminated",
+                        "exitCode": info.exit_code,
+                    })
+                    .to_string(),
+                    redacted: false,
+                },
+                &secrets,
+            );
+            Ok(info)
+        },
+    )
+    .await
+    .map_err(|e| format!("Process terminate join failed: {e}"))?
+}
+
 #[tauri::command]
 fn db_list_process_runs(
     app: tauri::AppHandle,
@@ -1842,16 +2209,18 @@ fn db_list_process_runs(
     agent_id: Option<String>,
     task_id: Option<String>,
     session_id: Option<String>,
+    lifecycle_state: Option<String>,
     limit: Option<usize>,
 ) -> Result<Vec<migrations::ProcessRunRecord>, String> {
     let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
     sup.attach_db_path(db_path.clone());
     let conn = open_workspace_connection(&db_path)?;
-    migrations::list_process_runs_conn(
+    migrations::list_process_runs_filtered_conn(
         &conn,
         agent_id.as_deref(),
         task_id.as_deref(),
         session_id.as_deref(),
+        lifecycle_state.as_deref(),
         limit.unwrap_or(100),
     )
 }
@@ -2060,6 +2429,564 @@ pub fn scan_workspace_capabilities_dir(
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceGitFileEntry {
+    pub path: String,
+    pub index_status: String,
+    pub worktree_status: String,
+    pub untracked: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceGitStatusResponse {
+    pub workspace_root: String,
+    pub is_git_repo: bool,
+    pub branch: Option<String>,
+    pub head_sha: Option<String>,
+    pub dirty: bool,
+    pub files: Vec<WorkspaceGitFileEntry>,
+    pub diff_stat: String,
+    pub diff_preview: String,
+    pub truncated: bool,
+    pub error: Option<String>,
+}
+
+fn run_readonly_git_cmd(root: &Path, args: &[&str]) -> Result<(bool, String), String> {
+    let mut cmd = std::process::Command::new("git");
+    cmd.args(args)
+        .current_dir(root)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = cmd
+        .output()
+        .map_err(|e| format!("Failed invoking git: {e}"))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    Ok((output.status.success(), stdout))
+}
+
+fn inspect_workspace_git_status_with_secrets(
+    raw_root: &str,
+    known_secrets: &[String],
+) -> Result<WorkspaceGitStatusResponse, String> {
+    let canon = runtime_supervisor::workspace::canonicalize_workspace_root(raw_root)?;
+    let root = &canon.canonical_root;
+    let display_root = canon.display_root;
+
+    let (ok_tree, tree_out) = run_readonly_git_cmd(root, &["rev-parse", "--is-inside-work-tree"])?;
+    if !ok_tree || !tree_out.trim().eq_ignore_ascii_case("true") {
+        return Ok(WorkspaceGitStatusResponse {
+            workspace_root: display_root,
+            is_git_repo: false,
+            branch: None,
+            head_sha: None,
+            dirty: false,
+            files: Vec::new(),
+            diff_stat: String::new(),
+            diff_preview: String::new(),
+            truncated: false,
+            error: None,
+        });
+    }
+
+    let (ok_branch, branch_out) =
+        run_readonly_git_cmd(root, &["symbolic-ref", "--short", "HEAD"])?;
+    let branch = if ok_branch && !branch_out.trim().is_empty() {
+        Some(branch_out.trim().to_string())
+    } else {
+        let (ok_rev, rev_out) = run_readonly_git_cmd(root, &["rev-parse", "--short", "HEAD"])?;
+        if ok_rev && !rev_out.trim().is_empty() {
+            Some(rev_out.trim().to_string())
+        } else {
+            Some("HEAD".to_string())
+        }
+    };
+
+    let (ok_head, head_out) = run_readonly_git_cmd(root, &["rev-parse", "HEAD"])?;
+    let head_sha = if ok_head && !head_out.trim().is_empty() {
+        Some(head_out.trim().to_string())
+    } else {
+        None
+    };
+
+    let (ok_st, st_out) = run_readonly_git_cmd(root, &["status", "--porcelain=v1", "-uall"])?;
+    let mut files: Vec<WorkspaceGitFileEntry> = Vec::new();
+    if ok_st {
+        for line in st_out.lines().take(120) {
+            if line.len() < 4 {
+                continue;
+            }
+            let bytes = line.as_bytes();
+            let idx = (bytes[0] as char).to_string();
+            let wt = (bytes[1] as char).to_string();
+            let rel_path = line[3..].trim().to_string();
+            files.push(WorkspaceGitFileEntry {
+                path: rel_path,
+                index_status: idx.clone(),
+                worktree_status: wt.clone(),
+                untracked: idx == "?" && wt == "?",
+            });
+        }
+    }
+
+    let (_, stat_raw) = run_readonly_git_cmd(root, &["diff", "--stat", "--no-color"])?;
+    let (_, diff_raw) = run_readonly_git_cmd(root, &["diff", "--no-color", "--unified=3"])?;
+    let redact = |raw: &str, cap: usize| -> (String, bool) {
+        let mut r = runtime_supervisor::redactor::StreamRedactor::new(known_secrets.to_vec());
+        let mut cleaned = r.push_chunk(raw);
+        cleaned.push_str(&r.finish());
+        if cleaned.len() > cap {
+            let mut end = cap;
+            while end > 0 && !cleaned.is_char_boundary(end) {
+                end -= 1;
+            }
+            return (cleaned[..end].to_string(), true);
+        }
+        (cleaned, false)
+    };
+    let (diff_stat, _) = redact(stat_raw.trim_end(), 4096);
+    let (diff_preview, truncated) = redact(diff_raw.trim_end(), 24 * 1024);
+    let dirty = !files.is_empty();
+
+    Ok(WorkspaceGitStatusResponse {
+        workspace_root: display_root,
+        is_git_repo: true,
+        branch,
+        head_sha,
+        dirty,
+        files,
+        diff_stat,
+        diff_preview,
+        truncated,
+        error: None,
+    })
+}
+
+#[tauri::command]
+fn workspace_git_status(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    workspace_root: String,
+) -> Result<WorkspaceGitStatusResponse, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path);
+    let secrets = sup.collected_runtime_secrets();
+    inspect_workspace_git_status_with_secrets(&workspace_root, &secrets)
+}
+
+#[tauri::command]
+fn db_search_memories(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mut input: phase6_store::SearchMemoriesInput,
+) -> Result<Vec<phase6_store::RankedMemoryResult>, String> {
+    input.caller.is_human_caller = true;
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase6_store::search_memories_conn(&conn, &input)
+}
+
+#[tauri::command]
+fn db_create_memory(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mut input: phase6_store::CreateMemoryInput,
+) -> Result<phase6_store::MemoryRecord, String> {
+    input.caller.is_human_caller = true;
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let mut conn = open_workspace_connection(&db_path)?;
+    let secrets = sup.collected_runtime_secrets();
+    phase6_store::create_memory_conn(&mut conn, &input, &secrets)
+}
+
+#[tauri::command]
+fn db_mutate_memory(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mut input: phase6_store::MutateMemoryInput,
+) -> Result<phase6_store::MemoryRecord, String> {
+    input.caller.is_human_caller = true;
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let mut conn = open_workspace_connection(&db_path)?;
+    let secrets = sup.collected_runtime_secrets();
+    phase6_store::mutate_memory_conn(&mut conn, &input, &secrets)
+}
+
+#[tauri::command]
+fn db_list_memory_revisions(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    memory_id: String,
+) -> Result<Vec<phase6_store::MemoryRevisionRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    let caller = phase6_store::MemoryCallerContext {
+        is_human_caller: true,
+        ..Default::default()
+    };
+    phase6_store::list_memory_revisions_conn(&conn, &memory_id, &caller)
+}
+
+#[tauri::command]
+fn db_list_memory_candidates(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    status: Option<String>,
+    scope_type: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<phase6_store::MemoryCandidateRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase6_store::list_memory_candidates_conn(
+        &conn,
+        status.as_deref(),
+        scope_type.as_deref(),
+        limit.unwrap_or(100),
+    )
+}
+
+#[tauri::command]
+fn db_decide_memory_candidate(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mut input: phase6_store::DecideMemoryCandidateInput,
+) -> Result<serde_json::Value, String> {
+    input.is_human_caller = true;
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let mut conn = open_workspace_connection(&db_path)?;
+    let secrets = sup.collected_runtime_secrets();
+    let (candidate, memory) =
+        phase6_store::decide_memory_candidate_conn(&mut conn, &input, &secrets)?;
+    Ok(serde_json::json!({ "candidate": candidate, "memory": memory }))
+}
+
+#[tauri::command]
+fn db_search_episodic_history(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mut input: phase6_store::SearchEpisodicInput,
+) -> Result<Vec<phase6_store::EpisodicEventHit>, String> {
+    input.caller.is_human_caller = true;
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase6_store::search_episodic_history_conn(&conn, &input)
+}
+
+#[tauri::command]
+fn db_read_episodic_slice(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mut input: phase6_store::ReadEpisodicSliceInput,
+) -> Result<Vec<phase6_store::EpisodicEventHit>, String> {
+    input.caller.is_human_caller = true;
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase6_store::read_episodic_slice_conn(&conn, &input)
+}
+
+#[tauri::command]
+fn db_list_skills(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+) -> Result<Vec<phase6_store::SkillRegistryRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase6_store::list_skill_registry_conn(&conn)
+}
+
+#[tauri::command]
+fn db_set_skill_flags(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    skill_id: String,
+    enabled: Option<bool>,
+    locked: Option<bool>,
+    trust_state: Option<String>,
+) -> Result<(), String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase6_store::set_skill_flags_conn(&conn, &skill_id, enabled, locked, trust_state.as_deref())
+}
+
+#[tauri::command]
+fn db_list_skill_write_candidates(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    status: Option<String>,
+) -> Result<Vec<phase6_store::SkillWriteCandidateRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase6_store::list_skill_write_candidates_conn(&conn, status.as_deref())
+}
+
+#[tauri::command]
+fn db_list_mcp_servers(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+) -> Result<Vec<phase6_store::McpServerRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase6_store::list_mcp_servers_conn(&conn)
+}
+
+#[tauri::command]
+fn db_upsert_mcp_server(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    rec: phase6_store::McpServerRecord,
+) -> Result<(), String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase6_store::upsert_mcp_server_conn(&conn, &rec)
+}
+
+#[tauri::command]
+fn vault_set_mcp_secret(server_id: String, secret_value: String) -> Result<VaultSecretStatus, String> {
+    vault::set_mcp_secret(&server_id, &secret_value)
+}
+
+#[tauri::command]
+fn vault_delete_mcp_secret(server_id: String) -> Result<VaultSecretStatus, String> {
+    vault::delete_mcp_secret(&server_id)
+}
+
+#[tauri::command]
+fn vault_mcp_status(server_id: String) -> Result<VaultSecretStatus, String> {
+    vault::get_mcp_secret_status(&server_id)
+}
+
+#[tauri::command]
+fn vault_set_mcp_env_secret(
+    server_id: String,
+    env_key: String,
+    secret_value: String,
+) -> Result<VaultSecretStatus, String> {
+    vault::set_mcp_env_secret(&server_id, &env_key, &secret_value)
+}
+
+#[tauri::command]
+fn vault_delete_mcp_env_secret(
+    server_id: String,
+    env_key: String,
+) -> Result<VaultSecretStatus, String> {
+    vault::delete_mcp_env_secret(&server_id, &env_key)
+}
+
+#[tauri::command]
+fn vault_mcp_env_status(
+    server_id: String,
+    env_key: String,
+) -> Result<VaultSecretStatus, String> {
+    vault::get_mcp_env_secret_status(&server_id, &env_key)
+}
+
+#[tauri::command]
+fn db_delete_mcp_server(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    server_id: String,
+) -> Result<bool, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    let existing = phase6_store::get_mcp_server_conn(&conn, &server_id)?;
+    let deleted = phase6_store::delete_mcp_server_conn(&conn, &server_id)?;
+    let _ = vault::delete_mcp_secret(&server_id);
+    if let Some(srv) = existing {
+        if let Ok(env_map) = serde_json::from_str::<std::collections::HashMap<String, String>>(&srv.env_refs_json) {
+            for k in env_map.keys() {
+                let _ = vault::delete_mcp_env_secret(&server_id, k);
+            }
+        }
+    }
+    Ok(deleted)
+}
+
+#[tauri::command]
+fn vault_set_integration_secret(
+    integration_id: String,
+    secret_value: String,
+) -> Result<VaultSecretStatus, String> {
+    vault::set_integration_secret(&integration_id, &secret_value)
+}
+
+#[tauri::command]
+fn vault_delete_integration_secret(integration_id: String) -> Result<VaultSecretStatus, String> {
+    vault::delete_integration_secret(&integration_id)
+}
+
+#[tauri::command]
+fn vault_integration_status(integration_id: String) -> Result<VaultSecretStatus, String> {
+    vault::get_integration_secret_status(&integration_id)
+}
+
+#[tauri::command]
+fn vault_set_integration_refresh_secret(
+    integration_id: String,
+    secret_value: String,
+) -> Result<VaultSecretStatus, String> {
+    vault::set_integration_refresh_secret(&integration_id, &secret_value)
+}
+
+#[tauri::command]
+fn vault_delete_integration_refresh_secret(
+    integration_id: String,
+) -> Result<VaultSecretStatus, String> {
+    vault::delete_integration_refresh_secret(&integration_id)
+}
+
+#[tauri::command]
+fn vault_integration_refresh_status(
+    integration_id: String,
+) -> Result<VaultSecretStatus, String> {
+    vault::get_integration_refresh_secret_status(&integration_id)
+}
+
+#[tauri::command]
+fn vault_set_webhook_secret(
+    automation_id: String,
+    secret_value: String,
+) -> Result<VaultSecretStatus, String> {
+    vault::set_webhook_secret(&automation_id, &secret_value)
+}
+
+#[tauri::command]
+fn vault_delete_webhook_secret(automation_id: String) -> Result<VaultSecretStatus, String> {
+    vault::delete_webhook_secret(&automation_id)
+}
+
+#[tauri::command]
+fn vault_webhook_status(automation_id: String) -> Result<VaultSecretStatus, String> {
+    vault::get_webhook_secret_status(&automation_id)
+}
+
+#[tauri::command]
+fn db_list_integrations(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+) -> Result<Vec<phase8_store::IntegrationRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase8_store::list_integrations_conn(&conn)
+}
+
+#[tauri::command]
+fn db_list_automations(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+) -> Result<Vec<phase8_store::AutomationRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase8_store::list_automations_conn(&conn)
+}
+
+#[tauri::command]
+fn db_list_automation_runs(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    automation_id: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<phase8_store::AutomationRunRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase8_store::list_automation_runs_conn(&conn, automation_id.as_deref(), limit.unwrap_or(50))
+}
+
+#[tauri::command]
+fn db_list_capabilities(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+) -> Result<Vec<phase6_store::CapabilityRegistryRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase6_store::list_capability_registry_conn(&conn)
+}
+
+#[tauri::command]
+fn db_upsert_agent_capability_profile(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    rec: phase6_store::AgentCapabilityProfileRecord,
+) -> Result<(), String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase6_store::upsert_agent_capability_profile_conn(&conn, &rec)
+}
+
+#[tauri::command]
+fn db_get_agent_capability_profile(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    agent_id: String,
+) -> Result<Option<phase6_store::AgentCapabilityProfileRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase6_store::get_agent_capability_profile_conn(&conn, &agent_id)
+}
+
+#[tauri::command]
+fn db_list_capability_grants(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    agent_id: Option<String>,
+) -> Result<Vec<phase6_store::CapabilityGrantRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase6_store::list_capability_grants_conn(&conn, agent_id.as_deref())
+}
+
+#[tauri::command]
+fn db_upsert_capability_grant(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    rec: phase6_store::CapabilityGrantRecord,
+) -> Result<(), String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase6_store::upsert_capability_grant_conn(&conn, &rec)
+}
+
+#[tauri::command]
+fn db_get_run_capability_snapshot(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    run_id: String,
+) -> Result<Option<phase6_store::RunCapabilitySnapshotRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase6_store::get_run_capability_snapshot_conn(&conn, &run_id)
+}
+
 #[tauri::command]
 fn capabilities_scan_workspace(
     sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
@@ -2068,6 +2995,1028 @@ fn capabilities_scan_workspace(
     let canon = sup.canonicalize_workspace(&workspace_root, None)?;
     let root_path = PathBuf::from(&canon.workspace_root);
     Ok(scan_workspace_capabilities_dir(&root_path, canon.workspace_root))
+}
+
+// ---------- Phase 7: CEO, Subagents, Teams, Telemetry & Voice Gate ----------
+
+struct MicPermissionGate(std::sync::Mutex<Option<std::time::Instant>>);
+
+impl MicPermissionGate {
+    fn new() -> Self {
+        Self(std::sync::Mutex::new(None))
+    }
+    fn set_armed(&self, armed: bool) {
+        if let Ok(mut g) = self.0.lock() {
+            *g = if armed { Some(std::time::Instant::now()) } else { None };
+        }
+    }
+    fn is_armed(&self) -> bool {
+        if let Ok(mut g) = self.0.lock() {
+            if let Some(ts) = *g {
+                if ts.elapsed() <= Duration::from_secs(30) {
+                    return true;
+                }
+                *g = None;
+            }
+        }
+        false
+    }
+}
+
+#[tauri::command]
+fn voice_arm_microphone(
+    gate: tauri::State<'_, Arc<MicPermissionGate>>,
+    armed: bool,
+) -> Result<bool, String> {
+    gate.set_armed(armed);
+    Ok(armed)
+}
+
+#[tauri::command]
+fn db_ensure_root_ceo(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    input: phase7_store::EnsureRootCeoInput,
+) -> Result<phase7_store::AgentHierarchyRecord, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase7_store::ensure_root_ceo_agent_conn(&conn, &input)
+}
+
+#[tauri::command]
+fn db_list_agent_hierarchies(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+) -> Result<Vec<phase7_store::AgentHierarchyRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase7_store::list_agent_hierarchies_conn(&conn)
+}
+
+#[tauri::command]
+fn db_set_agent_hierarchy(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    input: phase7_store::SetAgentHierarchyInput,
+) -> Result<phase7_store::AgentHierarchyRecord, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase7_store::set_agent_hierarchy_conn(&conn, &input)
+}
+
+#[tauri::command]
+fn db_list_role_profiles(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    seed_defaults: Option<bool>,
+) -> Result<Vec<phase7_store::RoleProfileRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    if seed_defaults.unwrap_or(true) {
+        phase7_store::seed_default_role_profiles_conn(&conn)
+    } else {
+        phase7_store::list_role_profiles_conn(&conn)
+    }
+}
+
+#[tauri::command]
+fn db_upsert_role_profile(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    profile: phase7_store::RoleProfileRecord,
+) -> Result<phase7_store::RoleProfileRecord, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase7_store::upsert_role_profile_conn(&conn, &profile)
+}
+
+#[tauri::command]
+fn db_list_subagent_activations(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    parent_agent_id: Option<String>,
+    root_agent_id: Option<String>,
+    task_id: Option<String>,
+    status: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<phase7_store::SubagentActivationRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase7_store::list_subagent_activations_conn(
+        &conn,
+        parent_agent_id.as_deref(),
+        root_agent_id.as_deref(),
+        task_id.as_deref(),
+        status.as_deref(),
+        limit.unwrap_or(100),
+    )
+}
+
+#[tauri::command]
+fn db_list_agent_messages(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    recipient_agent_id: Option<String>,
+    root_agent_id: Option<String>,
+    task_id: Option<String>,
+    delivery_state: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<phase7_store::AgentMessageRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase7_store::list_agent_messages_conn(
+        &conn,
+        recipient_agent_id.as_deref(),
+        root_agent_id.as_deref(),
+        task_id.as_deref(),
+        delivery_state.as_deref(),
+        limit.unwrap_or(100),
+    )
+}
+
+#[tauri::command]
+fn db_ack_agent_message(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    message_id: String,
+) -> Result<phase7_store::AgentMessageRecord, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase7_store::transition_agent_message_state_conn(&conn, &message_id, "ack", None)
+}
+
+#[tauri::command]
+fn db_list_workspace_leases(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    workspace_root: Option<String>,
+    status: Option<String>,
+) -> Result<Vec<phase7_store::WorkspaceLeaseRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase7_store::list_workspace_leases_conn(&conn, workspace_root.as_deref(), status.as_deref())
+}
+
+#[tauri::command]
+fn db_list_usage_ledger(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    agent_id: Option<String>,
+    source_kind: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<phase7_store::UsageLedgerRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase7_store::list_usage_ledger_conn(
+        &conn,
+        agent_id.as_deref(),
+        source_kind.as_deref(),
+        limit.unwrap_or(200),
+    )
+}
+
+#[tauri::command]
+fn db_list_cli_quota_snapshots(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+) -> Result<Vec<phase7_store::CliQuotaSnapshotRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase7_store::list_cli_quota_snapshots_conn(&conn)
+}
+
+#[tauri::command]
+fn runtime_list_session_process_trees(
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+) -> Result<Vec<runtime_supervisor::SessionProcessTree>, String> {
+    sup.list_session_process_trees()
+}
+
+async fn invoke_sidecar_json(
+    app: tauri::AppHandle,
+    sup: Arc<RuntimeSupervisor>,
+    mgr: Arc<SidecarManager>,
+    method: &'static str,
+    path: String,
+    body: Option<serde_json::Value>,
+    timeout: Duration,
+) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        call_sidecar_runtime_json(&app, &sup, &mgr, method, &path, body.as_ref(), timeout)
+    })
+    .await
+    .map_err(|e| format!("Sidecar task join failed: {e}"))?
+}
+
+fn attach_provider_secret_if_present(
+    db_path: &Path,
+    provider_id_opt: Option<&str>,
+) -> Result<serde_json::Value, String> {
+    let Some(pid) = provider_id_opt.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(serde_json::Value::Null);
+    };
+    let (_cfg, payload) = build_sidecar_provider_action_payload(db_path, pid)?;
+    Ok(payload)
+}
+
+#[tauri::command]
+fn db_get_team_task_meta(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    task_id: String,
+) -> Result<Option<phase7_store::TeamTaskMetaRecord>, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    phase7_store::get_team_task_meta_conn(&conn, &task_id)
+}
+
+#[tauri::command]
+async fn ceo_turn(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    mut payload: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    if let Some(pid) = payload.get("providerId").and_then(|v| v.as_str()).map(str::to_string) {
+        if let Ok(resolved) = attach_provider_secret_if_present(&db_path, Some(&pid)) {
+            if let Some(obj) = payload.as_object_mut() {
+                obj.insert("providerPayload".to_string(), resolved);
+            }
+        }
+    }
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        "/api/ceo/turn".to_string(),
+        Some(payload),
+        Duration::from_secs(120),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn ceo_voice_turn(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    mut payload: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    for (field, dest) in [
+        ("sttProviderId", "sttProviderPayload"),
+        ("ttsProviderId", "ttsProviderPayload"),
+        ("ceoProviderId", "ceoProviderPayload"),
+    ] {
+        if let Some(pid) = payload.get(field).and_then(|v| v.as_str()).map(str::to_string) {
+            if let Ok(resolved) = attach_provider_secret_if_present(&db_path, Some(&pid)) {
+                if let Some(obj) = payload.as_object_mut() {
+                    obj.insert(dest.to_string(), resolved);
+                }
+            }
+        }
+    }
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        "/api/voice/turn".to_string(),
+        Some(payload),
+        Duration::from_secs(120),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn ceo_delegate_batch(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        "/api/delegation/batch".to_string(),
+        Some(payload),
+        Duration::from_secs(180),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn subagent_cancel(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    activation_id: String,
+    include_descendants: Option<bool>,
+) -> Result<serde_json::Value, String> {
+    let valid_id = validate_orchestrator_id(&activation_id, "activationId")?;
+    let body = serde_json::json!({ "includeDescendants": include_descendants.unwrap_or(true) });
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        format!("/api/subagents/{valid_id}/cancel"),
+        Some(body),
+        Duration::from_secs(30),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn subagent_send_message(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        "/api/messages".to_string(),
+        Some(payload),
+        Duration::from_secs(20),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn usage_refresh_cli_quotas(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    force: Option<bool>,
+) -> Result<serde_json::Value, String> {
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        "/api/usage/refresh".to_string(),
+        Some(serde_json::json!({ "force": force.unwrap_or(false) })),
+        Duration::from_secs(25),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn usage_summary(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+) -> Result<serde_json::Value, String> {
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "GET",
+        "/api/usage/summary".to_string(),
+        None,
+        Duration::from_secs(15),
+    )
+    .await
+}
+
+fn open_external_https_url_impl(url: &str) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://")
+        || trimmed.len() > 2048
+        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"')
+    {
+        return Err("External OAuth URL must be a valid single-line HTTPS URL".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "shell32")]
+        extern "system" {
+            fn ShellExecuteW(
+                hwnd: isize,
+                lp_operation: *const u16,
+                lp_file: *const u16,
+                lp_parameters: *const u16,
+                lp_directory: *const u16,
+                n_show_cmd: i32,
+            ) -> isize;
+        }
+        let op: Vec<u16> = OsStr::new("open\0").encode_wide().collect();
+        let file: Vec<u16> = OsStr::new(trimmed).encode_wide().chain(Some(0)).collect();
+        let res = unsafe {
+            ShellExecuteW(0, op.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), 1)
+        };
+        if res <= 32 {
+            return Err(format!("Failed opening system browser (ShellExecuteW code {res})"));
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("External URL handoff requires Windows ShellExecuteW".to_string())
+    }
+}
+
+#[tauri::command]
+fn open_external_https_url(url: String) -> Result<(), String> {
+    open_external_https_url_impl(&url)
+}
+
+#[tauri::command]
+async fn mcp_discover_server(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    server_id: String,
+    workspace_root: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let clean_id = migrations::sanitize_runtime_id("serverId", &server_id)?;
+    let body = serde_json::json!({ "workspaceRoot": workspace_root });
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        format!("/api/mcp/servers/{clean_id}/discover"),
+        Some(body),
+        Duration::from_secs(30),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn mcp_health_check_server(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    server_id: String,
+    workspace_root: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let clean_id = migrations::sanitize_runtime_id("serverId", &server_id)?;
+    let body = serde_json::json!({ "workspaceRoot": workspace_root });
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        format!("/api/mcp/servers/{clean_id}/health"),
+        Some(body),
+        Duration::from_secs(20),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn mcp_disconnect_server(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    server_id: String,
+) -> Result<serde_json::Value, String> {
+    let clean_id = migrations::sanitize_runtime_id("serverId", &server_id)?;
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        format!("/api/mcp/servers/{clean_id}/disconnect"),
+        Some(serde_json::json!({})),
+        Duration::from_secs(15),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn mcp_import_config(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        "/api/mcp/config/import".to_string(),
+        Some(payload),
+        Duration::from_secs(20),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn mcp_export_config(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    scope: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let suffix = match scope.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some("personal") => "?scope=personal",
+        Some("project") => "?scope=project",
+        _ => "",
+    };
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "GET",
+        format!("/api/mcp/config/export{suffix}"),
+        None,
+        Duration::from_secs(15),
+    )
+    .await
+}
+
+fn encode_query_component(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for byte in raw.as_bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*byte as char)
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
+#[tauri::command]
+async fn mcp_list_servers(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    workspace_root: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let suffix = match workspace_root.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(ws) => format!("?workspaceRoot={}", encode_query_component(ws)),
+        None => String::new(),
+    };
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "GET",
+        format!("/api/mcp/servers{suffix}"),
+        None,
+        Duration::from_secs(15),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn mcp_upsert_server(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        "/api/mcp/servers".to_string(),
+        Some(payload),
+        Duration::from_secs(20),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn mcp_set_server_enabled(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    server_id: String,
+    enabled: bool,
+) -> Result<serde_json::Value, String> {
+    let clean_id = migrations::sanitize_runtime_id("serverId", &server_id)?;
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        format!("/api/mcp/servers/{clean_id}/enable"),
+        Some(serde_json::json!({ "enabled": enabled })),
+        Duration::from_secs(15),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn mcp_delete_server(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    server_id: String,
+) -> Result<serde_json::Value, String> {
+    let clean_id = migrations::sanitize_runtime_id("serverId", &server_id)?;
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "DELETE",
+        format!("/api/mcp/servers/{clean_id}"),
+        None,
+        Duration::from_secs(15),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn integrations_list_catalog(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+) -> Result<serde_json::Value, String> {
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "GET",
+        "/api/integrations".to_string(),
+        None,
+        Duration::from_secs(15),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn integration_configure(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    integration_id: String,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let clean_id = migrations::sanitize_runtime_id("integrationId", &integration_id)?;
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        format!("/api/integrations/{clean_id}/configure"),
+        Some(payload),
+        Duration::from_secs(20),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn integration_start_oauth(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    integration_id: String,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let clean_id = migrations::sanitize_runtime_id("integrationId", &integration_id)?;
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        format!("/api/integrations/{clean_id}/oauth/start"),
+        Some(payload),
+        Duration::from_secs(20),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn integration_complete_oauth(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    integration_id: String,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let clean_id = migrations::sanitize_runtime_id("integrationId", &integration_id)?;
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        format!("/api/integrations/{clean_id}/oauth/complete"),
+        Some(payload),
+        Duration::from_secs(25),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn integration_poll_oauth(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    integration_id: String,
+) -> Result<serde_json::Value, String> {
+    let clean_id = migrations::sanitize_runtime_id("integrationId", &integration_id)?;
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "GET",
+        format!("/api/integrations/{clean_id}/oauth/poll"),
+        None,
+        Duration::from_secs(10),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn integration_test_connection(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    integration_id: String,
+) -> Result<serde_json::Value, String> {
+    let clean_id = migrations::sanitize_runtime_id("integrationId", &integration_id)?;
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        format!("/api/integrations/{clean_id}/test"),
+        Some(serde_json::json!({})),
+        Duration::from_secs(20),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn integration_disconnect(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    integration_id: String,
+) -> Result<serde_json::Value, String> {
+    let clean_id = migrations::sanitize_runtime_id("integrationId", &integration_id)?;
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        format!("/api/integrations/{clean_id}/disconnect"),
+        Some(serde_json::json!({})),
+        Duration::from_secs(20),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn skills_catalog_list(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+) -> Result<serde_json::Value, String> {
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "GET",
+        "/api/skills/catalog".to_string(),
+        None,
+        Duration::from_secs(15),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn skills_catalog_inspect(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    slug: String,
+    rel_path: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let clean_slug = migrations::sanitize_runtime_id("slug", &slug)?;
+    let suffix = match rel_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(p) => {
+            if p.contains("..") || p.starts_with('/') || p.starts_with('\\') {
+                return Err("Invalid skill relative path".to_string());
+            }
+            format!("?relPath={}", encode_query_component(p))
+        }
+        None => String::new(),
+    };
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "GET",
+        format!("/api/skills/{clean_slug}{suffix}"),
+        None,
+        Duration::from_secs(15),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn skill_set_enabled(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    skill_id: String,
+    enabled: bool,
+) -> Result<serde_json::Value, String> {
+    let clean_id = migrations::sanitize_runtime_id("skillId", &skill_id)?;
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        format!("/api/skills/{clean_id}/enable"),
+        Some(serde_json::json!({ "enabled": enabled })),
+        Duration::from_secs(15),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn capabilities_list_permissions(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    agent_id: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let aid = agent_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("agent-ceo-root");
+    let clean_id = migrations::sanitize_runtime_id("agentId", aid)?;
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "GET",
+        format!("/api/capabilities/permissions?agentId={clean_id}"),
+        None,
+        Duration::from_secs(15),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn automations_list(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+) -> Result<serde_json::Value, String> {
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "GET",
+        "/api/automations".to_string(),
+        None,
+        Duration::from_secs(15),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn automation_upsert(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        "/api/automations".to_string(),
+        Some(payload),
+        Duration::from_secs(20),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn automation_delete(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    automation_id: String,
+) -> Result<serde_json::Value, String> {
+    let clean_id = migrations::sanitize_runtime_id("automationId", &automation_id)?;
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "DELETE",
+        format!("/api/automations/{clean_id}"),
+        None,
+        Duration::from_secs(15),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn automation_run_now(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    automation_id: String,
+    payload: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let clean_id = migrations::sanitize_runtime_id("automationId", &automation_id)?;
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        format!("/api/automations/{clean_id}/run"),
+        Some(payload.unwrap_or_else(|| serde_json::json!({}))),
+        Duration::from_secs(30),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn automation_cancel_run(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    run_id: String,
+) -> Result<serde_json::Value, String> {
+    let clean_id = migrations::sanitize_runtime_id("runId", &run_id)?;
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        format!("/api/automations/runs/{clean_id}/cancel"),
+        Some(serde_json::json!({})),
+        Duration::from_secs(15),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn automation_resume_run(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    run_id: String,
+    approval_id: String,
+) -> Result<serde_json::Value, String> {
+    let clean_id = migrations::sanitize_runtime_id("runId", &run_id)?;
+    let clean_app = migrations::sanitize_runtime_id("approvalId", &approval_id)?;
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        format!("/api/automations/runs/{clean_id}/resume"),
+        Some(serde_json::json!({ "approvalId": clean_app })),
+        Duration::from_secs(20),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn automation_scheduler_tick(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+) -> Result<serde_json::Value, String> {
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        "/api/automations/scheduler/tick".to_string(),
+        Some(serde_json::json!({})),
+        Duration::from_secs(30),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -2159,19 +4108,49 @@ pub fn run() {
     #[cfg(target_os = "windows")]
     configure_windows_webview2_gpu_preference();
 
+    let (_startup_db_url, override_dir) = startup_db_url_and_dir();
+    let require_isolated = std::env::var("ATELIEROS_REQUIRE_ISOLATED_DATA_DIR")
+        .ok()
+        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+        .unwrap_or(false);
+    let mut protected_dirs: Vec<PathBuf> = Vec::new();
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        let trimmed = appdata.trim();
+        if !trimmed.is_empty() {
+            protected_dirs.push(PathBuf::from(trimmed).join("com.atelieros.desktop"));
+        }
+    }
+    if let Ok(local_appdata) = std::env::var("LOCALAPPDATA") {
+        let trimmed = local_appdata.trim();
+        if !trimmed.is_empty() {
+            protected_dirs.push(PathBuf::from(trimmed).join("com.atelieros.desktop"));
+        }
+    }
+    let protected_refs: Vec<&Path> = protected_dirs.iter().map(PathBuf::as_path).collect();
+    let webview_dir_env = std::env::var("WEBVIEW2_USER_DATA_FOLDER").ok();
+    if let Err(err) = validate_isolated_launch_guard(
+        require_isolated,
+        override_dir.as_deref(),
+        webview_dir_env.as_deref(),
+        &protected_refs,
+    ) {
+        eprintln!("FATAL [atelier-os] Fail-closed isolation guard blocked startup: {err}");
+        std::process::exit(78);
+    }
+
     let mut builder = tauri::Builder::default();
 
     #[cfg(desktop)]
     {
-        builder = builder
-            .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.unminimize();
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
-            }))
-            .plugin(
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }));
+        if override_dir.is_none() {
+            builder = builder.plugin(
                 tauri_plugin_window_state::Builder::default()
                     .with_state_flags(
                         tauri_plugin_window_state::StateFlags::SIZE
@@ -2180,9 +4159,9 @@ pub fn run() {
                     )
                     .build(),
             );
+        }
     }
 
-    let (_startup_db_url, override_dir) = startup_db_url_and_dir();
     if let Some(dir) = &override_dir {
         eprintln!(
             "[atelier-os] Test/Dev ATELIEROS_DATA_DIR active -> {}",
@@ -2195,10 +4174,23 @@ pub fn run() {
     }
     let supervisor = Arc::new(RuntimeSupervisor::new());
     let sidecar_mgr = Arc::new(SidecarManager::new());
+    let mic_gate = Arc::new(MicPermissionGate::new());
+    let mic_gate_perm = Arc::clone(&mic_gate);
     sidecar_mgr.attach_supervisor(Arc::clone(&supervisor));
     builder
         .manage(supervisor)
         .manage(sidecar_mgr)
+        .manage(mic_gate)
+        .on_permission_request(move |webview, kind| {
+            if matches!(kind, tauri::webview::PermissionKind::Microphone)
+                && webview.label() == "main"
+                && mic_gate_perm.is_armed()
+            {
+                tauri::webview::PermissionResponse::Default
+            } else {
+                tauri::webview::PermissionResponse::Deny
+            }
+        })
         .plugin(tauri_plugin_process::init())
         .plugin(
             tauri::plugin::Builder::<tauri::Wry, ()>::new("navigation-guard")
@@ -2250,20 +4242,116 @@ pub fn run() {
             db_upsert_runtime_agent,
             db_transition_runtime_agent,
             db_list_tasks,
+            db_get_team_task_meta,
+            db_search_tasks,
             db_upsert_task,
             db_transition_task,
             db_list_approvals,
             db_decide_approval,
+            db_search_inbox_items,
+            db_transition_inbox_item,
+            db_mark_all_inbox_read,
+            db_inbox_unread_count,
             db_list_execution_events,
             db_list_process_runs,
             runtime_list_live_sessions,
+            runtime_interrupt_process,
+            runtime_terminate_process,
+            workspace_git_status,
             capabilities_scan_workspace,
+            db_search_memories,
+            db_create_memory,
+            db_mutate_memory,
+            db_list_memory_revisions,
+            db_list_memory_candidates,
+            db_decide_memory_candidate,
+            db_search_episodic_history,
+            db_read_episodic_slice,
+            db_list_skills,
+            db_set_skill_flags,
+            db_list_skill_write_candidates,
+            db_list_mcp_servers,
+            db_upsert_mcp_server,
+            vault_set_mcp_secret,
+            vault_delete_mcp_secret,
+            vault_mcp_status,
+            db_list_capabilities,
+            db_upsert_agent_capability_profile,
+            db_get_agent_capability_profile,
+            db_list_capability_grants,
+            db_upsert_capability_grant,
+            db_get_run_capability_snapshot,
             orchestrator_get_status,
             orchestrator_set_config,
             orchestrator_dispatch_task,
             orchestrator_cancel_task,
             orchestrator_verify_task,
+            orchestrator_request_review,
             orchestrator_decide_approval,
+            voice_arm_microphone,
+            db_ensure_root_ceo,
+            db_list_agent_hierarchies,
+            db_set_agent_hierarchy,
+            db_list_role_profiles,
+            db_upsert_role_profile,
+            db_list_subagent_activations,
+            db_list_agent_messages,
+            db_ack_agent_message,
+            db_list_workspace_leases,
+            db_list_usage_ledger,
+            db_list_cli_quota_snapshots,
+            runtime_list_session_process_trees,
+            ceo_turn,
+            ceo_voice_turn,
+            ceo_delegate_batch,
+            subagent_cancel,
+            subagent_send_message,
+            usage_refresh_cli_quotas,
+            usage_summary,
+            vault_set_mcp_env_secret,
+            vault_delete_mcp_env_secret,
+            vault_mcp_env_status,
+            db_delete_mcp_server,
+            vault_set_integration_secret,
+            vault_delete_integration_secret,
+            vault_integration_status,
+            vault_set_integration_refresh_secret,
+            vault_delete_integration_refresh_secret,
+            vault_integration_refresh_status,
+            vault_set_webhook_secret,
+            vault_delete_webhook_secret,
+            vault_webhook_status,
+            db_list_integrations,
+            db_list_automations,
+            db_list_automation_runs,
+            open_external_https_url,
+            mcp_list_servers,
+            mcp_upsert_server,
+            mcp_set_server_enabled,
+            mcp_delete_server,
+            mcp_discover_server,
+            mcp_health_check_server,
+            mcp_disconnect_server,
+            mcp_import_config,
+            mcp_export_config,
+            integrations_list_catalog,
+            integration_configure,
+            integration_start_oauth,
+            integration_poll_oauth,
+            integration_complete_oauth,
+            integration_test_connection,
+            integration_disconnect,
+            skills_catalog_list,
+            skills_catalog_inspect,
+            skill_set_enabled,
+            capabilities_list_permissions,
+            automations_list,
+            automation_upsert,
+            automation_delete,
+            automation_run_now,
+            automation_cancel_run,
+            automation_resume_run,
+            automation_scheduler_tick,
         ])
         .on_window_event(|window, event| {
             if matches!(event, WindowEvent::Resized(_) | WindowEvent::Moved(_) | WindowEvent::Focused(_)) {
@@ -2284,11 +4372,13 @@ pub fn run() {
                 );
                 let _ = open_workspace_connection(&db_path);
             }
-            if let Ok(config_dir) = app.path().app_config_dir() {
-                let _ = fs::create_dir_all(config_dir);
-            }
-            if let Ok(data_dir) = app.path().app_data_dir() {
-                let _ = fs::create_dir_all(data_dir);
+            if active_test_data_dir().is_none() {
+                if let Ok(config_dir) = app.path().app_config_dir() {
+                    let _ = fs::create_dir_all(config_dir);
+                }
+                if let Ok(data_dir) = app.path().app_data_dir() {
+                    let _ = fs::create_dir_all(data_dir);
+                }
             }
             // Failsafe: never allow the initially hidden window to stay invisible if frontend script stalls
             let handle = app.handle().clone();
@@ -2329,6 +4419,36 @@ mod tests {
         let resolved = resolve_override_data_dir(true, Some("  C:\\temp\\atelier_test  "))
             .expect("override enabled in dev/test mode");
         assert_eq!(resolved, PathBuf::from("C:\\temp\\atelier_test"));
+    }
+
+    #[test]
+    fn isolated_launch_guard_fails_closed_against_host_profile() {
+        let protected = PathBuf::from(r"C:\Users\yashb\AppData\Roaming\com.atelieros.desktop");
+        let isolated_data = PathBuf::from(r"C:\temp\atelier_iso\data");
+        let isolated_wv2 = r"C:\temp\atelier_iso\wv2";
+
+        // Disabled guard allows normal user launches.
+        assert!(validate_isolated_launch_guard(false, None, None, &[&protected]).is_ok());
+
+        // Guard rejects missing override (e.g., release binary without --features test-isolation).
+        assert!(validate_isolated_launch_guard(true, None, Some(isolated_wv2), &[&protected]).is_err());
+
+        // Guard rejects missing WebView2 profile folder.
+        assert!(validate_isolated_launch_guard(true, Some(&isolated_data), None, &[&protected]).is_err());
+
+        // Guard rejects overlapping protected user directory for either data or webview2.
+        assert!(validate_isolated_launch_guard(true, Some(&protected), Some(isolated_wv2), &[&protected]).is_err());
+        let nested_protected = protected.join("sub");
+        assert!(validate_isolated_launch_guard(
+            true,
+            Some(&isolated_data),
+            Some(nested_protected.to_string_lossy().as_ref()),
+            &[&protected],
+        )
+        .is_err());
+
+        // Guard allows disjoint absolute temp directories.
+        assert!(validate_isolated_launch_guard(true, Some(&isolated_data), Some(isolated_wv2), &[&protected]).is_ok());
     }
 
     #[test]
@@ -2933,6 +5053,7 @@ mod tests {
                 agent_id: "agent-alpha".to_string(),
                 session_id: Some("sess-stale-active".to_string()),
                 task_id: None,
+                parent_run_id: None,
                 adapter_id: "opencode".to_string(),
                 executable_path: "C:\\opencode.exe".to_string(),
                 executable_version: Some("1.19.6".to_string()),
@@ -3131,6 +5252,13 @@ mod tests {
                 artifacts_json: "[]".to_string(),
                 verification_json: "{}".to_string(),
                 result_summary: None,
+                project_workspace: None,
+                model_override: None,
+                checkpoint_thread_id: None,
+                latest_run_id: None,
+                created_source: "ui".to_string(),
+                error_summary: None,
+                reviewed_at: None,
                 created_at: "2026-12-14T00:00:00Z".to_string(),
                 updated_at: "2026-12-14T00:00:00Z".to_string(),
                 completed_at: None,
@@ -3148,6 +5276,10 @@ mod tests {
                 result_summary: None,
                 artifacts_json: None,
                 verification_json: None,
+                checkpoint_thread_id: None,
+                latest_run_id: None,
+                error_summary: None,
+                reviewed_at: None,
                 now_iso: "2026-12-14T00:00:05Z".to_string(),
             }
         )
@@ -3161,6 +5293,10 @@ mod tests {
                 result_summary: None,
                 artifacts_json: None,
                 verification_json: None,
+                checkpoint_thread_id: None,
+                latest_run_id: None,
+                error_summary: None,
+                reviewed_at: None,
                 now_iso: "2026-12-14T00:00:06Z".to_string(),
             },
         )
@@ -3325,6 +5461,7 @@ mod tests {
                 agent_id: "agent-p3-1".to_string(),
                 session_id: Some("sess-app-1".to_string()),
                 task_id: Some("task-p3-1".to_string()),
+                parent_run_id: None,
                 adapter_id: "opencode".to_string(),
                 executable_path: "opencode".to_string(),
                 executable_version: Some("1.19.6".to_string()),
@@ -3406,5 +5543,771 @@ mod tests {
 
         drop(conn);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn phase5_v3_and_v4_to_v5_migration_fts5_cycles_and_retry() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("atelier_p5_migration_{nanos}"));
+        let v3_dir = dir.join("v3_upgrade");
+        fs::create_dir_all(&v3_dir).expect("create v3 test dir");
+        let v3_db_path = v3_dir.join(DB_FILENAME);
+
+        // 1. Seed authentic v3 and v4 fixture databases and verify clean upgrade to v5
+        {
+            let mut v3_conn = Connection::open(&v3_db_path).expect("create v3 fixture db");
+            v3_conn
+                .execute_batch(SCHEMA_SQL)
+                .expect("seed base v1 tables");
+            v3_conn
+                .execute(
+                    "INSERT INTO workspaces (
+                        workspace_id, preset, starter_preset_id, starter_preset_version,
+                        workspace_schema_version, item_count, payload_json, checksum,
+                        initialized_at, updated_at
+                    ) VALUES ('default', 'default', 'atelier-starter-v1', '1', 1, 293, '{\"items\":[]}', 'chk3', '2026-12-10T00:00:00Z', '2026-12-10T00:00:00Z')",
+                    [],
+                )
+                .expect("seed v3 workspace");
+            v3_conn
+                .execute(
+                    "INSERT INTO app_settings (key, value, updated_at) VALUES ('atelier.qualityTier.v1', 'balanced', '2026-12-10T00:00:00Z')",
+                    [],
+                )
+                .expect("seed v3 setting");
+            let r3 = migrations::apply_migrations_up_to(&v3_db_path, &mut v3_conn, 3, "2026-12-12T00:00:00Z")
+                .expect("apply migrations up to v3");
+            assert_eq!(r3.current_version, 3);
+            assert_eq!(r3.applied_versions, vec![2, 3]);
+        }
+        let upgraded_v3 = open_workspace_connection(&v3_db_path).expect("upgrade v3 -> v5");
+        assert!(migrations::sqlite_fts5_available(&upgraded_v3));
+        let v3_ver: String = upgraded_v3
+            .query_row("SELECT value FROM schema_meta WHERE key = 'db_schema_version'", [], |r| r.get(0))
+            .expect("read v5 version");
+        assert_eq!(v3_ver, migrations::LATEST_SCHEMA_VERSION.to_string());
+        let ws_items: i64 = upgraded_v3
+            .query_row("SELECT item_count FROM workspaces WHERE workspace_id = 'default'", [], |r| r.get(0))
+            .expect("verify starter workspace survived v3 -> v5");
+        assert_eq!(ws_items, 293);
+        assert!(v3_dir.join("backups").exists());
+
+        // Also verify authentic v4 -> v5 upgrade preserving seeded tasks + rebuilding tasks_fts
+        let v4_dir = dir.join("v4_upgrade");
+        fs::create_dir_all(&v4_dir).expect("create v4 test dir");
+        let v4_db_path = v4_dir.join(DB_FILENAME);
+        {
+            let mut v4_conn = Connection::open(&v4_db_path).expect("create v4 fixture db");
+            v4_conn.execute_batch(SCHEMA_SQL).expect("seed v1 tables");
+            v4_conn
+                .execute(
+                    "INSERT INTO app_settings (key, value, updated_at) VALUES ('atelier.qualityTier.v1', 'balanced', '2026-12-10T00:00:00Z')",
+                    [],
+                )
+                .expect("seed setting");
+            let r4 = migrations::apply_migrations_up_to(&v4_db_path, &mut v4_conn, 4, "2026-12-14T00:00:00Z")
+                .expect("apply migrations up to v4");
+            assert_eq!(r4.current_version, 4);
+            v4_conn
+                .execute(
+                    "INSERT INTO tasks (id, title, description, priority, status, execution_mode, dependencies_json, artifacts_json, verification_json, created_at, updated_at)
+                     VALUES ('task-v4-legacy', 'Legacy V4 Searchable Task', 'Verify existing rows enter FTS5 index after v5 upgrade', 2, 'todo', 'direct', '[]', '[]', '{}', '2026-12-14T00:00:00Z', '2026-12-14T00:00:00Z')",
+                    [],
+                )
+                .expect("seed legacy v4 task");
+        }
+        let upgraded_v4 = open_workspace_connection(&v4_db_path).expect("upgrade v4 -> v5");
+        let legacy_hits = migrations::search_tasks_conn(&upgraded_v4, Some("Legacy Searchable"), None, None, 10)
+            .expect("fts5 rebuild on v4 -> v5");
+        assert_eq!(legacy_hits.len(), 1);
+        assert_eq!(legacy_hits[0].id, "task-v4-legacy");
+
+        // 2. Test v5 task dependencies, cycle prevention, blocked dispatch gate, retry history, & FTS5 sync triggers
+        migrations::upsert_runtime_agent_conn(
+            &upgraded_v3,
+            &migrations::RuntimeAgentRecord {
+                id: "agent-p5".to_string(),
+                display_name: "Architect P5".to_string(),
+                role: "architect".to_string(),
+                goal: "Verify v5".to_string(),
+                department: Some("Engineering".to_string()),
+                runtime_adapter: "opencode".to_string(),
+                provider_id: None,
+                model_preference: None,
+                effort_preference: None,
+                workspace_root: dir.to_string_lossy().to_string(),
+                isolation_mode: "host_supervised".to_string(),
+                state: "ready".to_string(),
+                desk_item_id: None,
+                parent_agent_id: None,
+                policy_profile: "{\"profile\":\"workspace_approve_writes\"}".to_string(),
+                budget_profile: "{}".to_string(),
+                last_transition_reason: None,
+                created_at: "2026-12-15T00:00:00Z".to_string(),
+                updated_at: "2026-12-15T00:00:00Z".to_string(),
+            },
+        )
+        .expect("upsert agent-p5");
+
+        let mut base_task = migrations::TaskRecord {
+            id: "task-a".to_string(),
+            title: "Build SQLite FTS5 Search".to_string(),
+            description: "Implement FTS5 indexing for parser modules".to_string(),
+            acceptance_criteria: Some("cargo test passes".to_string()),
+            owner_agent_id: Some("agent-p5".to_string()),
+            parent_task_id: None,
+            priority: 1,
+            status: "todo".to_string(),
+            execution_mode: "direct".to_string(),
+            dependencies_json: "[]".to_string(),
+            artifacts_json: "[]".to_string(),
+            verification_json: "{}".to_string(),
+            result_summary: None,
+            project_workspace: Some(dir.to_string_lossy().to_string()),
+            model_override: Some("openai/gpt-4o".to_string()),
+            checkpoint_thread_id: Some("task-a".to_string()),
+            latest_run_id: None,
+            created_source: "right_panel".to_string(),
+            error_summary: None,
+            reviewed_at: None,
+            created_at: "2026-12-15T00:00:00Z".to_string(),
+            updated_at: "2026-12-15T00:00:00Z".to_string(),
+            completed_at: None,
+        };
+        migrations::upsert_task_conn(&upgraded_v3, &base_task).expect("create task-a");
+
+        // Self dependency & missing dependency must fail cleanly
+        let mut self_dep = base_task.clone();
+        self_dep.dependencies_json = "[\"task-a\"]".to_string();
+        assert!(migrations::upsert_task_conn(&upgraded_v3, &self_dep).is_err());
+
+        let mut missing_dep = base_task.clone();
+        missing_dep.id = "task-missing".to_string();
+        missing_dep.dependencies_json = "[\"nonexistent-task\"]".to_string();
+        assert!(migrations::upsert_task_conn(&upgraded_v3, &missing_dep).is_err());
+
+        // Create task-b -> depends on task-a
+        let mut task_b = base_task.clone();
+        task_b.id = "task-b".to_string();
+        task_b.title = "Wire Command Desk UI".to_string();
+        task_b.description = "Connect Right Panel dispatch to canonical task store".to_string();
+        task_b.dependencies_json = "[\"task-a\"]".to_string();
+        migrations::upsert_task_conn(&upgraded_v3, &task_b).expect("create task-b -> task-a");
+
+        // Circular dependency task-a -> task-b must be rejected
+        base_task.dependencies_json = "[\"task-b\"]".to_string();
+        assert!(migrations::upsert_task_conn(&upgraded_v3, &base_task).is_err());
+
+        // Queuing blocked task-b before task-a is 'done' must be rejected
+        assert!(migrations::transition_task_conn(
+            &upgraded_v3,
+            &migrations::TransitionTaskInput {
+                task_id: "task-b".to_string(),
+                next_status: "queued".to_string(),
+                result_summary: None,
+                artifacts_json: None,
+                verification_json: None,
+                checkpoint_thread_id: None,
+                latest_run_id: None,
+                error_summary: None,
+                reviewed_at: None,
+                now_iso: "2026-12-15T00:01:00Z".to_string(),
+            }
+        )
+        .is_err());
+
+        // Move task-a through doing -> failed -> queued (retry) -> doing -> done while keeping run history
+        migrations::upsert_agent_session_conn(
+            &upgraded_v3,
+            &migrations::AgentSessionRecord {
+                id: "sess-retry-1".to_string(),
+                agent_id: "agent-p5".to_string(),
+                adapter: "opencode".to_string(),
+                transport_mode: "stdio_structured".to_string(),
+                upstream_session_id: None,
+                process_id: Some(1111),
+                working_directory: dir.to_string_lossy().to_string(),
+                model_resolved: Some("openai/gpt-4o".to_string()),
+                auth_mode: "cli_native".to_string(),
+                isolation_mode: "host_supervised".to_string(),
+                status: "exited".to_string(),
+                exit_code: Some(1),
+                last_event_cursor: 0,
+                transcript_path: None,
+                capabilities_json: "{}".to_string(),
+                started_at: "2026-12-15T00:01:10Z".to_string(),
+                ended_at: Some("2026-12-15T00:01:20Z".to_string()),
+            },
+        )
+        .expect("seed retry session");
+        migrations::upsert_process_run_conn(
+            &upgraded_v3,
+            &migrations::ProcessRunRecord {
+                id: "run-attempt-1".to_string(),
+                agent_id: "agent-p5".to_string(),
+                session_id: Some("sess-retry-1".to_string()),
+                task_id: Some("task-a".to_string()),
+                parent_run_id: None,
+                adapter_id: "opencode".to_string(),
+                executable_path: "opencode".to_string(),
+                executable_version: None,
+                isolation_mode: "host_supervised".to_string(),
+                transport_mode: "stdio_structured".to_string(),
+                process_id: Some(1111),
+                lifecycle_state: "failed".to_string(),
+                exit_code: Some(1),
+                error_code: Some("EXIT_1".to_string()),
+                resource_summary: None,
+                started_at: "2026-12-15T00:01:10Z".to_string(),
+                ended_at: Some("2026-12-15T00:01:20Z".to_string()),
+            },
+        )
+        .expect("seed run-attempt-1");
+        migrations::transition_task_conn(
+            &upgraded_v3,
+            &migrations::TransitionTaskInput {
+                task_id: "task-a".to_string(),
+                next_status: "doing".to_string(),
+                result_summary: None,
+                artifacts_json: None,
+                verification_json: None,
+                checkpoint_thread_id: Some("thread-a-1".to_string()),
+                latest_run_id: Some("run-attempt-1".to_string()),
+                error_summary: None,
+                reviewed_at: None,
+                now_iso: "2026-12-15T00:01:10Z".to_string(),
+            },
+        )
+        .expect("task-a -> doing");
+        let failed = migrations::transition_task_conn(
+            &upgraded_v3,
+            &migrations::TransitionTaskInput {
+                task_id: "task-a".to_string(),
+                next_status: "failed".to_string(),
+                result_summary: Some("Exit code 1".to_string()),
+                artifacts_json: None,
+                verification_json: None,
+                checkpoint_thread_id: None,
+                latest_run_id: None,
+                error_summary: Some("Timeout on first run".to_string()),
+                reviewed_at: None,
+                now_iso: "2026-12-15T00:01:20Z".to_string(),
+            },
+        )
+        .expect("task-a -> failed");
+        assert_eq!(failed.error_summary.as_deref(), Some("Timeout on first run"));
+
+        // Retry task-a clears completed_at + error_summary while preserving run-attempt-1
+        let retried = migrations::transition_task_conn(
+            &upgraded_v3,
+            &migrations::TransitionTaskInput {
+                task_id: "task-a".to_string(),
+                next_status: "queued".to_string(),
+                result_summary: None,
+                artifacts_json: None,
+                verification_json: None,
+                checkpoint_thread_id: None,
+                latest_run_id: None,
+                error_summary: None,
+                reviewed_at: None,
+                now_iso: "2026-12-15T00:02:00Z".to_string(),
+            },
+        )
+        .expect("task-a retry failed -> queued");
+        assert!(retried.completed_at.is_none());
+        assert!(retried.error_summary.is_none());
+        assert_eq!(
+            migrations::list_process_runs_conn(&upgraded_v3, None, Some("task-a"), None, 20)
+                .expect("historical runs")
+                .len(),
+            1
+        );
+
+        // Complete task-a -> task-b unblocks
+        migrations::transition_task_conn(
+            &upgraded_v3,
+            &migrations::TransitionTaskInput {
+                task_id: "task-a".to_string(),
+                next_status: "doing".to_string(),
+                result_summary: None,
+                artifacts_json: None,
+                verification_json: None,
+                checkpoint_thread_id: None,
+                latest_run_id: None,
+                error_summary: None,
+                reviewed_at: None,
+                now_iso: "2026-12-15T00:02:05Z".to_string(),
+            },
+        )
+        .expect("task-a -> doing");
+        migrations::transition_task_conn(
+            &upgraded_v3,
+            &migrations::TransitionTaskInput {
+                task_id: "task-a".to_string(),
+                next_status: "done".to_string(),
+                result_summary: Some("Verified".to_string()),
+                artifacts_json: None,
+                verification_json: None,
+                checkpoint_thread_id: None,
+                latest_run_id: None,
+                error_summary: None,
+                reviewed_at: Some("2026-12-15T00:02:15Z".to_string()),
+                now_iso: "2026-12-15T00:02:15Z".to_string(),
+            },
+        )
+        .expect("task-a -> done");
+        let unblocked = migrations::transition_task_conn(
+            &upgraded_v3,
+            &migrations::TransitionTaskInput {
+                task_id: "task-b".to_string(),
+                next_status: "queued".to_string(),
+                result_summary: None,
+                artifacts_json: None,
+                verification_json: None,
+                checkpoint_thread_id: None,
+                latest_run_id: None,
+                error_summary: None,
+                reviewed_at: None,
+                now_iso: "2026-12-15T00:02:20Z".to_string(),
+            },
+        )
+        .expect("task-b now unblocked -> queued");
+        assert_eq!(unblocked.status, "queued");
+
+        // FTS5 search + special character sanitization
+        let fts_hits = migrations::search_tasks_conn(&upgraded_v3, Some("FTS5 parser"), None, None, 20)
+            .expect("fts5 search");
+        assert_eq!(fts_hits.len(), 1);
+        assert_eq!(fts_hits[0].id, "task-a");
+        let special_hits = migrations::search_tasks_conn(
+            &upgraded_v3,
+            Some("Command: (Desk) \"UI\""),
+            None,
+            None,
+            20,
+        )
+        .expect("fts5 sanitized special chars search");
+        assert_eq!(special_hits.len(), 1);
+        assert_eq!(special_hits[0].id, "task-b");
+
+        // Update title & verify FTS5 AU trigger updates search index
+        task_b.dependencies_json = "[\"task-a\"]".to_string();
+        task_b.title = "Refactored RightPanel Desk".to_string();
+        migrations::upsert_task_conn(&upgraded_v3, &task_b).expect("update task-b title");
+        let updated_hits = migrations::search_tasks_conn(&upgraded_v3, Some("Refactored"), None, None, 20)
+            .expect("fts5 au trigger");
+        assert_eq!(updated_hits.len(), 1);
+        assert_eq!(updated_hits[0].id, "task-b");
+
+        drop(upgraded_v3);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn phase5_inbox_projector_idempotency_approval_sync_and_fts5_search() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("atelier_p5_inbox_{nanos}"));
+        fs::create_dir_all(&dir).expect("create inbox test dir");
+        let db_path = dir.join(DB_FILENAME);
+        let conn = open_workspace_connection(&db_path).expect("open v5 db");
+
+        migrations::upsert_runtime_agent_conn(
+            &conn,
+            &migrations::RuntimeAgentRecord {
+                id: "agent-inb-1".to_string(),
+                display_name: "Inbox Reviewer".to_string(),
+                role: "qa".to_string(),
+                goal: "Check events".to_string(),
+                department: Some("QA".to_string()),
+                runtime_adapter: "opencode".to_string(),
+                provider_id: None,
+                model_preference: None,
+                effort_preference: None,
+                workspace_root: dir.to_string_lossy().to_string(),
+                isolation_mode: "host_supervised".to_string(),
+                state: "ready".to_string(),
+                desk_item_id: None,
+                parent_agent_id: None,
+                policy_profile: "{\"profile\":\"workspace_approve_writes\"}".to_string(),
+                budget_profile: "{}".to_string(),
+                last_transition_reason: None,
+                created_at: "2026-12-15T00:00:00Z".to_string(),
+                updated_at: "2026-12-15T00:00:00Z".to_string(),
+            },
+        )
+        .expect("seed agent");
+
+        migrations::upsert_task_conn(
+            &conn,
+            &migrations::TaskRecord {
+                id: "task-inb-1".to_string(),
+                title: "Verify migration backup".to_string(),
+                description: "Inspect snapshot integrity".to_string(),
+                acceptance_criteria: None,
+                owner_agent_id: Some("agent-inb-1".to_string()),
+                parent_task_id: None,
+                priority: 1,
+                status: "todo".to_string(),
+                execution_mode: "direct".to_string(),
+                dependencies_json: "[]".to_string(),
+                artifacts_json: "[]".to_string(),
+                verification_json: "{}".to_string(),
+                result_summary: None,
+                project_workspace: None,
+                model_override: None,
+                checkpoint_thread_id: None,
+                latest_run_id: None,
+                created_source: "ui".to_string(),
+                error_summary: None,
+                reviewed_at: None,
+                created_at: "2026-12-15T00:00:00Z".to_string(),
+                updated_at: "2026-12-15T00:00:00Z".to_string(),
+                completed_at: None,
+            },
+        )
+        .expect("seed task");
+
+        // 1. High-volume noise events must NOT spam Inbox
+        for i in 0..5 {
+            migrations::append_execution_event_conn(
+                &conn,
+                &migrations::ExecutionEventInput {
+                    event_id: format!("ev-noise-{i}"),
+                    schema_version: 1,
+                    correlation_id: "corr-noise".to_string(),
+                    agent_id: "agent-inb-1".to_string(),
+                    run_id: None,
+                    session_id: None,
+                    task_id: Some("task-inb-1".to_string()),
+                    event_type: "terminal.output".to_string(),
+                    source: "conpty".to_string(),
+                    occurred_at: "2026-12-15T00:01:00Z".to_string(),
+                    payload_json: "{\"chunk\":\"Compiling crate\"}".to_string(),
+                    redacted: false,
+                },
+                &[],
+            )
+            .expect("append noise event");
+        }
+        assert_eq!(migrations::count_unread_inbox_items_conn(&conn).unwrap(), 0);
+
+        // 2. Approval request creates ONE Inbox item & duplicate approval event deduplicates cleanly
+        let apr = migrations::create_approval_request_conn(
+            &conn,
+            &migrations::ApprovalRequestRecord {
+                id: "apr-inb-1".to_string(),
+                agent_id: "agent-inb-1".to_string(),
+                run_id: None,
+                session_id: None,
+                task_id: Some("task-inb-1".to_string()),
+                action_type: "file_write".to_string(),
+                workspace_root: dir.to_string_lossy().to_string(),
+                canonical_paths_json: "[]".to_string(),
+                command_digest: None,
+                request_summary: "Write Cargo migration test".to_string(),
+                action_digest: "deadbeef1234".to_string(),
+                risk_class: "high".to_string(),
+                decision: "pending".to_string(),
+                decided_by: None,
+                consumed_at: None,
+                created_at: "2026-12-15T00:02:00Z".to_string(),
+                expires_at: "2026-12-15T01:00:00Z".to_string(),
+                decided_at: None,
+            },
+        )
+        .expect("create approval");
+        migrations::append_execution_event_conn(
+            &conn,
+            &migrations::ExecutionEventInput {
+                event_id: "ev-apr-dup".to_string(),
+                schema_version: 1,
+                correlation_id: "task-inb-1".to_string(),
+                agent_id: "agent-inb-1".to_string(),
+                run_id: None,
+                session_id: None,
+                task_id: Some("task-inb-1".to_string()),
+                event_type: "approval.requested".to_string(),
+                source: "approvals".to_string(),
+                occurred_at: "2026-12-15T00:02:01Z".to_string(),
+                payload_json: serde_json::json!({ "approvalId": apr.id, "requestSummary": "Dup" }).to_string(),
+                redacted: false,
+            },
+            &[],
+        )
+        .expect("append dup approval event");
+        assert_eq!(migrations::count_unread_inbox_items_conn(&conn).unwrap(), 1);
+
+        // Deciding the real approval automatically resolves its linked inbox item
+        migrations::decide_approval_request_conn(
+            &conn,
+            &migrations::DecideApprovalInput {
+                approval_id: apr.id.clone(),
+                decision: "approved".to_string(),
+                decided_by: Some("operator".to_string()),
+                now_iso: "2026-12-15T00:02:30Z".to_string(),
+            },
+        )
+        .expect("decide approval");
+        assert_eq!(migrations::count_unread_inbox_items_conn(&conn).unwrap(), 0);
+        let resolved_rows = migrations::search_inbox_items_conn(
+            &conn,
+            Some("Cargo migration"),
+            None,
+            Some("resolved"),
+            None,
+            None,
+            20,
+        )
+        .expect("search resolved inbox item via FTS5");
+        assert_eq!(resolved_rows.len(), 1);
+
+        // 3. Actionable failure event with non-existent agent ("orchestrator") handles nullable FKs & lifecycle transitions
+        migrations::append_execution_event_conn(
+            &conn,
+            &migrations::ExecutionEventInput {
+                event_id: "ev-breaker-1".to_string(),
+                schema_version: 1,
+                correlation_id: "task-inb-1".to_string(),
+                agent_id: "orchestrator".to_string(),
+                run_id: None,
+                session_id: None,
+                task_id: Some("task-inb-1".to_string()),
+                event_type: "breaker.tripped".to_string(),
+                source: "orchestrator.circuit_breaker".to_string(),
+                occurred_at: "2026-12-15T00:03:00Z".to_string(),
+                payload_json: "{\"reason\":\"max_steps_exceeded\",\"code\":\"STEP_LIMIT\"}".to_string(),
+                redacted: false,
+            },
+            &[],
+        )
+        .expect("append breaker event");
+        assert_eq!(migrations::count_unread_inbox_items_conn(&conn).unwrap(), 1);
+
+        let escalations = migrations::search_inbox_items_conn(
+            &conn,
+            Some("max_steps_exceeded"),
+            Some("agent_escalation"),
+            Some("unread"),
+            None,
+            Some("task-inb-1"),
+            20,
+        )
+        .expect("query escalation");
+        assert_eq!(escalations.len(), 1);
+        let eid = escalations[0].id.clone();
+
+        let acked = migrations::transition_inbox_item_conn(
+            &conn,
+            &migrations::TransitionInboxInput {
+                inbox_id: eid.clone(),
+                next_status: "acknowledged".to_string(),
+                now_iso: "2026-12-15T00:03:10Z".to_string(),
+            },
+        )
+        .expect("acknowledge inbox");
+        assert_eq!(acked.status, "acknowledged");
+        assert!(acked.read_at.is_some());
+        assert!(acked.acknowledged_at.is_some());
+
+        let archived = migrations::transition_inbox_item_conn(
+            &conn,
+            &migrations::TransitionInboxInput {
+                inbox_id: eid.clone(),
+                next_status: "archived".to_string(),
+                now_iso: "2026-12-15T00:03:20Z".to_string(),
+            },
+        )
+        .expect("archive inbox");
+        assert_eq!(archived.status, "archived");
+        assert!(archived.archived_at.is_some());
+        // Active default filter excludes archived, 'all' retains history cleanly
+        assert_eq!(
+            migrations::search_inbox_items_conn(&conn, None, None, Some("active"), None, None, 50)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            migrations::search_inbox_items_conn(&conn, None, None, Some("all"), None, None, 50)
+                .unwrap()
+                .len(),
+            2
+        );
+
+        drop(conn);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn phase5_process_runs_parent_run_id_lifecycle_filter_and_reconcile() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("atelier_p5_proc_{nanos}"));
+        fs::create_dir_all(&dir).expect("create process test dir");
+        let db_path = dir.join(DB_FILENAME);
+        let mut conn = open_workspace_connection(&db_path).expect("open v5 db");
+
+        migrations::upsert_agent_session_conn(
+            &conn,
+            &migrations::AgentSessionRecord {
+                id: "sess-parent".to_string(),
+                agent_id: "agent-proc-1".to_string(),
+                adapter: "opencode".to_string(),
+                transport_mode: "stdio_structured".to_string(),
+                upstream_session_id: None,
+                process_id: Some(777_001),
+                working_directory: dir.to_string_lossy().to_string(),
+                model_resolved: None,
+                auth_mode: "cli_native".to_string(),
+                isolation_mode: "host_supervised".to_string(),
+                status: "active".to_string(),
+                exit_code: None,
+                last_event_cursor: 0,
+                transcript_path: None,
+                capabilities_json: "{}".to_string(),
+                started_at: "2026-12-15T01:00:00Z".to_string(),
+                ended_at: None,
+            },
+        )
+        .expect("seed parent session");
+        migrations::upsert_process_run_conn(
+            &conn,
+            &migrations::ProcessRunRecord {
+                id: "run-parent".to_string(),
+                agent_id: "agent-proc-1".to_string(),
+                session_id: Some("sess-parent".to_string()),
+                task_id: None,
+                parent_run_id: None,
+                adapter_id: "opencode".to_string(),
+                executable_path: "opencode".to_string(),
+                executable_version: None,
+                isolation_mode: "host_supervised".to_string(),
+                transport_mode: "stdio_structured".to_string(),
+                process_id: Some(777_001),
+                lifecycle_state: "exited".to_string(),
+                exit_code: Some(0),
+                error_code: None,
+                resource_summary: None,
+                started_at: "2026-12-15T01:00:00Z".to_string(),
+                ended_at: Some("2026-12-15T01:01:00Z".to_string()),
+            },
+        )
+        .expect("seed parent run");
+        migrations::upsert_process_run_conn(
+            &conn,
+            &migrations::ProcessRunRecord {
+                id: "run-child".to_string(),
+                agent_id: "agent-proc-1".to_string(),
+                session_id: Some("sess-parent".to_string()),
+                task_id: None,
+                parent_run_id: Some("run-parent".to_string()),
+                adapter_id: "opencode".to_string(),
+                executable_path: "opencode".to_string(),
+                executable_version: None,
+                isolation_mode: "host_supervised".to_string(),
+                transport_mode: "stdio_structured".to_string(),
+                process_id: Some(777_002),
+                lifecycle_state: "running".to_string(),
+                exit_code: None,
+                error_code: None,
+                resource_summary: None,
+                started_at: "2026-12-15T01:02:00Z".to_string(),
+                ended_at: None,
+            },
+        )
+        .expect("seed child run");
+
+        let running_only = migrations::list_process_runs_filtered_conn(
+            &conn,
+            Some("agent-proc-1"),
+            None,
+            None,
+            Some("running"),
+            20,
+        )
+        .expect("filter running");
+        assert_eq!(running_only.len(), 1);
+        assert_eq!(running_only[0].id, "run-child");
+        assert_eq!(running_only[0].parent_run_id.as_deref(), Some("run-parent"));
+
+        // Stale active run without live OS PID reconciles cleanly on restart without fabricating metrics
+        let rec = migrations::reconcile_stale_runtime_state_conn(
+            &mut conn,
+            &std::collections::HashSet::new(),
+            "2026-12-15T02:00:00Z",
+            &[],
+        )
+        .expect("reconcile stale processes");
+        assert!(rec.runs_reconciled >= 1);
+        let child_after = migrations::list_process_runs_filtered_conn(
+            &conn,
+            None,
+            None,
+            None,
+            Some("failed"),
+            20,
+        )
+        .expect("check reconciled run");
+        assert!(child_after.iter().any(|r| r.id == "run-child" && r.resource_summary.is_none()));
+
+        drop(conn);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn phase9_workspace_git_status_redacts_secrets_and_handles_non_git() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let non_git = std::env::temp_dir().join(format!("atelier_p9_nongit_{nanos}"));
+        fs::create_dir_all(&non_git).expect("create non-git dir");
+        let non_git_res = inspect_workspace_git_status_with_secrets(
+            &non_git.to_string_lossy(),
+            &[],
+        )
+        .expect("inspect non-git dir");
+        assert!(!non_git_res.is_git_repo);
+        assert!(non_git_res.files.is_empty());
+        let _ = fs::remove_dir_all(&non_git);
+
+        let repo = std::env::temp_dir().join(format!("atelier_p9_git_{nanos}"));
+        fs::create_dir_all(&repo).expect("create git repo dir");
+        assert!(run_readonly_git_cmd(&repo, &["init"]).expect("git init").0);
+        assert!(run_readonly_git_cmd(&repo, &["config", "user.email", "test@atelieros.local"]).expect("git email").0);
+        assert!(run_readonly_git_cmd(&repo, &["config", "user.name", "Atelier Test"]).expect("git name").0);
+        let file_path = repo.join("sample.txt");
+        fs::write(&file_path, "baseline line\n").expect("write initial file");
+        assert!(run_readonly_git_cmd(&repo, &["add", "sample.txt"]).expect("git add").0);
+        assert!(run_readonly_git_cmd(&repo, &["commit", "-m", "init"]).expect("git commit").0);
+
+        fs::write(
+            &file_path,
+            "baseline line\nTOKEN=sk-test-secret-1234567890abcdef\n",
+        )
+        .expect("modify file with secret");
+        fs::write(repo.join("notes.md"), "untracked\n").expect("write untracked file");
+
+        let res = inspect_workspace_git_status_with_secrets(
+            &repo.to_string_lossy(),
+            &["sk-test-secret-1234567890abcdef".to_string()],
+        )
+        .expect("inspect git repo");
+        assert!(res.is_git_repo);
+        assert!(res.dirty);
+        assert!(res.files.iter().any(|f| f.path == "sample.txt" && !f.untracked));
+        assert!(res.files.iter().any(|f| f.path == "notes.md" && f.untracked));
+        assert!(!res.diff_preview.contains("sk-test-secret-1234567890abcdef"));
+        assert!(res.diff_preview.contains("[REDACTED]"));
+
+        let _ = fs::remove_dir_all(&repo);
     }
 }

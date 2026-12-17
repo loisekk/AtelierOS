@@ -2,24 +2,53 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FC } from 'react';
 import { isTauriDesktop } from '../../../platform/desktopBridge';
 import {
+  cancelSubagentActivation,
   decideApproval,
   extractTargetPaths,
+  formatIpcError,
+  getAgentCapabilityProfile,
+  getTeamTaskMeta,
+  getWorkspaceGitStatus,
+  interruptSupervisedProcess,
+  listAgentHierarchies,
   listApprovals,
+  listCapabilityPermissions,
   listExecutionEvents,
   listLiveSupervisedSessions,
+  listMcpServersRuntime,
   listProcessRuns,
+  listSkillsCatalog,
+  listSubagentActivations,
+  listUsageLedger,
+  parseCheckerReviewFromTask,
   parsePolicyProfileName,
+  requestIndependentTaskReview,
+  searchMemories,
+  terminateSupervisedProcess,
+  transitionRuntimeAgent,
   verifyOrchestratorTask,
+  type AgentCapabilityPermissionsSnapshot,
+  type AgentCapabilityProfileRecord,
+  type AgentHierarchyRecord,
   type ApprovalRequestRecord,
+  type McpPublicServerRecord,
   type ProcessRunRecord,
+  type RankedMemoryResult,
   type RuntimeAgentRecord,
+  type SkillCatalogEntry,
+  type SubagentActivationRecord,
   type TaskRecord,
+  type UsageLedgerRecord,
+  type WorkspaceGitStatusResponse,
 } from '../../../platform/orchestration';
 import {
   formatIsolationBadge,
+  getPersistedSessionHistory,
   listPersistedRuntimeSessions,
+  probeCliRuntimes,
   type AgentSessionRecord,
   type ExecutionEventRecord,
+  type RuntimeInstallation,
   type SupervisedSessionInfo,
 } from '../../../platform/runtimeSupervisor';
 import {
@@ -30,10 +59,15 @@ import {
   redactSensitivePayload,
   safeParseJsonRecord,
 } from '../phase4Contracts';
+import {
+  CollapsibleInspectorSection,
+  StatusPill,
+} from './OperationalInspectorSections';
 import type { InspectorTargetContext } from './RightPanel';
 
 export interface AgentInspectorViewProps {
   open: boolean;
+  embedded?: boolean;
   initialContext?: InspectorTargetContext | null;
   agents: RuntimeAgentRecord[];
   tasks: TaskRecord[];
@@ -79,6 +113,7 @@ function statusKind(val?: string | null): 'ok' | 'warn' | 'err' | 'ai' | 'neutra
 
 export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
   open,
+  embedded = false,
   initialContext,
   agents,
   tasks,
@@ -103,6 +138,18 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
   const [processRuns, setProcessRuns] = useState<ProcessRunRecord[]>([]);
   const [events, setEvents] = useState<ExecutionEventRecord[]>([]);
   const [approvals, setApprovals] = useState<ApprovalRequestRecord[]>([]);
+  const [hierarchies, setHierarchies] = useState<AgentHierarchyRecord[]>([]);
+  const [childActivations, setChildActivations] = useState<SubagentActivationRecord[]>([]);
+  const [capPermissions, setCapPermissions] = useState<AgentCapabilityPermissionsSnapshot | null>(null);
+  const [capProfile, setCapProfile] = useState<AgentCapabilityProfileRecord | null>(null);
+  const [mcpServers, setMcpServers] = useState<McpPublicServerRecord[]>([]);
+  const [skillsList, setSkillsList] = useState<SkillCatalogEntry[]>([]);
+  const [memoryHits, setMemoryHits] = useState<RankedMemoryResult[]>([]);
+  const [usageLedger, setUsageLedger] = useState<UsageLedgerRecord[]>([]);
+  const [runtimes, setRuntimes] = useState<RuntimeInstallation[]>([]);
+  const [gitStatus, setGitStatus] = useState<WorkspaceGitStatusResponse | null>(null);
+  const [teamTaskEvidenceJson, setTeamTaskEvidenceJson] = useState<string | null>(null);
+  const [terminalTail, setTerminalTail] = useState('');
   const [expandedEventIds, setExpandedEventIds] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -152,7 +199,28 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
         return;
       }
 
-      const [sessionRows, liveRows, runRows, approvalRows, eventRows] = await Promise.all([
+      const activeWs =
+        agents.find((a) => a.id === targetAgent)?.workspaceRoot ||
+        tasks.find((t) => t.id === filterTask)?.projectWorkspace ||
+        undefined;
+
+      const [
+        sessionRows,
+        liveRows,
+        runRows,
+        approvalRows,
+        eventRows,
+        hierRows,
+        actRows,
+        rtRows,
+        mcpRows,
+        skRows,
+        memRows,
+        usageRows,
+        permSnap,
+        profRec,
+        gitRes,
+      ] = await Promise.all([
         listPersistedRuntimeSessions(targetAgent, 80),
         listLiveSupervisedSessions(),
         listProcessRuns({
@@ -169,14 +237,65 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
           afterSeq: 0,
           limit: 250,
         }),
+        listAgentHierarchies().catch(() => []),
+        listSubagentActivations({ parentAgentId: targetAgent ?? undefined, limit: 80 }).catch(() => []),
+        probeCliRuntimes().catch(() => []),
+        listMcpServersRuntime(activeWs).catch(() => []),
+        listSkillsCatalog().catch(() => []),
+        searchMemories({
+          limit: 20,
+          caller: {
+            callerAgentId: targetAgent ?? null,
+            projectWorkspace: activeWs ?? null,
+          },
+        }).catch(() => []),
+        listUsageLedger({ agentId: targetAgent ?? undefined, limit: 40 }).catch(() => []),
+        targetAgent ? listCapabilityPermissions(targetAgent).catch(() => null) : Promise.resolve(null),
+        targetAgent ? getAgentCapabilityProfile(targetAgent).catch(() => null) : Promise.resolve(null),
+        activeWs ? getWorkspaceGitStatus(activeWs).catch(() => null) : Promise.resolve(null),
       ]);
       setSessions(sessionRows);
       setLiveSessions(liveRows);
       setProcessRuns(runRows);
       setApprovals(approvalRows);
       setEvents(eventRows);
+      setHierarchies(hierRows);
+      setChildActivations(actRows);
+      setRuntimes(rtRows);
+      setMcpServers(mcpRows);
+      setSkillsList(skRows);
+      setMemoryHits(memRows);
+      setUsageLedger(usageRows);
+      setCapPermissions(permSnap);
+      setCapProfile(profRec);
+      setGitStatus(gitRes);
       maxSeqRef.current = eventRows.reduce((max, ev) => Math.max(max, ev.seq), 0);
       setLoadError(null);
+
+      const resolvedTaskId =
+        selectedTaskId || (targetAgent ? tasks.find((t) => t.ownerAgentId === targetAgent)?.id : tasks[0]?.id);
+      if (resolvedTaskId) {
+        try {
+          const meta = await getTeamTaskMeta(resolvedTaskId);
+          setTeamTaskEvidenceJson(meta?.evidenceJson ?? null);
+        } catch {
+          setTeamTaskEvidenceJson(null);
+        }
+      } else {
+        setTeamTaskEvidenceJson(null);
+      }
+
+      const resolvedSid = selectedSessionId || sessionRows[0]?.id;
+      if (resolvedSid) {
+        try {
+          const hist = await getPersistedSessionHistory(resolvedSid);
+          setTerminalTail((hist.transcriptText || '').slice(-2400));
+        } catch {
+          setTerminalTail('');
+        }
+      } else {
+        setTerminalTail('');
+      }
 
       // If opened with a sessionId but no agentId was known yet, adopt the session's owner agent.
       if (!selectedAgentId && selectedSessionId) {
@@ -190,7 +309,7 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
     } finally {
       if (!incrementalOnly) setLoading(false);
     }
-  }, [open, desktop, selectedAgentId, selectedTaskId, selectedSessionId]);
+  }, [open, desktop, selectedAgentId, selectedTaskId, selectedSessionId, agents, tasks]);
 
   useEffect(() => {
     if (!open) return;
@@ -394,6 +513,11 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
     return items.slice(0, 8);
   }, [loadError, sessionMissing, selectedSessionId, sessionClassification.kind, matchingProcessRun, selectedSession?.exitCode, telemetry.breakerTripped, telemetry.breakerReason, selectedAgent, selectedTask?.status, scopedEvents]);
 
+  const checkerReview = useMemo(
+    () => parseCheckerReviewFromTask(selectedTask, teamTaskEvidenceJson),
+    [selectedTask, teamTaskEvidenceJson],
+  );
+
   if (!open) return null;
 
   const handleApprovalDecision = async (req: ApprovalRequestRecord, decision: 'approved' | 'denied') => {
@@ -428,24 +552,46 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
     }
   };
 
-  const overviewTone = stateBadgeStyle(statusKind(selectedAgent?.state ?? selectedTask?.status ?? sessionClassification.kind));
   const sessionTone = stateBadgeStyle(statusKind(sessionClassification.kind === 'live' ? 'running' : sessionClassification.kind));
+  const selectedHierarchy = hierarchies.find((h) => h.agentId === selectedAgent?.id) ?? null;
+  const adapterInstall = selectedAgent
+    ? runtimes.find((r) => r.adapterId === selectedAgent.runtimeAdapter) ?? null
+    : null;
+  const allowedMcpIds = parseJsonStringArray(capProfile?.allowedMcpServersJson);
+  const allowedSkillIds = parseJsonStringArray(capProfile?.allowedSkillsJson);
 
-  return (
-    <div
-      className="export-modal open"
-      data-testid="agent-inspector-modal"
-      style={{ zIndex: 55 }}
-      onClick={onClose}
-    >
+  const handleRequestCheckerReview = async () => {
+    if (!selectedTask || !desktop) return;
+    setBusyAction(`review:${selectedTask.id}`);
+    try {
+      const res = await requestIndependentTaskReview(selectedTask.id, {
+        requestedByAgentId: selectedHierarchy?.rootAgentId ?? 'agent-ceo-root',
+        workspaceRoot: selectedTask.projectWorkspace || selectedAgent?.workspaceRoot || undefined,
+      });
+      onNotify?.(`Independent checker verdict: ${res.review.verdict}`);
+      await loadSnapshot(false);
+      await onRefreshWorkspace?.();
+    } catch (err) {
+      onNotify?.(formatIpcError(err, 'Independent review failed.'));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const sheetContent = (
       <div
-        className="export-sheet scroll-thin"
-        style={{
-          width: 'min(1080px, 95vw)',
-          maxHeight: '90vh',
-          overflowY: 'auto',
-          background: 'rgba(20, 17, 16, 0.96)',
-        }}
+        className={embedded ? 'flex-1 min-h-0 overflow-y-auto scroll-thin p-4' : 'export-sheet scroll-thin'}
+        data-testid={embedded ? 'agent-inspector-modal' : undefined}
+        style={
+          embedded
+            ? { background: 'var(--bg)' }
+            : {
+                width: 'min(1080px, 95vw)',
+                maxHeight: '90vh',
+                overflowY: 'auto',
+                background: 'rgba(20, 17, 16, 0.96)',
+              }
+        }
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header + Context Switchers */}
@@ -578,417 +724,708 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
           </div>
         )}
 
-        {/* Section 11 Surface Alert when errors/stale sessions exist */}
-        {errorsAndRecovery.length > 0 && (
-          <div className="glass-card p-2.5 mb-3" data-testid="inspector-errors-section" style={{ borderColor: 'rgba(239, 68, 68, 0.35)' }}>
-            <div className="text-[11px] font-bold uppercase tracking-wider mb-1.5" style={{ color: '#fca5a5' }}>
-              11. Errors & Recovery
-            </div>
-            <div className="space-y-1.5">
-              {errorsAndRecovery.map((item, idx) => (
-                <div key={idx} className="text-[11px] rounded px-2 py-1.5" style={{ background: 'rgba(255,255,255,0.03)' }}>
-                  <div style={{ color: item.severity === 'err' ? '#fca5a5' : '#fdba74' }}>{item.title}</div>
-                  <div className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>Recovery: {item.recovery}</div>
+        {/* 12 Progressive-Disclosure Phase 9 Operational Sections */}
+        <div className="space-y-2.5">
+          {/* 1. Identity & 2. State & Health */}
+          <CollapsibleInspectorSection
+            id="identity"
+            title="1. Identity · 2. State & Health"
+            badge={selectedAgent ? selectedAgent.state : 'No Agent'}
+            badgeTone={statusKind(selectedAgent?.state ?? selectedTask?.status)}
+            icon="fa-id-badge"
+            defaultOpen
+          >
+            <div data-testid="inspector-overview-section">
+              {selectedAgent ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]">
+                  <div className="space-y-1">
+                    <div className="flex justify-between gap-2">
+                      <span style={{ color: 'var(--charcoal-3)' }}>Name / Role</span>
+                      <span className="font-semibold text-right" style={{ color: 'var(--charcoal)' }}>
+                        {selectedAgent.displayName} ({selectedAgent.role})
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span style={{ color: 'var(--charcoal-3)' }}>Department / Goal</span>
+                      <span className="truncate text-right" style={{ color: 'var(--charcoal-2)' }}>
+                        {selectedAgent.department || 'Unassigned'}
+                        {selectedAgent.goal ? ` · ${selectedAgent.goal}` : ''}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span style={{ color: 'var(--charcoal-3)' }}>Hierarchy Link</span>
+                      <span className="font-mono" style={{ color: 'var(--charcoal-2)' }}>
+                        {selectedHierarchy?.isRoot
+                          ? 'Root CEO'
+                          : selectedHierarchy?.parentAgentId
+                            ? `Parent: ${selectedHierarchy.parentAgentId}`
+                            : 'Top-level agent'}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex justify-between gap-2">
+                      <span style={{ color: 'var(--charcoal-3)' }}>Adapter / Model</span>
+                      <span style={{ color: 'var(--charcoal)' }}>
+                        {selectedAgent.runtimeAdapter} · {selectedAgent.modelPreference || 'Default'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span style={{ color: 'var(--charcoal-3)' }}>Policy / Isolation</span>
+                      <span style={{ color: 'var(--charcoal)' }}>
+                        {parsePolicyProfileName(selectedAgent.policyProfileJson)} · {formatIsolationBadge(selectedAgent.isolationMode)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span style={{ color: 'var(--charcoal-3)' }}>Last Transition</span>
+                      <span style={{ color: 'var(--charcoal-2)' }}>
+                        {selectedAgent.lastTransitionReason || 'None recorded'} ({shortTimestamp(selectedAgent.updatedAt)})
+                      </span>
+                    </div>
+                  </div>
                 </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-          {/* 1. Overview & 2. Agent Identity */}
-          <div className="glass-card p-3" data-testid="inspector-overview-section">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--charcoal-2)' }}>
-                1. Overview & 2. Agent Identity / Lifecycle
-              </h3>
-              <span className="text-[10px] px-2 py-0.5 rounded border font-medium" style={{ background: overviewTone.bg, color: overviewTone.color, borderColor: overviewTone.border }}>
-                {selectedAgent ? selectedAgent.state : 'No Agent'}
-              </span>
-            </div>
-            {selectedAgent ? (
-              <div className="space-y-1.5 text-[11px]">
-                <div className="flex justify-between gap-2">
-                  <span style={{ color: 'var(--charcoal-3)' }}>Identity</span>
-                  <span className="font-mono text-right" style={{ color: 'var(--charcoal)' }}>
-                    {selectedAgent.displayName} ({selectedAgent.role})
-                  </span>
+              ) : (
+                <div className="text-xs py-1" style={{ color: 'var(--charcoal-3)' }}>
+                  No persistent runtime agent selected or registered yet.
                 </div>
-                <div className="flex justify-between gap-2">
-                  <span style={{ color: 'var(--charcoal-3)' }}>Adapter / Model</span>
-                  <span style={{ color: 'var(--charcoal)' }}>
-                    {selectedAgent.runtimeAdapter} · {selectedAgent.modelPreference || 'Default'} ({selectedAgent.effortPreference || 'normal'})
-                  </span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span style={{ color: 'var(--charcoal-3)' }}>Policy / Isolation</span>
-                  <span style={{ color: 'var(--charcoal)' }}>
-                    {parsePolicyProfileName(selectedAgent.policyProfileJson)} · {formatIsolationBadge(selectedAgent.isolationMode)}
-                  </span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span style={{ color: 'var(--charcoal-3)' }}>Workspace Root</span>
-                  <span className="font-mono truncate max-w-[260px]" title={selectedAgent.workspaceRoot} style={{ color: 'var(--charcoal-2)' }}>
-                    {selectedAgent.workspaceRoot || 'Unset'}
-                  </span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span style={{ color: 'var(--charcoal-3)' }}>Last Transition</span>
-                  <span style={{ color: 'var(--charcoal-2)' }}>
-                    {selectedAgent.lastTransitionReason || 'None recorded'} ({shortTimestamp(selectedAgent.updatedAt)})
-                  </span>
-                </div>
-              </div>
-            ) : (
-              <div className="text-xs py-2" style={{ color: 'var(--charcoal-3)' }}>
-                No persistent runtime agent selected or registered yet.
-              </div>
-            )}
-          </div>
-
-          {/* 3. Task Details & Acceptance Criteria */}
-          <div className="glass-card p-3" data-testid="inspector-task-section">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--charcoal-2)' }}>
-                3. Task Details & Acceptance Criteria
-              </h3>
-              {selectedTask && (
-                <span className="text-[10px] px-2 py-0.5 rounded border font-medium" style={stateBadgeStyle(statusKind(selectedTask.status))}>
-                  {selectedTask.status}
-                </span>
               )}
             </div>
-            {selectedTask ? (
-              <div className="space-y-1.5 text-[11px]">
-                <div className="font-semibold" style={{ color: 'var(--charcoal)' }}>{selectedTask.title}</div>
-                {selectedTask.description && (
-                  <div className="text-[11px] whitespace-pre-wrap" style={{ color: 'var(--charcoal-2)' }}>
-                    {selectedTask.description}
+          </CollapsibleInspectorSection>
+
+          {/* 3. Runtime · 10. Controls */}
+          <CollapsibleInspectorSection
+            id="runtime"
+            title="3. Runtime & Adapter Controls"
+            badge={sessionClassification.label}
+            badgeTone={statusKind(sessionClassification.kind === 'live' ? 'running' : sessionClassification.kind)}
+            icon="fa-microchip"
+            defaultOpen
+          >
+            <div data-testid="inspector-session-section" className="space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span
+                  className="text-[10px] px-2 py-0.5 rounded border font-medium"
+                  data-testid="inspector-session-status-badge"
+                  style={{ background: sessionTone.bg, color: sessionTone.color, borderColor: sessionTone.border }}
+                >
+                  {sessionClassification.label}
+                </span>
+                <span className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                  CLI Install: {adapterInstall ? `${adapterInstall.installationState}${adapterInstall.version ? ` v${adapterInstall.version}` : ''}` : selectedAgent?.runtimeAdapter === 'gateway_api' ? 'HTTP Gateway' : 'Not probed'}
+                </span>
+              </div>
+
+              {selectedSession || matchingLive || matchingProcessRun ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5 text-[11px]">
+                  <div className="flex justify-between gap-2">
+                    <span style={{ color: 'var(--charcoal-3)' }}>Session / Adapter</span>
+                    <span className="font-mono" style={{ color: 'var(--charcoal)' }}>
+                      {(selectedSession?.id ?? matchingLive?.sessionId ?? 'unknown').slice(0, 12)} · {selectedSession?.adapter ?? matchingLive?.adapterId ?? matchingProcessRun?.adapterId}
+                    </span>
                   </div>
-                )}
-                <div className="flex flex-wrap gap-3 pt-1" style={{ color: 'var(--charcoal-3)' }}>
-                  <span>Mode: <strong style={{ color: '#d8b4fe' }}>{selectedTask.executionMode || 'direct'}</strong></span>
-                  <span>Priority: <strong style={{ color: 'var(--charcoal)' }}>{selectedTask.priority}</strong></span>
-                  <span>Task ID: <code className="font-mono">{selectedTask.id}</code></span>
-                </div>
-                <div className="rounded p-2 mt-1" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--line-soft)' }}>
-                  <div className="text-[10px] uppercase mb-0.5" style={{ color: 'var(--charcoal-3)' }}>Acceptance Criteria</div>
-                  <div style={{ color: 'var(--charcoal-2)' }}>{selectedTask.acceptanceCriteria || 'None specified'}</div>
-                </div>
-                {selectedTask.resultSummary && (
-                  <div className="text-[11px]" style={{ color: 'var(--charcoal-2)' }}>
-                    Result: {selectedTask.resultSummary}
+                  <div className="flex justify-between gap-2">
+                    <span style={{ color: 'var(--charcoal-3)' }}>PID / Exit</span>
+                    <span className="font-mono" style={{ color: 'var(--charcoal)' }}>
+                      {matchingLive?.pid ?? matchingProcessRun?.processId ?? selectedSession?.processId ?? 'None'} / {(matchingLive?.exitCode ?? matchingProcessRun?.exitCode ?? selectedSession?.exitCode) ?? 'Unknown'}
+                    </span>
                   </div>
-                )}
-              </div>
-            ) : (
-              <div className="text-xs py-2" style={{ color: 'var(--charcoal-3)' }}>
-                No task selected for inspection.
-              </div>
-            )}
-          </div>
-
-          {/* 4. Runtime / Session Info */}
-          <div className="glass-card p-3" data-testid="inspector-session-section">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--charcoal-2)' }}>
-                4. Runtime & Session Supervision
-              </h3>
-              <span
-                className="text-[10px] px-2 py-0.5 rounded border font-medium"
-                data-testid="inspector-session-status-badge"
-                style={{ background: sessionTone.bg, color: sessionTone.color, borderColor: sessionTone.border }}
-              >
-                {sessionClassification.label}
-              </span>
-            </div>
-            {selectedSession || matchingLive || matchingProcessRun ? (
-              <div className="space-y-1.5 text-[11px]">
-                <div className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>{sessionClassification.detail}</div>
-                <div className="flex justify-between gap-2">
-                  <span style={{ color: 'var(--charcoal-3)' }}>Session / Adapter</span>
-                  <span className="font-mono" style={{ color: 'var(--charcoal)' }}>
-                    {(selectedSession?.id ?? matchingLive?.sessionId ?? 'unknown').slice(0, 12)} · {selectedSession?.adapter ?? matchingLive?.adapterId ?? matchingProcessRun?.adapterId}
-                  </span>
+                  <div className="flex justify-between gap-2">
+                    <span style={{ color: 'var(--charcoal-3)' }}>Transport / Auth</span>
+                    <span style={{ color: 'var(--charcoal)' }}>
+                      {selectedSession?.transportMode ?? matchingLive?.transportMode ?? matchingProcessRun?.transportMode ?? 'Unknown'} · {selectedSession?.authMode ?? 'Unknown'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span style={{ color: 'var(--charcoal-3)' }}>Started → Ended</span>
+                    <span style={{ color: 'var(--charcoal-2)' }}>
+                      {shortTimestamp(selectedSession?.startedAt ?? matchingLive?.startedAt)} → {selectedSession?.endedAt ? shortTimestamp(selectedSession.endedAt) : matchingLive ? 'Active' : 'Unknown'}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex justify-between gap-2">
-                  <span style={{ color: 'var(--charcoal-3)' }}>Transport / Auth Mode</span>
-                  <span style={{ color: 'var(--charcoal)' }}>
-                    {selectedSession?.transportMode ?? matchingLive?.transportMode ?? matchingProcessRun?.transportMode ?? 'Unknown'} · {selectedSession?.authMode ?? 'Unknown'}
-                  </span>
+              ) : (
+                <div className="text-xs py-1" data-testid="inspector-no-session-msg" style={{ color: 'var(--charcoal-3)' }}>
+                  {sessionMissing
+                    ? `Session ${selectedSessionId} is missing or stale.`
+                    : 'No supervised runtime session recorded for this context yet.'}
                 </div>
-                <div className="flex justify-between gap-2">
-                  <span style={{ color: 'var(--charcoal-3)' }}>PID / Exit Code</span>
-                  <span className="font-mono" style={{ color: 'var(--charcoal)' }}>
-                    {matchingLive?.pid ?? matchingProcessRun?.processId ?? selectedSession?.processId ?? 'None'} / {(matchingLive?.exitCode ?? matchingProcessRun?.exitCode ?? selectedSession?.exitCode) ?? 'Unknown'}
-                  </span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span style={{ color: 'var(--charcoal-3)' }}>Executable</span>
-                  <span className="font-mono truncate max-w-[260px]" title={matchingLive?.executablePath ?? matchingProcessRun?.executablePath ?? ''}>
-                    {matchingLive?.executablePath ?? matchingProcessRun?.executablePath ?? 'Unknown'}
-                  </span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span style={{ color: 'var(--charcoal-3)' }}>Started / Ended</span>
-                  <span style={{ color: 'var(--charcoal-2)' }}>
-                    {shortTimestamp(selectedSession?.startedAt ?? matchingLive?.startedAt)} → {selectedSession?.endedAt ? shortTimestamp(selectedSession.endedAt) : matchingLive ? 'Active' : 'Unknown'}
-                  </span>
-                </div>
-              </div>
-            ) : (
-              <div className="text-xs py-2" data-testid="inspector-no-session-msg" style={{ color: 'var(--charcoal-3)' }}>
-                {sessionMissing
-                  ? `Session ${selectedSessionId} is missing or stale.`
-                  : 'No supervised runtime session recorded for this context yet.'}
-              </div>
-            )}
-          </div>
+              )}
 
-          {/* 8. Budget & Usage Telemetry */}
-          <div className="glass-card p-3" data-testid="inspector-telemetry-section">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--charcoal-2)' }}>
-                8. Budget & Usage Telemetry
-              </h3>
-              <span className="text-[10px] px-2 py-0.5 rounded border" style={stateBadgeStyle(telemetry.breakerTripped ? 'err' : 'ai')}>
-                {telemetry.breakerTripped ? 'Breaker Tripped' : 'Unknown vs Metered'}
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-2 text-[11px]">
-              <div className="rounded p-2" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--line-soft)' }}>
-                <div className="text-[10px] font-semibold mb-1" style={{ color: 'var(--accent)' }}>CLI-Native Subscription / Local</div>
-                <div>Status: <strong>{telemetry.cliNative.status === 'reported' ? 'Reported' : 'Unknown'}</strong></div>
-                <div>Tokens: <strong data-testid="telemetry-cli-tokens">{formatTelemetryMetric(telemetry.cliNative.totalTokens, 'tokens')}</strong></div>
-                <div>Cost: <strong>{formatTelemetryMetric(telemetry.cliNative.costUsd, 'usd')}</strong></div>
-              </div>
-              <div className="rounded p-2" style={{ background: 'rgba(168,85,247,0.06)', border: '1px solid rgba(168,85,247,0.28)' }}>
-                <div className="text-[10px] font-semibold mb-1" style={{ color: '#d8b4fe' }}>Gateway API Metered</div>
-                <div>Status: <strong>{telemetry.gatewayApi.status === 'reported' ? 'Reported' : 'Unknown'}</strong></div>
-                <div>Tokens: <strong data-testid="telemetry-gateway-tokens">{formatTelemetryMetric(telemetry.gatewayApi.totalTokens, 'tokens')}</strong></div>
-                <div>Cost: <strong>{formatTelemetryMetric(telemetry.gatewayApi.costUsd, 'usd')}</strong></div>
-              </div>
-            </div>
-            <div className="mt-2 text-[10px]" style={{ color: 'var(--charcoal-3)' }}>
-              {telemetry.configuredBudget
-                ? `Configured budget: ${JSON.stringify(telemetry.configuredBudget)}`
-                : 'No explicit budget profile configured on agent.'}
-              {telemetry.resourceSummary ? ` · Resource summary: ${telemetry.resourceSummary}` : ''}
-            </div>
-          </div>
-
-          {/* 5. Execution Event Timeline */}
-          <div className="glass-card p-3 lg:col-span-2" data-testid="inspector-timeline-section">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--charcoal-2)' }}>
-                5. Execution Event Timeline ({scopedEvents.length})
-              </h3>
-              <span className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>
-                Seq ordered · secrets redacted
-              </span>
-            </div>
-            {scopedEvents.length === 0 ? (
-              <div className="text-xs py-2" style={{ color: 'var(--charcoal-3)' }}>
-                No execution events recorded for this context.
-              </div>
-            ) : (
-              <div className="space-y-1 max-h-56 overflow-y-auto scroll-thin">
-                {scopedEvents.map((ev) => {
-                  const isOpen = Boolean(expandedEventIds[ev.eventId]);
-                  const safePayload = isOpen ? redactSensitivePayload(safeParseJsonRecord(ev.payloadJson) ?? ev.payloadJson) : null;
-                  return (
-                    <div key={ev.eventId} className="rounded px-2 py-1 text-[11px]" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--line-soft)' }}>
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="font-mono text-[10px]" style={{ color: 'var(--charcoal-3)' }}>#{ev.seq}</span>
-                          <span className="font-mono text-[10px]" style={{ color: 'var(--charcoal-3)' }}>{shortTimestamp(ev.occurredAt)}</span>
-                          <span className="font-semibold truncate" style={{ color: 'var(--charcoal)' }}>{ev.eventType}</span>
-                          <span className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>({ev.source})</span>
-                        </div>
-                        <button
-                          type="button"
-                          className="text-[10px] underline shrink-0"
-                          style={{ color: 'var(--accent)' }}
-                          onClick={() => setExpandedEventIds((prev) => ({ ...prev, [ev.eventId]: !prev[ev.eventId] }))}
-                        >
-                          {isOpen ? 'Hide' : 'Payload'}
-                        </button>
-                      </div>
-                      {isOpen && (
-                        <pre className="mt-1 p-1.5 rounded text-[10px] font-mono overflow-x-auto" style={{ background: 'rgba(0,0,0,0.35)', color: 'var(--charcoal-2)' }}>
-                          {JSON.stringify(safePayload, null, 2)}
-                        </pre>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* 6. Tool Activity */}
-          <div className="glass-card p-3" data-testid="inspector-tools-section">
-            <h3 className="text-xs font-bold uppercase tracking-wider mb-2" style={{ color: 'var(--charcoal-2)' }}>
-              6. Tool Activity ({toolEvents.length})
-            </h3>
-            {toolEvents.length === 0 ? (
-              <div className="text-xs" style={{ color: 'var(--charcoal-3)' }}>
-                No tool call activity recorded in runtime events.
-              </div>
-            ) : (
-              <div className="space-y-1 max-h-40 overflow-y-auto scroll-thin text-[11px]">
-                {toolEvents.map((ev) => {
-                  const parsed = safeParseJsonRecord(ev.payloadJson) ?? {};
-                  const label = String(parsed.toolName ?? parsed.tool ?? parsed.command ?? ev.eventType);
-                  return (
-                    <div key={ev.eventId} className="flex items-center justify-between gap-2 py-1 border-b" style={{ borderColor: 'var(--line-soft)' }}>
-                      <span className="font-mono truncate" style={{ color: 'var(--charcoal)' }}>{label}</span>
-                      <span className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>{ev.eventType} · {shortTimestamp(ev.occurredAt)}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* 7. Approval State */}
-          <div className="glass-card p-3" data-testid="inspector-approvals-section">
-            <h3 className="text-xs font-bold uppercase tracking-wider mb-2" style={{ color: 'var(--charcoal-2)' }}>
-              7. Approval State ({scopedApprovals.length})
-            </h3>
-            {scopedApprovals.length === 0 ? (
-              <div className="text-xs" style={{ color: 'var(--charcoal-3)' }}>
-                No single-use approval requests recorded for this context.
-              </div>
-            ) : (
-              <div className="space-y-2 max-h-48 overflow-y-auto scroll-thin text-[11px]">
-                {scopedApprovals.map((req) => {
-                  const targets = extractTargetPaths(req.targetPathsJson);
-                  return (
-                    <div key={req.id} className="rounded p-2" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--line-soft)' }}>
-                      <div className="flex items-center justify-between gap-2 mb-1">
-                        <span className="font-semibold" style={{ color: 'var(--charcoal)' }}>{req.actionType} ({req.riskClass})</span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded border" style={stateBadgeStyle(statusKind(req.decision))}>
-                          {req.decision}
-                        </span>
-                      </div>
-                      <div className="text-[11px] mb-1" style={{ color: 'var(--charcoal-2)' }}>{req.requestSummary}</div>
-                      <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
-                        Digest: {req.actionDigest.slice(0, 12)} · {req.consumedAt ? `Consumed ${shortTimestamp(req.consumedAt)}` : `Expires ${shortTimestamp(req.expiresAt)}`}
-                        {targets.length > 0 ? ` · Paths: ${targets.join(', ')}` : ''}
-                      </div>
-                      {req.decision === 'pending' && desktop && (
-                        <div className="flex gap-2 mt-1.5">
-                          <button
-                            type="button"
-                            className="btn btn-primary text-[10px] py-0.5 px-2"
-                            data-testid={`inspector-approve-${req.id}`}
-                            disabled={busyAction !== null}
-                            onClick={() => void handleApprovalDecision(req, 'approved')}
-                          >
-                            Approve (Single-Use)
-                          </button>
-                          <button
-                            type="button"
-                            className="btn text-[10px] py-0.5 px-2"
-                            data-testid={`inspector-deny-${req.id}`}
-                            disabled={busyAction !== null}
-                            onClick={() => void handleApprovalDecision(req, 'denied')}
-                          >
-                            Deny
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* 9. Workspace & Changed Files */}
-          <div className="glass-card p-3" data-testid="inspector-workspace-section">
-            <h3 className="text-xs font-bold uppercase tracking-wider mb-2" style={{ color: 'var(--charcoal-2)' }}>
-              9. Workspace & Changed Files ({workspaceArtifacts.length})
-            </h3>
-            <div className="text-[11px] font-mono mb-1.5" style={{ color: 'var(--charcoal-3)' }}>
-              Root: {selectedSession?.workingDirectory || selectedAgent?.workspaceRoot || 'Unknown'}
-            </div>
-            {workspaceArtifacts.length === 0 ? (
-              <div className="text-xs" style={{ color: 'var(--charcoal-3)' }}>
-                No changed files or artifacts recorded by verifier or file events.
-              </div>
-            ) : (
-              <ul className="space-y-1 text-[11px] font-mono max-h-36 overflow-y-auto scroll-thin" style={{ color: 'var(--charcoal)' }}>
-                {workspaceArtifacts.map((filePath) => (
-                  <li key={filePath} className="truncate" title={filePath}>• {filePath}</li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          {/* 10. Completion Verification Evidence */}
-          <div className="glass-card p-3" data-testid="inspector-verification-section">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--charcoal-2)' }}>
-                10. Completion Verification Evidence
-              </h3>
-              {selectedTask && desktop && (
+              {/* Honest Adapter-Gated Controls */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t" style={{ borderColor: 'var(--line-soft)' }}>
                 <button
                   type="button"
-                  className="btn text-[10px] py-0.5 px-2"
-                  data-testid="inspector-run-verifier-btn"
-                  disabled={busyAction !== null}
-                  onClick={() => void handleVerifyTask()}
+                  className="btn text-[10.5px] py-0.5 px-2 disabled:opacity-40"
+                  disabled={!desktop || !matchingLive || busyAction !== null}
+                  title={matchingLive ? 'Send Ctrl+C interrupt' : 'Requires an active supervised process'}
+                  onClick={() => {
+                    if (!matchingLive) return;
+                    setBusyAction('interrupt');
+                    void interruptSupervisedProcess({ sessionId: matchingLive.sessionId })
+                      .then(() => loadSnapshot(false))
+                      .finally(() => setBusyAction(null));
+                  }}
                 >
-                  {busyAction === `verify:${selectedTask.id}` ? 'Verifying…' : 'Run Verifier'}
+                  Interrupt
                 </button>
+                <button
+                  type="button"
+                  className="btn text-[10.5px] py-0.5 px-2 disabled:opacity-40"
+                  disabled={!desktop || !matchingLive || busyAction !== null}
+                  title={matchingLive ? 'Terminate process tree' : 'Requires an active supervised process'}
+                  onClick={() => {
+                    if (!matchingLive) return;
+                    setBusyAction('stop');
+                    void terminateSupervisedProcess({ sessionId: matchingLive.sessionId })
+                      .then(() => loadSnapshot(false))
+                      .finally(() => setBusyAction(null));
+                  }}
+                >
+                  Stop Tree
+                </button>
+                <button
+                  type="button"
+                  className="btn text-[10.5px] py-0.5 px-2 disabled:opacity-40"
+                  disabled={!desktop || !selectedAgent || selectedAgent.state === 'ready' || busyAction !== null}
+                  onClick={() => {
+                    if (!selectedAgent) return;
+                    setBusyAction('ready');
+                    void transitionRuntimeAgent(selectedAgent.id, 'ready', 'inspector_reset')
+                      .then(() => onRefreshWorkspace?.())
+                      .then(() => loadSnapshot(false))
+                      .finally(() => setBusyAction(null));
+                  }}
+                >
+                  Reset Ready
+                </button>
+                <button
+                  type="button"
+                  disabled
+                  className="btn text-[10.5px] py-0.5 px-2 opacity-40 cursor-not-allowed"
+                  title="Mid-turn pause/resume is not exposed by the active CLI/Gateway supervisor adapter"
+                >
+                  Pause / Resume (Unsupported)
+                </button>
+              </div>
+            </div>
+          </CollapsibleInspectorSection>
+
+          {/* 4. Terminal Preview */}
+          <CollapsibleInspectorSection
+            id="terminal"
+            title="4. Terminal Preview & Anchors"
+            badge={activeSessionId ? activeSessionId.slice(0, 10) : 'Idle'}
+            icon="fa-terminal"
+            defaultOpen={Boolean(terminalTail || matchingLive)}
+          >
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                <span>Anchor: {selectedAgent?.id ?? 'none'} + {activeSessionId || 'no-session'}</span>
+                {onOpenTerminal && selectedAgent && (
+                  <button
+                    type="button"
+                    className="btn btn-primary text-[10px] py-0.5 px-2"
+                    onClick={() =>
+                      onOpenTerminal({
+                        id: selectedAgent.id,
+                        name: selectedAgent.displayName,
+                        harness: selectedAgent.runtimeAdapter,
+                        model: selectedAgent.modelPreference ?? undefined,
+                        sessionId: activeSessionId || undefined,
+                      })
+                    }
+                  >
+                    Open Interactive Terminal
+                  </button>
+                )}
+              </div>
+              {terminalTail ? (
+                <pre className="p-2 rounded text-[10px] font-mono max-h-40 overflow-auto scroll-thin" style={{ background: 'rgba(0,0,0,0.4)', color: 'var(--charcoal-2)' }}>
+                  {terminalTail}
+                </pre>
+              ) : (
+                <div className="text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
+                  No persisted terminal stream output captured yet for this session.
+                </div>
               )}
             </div>
-            {verificationReport ? (
-              <div className="space-y-1.5 text-[11px]">
-                <div className="flex flex-wrap gap-2">
-                  <span className="px-2 py-0.5 rounded border text-[10px]" style={stateBadgeStyle(verificationReport.passed ? 'ok' : 'warn')}>
-                    Recommended: {verificationReport.recommendedStatus}
-                  </span>
-                  <span style={{ color: 'var(--charcoal-2)' }}>
-                    Exit OK: {String(verificationReport.exitOk)} · Tests Ran: {String(verificationReport.testsExecuted)}
-                    {verificationReport.testExitCode !== null ? ` (code ${verificationReport.testExitCode})` : ''}
-                  </span>
+          </CollapsibleInspectorSection>
+
+          {/* 5. Tool Activity */}
+          <CollapsibleInspectorSection
+            id="tools"
+            title={`5. Tool Activity (${toolEvents.length})`}
+            icon="fa-wrench"
+            badge={String(toolEvents.length)}
+          >
+            <div data-testid="inspector-tools-section">
+              {toolEvents.length === 0 ? (
+                <div className="text-xs" style={{ color: 'var(--charcoal-3)' }}>
+                  No tool call activity recorded in runtime events.
                 </div>
-                {verificationReport.reasons.length > 0 && (
-                  <ul className="list-disc pl-4 space-y-0.5" style={{ color: 'var(--charcoal-2)' }}>
-                    {verificationReport.reasons.map((reason, i) => (
-                      <li key={i}>{reason}</li>
-                    ))}
-                  </ul>
+              ) : (
+                <div className="space-y-1 max-h-44 overflow-y-auto scroll-thin text-[11px]">
+                  {toolEvents.map((ev) => {
+                    const parsed = redactSensitivePayload(safeParseJsonRecord(ev.payloadJson) ?? {}) as Record<string, unknown>;
+                    const label = String(parsed.toolName ?? parsed.tool ?? parsed.command ?? ev.eventType);
+                    const decision = typeof parsed.decision === 'string' ? parsed.decision : null;
+                    return (
+                      <div key={ev.eventId} className="rounded p-1.5 border space-y-0.5" style={{ borderColor: 'var(--line-soft)' }}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-semibold truncate" style={{ color: 'var(--charcoal)' }}>{label}</span>
+                          <span className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>
+                            {decision ? `${decision} · ` : ''}{ev.eventType} · {shortTimestamp(ev.occurredAt)}
+                          </span>
+                        </div>
+                        <div className="text-[10px] font-mono truncate opacity-75">{JSON.stringify(parsed)}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </CollapsibleInspectorSection>
+
+          {/* 6. Tasks, Handoff, Verification & Checker Review */}
+          <CollapsibleInspectorSection
+            id="tasks"
+            title="6. Tasks, Handoff, Verifier & Independent Checker"
+            badge={selectedTask?.status ?? 'No Task'}
+            badgeTone={statusKind(selectedTask?.status)}
+            icon="fa-list-check"
+            defaultOpen
+          >
+            <div className="space-y-3">
+              <div data-testid="inspector-task-section">
+                {selectedTask ? (
+                  <div className="space-y-1.5 text-[11px]">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="font-semibold" style={{ color: 'var(--charcoal)' }}>{selectedTask.title}</span>
+                      <StatusPill value={selectedTask.status} />
+                    </div>
+                    {selectedTask.description && (
+                      <div className="text-[11px] whitespace-pre-wrap" style={{ color: 'var(--charcoal-2)' }}>
+                        {selectedTask.description}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-3 text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>
+                      <span>Mode: <strong style={{ color: '#d8b4fe' }}>{selectedTask.executionMode || 'direct'}</strong></span>
+                      <span>Priority: <strong style={{ color: 'var(--charcoal)' }}>{selectedTask.priority}</strong></span>
+                      <span>Task ID: <code className="font-mono">{selectedTask.id}</code></span>
+                      {selectedTask.parentTaskId && <span>Parent: <code className="font-mono">{selectedTask.parentTaskId}</code></span>}
+                    </div>
+                    <div className="rounded p-2" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--line-soft)' }}>
+                      <div className="text-[10px] uppercase mb-0.5" style={{ color: 'var(--charcoal-3)' }}>Acceptance Criteria</div>
+                      <div style={{ color: 'var(--charcoal-2)' }}>{selectedTask.acceptanceCriteria || 'None specified'}</div>
+                    </div>
+                    {selectedTask.resultSummary && (
+                      <div className="text-[11px]" style={{ color: 'var(--charcoal-2)' }}>
+                        Worker Output: {selectedTask.resultSummary}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="text-xs py-1" style={{ color: 'var(--charcoal-3)' }}>
+                    No task selected for inspection.
+                  </div>
                 )}
-                {verificationReport.testOutputTail && (
-                  <pre className="p-1.5 rounded text-[10px] font-mono max-h-24 overflow-auto" style={{ background: 'rgba(0,0,0,0.35)', color: 'var(--charcoal-3)' }}>
-                    {verificationReport.testOutputTail}
-                  </pre>
+              </div>
+
+              <div data-testid="inspector-verification-section" className="pt-2 border-t space-y-2" style={{ borderColor: 'var(--line-soft)' }}>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[11px] font-semibold" style={{ color: 'var(--charcoal-2)' }}>
+                    Completion Verification &amp; Checker Findings
+                  </span>
+                  {selectedTask && desktop && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        className="btn text-[10px] py-0.5 px-2"
+                        data-testid="inspector-run-checker-btn"
+                        disabled={busyAction !== null}
+                        onClick={() => void handleRequestCheckerReview()}
+                      >
+                        {busyAction === `review:${selectedTask.id}` ? 'Checking…' : 'Independent Checker Review'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary text-[10px] py-0.5 px-2"
+                        data-testid="inspector-run-verifier-btn"
+                        disabled={busyAction !== null}
+                        onClick={() => void handleVerifyTask()}
+                      >
+                        {busyAction === `verify:${selectedTask.id}` ? 'Verifying…' : 'Run Verifier'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {checkerReview && (
+                  <div className="rounded border p-2 space-y-1 text-[11px]" style={{ borderColor: 'rgba(168,85,247,0.35)', background: 'rgba(168,85,247,0.06)' }}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold">Independent Reviewer ({checkerReview.reviewerAgentId || checkerReview.roleProfileId}, Read-Only)</span>
+                      <StatusPill value={checkerReview.verdict} tone={checkerReview.verdict === 'PASS' ? 'ok' : 'err'} />
+                    </div>
+                    {checkerReview.summary && <div style={{ color: 'var(--charcoal-2)' }}>{checkerReview.summary}</div>}
+                    {checkerReview.findings.length > 0 && (
+                      <ul className="list-disc pl-4 text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>
+                        {checkerReview.findings.map((f, i) => <li key={i}>{f}</li>)}
+                      </ul>
+                    )}
+                  </div>
                 )}
+
+                {verificationReport ? (
+                  <div className="space-y-1.5 text-[11px]">
+                    <div className="flex flex-wrap gap-2">
+                      <span className="px-2 py-0.5 rounded border text-[10px]" style={stateBadgeStyle(verificationReport.passed ? 'ok' : 'warn')}>
+                        Recommended: {verificationReport.recommendedStatus}
+                      </span>
+                      <span style={{ color: 'var(--charcoal-2)' }}>
+                        Exit OK: {String(verificationReport.exitOk)} · Tests Ran: {String(verificationReport.testsExecuted)}
+                        {verificationReport.testExitCode !== null ? ` (code ${verificationReport.testExitCode})` : ''}
+                      </span>
+                    </div>
+                    {verificationReport.reasons.length > 0 && (
+                      <ul className="list-disc pl-4 space-y-0.5" style={{ color: 'var(--charcoal-2)' }}>
+                        {verificationReport.reasons.map((reason, i) => <li key={i}>{reason}</li>)}
+                      </ul>
+                    )}
+                    {verificationReport.testOutputTail && (
+                      <pre className="p-1.5 rounded text-[10px] font-mono max-h-24 overflow-auto" style={{ background: 'rgba(0,0,0,0.35)', color: 'var(--charcoal-3)' }}>
+                        {verificationReport.testOutputTail}
+                      </pre>
+                    )}
+                  </div>
+                ) : (
+                  <div className="text-xs" style={{ color: 'var(--charcoal-3)' }}>
+                    No completion verification evidence recorded yet for {selectedTask ? `"${selectedTask.title}"` : 'this context'}.
+                  </div>
+                )}
+              </div>
+
+              {/* Single-Use Approvals */}
+              <div data-testid="inspector-approvals-section" className="pt-2 border-t space-y-1.5" style={{ borderColor: 'var(--line-soft)' }}>
+                <div className="text-[11px] font-semibold" style={{ color: 'var(--charcoal-2)' }}>
+                  Approval Requests ({scopedApprovals.length})
+                </div>
+                {scopedApprovals.length === 0 ? (
+                  <div className="text-xs" style={{ color: 'var(--charcoal-3)' }}>
+                    No single-use approval requests recorded for this context.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-48 overflow-y-auto scroll-thin text-[11px]">
+                    {scopedApprovals.map((req) => {
+                      const targets = extractTargetPaths(req.targetPathsJson);
+                      return (
+                        <div key={req.id} className="rounded p-2" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--line-soft)' }}>
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <span className="font-semibold" style={{ color: 'var(--charcoal)' }}>{req.actionType} ({req.riskClass})</span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded border" style={stateBadgeStyle(statusKind(req.decision))}>
+                              {req.decision}
+                            </span>
+                          </div>
+                          <div className="text-[11px] mb-1" style={{ color: 'var(--charcoal-2)' }}>{req.requestSummary}</div>
+                          <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                            Digest: {req.actionDigest.slice(0, 12)} · {req.consumedAt ? `Consumed ${shortTimestamp(req.consumedAt)}` : `Expires ${shortTimestamp(req.expiresAt)}`}
+                            {targets.length > 0 ? ` · Paths: ${targets.join(', ')}` : ''}
+                          </div>
+                          {req.decision === 'pending' && desktop && (
+                            <div className="flex gap-2 mt-1.5">
+                              <button
+                                type="button"
+                                className="btn btn-primary text-[10px] py-0.5 px-2"
+                                data-testid={`inspector-approve-${req.id}`}
+                                disabled={busyAction !== null}
+                                onClick={() => void handleApprovalDecision(req, 'approved')}
+                              >
+                                Approve (Single-Use)
+                              </button>
+                              <button
+                                type="button"
+                                className="btn text-[10px] py-0.5 px-2"
+                                data-testid={`inspector-deny-${req.id}`}
+                                disabled={busyAction !== null}
+                                onClick={() => void handleApprovalDecision(req, 'denied')}
+                              >
+                                Deny
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </CollapsibleInspectorSection>
+
+          {/* 7. Capabilities & Exact Permission Scopes */}
+          <CollapsibleInspectorSection
+            id="capabilities"
+            title="7. Capabilities, MCPs & Skills"
+            badge={`${allowedMcpIds.length} MCP · ${allowedSkillIds.length} Skills`}
+            icon="fa-shield-halved"
+          >
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]">
+              <div className="rounded border p-2 space-y-1" style={{ borderColor: 'var(--line-soft)' }}>
+                <div className="font-semibold">MCP Servers ({mcpServers.length})</div>
+                {mcpServers.length === 0 ? (
+                  <div style={{ color: 'var(--charcoal-3)' }}>None configured.</div>
+                ) : (
+                  mcpServers.map((s) => (
+                    <div key={s.id} className="flex justify-between gap-2 text-[10.5px] font-mono">
+                      <span className="truncate">{s.displayName}</span>
+                      <span>{allowedMcpIds.includes(s.id) ? 'Assigned' : s.connectionState}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+              <div className="rounded border p-2 space-y-1" style={{ borderColor: 'var(--line-soft)' }}>
+                <div className="font-semibold">
+                  Skills ({skillsList.length}) · Grants ({capPermissions?.grants.length ?? 0})
+                </div>
+                {allowedSkillIds.length > 0 ? (
+                  <div className="text-[10.5px] font-mono">Allowed: {allowedSkillIds.join(', ')}</div>
+                ) : (
+                  <div style={{ color: 'var(--charcoal-3)' }}>No explicit agent skill overrides set.</div>
+                )}
+                {capPermissions?.grants.slice(0, 5).map((g) => (
+                  <div key={g.id} className="text-[10px] font-mono truncate" style={{ color: 'var(--charcoal-3)' }}>
+                    {g.capabilityId} [{g.riskCeiling}{g.revokedAt ? ' · revoked' : ''}]
+                  </div>
+                ))}
+              </div>
+            </div>
+          </CollapsibleInspectorSection>
+
+          {/* 8. Memory */}
+          <CollapsibleInspectorSection
+            id="memory"
+            title={`8. Retrieved Memory (${memoryHits.length})`}
+            icon="fa-database"
+            badge={String(memoryHits.length)}
+            badgeTone="ai"
+          >
+            {memoryHits.length === 0 ? (
+              <div className="text-xs" style={{ color: 'var(--charcoal-3)' }}>
+                No curated private, project, or shared memories recorded for this agent context.
               </div>
             ) : (
-              <div className="text-xs" style={{ color: 'var(--charcoal-3)' }}>
-                No completion verification evidence recorded yet for {selectedTask ? `"${selectedTask.title}"` : 'this context'}.
+              <div className="space-y-1.5 max-h-44 overflow-y-auto scroll-thin text-[11px]">
+                {memoryHits.map((m) => (
+                  <div key={m.memory.id} className="rounded border p-2 space-y-0.5" style={{ borderColor: 'var(--line-soft)' }}>
+                    <div className="flex justify-between gap-2">
+                      <span className="font-semibold">{m.memory.title}</span>
+                      <StatusPill value={m.memory.scopeType} tone="ai" />
+                    </div>
+                    <div className="text-[10.5px] line-clamp-2" style={{ color: 'var(--charcoal-2)' }}>
+                      {m.memory.content}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
-          </div>
-        </div>
+          </CollapsibleInspectorSection>
 
-        {/* Always include Section 11 truth block when zero errors */}
-        {errorsAndRecovery.length === 0 && (
-          <div className="glass-card p-2.5 mt-3" data-testid="inspector-errors-section">
-            <div className="text-[11px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--charcoal-2)' }}>
-              11. Errors & Recovery
+          {/* 9. Subagents */}
+          <CollapsibleInspectorSection
+            id="subagents"
+            title={`9. Child Subagents (${childActivations.length})`}
+            icon="fa-people-arrows"
+            badge={String(childActivations.length)}
+            defaultOpen={childActivations.length > 0}
+          >
+            {childActivations.length === 0 ? (
+              <div className="text-xs" style={{ color: 'var(--charcoal-3)' }}>
+                No child subagent activations spawned by this agent.
+              </div>
+            ) : (
+              <div className="space-y-1.5 max-h-44 overflow-y-auto scroll-thin text-[11px]">
+                {childActivations.map((act) => (
+                  <div key={act.activationId} className="rounded border p-2 flex items-center justify-between gap-2" style={{ borderColor: 'var(--line-soft)' }}>
+                    <div className="min-w-0">
+                      <div className="font-mono font-semibold truncate">
+                        {act.childAgentId} ({act.roleProfileId || 'worker'})
+                      </div>
+                      <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                        Task: {act.taskId || 'none'} · Adapter: {act.providerAdapter}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <StatusPill value={act.status} />
+                      {['running', 'spawning', 'queued'].includes(act.status) && desktop && (
+                        <button
+                          type="button"
+                          className="btn text-[10px] py-0.5 px-1.5"
+                          onClick={() => void cancelSubagentActivation(act.activationId).then(() => loadSnapshot(false))}
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CollapsibleInspectorSection>
+
+          {/* 11. Budget & Usage Policy */}
+          <CollapsibleInspectorSection
+            id="budget"
+            title="10. Budget & Usage Telemetry"
+            badge={telemetry.breakerTripped ? 'Breaker Tripped' : 'Unknown vs Metered'}
+            badgeTone={telemetry.breakerTripped ? 'err' : 'ai'}
+            icon="fa-coins"
+            defaultOpen
+          >
+            <div data-testid="inspector-telemetry-section" className="space-y-2">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]">
+                <div className="rounded p-2" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--line-soft)' }}>
+                  <div className="text-[10px] font-semibold mb-1" style={{ color: 'var(--accent)' }}>CLI-Native Subscription / Local</div>
+                  <div>Status: <strong>{telemetry.cliNative.status === 'reported' ? 'Reported' : 'Unknown'}</strong></div>
+                  <div>Tokens: <strong data-testid="telemetry-cli-tokens">{formatTelemetryMetric(telemetry.cliNative.totalTokens, 'tokens')}</strong></div>
+                  <div>Cost: <strong>{formatTelemetryMetric(telemetry.cliNative.costUsd, 'usd')}</strong></div>
+                </div>
+                <div className="rounded p-2" style={{ background: 'rgba(168,85,247,0.06)', border: '1px solid rgba(168,85,247,0.28)' }}>
+                  <div className="text-[10px] font-semibold mb-1" style={{ color: '#d8b4fe' }}>Gateway API Metered</div>
+                  <div>Status: <strong>{telemetry.gatewayApi.status === 'reported' ? 'Reported' : 'Unknown'}</strong></div>
+                  <div>Tokens: <strong data-testid="telemetry-gateway-tokens">{formatTelemetryMetric(telemetry.gatewayApi.totalTokens, 'tokens')}</strong></div>
+                  <div>Cost: <strong>{formatTelemetryMetric(telemetry.gatewayApi.costUsd, 'usd')}</strong></div>
+                </div>
+              </div>
+              <div className="text-[10.5px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                Ledger entries: {usageLedger.length} ·{' '}
+                {telemetry.configuredBudget
+                  ? `Budget: ${JSON.stringify(telemetry.configuredBudget)}`
+                  : 'No explicit budget profile configured.'}
+                {telemetry.resourceSummary ? ` · Resource: ${telemetry.resourceSummary}` : ''}
+              </div>
             </div>
-            <div className="text-xs" style={{ color: 'var(--charcoal-3)' }}>
-              No active runtime errors, circuit breaker trips, or missing session anomalies reported.
+          </CollapsibleInspectorSection>
+
+          {/* 11. Files & Read-Only Git */}
+          <CollapsibleInspectorSection
+            id="files"
+            title={`11. Files & Git (${gitStatus?.isGitRepo ? gitStatus.branch ?? 'HEAD' : 'No Repo'})`}
+            badge={gitStatus?.dirty ? `${gitStatus.files.length} changed` : 'Clean'}
+            icon="fa-code-branch"
+          >
+            <div data-testid="inspector-workspace-section" className="space-y-2 text-[11px]">
+              <div className="font-mono text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>
+                Root: {selectedSession?.workingDirectory || selectedAgent?.workspaceRoot || 'Unknown'}
+                {gitStatus?.isGitRepo ? ` · Branch: ${gitStatus.branch ?? 'HEAD'} (${(gitStatus.headSha ?? '').slice(0, 8)})` : ''}
+              </div>
+              {gitStatus?.isGitRepo && gitStatus.files.length > 0 && (
+                <div className="space-y-1 font-mono text-[10px] max-h-32 overflow-y-auto scroll-thin">
+                  {gitStatus.files.slice(0, 40).map((f) => (
+                    <div key={f.path} className="truncate">
+                      [{f.indexStatus}{f.worktreeStatus}] {f.path}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {gitStatus?.diffPreview && (
+                <pre className="p-2 rounded text-[10px] font-mono max-h-36 overflow-auto scroll-thin" style={{ background: 'rgba(0,0,0,0.4)', color: 'var(--charcoal-2)' }}>
+                  {gitStatus.diffPreview}
+                </pre>
+              )}
+              {workspaceArtifacts.length > 0 ? (
+                <ul className="space-y-1 text-[10.5px] font-mono max-h-28 overflow-y-auto scroll-thin">
+                  {workspaceArtifacts.map((filePath) => (
+                    <li key={filePath} className="truncate" title={filePath}>• {filePath}</li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="text-xs" style={{ color: 'var(--charcoal-3)' }}>
+                  No changed files or artifacts recorded by verifier or file events.
+                </div>
+              )}
             </div>
-          </div>
-        )}
+          </CollapsibleInspectorSection>
+
+          {/* 12. Timeline & Errors */}
+          <CollapsibleInspectorSection
+            id="timeline"
+            title={`12. Execution Event Timeline (${scopedEvents.length}) & Errors`}
+            badge={errorsAndRecovery.length > 0 ? `${errorsAndRecovery.length} alerts` : '0 alerts'}
+            badgeTone={errorsAndRecovery.length > 0 ? 'err' : 'ok'}
+            icon="fa-timeline"
+            defaultOpen={errorsAndRecovery.length > 0}
+          >
+            <div className="space-y-2.5">
+              <div className="rounded border p-2" data-testid="inspector-errors-section" style={{ borderColor: errorsAndRecovery.length > 0 ? 'rgba(239,68,68,0.35)' : 'var(--line-soft)' }}>
+                {errorsAndRecovery.length === 0 ? (
+                  <div className="text-xs" style={{ color: 'var(--charcoal-3)' }}>
+                    No active runtime errors, circuit breaker trips, or missing session anomalies reported.
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {errorsAndRecovery.map((item, idx) => (
+                      <div key={idx} className="text-[11px] rounded px-2 py-1" style={{ background: 'rgba(255,255,255,0.03)' }}>
+                        <div style={{ color: item.severity === 'err' ? '#fca5a5' : '#fdba74' }}>{item.title}</div>
+                        <div className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>Recovery: {item.recovery}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div data-testid="inspector-timeline-section">
+                {scopedEvents.length === 0 ? (
+                  <div className="text-xs py-1" style={{ color: 'var(--charcoal-3)' }}>
+                    No execution events recorded for this context.
+                  </div>
+                ) : (
+                  <div className="space-y-1 max-h-56 overflow-y-auto scroll-thin">
+                    {scopedEvents.map((ev) => {
+                      const isOpen = Boolean(expandedEventIds[ev.eventId]);
+                      const safePayload = isOpen ? redactSensitivePayload(safeParseJsonRecord(ev.payloadJson) ?? ev.payloadJson) : null;
+                      return (
+                        <div key={ev.eventId} className="rounded px-2 py-1 text-[11px]" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--line-soft)' }}>
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="font-mono text-[10px]" style={{ color: 'var(--charcoal-3)' }}>#{ev.seq}</span>
+                              <span className="font-mono text-[10px]" style={{ color: 'var(--charcoal-3)' }}>{shortTimestamp(ev.occurredAt)}</span>
+                              <span className="font-semibold truncate" style={{ color: 'var(--charcoal)' }}>{ev.eventType}</span>
+                              <span className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>({ev.source})</span>
+                            </div>
+                            <button
+                              type="button"
+                              className="text-[10px] underline shrink-0"
+                              style={{ color: 'var(--accent)' }}
+                              onClick={() => setExpandedEventIds((prev) => ({ ...prev, [ev.eventId]: !prev[ev.eventId] }))}
+                            >
+                              {isOpen ? 'Hide' : 'Payload'}
+                            </button>
+                          </div>
+                          {isOpen && (
+                            <pre className="mt-1 p-1.5 rounded text-[10px] font-mono overflow-x-auto" style={{ background: 'rgba(0,0,0,0.35)', color: 'var(--charcoal-2)' }}>
+                              {JSON.stringify(safePayload, null, 2)}
+                            </pre>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </CollapsibleInspectorSection>
+        </div>
       </div>
+  );
+
+  if (embedded) return sheetContent;
+
+  return (
+    <div
+      className="export-modal open"
+      data-testid="agent-inspector-modal"
+      style={{ zIndex: 55 }}
+      onClick={onClose}
+    >
+      {sheetContent}
     </div>
   );
 };

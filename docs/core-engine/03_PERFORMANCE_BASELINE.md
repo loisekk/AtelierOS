@@ -110,3 +110,102 @@ Measured using both `scripts/benchmark_desktop.py --runs 1` (DevTools closed Pas
 | **Live ConPTY Rendering (`1` & `2` `opencode` Sessions)** | — | **`144.01 FPS` (`6.94 ms` mean)** (`1` sess) / **`144.02 FPS` (`6.94 ms` mean)** (`2` sess) | Measured via rAF probe; `9` procs (`1,138.4 MB`) -> `75` procs w/ OpenCode MCP tree (`3,372.0 MB`), `0` orphans on `WM_CLOSE` |
 | **3D <-> 2D 10x Switch Stress (`switch_stress_10x`)** | — | **`109.2–142.8 ms`** transition, constant `1,855` DOM nodes | `0` DOM node leak |
 | **Production Lazy Chunk Footprint (`vite build`)** | `—` | **`CapabilitiesCenter` `24.87 kB` (`6.38 kB` gz)**, **`AgentInspectorView` `29.46 kB` (`7.46 kB` gz)**, **`RuntimeTerminalWorkspace` `28.29 kB` (`8.31 kB` gz)** | Main `index` `857.32 kB`; `@xterm/xterm` (`331.91 kB`) remains lazy |
+
+---
+
+## 7. Phase 5 Measured Results (`2026-12-15`, `feat/core-engine-phase-5`)
+
+Measured on `atelier-os.exe` (`14,508,032` bytes via `bun run tauri build --no-bundle --features test-isolation`) using `scripts/benchmark_desktop.py --runs 1` (DevTools closed Pass 1A/1B + headless CDP Pass 2 on RTX 3050 6GB), under isolated temporary `ATELIEROS_DATA_DIR` & `WEBVIEW2_USER_DATA_FOLDER` (host `%APPDATA%\com.atelieros.desktop\atelieros.db` unchanged SHA-256 `68D1345806BAA87FF0AE846F4F64293F3245EE3179C05C595F31E518648B4F9D`):
+
+| Measurement | Phase 4 Baseline | Phase 5 Release Measured (`p5-desktop-benchmark-final.json`) | Delta / Notes |
+|---|---:|---:|---|
+| **Cold Window Visible (Pass 1A)** | `2,380.1 ms` | **`2,562.2 ms`** (`warm: 1,027.9 ms`) | Single-run `--runs 1`; lazy-mounted workspaces preserve fast startup |
+| **Idle Python Sidecar Processes (Fresh Boot)** | `0` | **`0`** (`PY_IN_COLD=False`, `PY_IDLE=False`) | Caught & fixed eager `fetchRuntimeCapabilities()` sidecar spawn via in-memory `sidecar_status` guard |
+| **Idle Settled Process Tree / CPU (`static_3d_idle`)** | `7` / `0.0%` / `778.8 MB` | **`7` / `0.0%` CPU / `781.9 MB` WS** | `+3.1 MB` RSS (`+0.4%`); zero idle WebGL submits (`webgl_frames_rendered: 0`) |
+| **Camera Pan/Zoom 3D CPU & RTX Load (`camera_pan_zoom_3d`)** | `7.71%` CPU | **`6.81%` CPU** (`40.37%` RTX 3050 3D engine) | Lower host CPU load than Phase 4 baseline |
+| **Active 3D Orbit Drag (`fps_3d_drag`, Pass 2)** | `137.27 FPS` | **`136.87 FPS`** (`p50: 6.9 ms`, `p95: 7.2 ms`) | `-0.29%` (`<5%` regression budget cleanly satisfied) |
+| **Active 3D Agents (`fps_3d_active_agents`, Pass 2)** | `139.51 FPS` | **`139.53 FPS`** (`p50: 6.9 ms`, `p95: 7.2 ms`) | `+0.01%` |
+| **Minimized & 2D Idle Render Submits** | `0` WebGL submits | **`0` WebGL submits** (`144.01 rAF FPS` 2D idle) | Office paused cleanly when hidden behind `WorkspaceStageHost` |
+| **3D <-> 2D Switch Stress (`switch_stress_10x`)** | `1,855` DOM nodes | **`1,357` constant DOM nodes** (`1,333` post-GC, `37.38 MB` heap) | **`-28.1%` fewer DOM nodes** via lazy `WorkspaceStageHost` workspace mounting |
+
+*(User DB Upgrade Verification in `p5-desktop-benchmark.json`: copy of host `atelieros.db` upgraded cleanly from `11` tables / `151,552` bytes -> `24` tables / `258,048` bytes with `tasks`, `tasks_fts`, `inbox_items`, `inbox_items_fts`, `approval_requests` added and all `293` workspace items + `9` employees preserved.)*
+
+---
+
+## 8. Phase 6 Measured Results (`2026-12-15`, `feat/core-engine-phase-6`)
+
+Measured on `atelier-os.exe` (`15,176,704` bytes via `bun run tauri build --no-bundle --features test-isolation`) with isolated `ATELIEROS_DATA_DIR` & `WEBVIEW2_USER_DATA_FOLDER`, DevTools closed in Pass 1A/1B + headless CDP Pass 2 on RTX 3050 6GB:
+
+| Measurement | Phase 5 Baseline | Phase 6 Release Measured | Delta / Notes |
+|---|---:|---:|---|
+| **Clean Fresh Boot Idle Python Sidecars** | `0` | **`0`** (`IDLE_PYTHON_CHILDREN=0` at `t+6s`) | Lazy Phase 6 imports preserve `0` idle sidecars when Gateway disabled |
+| **Opt-in Gateway (`gatewayEnabled=true`) Python RSS** | `61.75 MB` (Ph.1) | **`62.9 MB` WS** (`0.0%` CPU idle) | Clone of host DB with `atelier.gatewayEnabled.v1 = true` |
+| **Cold / Warm Window Visible (`benchmark_desktop.py --runs 1`)** | `2,562.2` / `1,027.9 ms` | **`3,376.5 ms`** / **`1,065.6 ms`** | Single run on `v3 -> v6` migration boot (`0.26%` machine CPU) |
+| **Static 3D Idle (`static_3d_idle`)** | `0.0%` CPU / `781.9 MB` | **`0.0%` CPU / `839.3 MB` WS (`0` WebGL submits)** | `0.0%` Intel + NVIDIA GPU utilization idle |
+| **Active 3D Orbit Drag (`fps_3d_drag`, Pass 2)** | `136.87 FPS` | **`138.03 FPS`** (`3,255` WebGL frames, `70.05%` RTX 3050 load) | Zero rendering regression |
+| **Active Agents 3D (`fps_3d_active_agents`, Pass 2)** | `139.53 FPS` | **`134.30 FPS`** (`4,890` WebGL frames) | Well above 120 FPS budget |
+| **2D Idle & Switch Stress (`switch_stress_10x`)** | `144.01 FPS` / `1,357` DOM | **`144.02 FPS` (`0` WebGL submits)** / **`1,360` constant DOM nodes** | Zero DOM leak across 10x 3D/2D switches (`119.4–207.4 ms`) |
+| **SQLite `v6` FTS5 Query (`memory_fts`, 1,000 rows)** | — | **`0.70 ms` p50 (`0.965 ms` p95)** | Sub-millisecond lexical BM25 retrieval |
+| **Skills Discovery (`.agents/skills`, 9 skills)** | — | **`95.52 ms`** | Level 0 metadata scan without loading full bodies |
+| **Run Capability Snapshot (`25` builds)** | — | **`0.108 ms` p50** | Immutable profile + grant digest calculation |
+| **Standalone Python Cold `import main` (3 runs)** | `0.99 s` (Ph.1 env) | **`3.32 s` (`3,200–3,442 ms`)** | `0` Phase 6 modules eagerly imported (`mcp.client` unloaded until needed) |
+| **Isolated `v3` Clone Upgrade Verification** | `24` tables (`v5`) | **`44` SQLite tables+FTS structures (`442,368` bytes)** | `293` workspace items & `9` employees preserved; host DB SHA-256 unchanged (`68D13458...`) |
+
+---
+
+## 9. Phase 7 Measured Results (`2026-12-16`, `feat/core-engine-phase-7`)
+
+Measured on `atelier-os.exe --features test-isolation` (`15,599,616` bytes via `bun run tauri build --no-bundle --features test-isolation`) using `scripts/benchmark_desktop.py --runs 1` (Pass 1A/1B DevTools closed + Pass 2 headless CDP on NVIDIA RTX 3050 6GB), isolated `ATELIEROS_DATA_DIR` & `WEBVIEW2_USER_DATA_FOLDER`, and clean fresh-boot orphan checks (host `%APPDATA%\com.atelieros.desktop\atelieros.db` unchanged SHA-256 `68D1345806BAA87FF0AE846F4F64293F3245EE3179C05C595F31E518648B4F9D`):
+
+| Measurement | Phase 6 Baseline | Phase 7 Release Measured (`p7_desktop_benchmark.json`) | Delta / Notes |
+|---|---:|---:|---|
+| **Clean Fresh Boot Idle Python Sidecars** | `0` | **`0`** (`FRESH_BOOT_IDLE_PYTHON_CHILDREN=0` at `t+6s`) | Graceful `WM_CLOSE` exit (`GRACEFUL_EXIT=True`), `AFTER_2S_ORPHANS=0` |
+| **Opt-in Gateway (`gatewayEnabled=true`) Python RSS** | `62.9 MB` | **`63.2 MB` WS** (`0.0%` CPU idle) | Host DB clone with `atelier.gatewayEnabled.v1 = true` |
+| **Cold / Warm Window Visible (`benchmark_desktop.py --runs 1`)** | `3,376.5` / `1,065.6 ms` | **`4,031.4 ms`** / **`904.9 ms`** | Cold run includes first `v3 -> v7` migration + sidecar boot; warm startup `-15.1%` faster (`904.9 ms`) |
+| **Static 3D Idle (`static_3d_idle`)** | `0.0%` CPU / `839.3 MB` | **`0.5%` CPU (`6.05%` 1-core) / `844.2 MB` WS (`0` WebGL submits)** | `0.0%` Intel UHD & RTX 3050 idle load (`fps_3d_idle = 142.01 rAF`, `0` jank >16ms) |
+| **Active 3D Orbit Drag (`fps_3d_drag`, Pass 2)** | `138.03 FPS` | **`125.79 FPS`** (`p50 = 7.0 ms`, `p95 = 13.9 ms`, `3,015` WebGL frames) | Recovered from initial `82.7 FPS` bug after decoupling badge anchors from root `<App />` React state |
+| **Active Agents 3D (`fps_3d_active_agents`)** | `134.30 FPS` | **`109.58 FPS`** (`p50 = 7.0 ms`, `p95 = 14.0 ms`, `4,290` WebGL frames) | Recovered `~4.0x` from `27.61 FPS` (`p50 = 34.5 ms -> 7.0 ms`); median matches native 144Hz VSync |
+| **2D Idle & Switch Stress (`switch_stress_10x`)** | `144.02 FPS` / `1,360` DOM | **`129.03 FPS` (`0` WebGL submits)** / **`1,415 -> 1,395` post-GC DOM nodes** | Switch transitions `113.6–184.0 ms` (`833.6 ms` first 2D mount), zero DOM growth across 10 switches |
+| **Standalone Python Cold `import main` (3 runs)** | `3,324.8 ms` median | **`1,168 ms` median (`742 ms` / `1,323 ms` / `1,168 ms`)** | Deduplicating 3x repeated Phase 6 route registrations in `main.py` cut import overhead; `0` Phase 6/7 eager modules (`EAGER_MODS=[]`) |
+| **Three.js Geometry & Materials Parity** | `628` calls / `499,783` tris | **`628` draw calls / `499,783` triangles (`424` geometries, `127` textures)** | Zero 3D/2D scene geometry mutations; `293` items & `139` seats preserved |
+
+*(Note: After removing root React `anchors3D`/`anchors2D` re-renders via an external `useSyncExternalStore` subscription in `AgentBadgeOverlay.tsx`, throttling projection updates to `>= 48 ms` on a `2 px` quantization grid, removing redundant per-avatar `updateWorldMatrix` calls in `AtelierEngine`, and dropping per-badge `backdrop-filter: blur(8px)` WebGL readback stalls, median `p50` frame time sits at `7.0 ms` for both drag and active walking agents; `1%` low tail (`10.92 FPS` / `11` frames >16ms in `fps_3d_active_agents`) coincides with `Start Standup` UI activation burst rather than steady-state badge rendering.)*
+
+---
+
+## 10. Phase 8 Measured Results (`2026-12-17`, `feat/core-engine-phase-8`)
+
+Measured on `atelier-os.exe --features test-isolation` (`16,006,656` bytes via `npm run tauri -- build --no-bundle --features test-isolation`) using both `scripts/verify_p8_desktop_isolated.py` (strictly isolated `ATELIEROS_DATA_DIR` + `WEBVIEW2_USER_DATA_FOLDER`) and `scripts/benchmark_desktop.py --runs 1 --out-json test-results/p8_desktop_benchmark.json` (Pass 1A/1B DevTools closed + Pass 2 headless CDP on NVIDIA RTX 3050 6GB):
+
+| Measurement | Phase 7 Reference | Phase 8 Release Measured | Delta / Notes |
+|---|---:|---:|---|
+| **Clean Fresh Boot Idle Python/MCP Processes (`verify_p8_desktop_isolated.py`)** | `0` | **`0`** (`process_count = 7`, `0` Python/MCP procs) | Isolated clean `ATELIEROS_DATA_DIR`: **`756.8 MB` WS**, **`885.0 MB` Priv**, **`0.0%` CPU**, `3,683.9 ms` cold visible |
+| **Opt-in Gateway (`gatewayEnabled=true`) Python Sidecar (`p8_desktop_benchmark.json`)** | `63.2 MB` | **`63.1 MB` WS** (`0.0%` CPU idle) | Active Gateway process in host `v8` migration run (`10` procs total, `815.2 MB` WS idle, `0.0%` CPU) |
+| **Cold / Warm Window Visible (`p8_desktop_benchmark.json`, `--runs 1`)** | `4,031.4` / `904.9 ms` | **`2,089.4 ms`** / **`772.5 ms`** | Cold startup includes live `v3 -> v8` host migration (`1,558.7 ms` CDP visible) |
+| **Static 3D Idle (`static_3d_idle` / `fps_3d_idle`)** | `142.01 rAF` / `0` WebGL | **`144.0 FPS` (`p50 = 6.9 ms`, `0` WebGL submits)** | `0.0%` CPU, `0.0%` Intel UHD & RTX 3050 idle load (`0` jank >16ms) |
+| **Active 3D Orbit Drag (`fps_3d_drag`, Pass 2)** | `125.79 FPS` (`p95=13.9 ms`) | **`139.78 FPS`** (`p50 = 6.9 ms`, `p95 = 7.3 ms`, `3,540` frames) | `+11.1%` faster mean drag FPS vs Phase 7 |
+| **Active Agents 3D (`fps_3d_active_agents`, Pass 2)** | `109.58 FPS` (`p95=14.0 ms`) | **`137.28 FPS`** (`p50 = 6.9 ms`, `p95 = 7.1 ms`, `6,270` frames) | `+25.3%` faster active walking FPS; isolated sample `141.23 FPS` (`p50 = 6.9 ms`) |
+| **Minimized & 2D Idle (`fps_3d_minimized` / `fps_2d_idle`)** | `142.34` / `129.03 FPS` | **`144.04` / `144.0 FPS`** (`0` WebGL submits) | `0.0%` GPU idle (`795.7 MB` WS minimized) |
+| **2D <-> 3D Switch Stress (`switch_stress_10x`)** | `113.6–184.0 ms` / `1,395` DOM | **`107.4–155.2 ms` / `1,397` constant DOM (`1,376` post-GC)** | Zero DOM leak (`39.23 MB` JS heap post-GC) |
+| **Local MCP `stdio_supervised` Cold Discovery (`verify_p8_desktop_isolated.py`)** | Unsupported (`N/A`) | **`1,377.5 ms`** | End-to-end UI IPC -> Rust `RuntimeSupervisor` -> Python `mcp.ClientSession` -> clean pipe teardown |
+| **Standalone Python Cold `import main`** | `1,168 ms` median | **`1,857 ms`** (`cold_import_s = 1.857`, `EAGER_MODS = []`) | All Phase 8 modules (`integrations_service`, `automation_service`, `mcp_runtime`, `tool_loop`) stay strictly lazy |
+| **Three.js Geometry & Materials Parity** | `628` calls / `499,783` tris | **`628` draw calls / `499,783` triangles (`424` geometries, `127` textures)** | `placedItemsCount = 293`, `seatSum = 139`, `employeeCount = 9` |
+
+*(Host DB Migration Note: `verify_p8_desktop_isolated.py` and all unit suites preserved host `%APPDATA%\com.atelieros.desktop\atelieros.db` untouched at `68D13458...`; subsequently running `scripts/benchmark_desktop.py` — whose legacy `launch_atelier` only sets `WEBVIEW2_USER_DATA_FOLDER` without overriding `ATELIEROS_DATA_DIR` — triggered a safe automatic `VACUUM INTO` backup at `backups\atelieros-pre-migration-v4-1797448060.db` (`151,552` bytes, `SHA-256: 33A6F0EE...`) and upgraded the live host DB cleanly `v3 -> v8` (`622,592` bytes, `293` items & `9` employees intact).)*
+
+---
+
+## 11. Phase 9 Measured Results (`2026-12-17`, `feat/core-engine-phase-9`)
+
+Measured on `atelier-os.exe --features test-isolation` (`16,066,560` bytes via `bun run tauri build --no-bundle --features test-isolation -- --locked`) with fail-closed `ATELIEROS_REQUIRE_ISOLATED_DATA_DIR=1`, temporary `ATELIEROS_DATA_DIR` + `WEBVIEW2_USER_DATA_FOLDER`, and host DB `E203028F...` verified unchanged before/after (`scripts/benchmark_desktop.py --runs 3 --out-json test-results/p9-benchmark.json`, `scripts/verify_p9_desktop_isolated.py`, `scripts/verify_p8_desktop_isolated.py`):
+
+| Measurement | Phase 8 Reference | Phase 9 Measured (`--runs 3` / Pass 2) | Delta / Notes |
+|---|---:|---:|---|
+| **Cold / Warm Window Visible (`benchmark_desktop.py --runs 3`)** | `2,089.4` / `772.5 ms` | **`1,963.2 ms` median** (`1,945.7` min) / **`842.4 ms` median** (`773.3` min) | Warm idle CPU `0.0%`, `7` processes (`0` idle Python/MCP), `777.2 MB` WS median |
+| **Static 3D Idle (`fps_3d_idle`, Pass 2)** | `144.0 FPS` (`0` WebGL submits) | **`144.0 FPS`** (`p50 = 6.9 ms`, `p95 = 7.3 ms`, `0` WebGL submits) | **`0.0%` delta** (`0` jank >16ms, `0.0%` GPU idle) |
+| **Active 3D Orbit Drag (`fps_3d_drag`, Pass 2)** | `139.78 FPS` (`p50=6.9`, `p95=7.3`) | **`134.03 FPS`** (`p50 = 7.0 ms`, `p95 = 7.4 ms`, `2,715` WebGL renders) | **`-4.1%` (within <=5% budget)** |
+| **Active Agents 3D (`fps_3d_active_agents`, Pass 2)** | `137.28 FPS` (`p50=6.9`, `p95=7.1`) | **`139.17 FPS`** (`p50 = 6.9 ms`, `p95 = 7.3 ms`, `3,285` WebGL renders) | **`+1.38%` faster**; isolated `verify_p8_desktop_isolated` sample **`140.83 FPS`** |
+| **Minimized & 2D Idle (`fps_3d_minimized` / `fps_2d_idle`)** | `144.04` / `144.0 FPS` | **`144.01` / `144.01 FPS`** (`p50=6.9`, `p95=7.3`, `0` WebGL submits) | **`0.0%` delta**, zero background WebGL activity |
+| **10x 2D <-> 3D Switch Stress (`switch_stress_10x`)** | `107.4–155.2 ms` / `1,376` DOM post-GC | **`103.5–118.2 ms` / `1,402` constant DOM (`1,365` nodes / `1,120` listeners / `38.53 MB` heap post-GC)** | Zero listener/DOM leak across 10 rapid transitions |
+| **Isolated Restart Persistence & Orphan Check (`verify_p9_desktop_isolated.py`)** | `N/A` | **Run 1 + Relaunch `PASS` (`0` console/page errors, `leftover_processes = []`)** | Fail-closed un-isolated launch rejected (`exit(78)`); host DB `E203028F...` unchanged |
+| **Three.js Scene Geometry & Draw Parity** | `628` calls / `499,783` tris (*host DB `293` items, `9` staff*) | **`590` calls / `484,421` tris (`423` geometries, `127` textures; *isolated preset `291` items, `7` staff*)** | Expected difference strictly from fixing P8 host-DB leak: isolated preset seeds `291` items/`7` staff rather than host DB's `+2` user desks (`bzj90vsip`, `ox8q54mr5`); `validate-2d-layout.py` `9/9` |

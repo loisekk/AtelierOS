@@ -64,7 +64,20 @@ const CLI_SPECS: &[CliSpec] = &[
     },
 ];
 
+const SHELL_SPEC: CliSpec = CliSpec {
+    adapter_id: "shell",
+    display_name: "Interactive Shell",
+    binary_names: &["pwsh.exe", "powershell.exe", "cmd.exe"],
+    supported_protocols: &["pty"],
+    supported_modes: &["conpty"],
+    version_args: &["--version"],
+    install_hint: "Windows PowerShell (`powershell.exe`) or PowerShell 7 (`pwsh.exe`) must exist on PATH.",
+};
+
 fn spec_for_adapter(adapter_id: &str) -> Option<&'static CliSpec> {
+    if adapter_id == "shell" {
+        return Some(&SHELL_SPEC);
+    }
     CLI_SPECS.iter().find(|s| s.adapter_id == adapter_id)
 }
 
@@ -183,6 +196,44 @@ fn known_install_dirs(adapter_id: &str) -> Vec<PathBuf> {
                 dirs.push(la.join("Programs").join("gemini-cli"));
             }
         }
+        "shell" => {
+            if let Ok(sysroot) = std::env::var("SYSTEMROOT") {
+                let root = PathBuf::from(sysroot);
+                dirs.push(root.join("System32").join("WindowsPowerShell").join("v1.0"));
+                dirs.push(root.join("System32"));
+            }
+            if let Ok(pf) = std::env::var("ProgramFiles") {
+                dirs.push(PathBuf::from(pf).join("PowerShell").join("7"));
+            }
+        }
+        "mcp_node" => {
+            if let Ok(pf) = std::env::var("ProgramFiles") {
+                dirs.push(PathBuf::from(pf).join("nodejs"));
+            }
+            if let Some(ref la) = localappdata {
+                dirs.push(la.join("Programs").join("nodejs"));
+            }
+            if let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) {
+                dirs.push(appdata.join("nvm"));
+                dirs.push(appdata.join("npm"));
+            }
+        }
+        "mcp_python" => {
+            if let Some(ref la) = localappdata {
+                let py_base = la.join("Programs").join("Python");
+                if let Ok(entries) = std::fs::read_dir(&py_base) {
+                    for entry in entries.flatten() {
+                        if entry.path().is_dir() {
+                            dirs.push(entry.path());
+                        }
+                    }
+                }
+            }
+            if let Some(ref up) = userprofile {
+                dirs.push(up.join(".local").join("bin"));
+                dirs.push(up.join(".cargo").join("bin"));
+            }
+        }
         _ => {}
     }
 
@@ -192,11 +243,11 @@ fn known_install_dirs(adapter_id: &str) -> Vec<PathBuf> {
             .map(|p| strip_win32_verbatim_prefix(&p))
             .ok();
 
-        for dir in std::env::split_paths(&path_val) {
-            if !dir.is_absolute() {
+        for entry in std::env::split_paths(&path_val) {
+            if !entry.is_absolute() {
                 continue;
             }
-            if let Ok(dir_canon) = std::fs::canonicalize(&dir) {
+            if let Ok(dir_canon) = std::fs::canonicalize(&entry) {
                 let clean = strip_win32_verbatim_prefix(&dir_canon);
                 if let Some(ref cwd) = cwd_canon {
                     if is_same_or_descendant_path(&clean, cwd) {
@@ -209,6 +260,164 @@ fn known_install_dirs(adapter_id: &str) -> Vec<PathBuf> {
     }
 
     dirs
+}
+
+const FORBIDDEN_MCP_SHELL_COMMANDS: &[&str] = &[
+    "cmd",
+    "cmd.exe",
+    "powershell",
+    "powershell.exe",
+    "pwsh",
+    "pwsh.exe",
+    "bash",
+    "bash.exe",
+    "sh",
+    "sh.exe",
+    "wscript",
+    "wscript.exe",
+    "cscript",
+    "cscript.exe",
+    "mshta",
+    "mshta.exe",
+    "rundll32",
+    "rundll32.exe",
+];
+
+fn has_shell_metacharacters(raw: &str) -> bool {
+    raw.chars().any(|c| {
+        matches!(
+            c,
+            ';' | '&' | '|' | '`' | '<' | '>' | '$' | '%' | '\0' | '\r' | '\n'
+        )
+    })
+}
+
+fn is_outside_workspace(candidate: &Path, workspace_root: Option<&Path>) -> bool {
+    let Some(ws) = workspace_root else {
+        return true;
+    };
+    let ws_canon = std::fs::canonicalize(ws)
+        .map(|p| strip_win32_verbatim_prefix(&p))
+        .unwrap_or_else(|_| strip_win32_verbatim_prefix(ws));
+    !is_same_or_descendant_path(candidate, &ws_canon)
+}
+
+/// Validates a local MCP stdio command cleanly without shell interpolation.
+/// - Rejects shell interpreters and shell metacharacters.
+/// - Converts `npx` / `npx.cmd` to direct `node.exe` + `npx-cli.js` execution without spawning `cmd.exe`.
+/// - Enforces existing `.exe` PE binary located outside `workspace_root`.
+pub fn validate_mcp_stdio_command(
+    raw_command: &str,
+    workspace_root: Option<&Path>,
+) -> Result<(PathBuf, Vec<String>), String> {
+    let trimmed = raw_command.trim();
+    if trimmed.is_empty() {
+        return Err("MCP stdio command must not be empty".to_string());
+    }
+    if has_shell_metacharacters(trimmed) {
+        return Err(
+            "MCP stdio command rejected: shell metacharacters are forbidden".to_string(),
+        );
+    }
+
+    let file_part = Path::new(trimmed)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(trimmed)
+        .to_ascii_lowercase();
+
+    if FORBIDDEN_MCP_SHELL_COMMANDS.contains(&file_part.as_str()) {
+        return Err(format!(
+            "MCP stdio command '{trimmed}' rejected: interactive/script shells cannot be spawned as MCP servers"
+        ));
+    }
+
+    if matches!(file_part.as_str(), "npx" | "npx.cmd" | "npx.exe") {
+        let search_dirs = known_install_dirs("mcp_node");
+        let mut node_exe: Option<PathBuf> = None;
+        for dir in &search_dirs {
+            let cand = dir.join("node.exe");
+            if let Ok(valid) = validate_cli_executable(&cand, "mcp_stdio", workspace_root, true) {
+                node_exe = Some(valid);
+                break;
+            }
+        }
+        let node_canon = node_exe.ok_or_else(|| {
+            "MCP npx command requires node.exe installed outside the workspace".to_string()
+        })?;
+
+        let mut npx_candidates: Vec<PathBuf> = Vec::new();
+        if let Some(node_dir) = node_canon.parent() {
+            npx_candidates.push(
+                node_dir
+                    .join("node_modules")
+                    .join("npm")
+                    .join("bin")
+                    .join("npx-cli.js"),
+            );
+        }
+        if let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) {
+            npx_candidates.push(
+                appdata
+                    .join("npm")
+                    .join("node_modules")
+                    .join("npm")
+                    .join("bin")
+                    .join("npx-cli.js"),
+            );
+        }
+        for npx_js in npx_candidates {
+            if let Ok(canon_js) = std::fs::canonicalize(&npx_js) {
+                let clean_js = strip_win32_verbatim_prefix(&canon_js);
+                if clean_js.is_file() && is_outside_workspace(&clean_js, workspace_root) {
+                    return Ok((node_canon, vec![clean_js.to_string_lossy().to_string()]));
+                }
+            }
+        }
+        return Err(
+            "Unable to locate safe npx-cli.js outside workspace for MCP stdio execution"
+                .to_string(),
+        );
+    }
+
+    let raw_path = Path::new(trimmed);
+    if raw_path.is_absolute() {
+        let canon = validate_cli_executable(raw_path, "mcp_stdio", workspace_root, true)?;
+        return Ok((canon, Vec::new()));
+    }
+
+    if trimmed.contains('/') || trimmed.contains('\\') || trimmed.contains("..") {
+        return Err(format!(
+            "MCP stdio executable '{trimmed}' must be an absolute path or bare binary name"
+        ));
+    }
+
+    let lookup_name = match file_part.as_str() {
+        "python" | "python3" => "python.exe".to_string(),
+        "node" => "node.exe".to_string(),
+        other if other.ends_with(".exe") => other.to_string(),
+        other => format!("{other}.exe"),
+    };
+    let domain = if lookup_name == "python.exe" {
+        "mcp_python"
+    } else if lookup_name == "node.exe" {
+        "mcp_node"
+    } else {
+        "mcp_generic"
+    };
+
+    for dir in known_install_dirs(domain) {
+        let cand = dir.join(&lookup_name);
+        if cand.is_file() {
+            if let Ok(canon) = validate_cli_executable(&cand, "mcp_stdio", workspace_root, true) {
+                return Ok((canon, Vec::new()));
+            }
+        }
+    }
+
+    Err(format!(
+        "Unable to resolve verified .exe '{trimmed}' outside workspace for local MCP stdio server"
+    ))
 }
 
 fn probe_cli_version(exe_path: &Path, args: &[&str]) -> Option<String> {
@@ -323,7 +532,22 @@ pub fn discover_single_cli(
             let candidate = dir.join(bin_name);
             if candidate.is_file() {
                 if let Ok(valid) = validate_cli_executable(&candidate, adapter_id, workspace_root, false) {
-                    let version = probe_cli_version(&valid, spec.version_args);
+                    let version = if adapter_id == "shell" {
+                        let fname = valid
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("")
+                            .to_ascii_lowercase();
+                        if fname == "cmd.exe" {
+                            Some("Windows Command Prompt".to_string())
+                        } else if fname == "powershell.exe" {
+                            Some("Windows PowerShell".to_string())
+                        } else {
+                            probe_cli_version(&valid, spec.version_args)
+                        }
+                    } else {
+                        probe_cli_version(&valid, spec.version_args)
+                    };
                     let source = if candidate.to_string_lossy().contains("Users") {
                         "user_local_bin"
                     } else {

@@ -2,16 +2,18 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
-import { isTauriDesktop } from '../../../platform/desktopBridge';
+import { getDesktopRuntimeInfo, isTauriDesktop } from '../../../platform/desktopBridge';
 import { listLiveSupervisedSessions } from '../../../platform/orchestration';
 import {
   canonicalizeRuntimeWorkspace,
   fetchRuntimeCapabilities,
   formatIsolationBadge,
+  formatRssBytes,
   getPersistedSessionHistory,
   interruptAcpRuntimeSession,
   interruptConptyTerminal,
   listPersistedRuntimeSessions,
+  listSessionProcessTrees,
   normalizeHarnessToAdapterId,
   pollAcpRuntimeEvents,
   pollConptyTerminalOutput,
@@ -26,16 +28,27 @@ import {
   type AcpCapabilitiesEntry,
   type AcpNormalizedEvent,
   type AgentSessionRecord,
+  type ConptyAdapterId,
   type ProcessLifecycleState,
   type RuntimeInstallation,
+  type SessionProcessTree,
   type SupervisedSessionInfo,
 } from '../../../platform/runtimeSupervisor';
 import {
   classifySessionLifecycleState,
   filterChunksAfterViewClear,
+  redactSensitivePayload,
   searchTerminalBufferLines,
 } from '../phase4Contracts';
 import type { InspectorTargetContext } from './RightPanel';
+
+interface TerminalSessionTab {
+  sessionId: string;
+  agentId: string;
+  adapter: string;
+  transportMode: string;
+  pinned: boolean;
+}
 
 export interface LinkedRuntimeAgent {
   id: string;
@@ -49,9 +62,11 @@ type WorkspaceTransportTab = 'conpty' | 'acp';
 
 interface RuntimeTerminalWorkspaceProps {
   open: boolean;
+  embedded?: boolean;
   onClose: () => void;
   linkedAgent?: LinkedRuntimeAgent | null;
   onOpenInspector?: (ctx: InspectorTargetContext) => void;
+  onPinToProjector?: (ctx: { agentId: string; sessionId: string; label: string }) => void;
   onNotify?: (message: string) => void;
 }
 
@@ -112,17 +127,25 @@ function readXtermLines(term: Terminal): string[] {
 
 export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> = ({
   open,
+  embedded = false,
   onClose,
   linkedAgent,
   onOpenInspector,
+  onPinToProjector,
   onNotify,
 }) => {
   const desktopRuntime = isTauriDesktop();
   const [transportTab, setTransportTab] = useState<WorkspaceTransportTab>('conpty');
   const [installations, setInstallations] = useState<RuntimeInstallation[]>([]);
   const [acpCaps, setAcpCaps] = useState<Record<string, AcpCapabilitiesEntry>>({});
-  const [adapterOverride, setAdapterOverride] = useState<'opencode' | 'gemini_cli' | 'agy' | null>(null);
-  const adapterId = adapterOverride ?? normalizeHarnessToAdapterId(linkedAgent?.harness);
+  const [adapterOverride, setAdapterOverride] = useState<ConptyAdapterId | null>(null);
+  const adapterId: ConptyAdapterId =
+    adapterOverride ?? (linkedAgent?.harness ? normalizeHarnessToAdapterId(linkedAgent.harness) : 'shell');
+  const acpAdapterId: 'opencode' | 'gemini_cli' | 'agy' =
+    adapterId === 'shell'
+      ? (linkedAgent?.harness ? normalizeHarnessToAdapterId(linkedAgent.harness) : 'opencode')
+      : adapterId;
+  const [processTrees, setProcessTrees] = useState<Record<string, SessionProcessTree>>({});
   const [workspaceRoot, setWorkspaceRoot] = useState('.');
   const [canonicalWorkspace, setCanonicalWorkspace] = useState<string | null>(null);
   const [sandboxRequested, setSandboxRequested] = useState(false);
@@ -158,6 +181,11 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
   const [historyRows, setHistoryRows] = useState<AgentSessionRecord[]>([]);
   const [sessionScopeFilter, setSessionScopeFilter] = useState<'all' | 'agent'>('all');
 
+  const [openTabs, setOpenTabs] = useState<TerminalSessionTab[]>([]);
+  const [railCollapsed, setRailCollapsed] = useState(false);
+  const [splitSessionId, setSplitSessionId] = useState<string | null>(null);
+  const [splitTranscript, setSplitTranscript] = useState<{ sessionId: string; text: string } | null>(null);
+
   const terminalHostRef = useRef<HTMLDivElement | null>(null);
   const xtermRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
@@ -182,13 +210,13 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
   }, [ptyState]);
 
   const currentInstallation = useMemo(
-    () => installations.find((inst) => inst.adapterId === adapterId) ?? null,
-    [installations, adapterId],
+    () => installations.find((inst) => inst.adapterId === (transportTab === 'acp' ? acpAdapterId : adapterId)) ?? null,
+    [installations, adapterId, acpAdapterId, transportTab],
   );
 
-  const currentCaps = acpCaps[adapterId]?.capabilities ?? null;
+  const currentCaps = acpCaps[acpAdapterId]?.capabilities ?? null;
   const supportsCliSandbox =
-    adapterId === 'gemini_cli' || Boolean(currentCaps?.supports_cli_sandbox);
+    acpAdapterId === 'gemini_cli' || Boolean(currentCaps?.supports_cli_sandbox);
 
   const unifiedSessions = useMemo<UnifiedSessionRow[]>(() => {
     const map = new Map<string, UnifiedSessionRow>();
@@ -273,14 +301,18 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
   const refreshSessionsAndProbe = useCallback(async () => {
     if (!desktopRuntime) return;
     try {
-      const [probed, persisted, live] = await Promise.all([
+      const [probed, persisted, live, trees] = await Promise.all([
         probeCliRuntimes(false),
         listPersistedRuntimeSessions(null, 40),
         listLiveSupervisedSessions(),
+        listSessionProcessTrees(),
       ]);
       setInstallations(probed);
       setHistoryRows(persisted);
       setLiveSessions(live);
+      const treeMap: Record<string, SessionProcessTree> = {};
+      for (const t of trees) treeMap[t.sessionId] = t;
+      setProcessTrees(treeMap);
     } catch (err) {
       setErrorMsg(String(err));
     }
@@ -291,14 +323,18 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
     if (!open || !desktopRuntime) return;
     const timer = window.setTimeout(() => {
       void refreshSessionsAndProbe();
-      canonicalizeRuntimeWorkspace('.')
-        .then((c) => {
-          setCanonicalWorkspace(c.workspaceRoot);
-          setWorkspaceRoot((prev) => (prev === '.' ? c.workspaceRoot : prev));
-        })
-        .catch(() => {
-          // Ignore until launch click surfaces explicit error
-        });
+      void getDesktopRuntimeInfo().then((info) => {
+        const seed = info?.defaultWorkspaceRoot || '';
+        if (!seed) return;
+        canonicalizeRuntimeWorkspace(seed)
+          .then((c) => {
+            setCanonicalWorkspace(c.workspaceRoot);
+            setWorkspaceRoot((prev) => (!prev || prev === '.' ? c.workspaceRoot : prev));
+          })
+          .catch(() => {
+            setWorkspaceRoot((prev) => (!prev || prev === '.' ? seed : prev));
+          });
+      });
     }, 0);
     return () => window.clearTimeout(timer);
   }, [open, desktopRuntime, refreshSessionsAndProbe]);
@@ -594,7 +630,12 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
 
   const verifyWorkspace = async (): Promise<string | null> => {
     try {
-      const checked = await canonicalizeRuntimeWorkspace(workspaceRoot || '.');
+      let rawRoot = workspaceRoot.trim();
+      if (!rawRoot || rawRoot === '.') {
+        const info = await getDesktopRuntimeInfo();
+        rawRoot = canonicalWorkspace || info?.defaultWorkspaceRoot || rawRoot;
+      }
+      const checked = await canonicalizeRuntimeWorkspace(rawRoot);
       setCanonicalWorkspace(checked.workspaceRoot);
       setWorkspaceRoot(checked.workspaceRoot);
       return checked.workspaceRoot;
@@ -604,9 +645,22 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
     }
   };
 
+  const upsertTab = useCallback((tab: Omit<TerminalSessionTab, 'pinned'>) => {
+    setOpenTabs((prev) => {
+      if (prev.some((t) => t.sessionId === tab.sessionId)) return prev;
+      return [...prev.slice(-7), { ...tab, pinned: false }];
+    });
+  }, []);
+
   const attachOrInspectSession = useCallback(async (row: UnifiedSessionRow, forceFullHistory = false) => {
     setErrorMsg(null);
     setConfirmTerminateSessionId(null);
+    upsertTab({
+      sessionId: row.sessionId,
+      agentId: row.agentId,
+      adapter: row.adapter,
+      transportMode: row.transportMode,
+    });
 
     if (row.transportMode === 'acp' || row.transportMode === 'stdio_structured') {
       setTransportTab('acp');
@@ -701,7 +755,7 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
     } catch (err) {
       setErrorMsg(`Failed loading session transcript: ${String(err)}`);
     }
-  }, [onNotify]);
+  }, [onNotify, upsertTab]);
 
   // If opened with a specific sessionId from Inspector/RightPanel, auto-attach once loaded.
   useEffect(() => {
@@ -752,6 +806,12 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
       setPtyPid(started.sessionInfo.pid);
       setPtyExitCode(started.sessionInfo.exitCode);
       setPtyIsolation(started.sessionInfo.isolationClass);
+      upsertTab({
+        sessionId: started.sessionInfo.sessionId,
+        agentId: effectiveAgentId,
+        adapter: adapterId,
+        transportMode: 'pty',
+      });
 
       if (xtermRef.current) {
         xtermRef.current.reset();
@@ -785,9 +845,50 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
       onNotify?.('Select terminal text first to copy');
       return;
     }
-    await navigator.clipboard.writeText(text);
-    onNotify?.(`Copied ${text.length} chars to clipboard`);
+    const clean = String(redactSensitivePayload(text));
+    await navigator.clipboard.writeText(clean);
+    onNotify?.(`Copied ${clean.length} redacted chars to clipboard`);
   };
+
+  const handleCopyRedactedTranscript = async () => {
+    if (!navigator.clipboard) return;
+    const sid = activePtySessionId || viewingHistoricalId || activeAcpSessionId;
+    if (!sid) {
+      onNotify?.('Select or start a session first');
+      return;
+    }
+    try {
+      const hist = await getPersistedSessionHistory(sid);
+      const rawText = hist.transcriptText || hist.events.map((e) => `${e.eventType} ${e.payloadJson}`).join('\n');
+      const cleaned = String(redactSensitivePayload(rawText)).slice(-32_000);
+      await navigator.clipboard.writeText(cleaned);
+      onNotify?.(`Copied redacted session transcript (${cleaned.length} chars)`);
+    } catch (err) {
+      setErrorMsg(String(err));
+    }
+  };
+
+  useEffect(() => {
+    if (!splitSessionId || !desktopRuntime) {
+      return;
+    }
+    let cancelled = false;
+    void getPersistedSessionHistory(splitSessionId)
+      .then((hist) => {
+        if (cancelled) return;
+        const txt = hist.transcriptText || hist.events.map((e) => `[${e.eventType}] ${e.payloadJson}`).join('\n');
+        setSplitTranscript({
+          sessionId: splitSessionId,
+          text: String(redactSensitivePayload(txt)).slice(-12_000),
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setSplitTranscript({ sessionId: splitSessionId, text: '' });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [desktopRuntime, splitSessionId]);
 
   const handlePasteClipboard = async () => {
     if (!navigator.clipboard) return;
@@ -829,13 +930,13 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
       const root = await verifyWorkspace();
       if (!root) return;
 
-      const caps = await fetchRuntimeCapabilities();
+      const caps = await fetchRuntimeCapabilities({ ensureSidecar: true });
       setAcpCaps(caps);
 
       const started = await startAcpRuntimeSession({
         agent_id: effectiveAgentId,
         agent_name: effectiveAgentName,
-        adapter_id: adapterId,
+        adapter_id: acpAdapterId,
         workspace_root: root,
         protocol_mode: 'acp',
         model: linkedAgent?.model,
@@ -848,7 +949,7 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
       setActiveAcpSessionId(sid);
       setAcpLiveActive(true);
       setAcpEvents([]);
-      onNotify?.(`Started structured ACP session (${adapterId})`);
+      onNotify?.(`Started managed ACP session (${acpAdapterId})`);
       void refreshSessionsAndProbe();
     } catch (err) {
       setErrorMsg(String(err));
@@ -880,213 +981,249 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
   const effectiveClass = activeClassification;
   const activeTone = badgeToneForKind(effectiveClass?.kind ?? 'unknown');
 
-  return (
+  const workspaceBody = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
-      data-testid="runtime-terminal-modal"
-      onClick={onClose}
+      className={
+        embedded
+          ? 'w-full h-full flex-1 flex flex-col min-h-0 overflow-hidden'
+          : 'w-full max-w-6xl h-[88vh] rounded-xl flex flex-col overflow-hidden border shadow-2xl'
+      }
+      data-testid={embedded ? 'runtime-terminal-modal' : undefined}
+      style={{ background: '#141110', borderColor: 'var(--line)', color: 'var(--charcoal)' }}
+      onClick={(e) => e.stopPropagation()}
     >
+      {/* Top Header */}
       <div
-        className="w-full max-w-6xl h-[88vh] rounded-xl flex flex-col overflow-hidden border shadow-2xl"
-        style={{ background: '#141110', borderColor: 'var(--line)', color: 'var(--charcoal)' }}
-        onClick={(e) => e.stopPropagation()}
+        className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b"
+        style={{ borderColor: 'var(--line-soft)', background: 'rgba(28, 23, 21, 0.9)' }}
       >
-        {/* Top Header */}
-        <div
-          className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b"
-          style={{ borderColor: 'var(--line-soft)', background: 'rgba(28, 23, 21, 0.9)' }}
-        >
-          <div className="flex items-center gap-2.5">
-            <span
-              className="w-7 h-7 rounded-md flex items-center justify-center text-xs font-bold"
-              style={{ background: 'rgba(212, 98, 43, 0.16)', color: 'var(--accent)', border: '1px solid rgba(212, 98, 43, 0.35)' }}
-            >
-              <i className="fa-solid fa-terminal" />
-            </span>
-            <div>
-              <div className="text-sm font-semibold flex items-center gap-2">
-                <span>Terminals &amp; Sessions</span>
-                <span className="text-xs font-normal" style={{ color: 'var(--charcoal-3)' }}>
-                  · {effectiveAgentName}
-                </span>
-              </div>
-              <div className="text-[11px] flex flex-wrap items-center gap-2" style={{ color: 'var(--charcoal-3)' }}>
-                <span
-                  data-testid="isolation-truth-badge"
-                  className="px-1.5 py-0.5 rounded text-[10px]"
-                  style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid var(--line-soft)', color: 'var(--charcoal-2)' }}
-                >
-                  {formatIsolationBadge(ptyIsolation)}
-                </span>
-                {effectiveClass && (
-                  <span
-                    className="px-1.5 py-0.5 rounded text-[10px] border"
-                    data-testid="terminal-session-state-badge"
-                    style={{ background: activeTone.bg, color: activeTone.color, borderColor: activeTone.border }}
-                  >
-                    {effectiveClass.label}
-                  </span>
-                )}
-                {ptyPid && <span className="font-mono text-[10px]">PID {ptyPid}</span>}
-              </div>
+        <div className="flex items-center gap-2.5">
+          <span
+            className="w-7 h-7 rounded-md flex items-center justify-center text-xs font-bold"
+            style={{ background: 'rgba(212, 98, 43, 0.16)', color: 'var(--accent)', border: '1px solid rgba(212, 98, 43, 0.35)' }}
+          >
+            <i className="fa-solid fa-terminal" />
+          </span>
+          <div>
+            <div className="text-sm font-semibold flex items-center gap-2">
+              <span>Terminals &amp; Sessions</span>
+              <span className="text-xs font-normal" style={{ color: 'var(--charcoal-3)' }}>
+                · {effectiveAgentName}
+              </span>
             </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              data-testid="tab-conpty-mode"
-              onClick={() => setTransportTab('conpty')}
-              className="btn text-xs py-1 px-2.5"
-              style={
-                transportTab === 'conpty'
-                  ? { background: 'rgba(212, 98, 43, 0.18)', borderColor: 'rgba(212, 98, 43, 0.5)', color: '#fb923c' }
-                  : undefined
-              }
-            >
-              Windows ConPTY
-            </button>
-            <button
-              type="button"
-              data-testid="tab-acp-mode"
-              onClick={() => setTransportTab('acp')}
-              className="btn text-xs py-1 px-2.5"
-              style={
-                transportTab === 'acp'
-                  ? { background: 'rgba(168, 85, 247, 0.18)', borderColor: 'rgba(168, 85, 247, 0.5)', color: '#d8b4fe' }
-                  : undefined
-              }
-            >
-              Structured ACP / Agent
-            </button>
-            {onOpenInspector && (
-              <button
-                type="button"
-                data-testid="terminal-open-inspector-btn"
-                onClick={() =>
-                  onOpenInspector({
-                    agentId: activeSessionRow?.agentId ?? linkedAgent?.id ?? null,
-                    sessionId: activePtySessionId ?? activeAcpSessionId ?? viewingHistoricalId ?? null,
-                  })
-                }
-                className="btn text-xs py-1 px-2.5"
+            <div className="text-[11px] flex flex-wrap items-center gap-2" style={{ color: 'var(--charcoal-3)' }}>
+              <span
+                data-testid="isolation-truth-badge"
+                className="px-1.5 py-0.5 rounded text-[10px]"
+                style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid var(--line-soft)', color: 'var(--charcoal-2)' }}
               >
-                <i className="fa-solid fa-magnifying-glass-chart mr-1" /> Inspector
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="btn text-xs py-1 px-2.5"
-              title="Close Runtime Workspace"
-            >
-              Close
-            </button>
+                {formatIsolationBadge(ptyIsolation)}
+              </span>
+              {effectiveClass && (
+                <span
+                  className="px-1.5 py-0.5 rounded text-[10px] border"
+                  data-testid="terminal-session-state-badge"
+                  style={{ background: activeTone.bg, color: activeTone.color, borderColor: activeTone.border }}
+                >
+                  {effectiveClass.label}
+                </span>
+              )}
+              {ptyPid && <span className="font-mono text-[10px]">PID {ptyPid}</span>}
+            </div>
           </div>
         </div>
 
-        {/* Launch & Workspace Controls */}
-        <div
-          className="px-4 py-2 border-b flex flex-wrap items-center gap-2.5 text-xs"
-          style={{ borderColor: 'var(--line-soft)', background: 'rgba(255,255,255,0.02)' }}
-        >
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            data-testid="tab-conpty-mode"
+            onClick={() => setTransportTab('conpty')}
+            className="btn text-xs py-1 px-2.5"
+            style={
+              transportTab === 'conpty'
+                ? { background: 'rgba(212, 98, 43, 0.18)', borderColor: 'rgba(212, 98, 43, 0.5)', color: '#fb923c' }
+                : undefined
+            }
+          >
+            Windows ConPTY
+          </button>
+          <button
+            type="button"
+            data-testid="tab-acp-mode"
+            onClick={() => setTransportTab('acp')}
+            className="btn text-xs py-1 px-2.5"
+            style={
+              transportTab === 'acp'
+                ? { background: 'rgba(168, 85, 247, 0.18)', borderColor: 'rgba(168, 85, 247, 0.5)', color: '#d8b4fe' }
+                : undefined
+            }
+          >
+            Structured ACP / Agent
+          </button>
+          {onOpenInspector && (
+            <button
+              type="button"
+              data-testid="terminal-open-inspector-btn"
+              onClick={() =>
+                onOpenInspector({
+                  agentId: activeSessionRow?.agentId ?? linkedAgent?.id ?? null,
+                  sessionId: activePtySessionId ?? activeAcpSessionId ?? viewingHistoricalId ?? null,
+                })
+              }
+              className="btn text-xs py-1 px-2.5"
+            >
+              <i className="fa-solid fa-magnifying-glass-chart mr-1" /> Inspector
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn text-xs py-1 px-2.5"
+            title="Close Runtime Workspace"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+
+      {/* Launch & Workspace Controls */}
+      <div
+        className="px-4 py-2 border-b flex flex-wrap items-center gap-2.5 text-xs"
+        style={{ borderColor: 'var(--line-soft)', background: 'rgba(255,255,255,0.02)' }}
+      >
+        {transportTab === 'conpty' ? (
+          <span
+            data-testid="general-shell-mode-pill"
+            className="rounded px-2 py-1 text-xs border font-medium"
+            style={{
+              borderColor: 'rgba(34, 197, 94, 0.35)',
+              background: 'rgba(34, 197, 94, 0.1)',
+              color: '#86efac',
+            }}
+            title="Mode A: General interactive shell supervised by Rust ConPTY/Job Objects. Type any executable available on PATH (opencode, claude, agy, gemini, codex, or custom scripts)."
+          >
+            Interactive Shell (Mode A · Any CLI on PATH)
+          </span>
+        ) : (
           <select
             data-testid="runtime-adapter-select"
-            value={adapterId}
-            onChange={(e) => setAdapterOverride(e.target.value as 'opencode' | 'gemini_cli' | 'agy')}
+            value={acpAdapterId}
+            onChange={(e) => setAdapterOverride(e.target.value as ConptyAdapterId)}
             className="rounded px-2 py-1 text-xs border bg-[#141110]"
             style={{ borderColor: 'var(--line-soft)', color: 'var(--charcoal)' }}
           >
-            <option value="opencode">OpenCode CLI</option>
-            <option value="gemini_cli">Gemini CLI</option>
-            <option value="agy">Antigravity (agy)</option>
+            <option value="opencode">OpenCode ACP (Mode B)</option>
+            <option value="gemini_cli">Gemini CLI ACP (Mode B)</option>
+            <option value="agy">Antigravity ACP (Mode B)</option>
           </select>
+        )}
 
+        <input
+          type="text"
+          data-testid="runtime-workspace-input"
+          value={workspaceRoot}
+          onChange={(e) => setWorkspaceRoot(e.target.value)}
+          placeholder="Workspace root directory..."
+          className="flex-1 min-w-[220px] rounded px-2.5 py-1 text-xs font-mono border bg-[#141110]"
+          style={{ borderColor: 'var(--line-soft)', color: 'var(--charcoal)' }}
+          title={canonicalWorkspace ?? workspaceRoot}
+        />
+
+        <label className="flex items-center gap-1.5 cursor-pointer select-none text-[11px]" style={{ color: 'var(--charcoal-2)' }}>
           <input
-            type="text"
-            data-testid="runtime-workspace-input"
-            value={workspaceRoot}
-            onChange={(e) => setWorkspaceRoot(e.target.value)}
-            placeholder="Workspace root directory..."
-            className="flex-1 min-w-[220px] rounded px-2.5 py-1 text-xs font-mono border bg-[#141110]"
-            style={{ borderColor: 'var(--line-soft)', color: 'var(--charcoal)' }}
-            title={canonicalWorkspace ?? workspaceRoot}
+            type="checkbox"
+            checked={sandboxRequested}
+            disabled={!supportsCliSandbox}
+            onChange={(e) => setSandboxRequested(e.target.checked)}
           />
+          CLI Sandbox {supportsCliSandbox ? '' : '(N/A)'}
+        </label>
 
+        {transportTab === 'acp' && (
           <label className="flex items-center gap-1.5 cursor-pointer select-none text-[11px]" style={{ color: 'var(--charcoal-2)' }}>
             <input
               type="checkbox"
-              checked={sandboxRequested}
-              disabled={!supportsCliSandbox}
-              onChange={(e) => setSandboxRequested(e.target.checked)}
+              checked={pureMode}
+              onChange={(e) => setPureMode(e.target.checked)}
             />
-            CLI Sandbox {supportsCliSandbox ? '' : '(N/A)'}
+            Pure Mode
           </label>
+        )}
 
-          {transportTab === 'acp' && (
-            <label className="flex items-center gap-1.5 cursor-pointer select-none text-[11px]" style={{ color: 'var(--charcoal-2)' }}>
-              <input
-                type="checkbox"
-                checked={pureMode}
-                onChange={(e) => setPureMode(e.target.checked)}
-              />
-              Pure Mode
-            </label>
-          )}
+        {transportTab === 'conpty' ? (
+          <button
+            type="button"
+            data-testid="launch-conpty-btn"
+            disabled={!desktopRuntime || launching}
+            onClick={() => void handleStartConpty()}
+            className="btn btn-primary text-xs py-1 px-3 disabled:opacity-40"
+          >
+            {launching ? 'Starting…' : adapterId === 'shell' ? 'New Shell Terminal' : `Launch ${adapterId}`}
+          </button>
+        ) : (
+          <button
+            type="button"
+            data-testid="launch-acp-btn"
+            disabled={!desktopRuntime || launching}
+            onClick={() => void handleLoadCapabilitiesAndStartAcp()}
+            className="btn text-xs py-1 px-3 disabled:opacity-40"
+            style={{ background: 'rgba(168, 85, 247, 0.2)', borderColor: 'rgba(168, 85, 247, 0.5)', color: '#e9d5ff' }}
+          >
+            {launching ? 'Starting…' : 'Launch Managed Session'}
+          </button>
+        )}
+      </div>
 
-          {transportTab === 'conpty' ? (
-            <button
-              type="button"
-              data-testid="launch-conpty-btn"
-              disabled={!desktopRuntime || launching}
-              onClick={() => void handleStartConpty()}
-              className="btn btn-primary text-xs py-1 px-3 disabled:opacity-40"
-            >
-              {launching ? 'Starting…' : 'Launch ConPTY'}
-            </button>
-          ) : (
-            <button
-              type="button"
-              data-testid="launch-acp-btn"
-              disabled={!desktopRuntime || launching}
-              onClick={() => void handleLoadCapabilitiesAndStartAcp()}
-              className="btn text-xs py-1 px-3 disabled:opacity-40"
-              style={{ background: 'rgba(168, 85, 247, 0.2)', borderColor: 'rgba(168, 85, 247, 0.5)', color: '#e9d5ff' }}
-            >
-              {launching ? 'Starting…' : 'Launch ACP Session'}
-            </button>
+      {/* Non-blocking PATH info strip in General Shell mode; missing banner only for specific CLI adapters */}
+      {desktopRuntime && transportTab === 'conpty' && (
+        <div
+          data-testid="shell-path-hint-bar"
+          className="mx-4 mt-2 rounded-lg px-3 py-1.5 text-[11px] flex flex-wrap items-center justify-between gap-2 border"
+          style={{ background: 'rgba(255,255,255,0.03)', borderColor: 'var(--line-soft)', color: 'var(--charcoal-3)' }}
+        >
+          <span>
+            Run any command directly in your supervised shell (e.g. <code className="text-[10.5px]">opencode</code>,{' '}
+            <code className="text-[10.5px]">claude</code>, <code className="text-[10.5px]">agy</code>,{' '}
+            <code className="text-[10.5px]">codex</code>, <code className="text-[10.5px]">gemini</code>).
+          </span>
+          <span className="font-mono text-[10.5px]">
+            Detected:{' '}
+            {installations
+              .filter((i) => i.adapterId !== 'shell' && i.installationState === 'ready')
+              .map((i) => i.executableName || i.executablePath?.split(/[\\/]/).pop() || i.displayName)
+              .join(', ') || 'Shell Ready'}
+          </span>
+        </div>
+      )}
+      {desktopRuntime && transportTab === 'acp' && currentInstallation && currentInstallation.installationState !== 'ready' && (
+        <div
+          data-testid="cli-not-installed-banner"
+          className="mx-4 mt-2 rounded-lg px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 border"
+          style={{ background: 'rgba(212, 98, 43, 0.12)', borderColor: 'rgba(212, 98, 43, 0.45)', color: '#fdba74' }}
+        >
+          <div>
+            <strong>{currentInstallation.displayName} not detected:</strong>{' '}
+            {currentInstallation.installHint ?? `Install ${currentInstallation.executableName} or configure an executable override in Settings / Capabilities -> Tools.`}
+          </div>
+          {currentInstallation.docsUrl && (
+            <span className="font-mono text-[11px] opacity-85">{currentInstallation.docsUrl}</span>
           )}
         </div>
+      )}
 
-        {/* Missing CLI Binary Detection Banner */}
-        {desktopRuntime && currentInstallation && currentInstallation.installationState !== 'ready' && (
-          <div
-            data-testid="cli-not-installed-banner"
-            className="mx-4 mt-2 rounded-lg px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 border"
-            style={{ background: 'rgba(212, 98, 43, 0.12)', borderColor: 'rgba(212, 98, 43, 0.45)', color: '#fdba74' }}
-          >
-            <div>
-              <strong>{currentInstallation.displayName} not detected:</strong>{' '}
-              {currentInstallation.installHint ?? `Install ${currentInstallation.executableName} or configure an executable override in Settings / Capabilities -> Tools.`}
-            </div>
-            {currentInstallation.docsUrl && (
-              <span className="font-mono text-[11px] opacity-85">{currentInstallation.docsUrl}</span>
-            )}
-          </div>
-        )}
+      {errorMsg && (
+        <div
+          className="mx-4 mt-2 rounded-lg px-3 py-2 text-xs border"
+          style={{ background: 'rgba(239, 68, 68, 0.12)', borderColor: 'rgba(239, 68, 68, 0.4)', color: '#fca5a5' }}
+        >
+          {errorMsg}
+        </div>
+      )}
 
-        {errorMsg && (
-          <div
-            className="mx-4 mt-2 rounded-lg px-3 py-2 text-xs border"
-            style={{ background: 'rgba(239, 68, 68, 0.12)', borderColor: 'rgba(239, 68, 68, 0.4)', color: '#fca5a5' }}
-          >
-            {errorMsg}
-          </div>
-        )}
-
-        {/* Main Workspace Split */}
-        <div className="flex-1 flex min-h-0 overflow-hidden">
-          {/* Left Session Strip */}
+      {/* Main Workspace Split */}
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        {/* Left Session Strip */}
+        {!railCollapsed && (
           <div
             className="w-72 border-r flex flex-col min-h-0"
             style={{ borderColor: 'var(--line-soft)', background: 'rgba(20, 17, 16, 0.72)' }}
@@ -1137,6 +1274,9 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
                     row.sessionId === activeAcpSessionId ||
                     row.sessionId === viewingHistoricalId;
 
+                  const tree = processTrees[row.sessionId];
+                  const isModeA = row.adapter === 'shell' || tree?.executionModeLabel === 'user_shell_unmanaged_cli';
+
                   return (
                     <button
                       key={row.sessionId}
@@ -1151,7 +1291,7 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
                     >
                       <div className="flex items-center justify-between gap-1">
                         <span className="text-[11px] font-semibold truncate" style={{ color: 'var(--charcoal)' }}>
-                          {row.adapter} · {row.transportMode}
+                          {isModeA ? 'Shell (Mode A)' : `${row.adapter} (Mode B)`} · {row.transportMode}
                         </span>
                         <span
                           className="text-[9.5px] px-1.5 py-0.5 rounded border shrink-0"
@@ -1160,8 +1300,13 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
                           {cls.label}
                         </span>
                       </div>
+                      {tree && (
+                        <div className="text-[10px] font-mono truncate mt-0.5" style={{ color: '#86efac' }}>
+                          {tree.detectedCli ? `CLI: ${tree.detectedCli}` : 'Shell idle'} · RAM {formatRssBytes(tree.totalRssBytes)}
+                        </div>
+                      )}
                       <div className="text-[10px] font-mono truncate mt-0.5" style={{ color: 'var(--charcoal-3)' }}>
-                        Agent: {row.agentId}
+                        {isModeA ? 'User terminal' : `Agent: ${row.agentId}`}
                       </div>
                       <div className="text-[10px] font-mono truncate" style={{ color: 'var(--charcoal-3)' }} title={row.workingDirectory}>
                         {row.workingDirectory}
@@ -1175,246 +1320,395 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
               )}
             </div>
           </div>
+        )}
 
-          {/* Right Surface: ConPTY or ACP (keep ConPTY xterm mounted so tab switching never wipes buffer or delays remount) */}
-          <div className="flex-1 flex flex-col min-w-0 min-h-0 p-3">
-            <div
-              className="flex-1 flex-col min-h-0"
-              style={{ display: transportTab === 'conpty' ? 'flex' : 'none' }}
+        {/* Right Surface: ConPTY or ACP (keep ConPTY xterm mounted so tab switching never wipes buffer or delays remount) */}
+        <div className="flex-1 flex flex-col min-w-0 min-h-0 p-3">
+          {/* Multi-session Tab Bar (AgentId + SessionId + Pin/Split/Rail) */}
+          <div
+            className="flex items-center gap-1.5 pb-2 mb-2 border-b overflow-x-auto scroll-thin text-[11px]"
+            style={{ borderColor: 'var(--line-soft)' }}
+            data-testid="terminal-multi-tab-bar"
+          >
+            <button
+              type="button"
+              className="btn text-[10px] py-0.5 px-1.5 shrink-0"
+              onClick={() => setRailCollapsed((v) => !v)}
+              title={railCollapsed ? 'Expand session list' : 'Collapse session list'}
+              data-testid="terminal-toggle-rail-btn"
             >
-                {/* Terminal Action Toolbar */}
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-xs">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
-                      {activePtySessionId
-                        ? `Live: ${activePtySessionId.slice(0, 12)}`
-                        : viewingHistoricalId
-                          ? `Archive: ${viewingHistoricalId.slice(0, 12)}`
-                          : 'No active ConPTY session'}
-                    </span>
-                    {activeSessionRow && (
-                      <span className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
-                        · {activeSessionRow.workingDirectory}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
+              <i className={`fa-solid ${railCollapsed ? 'fa-angles-right' : 'fa-angles-left'}`} aria-hidden="true" />
+            </button>
+            {openTabs.length === 0 ? (
+              <span className="font-mono text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>
+                Anchor: {effectiveAgentId} + {activePtySessionId || activeAcpSessionId || viewingHistoricalId || 'new-session'}
+              </span>
+            ) : (
+              openTabs.map((tab) => {
+                const isActive =
+                  tab.sessionId === activePtySessionId ||
+                  tab.sessionId === activeAcpSessionId ||
+                  tab.sessionId === viewingHistoricalId;
+                const modeBadge =
+                  tab.adapter === 'shell'
+                    ? 'Mode A Shell'
+                    : tab.transportMode === 'acp' || tab.transportMode === 'stdio_structured'
+                      ? 'Mode C ACP'
+                      : 'Mode B CLI';
+                return (
+                  <div
+                    key={tab.sessionId}
+                    className="flex items-center gap-1 px-2 py-0.5 rounded border shrink-0 font-mono text-[10px]"
+                    style={{
+                      borderColor: isActive ? 'var(--accent)' : 'var(--line-soft)',
+                      background: isActive ? 'rgba(212,98,43,0.14)' : 'rgba(255,255,255,0.03)',
+                      color: 'var(--charcoal)',
+                    }}
+                    data-testid={`terminal-tab-${tab.sessionId}`}
+                  >
                     <button
                       type="button"
-                      data-testid="terminal-search-toggle-btn"
-                      onClick={() => setSearchOpen((v) => !v)}
-                      className="btn text-[11px] py-0.5 px-2"
-                      title="Search buffer (Ctrl+F)"
+                      className="text-left"
+                      onClick={() => {
+                        const row = unifiedSessions.find((s) => s.sessionId === tab.sessionId);
+                        if (row) void attachOrInspectSession(row);
+                      }}
                     >
-                      <i className="fa-solid fa-magnifying-glass mr-1" /> Search
+                      [{modeBadge}] {tab.agentId}:{tab.sessionId.slice(0, 8)}
                     </button>
                     <button
                       type="button"
-                      data-testid="terminal-copy-btn"
-                      onClick={() => void handleCopySelection()}
-                      className="btn text-[11px] py-0.5 px-2"
+                      title={tab.pinned ? 'Unpin tab' : 'Pin tab'}
+                      onClick={() =>
+                        setOpenTabs((prev) =>
+                          prev.map((t) => (t.sessionId === tab.sessionId ? { ...t, pinned: !t.pinned } : t)),
+                        )
+                      }
+                      style={{ color: tab.pinned ? '#fbbf24' : 'var(--charcoal-3)' }}
                     >
-                      Copy
+                      <i className="fa-solid fa-thumbtack text-[9px]" />
                     </button>
                     <button
                       type="button"
-                      data-testid="terminal-paste-btn"
-                      onClick={() => void handlePasteClipboard()}
-                      disabled={!isPtyRunning}
-                      className="btn text-[11px] py-0.5 px-2 disabled:opacity-40"
+                      title="Toggle split compare pane"
+                      onClick={() => setSplitSessionId((cur) => (cur === tab.sessionId ? null : tab.sessionId))}
+                      style={{ color: splitSessionId === tab.sessionId ? '#c084fc' : 'var(--charcoal-3)' }}
                     >
-                      Paste
+                      <i className="fa-solid fa-table-columns text-[9px]" />
                     </button>
-                    <button
-                      type="button"
-                      data-testid="terminal-clear-view-btn"
-                      onClick={handleClearViewNonDestructive}
-                      className="btn text-[11px] py-0.5 px-2"
-                      title="Clear terminal display without deleting SQLite transcript history"
-                    >
-                      Clear View
-                    </button>
-                    {viewClearedActive && activeSessionRow && (
+                    {!tab.pinned && (
                       <button
                         type="button"
-                        onClick={() => void attachOrInspectSession(activeSessionRow, true)}
-                        className="btn text-[11px] py-0.5 px-2"
-                        style={{ borderColor: 'rgba(212, 98, 43, 0.45)', color: '#fb923c' }}
+                        title="Close tab (process stays supervised)"
+                        onClick={() => setOpenTabs((prev) => prev.filter((t) => t.sessionId !== tab.sessionId))}
+                        style={{ color: 'var(--charcoal-3)' }}
                       >
-                        Restore History
+                        <i className="fa-solid fa-xmark text-[9px]" />
                       </button>
                     )}
+                  </div>
+                );
+              })
+            )}
+          </div>
 
-                    {isPtyRunning && activePtySessionId && (
+          <div
+            className="flex-1 flex-col min-h-0"
+            style={{ display: transportTab === 'conpty' ? 'flex' : 'none' }}
+          >
+            {/* Terminal Action Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="px-1.5 py-0.5 rounded border text-[10px] font-mono" style={{ borderColor: 'var(--line-soft)', color: '#fdba74' }}>
+                  {activeSessionRow?.adapter === 'shell' ? 'Mode A · User Shell' : 'Mode B · Managed CLI'}
+                </span>
+                <span className="text-[11px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                  {(activeSessionRow?.agentId ?? effectiveAgentId)} +{' '}
+                  {activePtySessionId
+                    ? `Live:${activePtySessionId.slice(0, 10)}`
+                    : viewingHistoricalId
+                      ? `Archive:${viewingHistoricalId.slice(0, 10)}`
+                      : 'Idle'}
+                </span>
+                {activeSessionRow && (
+                  <span className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                    · {activeSessionRow.workingDirectory}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="terminal-search-toggle-btn"
+                  onClick={() => setSearchOpen((v) => !v)}
+                  className="btn text-[11px] py-0.5 px-2"
+                  title="Search buffer (Ctrl+F)"
+                >
+                  <i className="fa-solid fa-magnifying-glass mr-1" /> Search
+                </button>
+                <button
+                  type="button"
+                  data-testid="terminal-copy-btn"
+                  onClick={() => void handleCopySelection()}
+                  className="btn text-[11px] py-0.5 px-2"
+                >
+                  Copy
+                </button>
+                <button
+                  type="button"
+                  data-testid="terminal-copy-transcript-btn"
+                  onClick={() => void handleCopyRedactedTranscript()}
+                  className="btn text-[11px] py-0.5 px-2"
+                  title="Copy secret-redacted full session transcript"
+                >
+                  Copy Transcript
+                </button>
+                {onPinToProjector && (activePtySessionId || viewingHistoricalId) && (
+                  <button
+                    type="button"
+                    data-testid="terminal-pin-projector-btn"
+                    onClick={() =>
+                      onPinToProjector({
+                        agentId: activeSessionRow?.agentId ?? effectiveAgentId,
+                        sessionId: activePtySessionId || viewingHistoricalId || '',
+                        label: `${activeSessionRow?.adapter ?? adapterId} (${effectiveAgentName})`,
+                      })
+                    }
+                    className="btn text-[11px] py-0.5 px-2"
+                  >
+                    Projector
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="terminal-paste-btn"
+                  onClick={() => void handlePasteClipboard()}
+                  disabled={!isPtyRunning}
+                  className="btn text-[11px] py-0.5 px-2 disabled:opacity-40"
+                >
+                  Paste
+                </button>
+                <button
+                  type="button"
+                  data-testid="terminal-clear-view-btn"
+                  onClick={handleClearViewNonDestructive}
+                  className="btn text-[11px] py-0.5 px-2"
+                  title="Clear terminal display without deleting SQLite transcript history"
+                >
+                  Clear View
+                </button>
+                {viewClearedActive && activeSessionRow && (
+                  <button
+                    type="button"
+                    onClick={() => void attachOrInspectSession(activeSessionRow, true)}
+                    className="btn text-[11px] py-0.5 px-2"
+                    style={{ borderColor: 'rgba(212, 98, 43, 0.45)', color: '#fb923c' }}
+                  >
+                    Restore History
+                  </button>
+                )}
+
+                {isPtyRunning && activePtySessionId && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void interruptConptyTerminal(activePtySessionId)}
+                      className="btn text-[11px] py-0.5 px-2"
+                    >
+                      Ctrl+C
+                    </button>
+                    {confirmTerminateSessionId === activePtySessionId ? (
                       <>
                         <button
                           type="button"
-                          onClick={() => void interruptConptyTerminal(activePtySessionId)}
+                          data-testid="terminal-confirm-terminate-btn"
+                          onClick={() => void handleConfirmTerminate(activePtySessionId)}
+                          className="btn text-[11px] py-0.5 px-2"
+                          style={{ background: 'rgba(239, 68, 68, 0.25)', borderColor: 'rgba(239, 68, 68, 0.6)', color: '#fecaca' }}
+                        >
+                          Confirm Kill
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmTerminateSessionId(null)}
                           className="btn text-[11px] py-0.5 px-2"
                         >
-                          Ctrl+C
+                          Cancel
                         </button>
-                        {confirmTerminateSessionId === activePtySessionId ? (
-                          <>
-                            <button
-                              type="button"
-                              data-testid="terminal-confirm-terminate-btn"
-                              onClick={() => void handleConfirmTerminate(activePtySessionId)}
-                              className="btn text-[11px] py-0.5 px-2"
-                              style={{ background: 'rgba(239, 68, 68, 0.25)', borderColor: 'rgba(239, 68, 68, 0.6)', color: '#fecaca' }}
-                            >
-                              Confirm Kill
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmTerminateSessionId(null)}
-                              className="btn text-[11px] py-0.5 px-2"
-                            >
-                              Cancel
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            data-testid="terminal-terminate-btn"
-                            onClick={() => setConfirmTerminateSessionId(activePtySessionId)}
-                            className="btn text-[11px] py-0.5 px-2"
-                            style={{ borderColor: 'rgba(239, 68, 68, 0.45)', color: '#fca5a5' }}
-                          >
-                            Terminate
-                          </button>
-                        )}
                       </>
-                    )}
-                  </div>
-                </div>
-
-                {/* Inline Search Bar */}
-                {searchOpen && (
-                  <div
-                    data-testid="terminal-search-bar"
-                    className="mb-2 px-2.5 py-1.5 rounded-lg border flex items-center gap-2 text-xs"
-                    style={{ background: 'rgba(28, 23, 21, 0.9)', borderColor: 'var(--line-soft)' }}
-                  >
-                    <input
-                      type="text"
-                      data-testid="terminal-search-input"
-                      autoFocus
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') stepSearch(e.shiftKey ? -1 : 1);
-                        if (e.key === 'Escape') setSearchOpen(false);
-                      }}
-                      placeholder="Find in terminal scrollback…"
-                      className="flex-1 rounded px-2 py-0.5 text-xs bg-[#141110] border"
-                      style={{ borderColor: 'var(--line-soft)', color: 'var(--charcoal)' }}
-                    />
-                    <span className="text-[11px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
-                      {searchMatches.length === 0 ? '0 matches' : `${searchIndex + 1} / ${searchMatches.length}`}
-                    </span>
-                    <button type="button" onClick={() => stepSearch(-1)} className="btn text-[10px] py-0.5 px-1.5">
-                      Prev
-                    </button>
-                    <button type="button" onClick={() => stepSearch(1)} className="btn text-[10px] py-0.5 px-1.5">
-                      Next
-                    </button>
-                    <button type="button" onClick={() => setSearchOpen(false)} className="btn text-[10px] py-0.5 px-1.5">
-                      <i className="fa-solid fa-xmark" />
-                    </button>
-                  </div>
-                )}
-
-                <div
-                  ref={terminalHostRef}
-                  data-testid="xterm-conpty-container"
-                  className="flex-1 min-h-0 rounded-lg border p-1.5 overflow-hidden"
-                  style={{ background: '#141110', borderColor: 'var(--line)' }}
-                />
-            </div>
-
-            <div
-              className="flex-1 flex-col min-h-0"
-              style={{ display: transportTab === 'acp' ? 'flex' : 'none' }}
-            >
-              <div className="mb-2 flex items-center justify-between text-xs">
-                  <span style={{ color: 'var(--charcoal-3)' }}>
-                    {activeAcpSessionId
-                      ? `ACP Session ${activeAcpSessionId.slice(0, 12)} (${acpLiveActive ? 'live' : 'idle'})`
-                      : 'No ACP structured session active'}
-                  </span>
-                  {activeAcpSessionId && acpLiveActive && (
-                    <div className="flex gap-2">
+                    ) : (
                       <button
                         type="button"
-                        onClick={() => void interruptAcpRuntimeSession(activeAcpSessionId)}
-                        className="btn text-[11px] py-0.5 px-2"
-                      >
-                        Interrupt
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleConfirmTerminate(activeAcpSessionId)}
+                        data-testid="terminal-terminate-btn"
+                        onClick={() => setConfirmTerminateSessionId(activePtySessionId)}
                         className="btn text-[11px] py-0.5 px-2"
                         style={{ borderColor: 'rgba(239, 68, 68, 0.45)', color: '#fca5a5' }}
                       >
-                        Stop
+                        Terminate
                       </button>
-                    </div>
-                  )}
-                </div>
-
-                <div
-                  className="flex-1 overflow-y-auto scroll-thin rounded-lg border p-3 space-y-2 mb-3 text-xs font-mono"
-                  style={{ background: '#141110', borderColor: 'var(--line)' }}
-                >
-                  {acpEvents.length === 0 ? (
-                    <div className="py-6 text-center" style={{ color: 'var(--charcoal-3)' }}>
-                      Normalized `RuntimeEvent` frames appear here when an ACP session runs.
-                    </div>
-                  ) : (
-                    acpEvents.map((ev) => (
-                      <div key={ev.eventId} className="border-b pb-1.5" style={{ borderColor: 'var(--line-soft)' }}>
-                        <div className="flex items-center justify-between text-[11px]" style={{ color: '#d8b4fe' }}>
-                          <span>{ev.type}</span>
-                          <span style={{ color: 'var(--charcoal-3)' }}>{shortTime(ev.occurredAt)}</span>
-                        </div>
-                        <pre className="whitespace-pre-wrap text-[11px] mt-0.5" style={{ color: 'var(--charcoal-2)' }}>
-                          {JSON.stringify(ev.payload, null, 2)}
-                        </pre>
-                      </div>
-                    ))
-                  )}
-                </div>
-
-                <form onSubmit={handleSendAcpPrompt} className="flex gap-2">
-                  <input
-                    type="text"
-                    data-testid="acp-prompt-input"
-                    value={acpPromptInput}
-                    onChange={(e) => setAcpPromptInput(e.target.value)}
-                    placeholder={
-                      activeAcpSessionId
-                        ? 'Send prompt to live ACP agent…'
-                        : 'Launch ACP session first to stream normalized RuntimeEvents…'
-                    }
-                    className="flex-1 rounded px-3 py-1.5 text-xs border bg-[#141110]"
-                    style={{ borderColor: 'var(--line-soft)', color: 'var(--charcoal)' }}
-                  />
-                  <button
-                    type="submit"
-                    disabled={!desktopRuntime || !activeAcpSessionId || !acpPromptInput.trim() || acpSending}
-                    className="btn text-xs py-1.5 px-4 disabled:opacity-40"
-                    style={{ background: 'rgba(168, 85, 247, 0.2)', borderColor: 'rgba(168, 85, 247, 0.5)', color: '#e9d5ff' }}
-                  >
-                    {acpSending ? 'Sending…' : 'Send'}
-                  </button>
-                </form>
+                    )}
+                  </>
+                )}
+              </div>
             </div>
+
+            {/* Inline Search Bar */}
+            {searchOpen && (
+              <div
+                data-testid="terminal-search-bar"
+                className="mb-2 px-2.5 py-1.5 rounded-lg border flex items-center gap-2 text-xs"
+                style={{ background: 'rgba(28, 23, 21, 0.9)', borderColor: 'var(--line-soft)' }}
+              >
+                <input
+                  type="text"
+                  data-testid="terminal-search-input"
+                  autoFocus
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') stepSearch(e.shiftKey ? -1 : 1);
+                    if (e.key === 'Escape') setSearchOpen(false);
+                  }}
+                  placeholder="Find in terminal scrollback…"
+                  className="flex-1 rounded px-2 py-0.5 text-xs bg-[#141110] border"
+                  style={{ borderColor: 'var(--line-soft)', color: 'var(--charcoal)' }}
+                />
+                <span className="text-[11px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                  {searchMatches.length === 0 ? '0 matches' : `${searchIndex + 1} / ${searchMatches.length}`}
+                </span>
+                <button type="button" onClick={() => stepSearch(-1)} className="btn text-[10px] py-0.5 px-1.5">
+                  Prev
+                </button>
+                <button type="button" onClick={() => stepSearch(1)} className="btn text-[10px] py-0.5 px-1.5">
+                  Next
+                </button>
+                <button type="button" onClick={() => setSearchOpen(false)} className="btn text-[10px] py-0.5 px-1.5">
+                  <i className="fa-solid fa-xmark" />
+                </button>
+              </div>
+            )}
+
+            <div className={`flex-1 min-h-0 ${splitSessionId ? 'grid grid-cols-1 md:grid-cols-2 gap-2' : 'flex flex-col'}`}>
+              <div
+                ref={terminalHostRef}
+                data-testid="xterm-conpty-container"
+                className="flex-1 min-h-0 rounded-lg border p-1.5 overflow-hidden"
+                style={{ background: '#141110', borderColor: 'var(--line)' }}
+              />
+              {splitSessionId && (
+                <div
+                  data-testid="terminal-split-compare-pane"
+                  className="flex flex-col min-h-0 rounded-lg border p-2 overflow-hidden"
+                  style={{ background: 'rgba(18, 15, 14, 0.95)', borderColor: 'rgba(168, 85, 247, 0.35)' }}
+                >
+                  <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b text-[10.5px] font-mono" style={{ borderColor: 'var(--line-soft)' }}>
+                    <span style={{ color: '#d8b4fe' }}>Split Compare (Read-Only): {splitSessionId.slice(0, 14)}</span>
+                    <button type="button" className="btn text-[10px] py-0 px-1.5" onClick={() => setSplitSessionId(null)}>
+                      Close Split
+                    </button>
+                  </div>
+                  <pre className="flex-1 min-h-0 overflow-auto scroll-thin font-mono text-[10px] whitespace-pre-wrap" style={{ color: 'var(--charcoal-2)' }}>
+                    {(splitTranscript?.sessionId === splitSessionId ? splitTranscript.text : '') ||
+                      'No transcript output persisted yet for this compared session.'}
+                  </pre>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div
+            className="flex-1 flex-col min-h-0"
+            style={{ display: transportTab === 'acp' ? 'flex' : 'none' }}
+          >
+            <div className="mb-2 flex items-center justify-between text-xs">
+              <span style={{ color: 'var(--charcoal-3)' }}>
+                {activeAcpSessionId
+                  ? `ACP Session ${activeAcpSessionId.slice(0, 12)} (${acpLiveActive ? 'live' : 'idle'})`
+                  : 'No ACP structured session active'}
+              </span>
+              {activeAcpSessionId && acpLiveActive && (
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void interruptAcpRuntimeSession(activeAcpSessionId)}
+                    className="btn text-[11px] py-0.5 px-2"
+                  >
+                    Interrupt
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirmTerminate(activeAcpSessionId)}
+                    className="btn text-[11px] py-0.5 px-2"
+                    style={{ borderColor: 'rgba(239, 68, 68, 0.45)', color: '#fca5a5' }}
+                  >
+                    Stop
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div
+              className="flex-1 overflow-y-auto scroll-thin rounded-lg border p-3 space-y-2 mb-3 text-xs font-mono"
+              style={{ background: '#141110', borderColor: 'var(--line)' }}
+            >
+              {acpEvents.length === 0 ? (
+                <div className="py-6 text-center" style={{ color: 'var(--charcoal-3)' }}>
+                  Normalized `RuntimeEvent` frames appear here when an ACP session runs.
+                </div>
+              ) : (
+                acpEvents.map((ev) => (
+                  <div key={ev.eventId} className="border-b pb-1.5" style={{ borderColor: 'var(--line-soft)' }}>
+                    <div className="flex items-center justify-between text-[11px]" style={{ color: '#d8b4fe' }}>
+                      <span>{ev.type}</span>
+                      <span style={{ color: 'var(--charcoal-3)' }}>{shortTime(ev.occurredAt)}</span>
+                    </div>
+                    <pre className="whitespace-pre-wrap text-[11px] mt-0.5" style={{ color: 'var(--charcoal-2)' }}>
+                      {JSON.stringify(ev.payload, null, 2)}
+                    </pre>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <form onSubmit={handleSendAcpPrompt} className="flex gap-2">
+              <input
+                type="text"
+                data-testid="acp-prompt-input"
+                value={acpPromptInput}
+                onChange={(e) => setAcpPromptInput(e.target.value)}
+                placeholder={
+                  activeAcpSessionId
+                    ? 'Send prompt to live ACP agent…'
+                    : 'Launch ACP session first to stream normalized RuntimeEvents…'
+                }
+                className="flex-1 rounded px-3 py-1.5 text-xs border bg-[#141110]"
+                style={{ borderColor: 'var(--line-soft)', color: 'var(--charcoal)' }}
+              />
+              <button
+                type="submit"
+                disabled={!desktopRuntime || !activeAcpSessionId || !acpPromptInput.trim() || acpSending}
+                className="btn text-xs py-1.5 px-4 disabled:opacity-40"
+                style={{ background: 'rgba(168, 85, 247, 0.2)', borderColor: 'rgba(168, 85, 247, 0.5)', color: '#e9d5ff' }}
+              >
+                {acpSending ? 'Sending…' : 'Send'}
+              </button>
+            </form>
           </div>
         </div>
       </div>
+    </div>
+  );
+
+  if (embedded) return workspaceBody;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+      data-testid="runtime-terminal-modal"
+      onClick={onClose}
+    >
+      {workspaceBody}
     </div>
   );
 };

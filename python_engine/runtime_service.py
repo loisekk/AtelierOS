@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections import deque
 from dataclasses import dataclass, field
+import json
 from typing import Any, Literal
 import uuid
 
@@ -47,6 +48,7 @@ class StartRuntimeSessionRequest(BaseModel):
     agent_name: str | None = Field(default=None, max_length=120)
     adapter_id: str = Field(min_length=1, max_length=48)
     workspace_root: str = Field(min_length=1, max_length=1024)
+    task_id: str | None = Field(default=None, max_length=96)
     transport_mode: Literal["stdio_structured", "conpty"] = "stdio_structured"
     protocol_mode: Literal["acp", "ndjson", "pty"] | None = None
     model: str | None = Field(default=None, max_length=160)
@@ -316,6 +318,8 @@ class RuntimeSessionManager:
             capabilities=caps.model_dump(),
         )
         self._sessions[resolved_sid] = managed
+        if req.task_id:
+            self._session_tasks[resolved_sid] = req.task_id
 
         await self._db_safe(
             sup.db_upsert_session(
@@ -342,6 +346,7 @@ class RuntimeSessionManager:
                     "id": run_id,
                     "agentId": req.agent_id,
                     "sessionId": resolved_sid,
+                    "taskId": req.task_id,
                     "adapterId": canonical_adapter,
                     "executablePath": canonical_adapter,
                     "isolationMode": str(handle.get("isolationClass") or req.sandbox_mode),
@@ -361,11 +366,18 @@ class RuntimeSessionManager:
                     "agentId": req.agent_id,
                     "runId": run_id,
                     "sessionId": resolved_sid,
+                    "taskId": req.task_id,
                     "eventType": "session.created",
                     "source": "python_engine.runtime_service",
                     "occurredAt": now_iso,
-                    "payloadJson": (
-                        f'{{"adapter":"{canonical_adapter}","protocolMode":"{protocol_mode}"}}'
+                    "payloadJson": json.dumps(
+                        {
+                            "adapter": canonical_adapter,
+                            "protocolMode": protocol_mode,
+                            "modelResolved": req.model,
+                            "transport": managed.transport_mode,
+                        },
+                        ensure_ascii=False,
                     ),
                 }
             )

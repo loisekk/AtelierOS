@@ -175,6 +175,7 @@ struct RunningSidecar {
 pub struct SidecarManager {
     inner: Mutex<SidecarInner>,
     supervisor: Mutex<Option<Arc<RuntimeSupervisor>>>,
+    startup_lock: Mutex<()>,
 }
 
 struct SidecarInner {
@@ -206,6 +207,7 @@ impl SidecarManager {
                 last_health_check_at: None,
             }),
             supervisor: Mutex::new(None),
+            startup_lock: Mutex::new(()),
         }
     }
 
@@ -264,6 +266,10 @@ impl SidecarManager {
     }
 
     pub fn ensure_running(&self) -> Result<SidecarStatus, String> {
+        let _startup_guard = self
+            .startup_lock
+            .lock()
+            .map_err(|_| "Sidecar startup lock poisoned".to_string())?;
         let existing_conn: Option<(u16, String)> = {
             let mut guard = self
                 .inner
@@ -343,6 +349,9 @@ impl SidecarManager {
         if let Some((ref sup_url, ref sup_tok)) = supervisor_creds {
             cmd.env("ATELIER_SUPERVISOR_URL", sup_url)
                 .env("ATELIER_SUPERVISOR_TOKEN", sup_tok.as_str());
+        }
+        if let Some(data_dir) = std::env::var_os("ATELIEROS_DATA_DIR") {
+            cmd.env("ATELIEROS_DATA_DIR", data_dir);
         }
 
         #[cfg(target_os = "windows")]

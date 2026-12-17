@@ -155,6 +155,76 @@ pub fn build_minimal_child_env(extra_env: Option<&HashMap<String, String>>) -> R
     Ok(pairs)
 }
 
+const MCP_SAFE_NON_SECRET_PREFIXES: &[&str] = &[
+    "NPM_CONFIG_",
+    "PIP_",
+    "UV_",
+    "PYTHON",
+    "NODE_",
+];
+
+const MCP_SAFE_NON_SECRET_KEYS: &[&str] = &[
+    "NO_UPDATE_NOTIFIER",
+    "GITHUB_HOST",
+    "GITHUB_API_URL",
+    "TZ",
+];
+
+/// Constructs a strict environment block for Rust-supervised local MCP stdio servers.
+/// Non-secret config comes from allowlisted `extra_env`; secret values ONLY come from Rust Vault `vault_secrets`.
+/// Never leaks host `ATELIER_*`, supervisor tokens, or unrelated provider credentials.
+pub fn build_mcp_child_env(
+    extra_env: Option<&HashMap<String, String>>,
+    vault_secrets: &[(String, String)],
+) -> Result<Vec<(String, String)>, String> {
+    let base_pairs = build_minimal_child_env(None)?;
+    let mut map: BTreeMap<String, String> = base_pairs.into_iter().collect();
+
+    if let Some(extras) = extra_env {
+        for (raw_k, raw_v) in extras {
+            let key = raw_k.trim();
+            let key_upper = key.to_ascii_uppercase();
+            if key.is_empty() || key.contains('=') || key.contains('\0') || raw_v.contains('\0') {
+                return Err(format!("Malformed MCP environment variable entry '{key}'"));
+            }
+            if is_forbidden_secret_key(&key_upper) {
+                return Err(format!(
+                    "MCP non-secret config key '{key}' cannot hold raw secrets; use envRefs vault references"
+                ));
+            }
+            let allowed = EXTRA_ALLOWED_KEYS.contains(&key_upper.as_str())
+                || MCP_SAFE_NON_SECRET_KEYS.contains(&key_upper.as_str())
+                || MCP_SAFE_NON_SECRET_PREFIXES
+                    .iter()
+                    .any(|p| key_upper.starts_with(p));
+            if !allowed {
+                return Err(format!(
+                    "MCP environment variable '{key}' is not in the safe non-secret allowlist"
+                ));
+            }
+            map.insert(key.to_string(), raw_v.clone());
+        }
+    }
+
+    for (raw_k, raw_v) in vault_secrets {
+        let key = raw_k.trim();
+        let key_upper = key.to_ascii_uppercase();
+        if key.is_empty() || key.contains('=') || key.contains('\0') || raw_v.contains('\0') {
+            return Err(format!("Malformed Vault-injected MCP env var '{key}'"));
+        }
+        if key_upper.starts_with("ATELIER_") {
+            return Err(format!(
+                "Security policy forbids injecting reserved Atelier env var '{key}' into MCP servers"
+            ));
+        }
+        map.insert(key.to_string(), raw_v.clone());
+    }
+
+    let mut pairs: Vec<(String, String)> = map.into_iter().collect();
+    pairs.sort_by_key(|(a, _)| a.to_ascii_uppercase());
+    Ok(pairs)
+}
+
 /// Encodes `(KEY, VALUE)` pairs into a sorted Win32 UTF-16 `KEY=VAL\0...KEY2=VAL2\0\0` block.
 #[cfg(target_os = "windows")]
 pub fn encode_windows_env_block(vars: &[(String, String)]) -> Vec<u16> {
