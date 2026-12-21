@@ -30,11 +30,11 @@ You run AtelierOS as a native desktop app—no Node.js, Bun, Rust, or Docker req
 
 ## Release Channels
 
-| Distribution | Current Public Version | Prepare / Target Version | Package | Status |
-|---|---|---|---|---|
-| **GitHub Direct** | [`v1.2.1`](https://github.com/loisekk/AtelierOS/releases/tag/v1.2.1) | `v2.0.0` | Windows x64 NSIS (`.exe`) & MSI (`.msi`) | `v2.0.0` prepared locally (pending final tag/push) |
-| **Microsoft Store** | [`9MSPJGC54T24`](https://apps.microsoft.com/detail/9MSPJGC54T24) (`1.2.2.0` hotfix) | `2.0.0.0` | Windows x64 MSIX (`Loisekk.AtelierOS`) | `2.0.0.0` prepared locally (pending Partner Center upload & certification) |
-| **macOS** | — | — | Not yet available | **Unsupported in v2.0.0** (see [Platform Support](#-platform-support)) |
+| Distribution | Release Version | Package | Status |
+|---|---|---|---|
+| **GitHub Direct** | [`v2.0.0`](https://github.com/loisekk/AtelierOS/releases/tag/v2.0.0) | Windows x64 NSIS (`.exe`) & MSI (`.msi`) | **Primary desktop release** (`v1.2.1` preserved) |
+| **Microsoft Store** | [`9MSPJGC54T24`](https://apps.microsoft.com/detail/9MSPJGC54T24) | Windows x64 MSIX (`Loisekk.AtelierOS`, `2.0.0.0`) | `2.0.0.0` package built — pending Partner Center upload & certification (`1.2.2.0` hotfix prior) |
+| **macOS** | — | Not yet available | **Unsupported in v2.0.0** (see [Platform Support](#-platform-support)) |
 
 > GitHub direct installers and Microsoft Store MSIX packages are built independently with separate update channels: GitHub builds use Minisign-verified in-app updates, while Microsoft Store builds omit the GitHub updater and receive updates exclusively through Microsoft Store.
 
@@ -44,11 +44,9 @@ You run AtelierOS as a native desktop app—no Node.js, Bun, Rust, or Docker req
 
 ### Windows — Direct GitHub Installer
 
-Once the `v2.0.0` tag and release assets are published on GitHub:
-
-1. Open **[GitHub Releases](https://github.com/loisekk/AtelierOS/releases)** and download `AtelierOS_2.0.0_x64-setup.exe` (per-user NSIS, no Admin required) or `AtelierOS_2.0.0_x64_en-US.msi`.
+1. Open **[AtelierOS v2.0.0 Releases](https://github.com/loisekk/AtelierOS/releases/tag/v2.0.0)** and download `AtelierOS_2.0.0_x64-setup.exe` (per-user NSIS, no Admin required) or `AtelierOS_2.0.0_x64_en-US.msi`.
 2. Verify the SHA-256 digest against the release's `SHA256SUMS.txt` before running.
-3. Or run the PowerShell helper once `v2.0.0` is published (downloads over HTTPS, verifies `SHA256SUMS.txt`, closes any running AtelierOS cleanly, preserves `%APPDATA%\com.atelieros.desktop\atelieros.db`, and installs per-user; supports `-VerifyOnly` and `-Interactive`):
+3. Or run the PowerShell helper (downloads over HTTPS, verifies `SHA256SUMS.txt`, closes any running AtelierOS cleanly, preserves `%APPDATA%\com.atelieros.desktop\atelieros.db`, and installs per-user; supports `-VerifyOnly` and `-Interactive`):
 
 ```powershell
 irm https://raw.githubusercontent.com/loisekk/AtelierOS/v2.0.0/scripts/install-windows.ps1 | iex
@@ -213,6 +211,17 @@ cargo test --locked -- --test-threads=1
 cd ../..
 bun run tauri build
 ```
+
+---
+
+## Troubleshooting
+
+- **Windows SmartScreen "Unknown publisher" warning:** Direct GitHub `.exe`/`.msi` releases are Minisign-signed for the in-app updater, but lack a commercial CA Authenticode certificate (`NotSigned`). Verify the downloaded file's SHA-256 against `SHA256SUMS.txt` from the official release page before running, or install through the Microsoft Store once `2.0.0.0` is certified.
+- **WebView2 Runtime missing or outdated:** GitHub installers bootstrap Microsoft Edge WebView2 automatically (requires internet on first setup if absent); the Microsoft Store MSIX bundles the offline WebView2 installer.
+- **Installed coding CLI shows `Not installed` or `Auth: unknown`:** Click refresh in **AI Tools / Integrations** or **Mode B — CLI TUI**. AtelierOS checks `%PATH%` and standard vendor install locations only on demand (zero startup CLI subprocesses). Authenticate the CLI directly inside its own interactive terminal if required.
+- **ACP remote delete fails / unavailable:** Remote session deletion runs only when advertised by the agent. OpenCode `1.19.6` returns `-32601 Method not found`, so AtelierOS truthfully offers local archive/record removal only.
+- **Inspector / database recovery:** User data and rolling backups live in `%APPDATA%\com.atelieros.desktop\` (`atelieros.db` and `backups\`). Never downgrade an older binary onto a migrated schema `v10` database; restore from a pre-upgrade backup if needed.
+- **Terminal input / alternate-screen sizing glitches:** Toggle Maximize (`Ctrl+Shift+M`) or switch tabs once to trigger double-rAF `FitAddon.fit()` -> `ResizePseudoConsole`. Report reproducible bugs with redacted logs at <https://github.com/loisekk/AtelierOS/issues>.
 
 ---
 
