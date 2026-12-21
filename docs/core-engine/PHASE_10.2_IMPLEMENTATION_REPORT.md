@@ -1,5 +1,7 @@
 # AtelierOS Phase 10.2 (M4.2) — Implementation Report
 
+> **Historical Snapshot:** This report documents the pre-merge Phase 10.2 `1.2.2` release-candidate checkpoint. It has been superseded for `v2.0.0` launch status by [`docs/release/V2_0_0_FINAL_PRELAUNCH_ACCEPTANCE.md`](../release/V2_0_0_FINAL_PRELAUNCH_ACCEPTANCE.md) and [`PHASE_10.2_RELEASE_READINESS.md`](PHASE_10.2_RELEASE_READINESS.md) (`v2.0.0` merged locally at `5365a5d`; **not** pushed or published yet).
+
 **Updated:** 2026-12-21  
 **Branch:** `feat/core-engine-phase-10` (uncommitted working tree layered on preserved Phase 5–10.1 state; base checkpoint `8f0ce60abc64734a2dea3674bb1d7db103da2d29`).  
 **Pre-change snapshot:** `C:\Users\yashb\AppData\Local\AtelierOSBackups\phase10_2-prechange-20261220T160033Z`.  

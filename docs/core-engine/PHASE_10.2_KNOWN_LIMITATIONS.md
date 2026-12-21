@@ -1,5 +1,7 @@
 # AtelierOS Phase 10.2 (M4.2) — Known Limitations & Deferred Items
 
+> **Historical Snapshot:** Records Phase 10.2 `1.2.2` limitations prior to `v2.0.0` bump & repaired 3-run benchmarks. Current authoritative `v2.0.0` limitations and release blockers live in [`docs/release/V2_0_0_FINAL_PRELAUNCH_ACCEPTANCE.md`](../release/V2_0_0_FINAL_PRELAUNCH_ACCEPTANCE.md).
+
 Updated: 2026-12-21
 
 ## Pending External / Manual Release Checks

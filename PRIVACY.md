@@ -1,6 +1,6 @@
 # AtelierOS Desktop — Privacy Policy
 
-**Last Updated:** 2026-12-08  
+**Last Updated:** 2026-12-21  
 **Application:** AtelierOS Desktop (`com.atelieros.desktop` / Microsoft Store `Loisekk.AtelierOS`, Product ID `9MSPJGC54T24`)  
 **Repository & Support:** https://github.com/loisekk/AtelierOS · https://github.com/loisekk/AtelierOS/issues
 
@@ -12,7 +12,9 @@ This privacy policy accurately describes how AtelierOS Desktop handles data base
 
 When you run AtelierOS Desktop, the application stores your workspace and configuration locally on your computer:
 
-- **Workspace & Settings Database (`atelieros.db`):** Your office layouts, furniture placements, agent configurations, simulation time state, graphics preferences (`Auto`/`Manual` tier, target FPS), and active workspace ID are stored locally in a bundled SQLite database (`%APPDATA%\com.atelieros.desktop\atelieros.db`, or the Windows MSIX app-data container directory for Microsoft Store installs).
+- **Workspace & Settings Database (`atelieros.db`, schema v10):** Your office layouts, furniture placements, agent configurations, tasks, approvals, memory entries, session metadata, simulation time state, graphics preferences (`Auto`/`Manual` tier, target FPS), and active workspace ID are stored locally in a bundled SQLite database (`%APPDATA%\com.atelieros.desktop\atelieros.db`, or the Windows MSIX app-data container directory for Microsoft Store installs).
+- **OS Credential Vault:** User-supplied API keys, OAuth tokens, and optional TTS secrets are stored exclusively in **Windows Credential Manager** (`CredWriteW`), never in plaintext SQLite rows or browser storage.
+- **Redacted Terminal Transcripts:** Supervised local ConPTY terminal logs stored under `transcripts/` run through `StreamRedactor` to redact detected secret patterns before writing to disk.
 - **Automatic Local Backups:** Before applying desktop updates or when you click **Backup DB** in Settings, AtelierOS creates local backup snapshots (`backups/*.db`) on your device.
 - **UI & Updater Preferences (`localStorage` / `sessionStorage`):** WebView2 local storage holds non-sensitive UI state (quality presets, gateway toggle, last update check timestamp, and dismissed update version on GitHub builds). Any optional local AI Gateway bearer token is stored only in temporary `sessionStorage` and scrubbed from URLs.
 
@@ -40,13 +42,10 @@ AtelierOS contains **no** analytics SDKs, crash-reporting telemetry uploads, beh
 - AtelierOS itself does not record, store, or transmit voice audio to any AtelierOS server. Depending on your Windows and Microsoft Edge WebView2 configuration, OS/browser speech recognition services provided by Microsoft may process voice audio in accordance with Microsoft's privacy settings.
 - Clicking Stop releases the microphone immediately (`MediaStreamTrack.stop()`).
 
-### B. Optional Developer AI Gateway & External AI Models (`python_engine`)
-- Out of the box, AtelierOS runs completely **offline** (`Engine: Offline`) in Starter Workspace v1.
-- The standalone MSIX/desktop installer does **not** bundle or start external LLM requests automatically. If you enable **Optional Developer Gateway** in Settings (`ws://127.0.0.1:8000/ws/cognitive` or `localhost:8000` enforced by Tauri CSP), AtelierOS connects strictly to your **local machine's loopback interface**.
-- If you separately install and run the optional open-source `python_engine` backend on your machine and configure your own API credentials (`OPENAI_API_KEY` or `ANTHROPIC_API_KEY`) or local services (Redis, Qdrant, Neo4j, Docker), prompts you dispatch are routed by your local backend directly to your configured provider (OpenAI / Anthropic) under your own account and their respective privacy policies.
-
-### C. Local PDF Export
-- Exporting a floorplan PDF generates `atelier-hq-floorplan.pdf` strictly locally in memory on your device and saves it to your local filesystem.
+### B. Optional Coding CLIs, ACP Agents, MCP Servers & Local Python Engine
+- Out of the box, AtelierOS opens **offline** in the Starter Workspace without making external LLM requests or launching passive CLI processes.
+- If you explicitly launch a local shell, installed coding CLI (`OpenCode`, `Codex CLI`, `Claude Code`, `Antigravity CLI`, `Qwen Code`, etc.), ACP session, or MCP server, commands run locally under your Windows user context and any prompts you send go directly to the provider or endpoint configured inside that tool under its own account and privacy terms.
+- If you use the optional local `python_engine` backend with your own credentials stored in Windows Credential Manager (or local services), requests route directly from your machine to your selected provider.
 
 ---
 

@@ -1,5 +1,7 @@
 # AtelierOS Phase 10.2 (M4.2) — Bug Inventory & Root Causes
 
+> **Historical Snapshot:** Initial Phase 10.2 bug inventory recorded while user debug PID `932` held the single-instance lock. All fixes were subsequently verified in native isolated Windows E2E on `atelier-os-v2.0.0-iso.exe`; see [`docs/release/V2_0_0_FINAL_PRELAUNCH_ACCEPTANCE.md`](../release/V2_0_0_FINAL_PRELAUNCH_ACCEPTANCE.md).
+
 | ID | Severity | Symptom | Root Cause (Verified) | Fix | Status |
 |---|---|---|---|---|---|
 | **P10.2-01** | Critical | Office Command Composer returns `HTTP 400: Unsupported message_type 'instruction'` | `OfficeCommandComposer.tsx:245` sent `'instruction'`, `AgentWorkbench.tsx:565` sent `'note'`, `InboxWorkspace.tsx:201` sent `'operator_message'` — none in `ALLOWED_MESSAGE_TYPES` / SQLite CHECK. Additionally `senderAgentId: 'desktop_operator'` failed FK/tree checks on standalone rootless agents (`agents` lacked `agent-ceo-root`). | Changed all 3 callers to `'direct_message'`, resolved `rootAgentId`/`senderAgentId` via `listAgentHierarchies()` with recipient fallback, preserved `sentBy: 'desktop_operator'`, guarded `dispatch_task` against `runtime_adapter === 'shell'`, and added capability-gated `normalize_acp_prompt_blocks` in `acp_client.py`. | **Fixed & unit-tested** (native composer E2E pending PID `932` exit) |

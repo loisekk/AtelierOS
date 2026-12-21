@@ -1,5 +1,7 @@
 # AtelierOS Phase 10.2 (M4.2) — Change Manifest
 
+> **Historical Snapshot:** Lists Phase 10.2 edits layered onto `8f0ce60` when the version was `1.2.2`. Subsequent `v2.0.0` version/license/doc commits are merged locally on `main` (`5365a5d`). See [`docs/release/V2_0_0_FINAL_PRELAUNCH_ACCEPTANCE.md`](../release/V2_0_0_FINAL_PRELAUNCH_ACCEPTANCE.md).
+
 All changes layered cleanly on top of uncommitted Phase 10 / 10.1 working tree on `feat/core-engine-phase-10` (base commit `8f0ce60abc64734a2dea3674bb1d7db103da2d29`). Zero new npm or Cargo dependencies added. Version remains `1.2.2`.
 
 ## Modified Files (Phase 10.2)

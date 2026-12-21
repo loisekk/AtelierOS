@@ -43,7 +43,7 @@
   <main>
     <h1>AtelierOS Desktop — Privacy Policy</h1>
     <div class="meta">
-      <strong>Last Updated:</strong> December 8, 2026<br />
+      <strong>Last Updated:</strong> December 21, 2026<br />
       <strong>Product:</strong> AtelierOS Desktop (<code>Loisekk.AtelierOS</code> · Microsoft Store ID <code>9MSPJGC54T24</code>)<br />
       <strong>Repository &amp; Support:</strong> <a href="https://github.com/loisekk/AtelierOS">github.com/loisekk/AtelierOS</a> · <a href="https://github.com/loisekk/AtelierOS/issues">Support Issues</a>
     </div>
@@ -52,7 +52,8 @@
 
     <h2>1. Data Stored Locally on Your Device</h2>
     <ul>
-      <li><strong>SQLite Workspace &amp; Settings Database (<code>atelieros.db</code>):</strong> Office layouts, placed objects, agent states, simulation clock preferences, graphics settings, and active workspace ID are persisted locally on your device inside <code>%APPDATA%\com.atelieros.desktop\atelieros.db</code> (or the Windows MSIX app-data container on Microsoft Store installs).</li>
+      <li><strong>SQLite Workspace &amp; Settings Database (<code>atelieros.db</code>, schema v10):</strong> Office layouts, placed objects, agent states, tasks, approvals, memory entries, session metadata, simulation clock preferences, graphics settings, and active workspace ID are persisted locally inside <code>%APPDATA%\com.atelieros.desktop\atelieros.db</code> (or the Windows MSIX app-data container on Microsoft Store installs).</li>
+      <li><strong>OS Credential Vault &amp; Redacted Transcripts:</strong> User-supplied API keys, OAuth tokens, and TTS secrets stay in Windows Credential Manager (<code>CredWriteW</code>). Local ConPTY terminal transcripts under <code>transcripts/</code> redact detected secret patterns before disk write.</li>
       <li><strong>Local Database Backups:</strong> Clicking <em>Backup DB</em> or installing GitHub desktop updates saves local snapshot files (<code>backups/*.db</code>) exclusively on your machine.</li>
       <li><strong>WebView2 Storage:</strong> Browser storage keeps UI preferences locally. Optional local developer gateway tokens are stored only in session memory (<code>sessionStorage</code>) and stripped from URL query parameters.</li>
     </ul>
@@ -70,8 +71,7 @@
     <h2>4. Optional User-Initiated Features</h2>
     <ul>
       <li><strong>Voice Commands (<em>Speak</em> button):</strong> Microphone access is requested only when you click <em>Speak</em> and uses Windows / Microsoft Edge WebView2 Web Speech APIs. Stopping voice immediately releases the microphone track. AtelierOS does not store or upload voice recordings to its own servers; browser speech recognition relies on your Windows / WebView2 speech settings.</li>
-      <li><strong>Optional Local AI Gateway &amp; BYO LLM Keys (<code>python_engine</code>):</strong> AtelierOS runs offline by default. Enabling the developer gateway connects only to loopback (<code>ws://127.0.0.1:8000</code> or <code>localhost:8000</code>). If you separately run the optional local Python engine with your own <code>OPENAI_API_KEY</code> or <code>ANTHROPIC_API_KEY</code>, tasks you dispatch are sent directly from your local backend to your selected provider under your own account terms.</li>
-      <li><strong>Local PDF Export:</strong> Floorplan PDFs are generated in memory and saved only to your chosen local file path.</li>
+      <li><strong>Optional Coding CLIs, ACP Agents, MCP Servers &amp; Python Engine:</strong> AtelierOS opens offline by default with zero passive CLI probes. Explicitly launched local shells, coding CLIs, ACP sessions, MCP servers, or optional local <code>python_engine</code> tasks run on your machine under your Windows user context and route prompts directly to your configured provider under their own privacy terms.</li>
     </ul>
 
     <h2>5. User Control &amp; Data Deletion</h2>

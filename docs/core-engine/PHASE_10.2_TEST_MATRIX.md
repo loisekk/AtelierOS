@@ -1,5 +1,7 @@
 # AtelierOS Phase 10.2 (M4.2) — Test Matrix
 
+> **Historical Snapshot:** Preserves pre-`v2.0.0` Phase 10.2 verification logs (`1.2.2` RC). For final `v2.0.0` statuses (including completed Pass 1B benchmarks, `v9→v10` isolated upgrade test, MSI extraction, and accessibility audit), see [`docs/release/V2_0_0_FINAL_PRELAUNCH_ACCEPTANCE.md`](../release/V2_0_0_FINAL_PRELAUNCH_ACCEPTANCE.md).
+
 **Updated:** 2026-12-21 (final verified state, post live-E2E bug fixes).
 
 | Layer | Suite / Command | Result | Verification Class | Notes |
