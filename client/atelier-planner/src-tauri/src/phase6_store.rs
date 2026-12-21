@@ -2310,7 +2310,11 @@ pub fn search_episodic_history_conn(
         if let Some(ref required_ws) = canonical_ws_filter {
             let hit_ws = hit.project_workspace.as_deref().or(working_dir.as_deref());
             if let Some(hw) = hit_ws {
-                if !hw.eq_ignore_ascii_case(required_ws.as_str()) {
+                // Canonicalize stored paths too so Windows 8.3 short names (RUNNER~1 vs runneradmin) match.
+                let canon_hw = canonicalize_workspace_root(hw)
+                    .map(|c| c.display_root)
+                    .unwrap_or_else(|_| hw.to_string());
+                if !canon_hw.eq_ignore_ascii_case(required_ws.as_str()) {
                     continue;
                 }
             }

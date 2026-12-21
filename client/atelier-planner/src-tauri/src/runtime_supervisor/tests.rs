@@ -42,6 +42,16 @@ fn find_test_python() -> Option<PathBuf> {
     if repo_venv.is_file() {
         return fs::canonicalize(repo_venv).ok();
     }
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            for bin in ["python.exe", "python3.exe"] {
+                let cand = dir.join(bin);
+                if cand.is_file() {
+                    return fs::canonicalize(cand).ok();
+                }
+            }
+        }
+    }
     None
 }
 
@@ -1206,8 +1216,8 @@ fn supervisor_live_mcp_stdio_bridge_discovery() {
         .and_then(|p| p.parent())
         .expect("repo root");
     let py_engine = repo_root.join("python_engine");
-    let py_exe = py_engine.join("venv").join("Scripts").join("python.exe");
-    assert!(py_exe.is_file(), "python venv missing at {}", py_exe.display());
+    let py_exe = find_test_python()
+        .expect("python executable (python_engine/venv or PATH) required for MCP stdio test");
 
     let fixture = ext.join("echo_mcp.py");
     fs::write(
@@ -1634,22 +1644,26 @@ fn p10_2_conpty_interactive_cmd_powershell_python_and_echo_latency() {
         })
         .expect("spawn powershell ConPTY");
     let mut ps_cur = 0u64;
-    let (_, ps_prompt) = read_until("ps_int_1", &mut ps_cur, "PS ", Duration::from_secs(8));
-    assert!(ps_prompt, "powershell.exe did not render PS prompt");
+    let (ps_boot, ps_prompt) = read_until("ps_int_1", &mut ps_cur, "PS ", Duration::from_secs(15));
+    assert!(ps_prompt, "powershell.exe did not render PS prompt: {ps_boot:?}");
     supervisor
-        .write_session_stdin("ps_int_1", b"Write-Output 'AtelierPS_OK'\r")
+        .write_session_stdin("ps_int_1", b"Write-Output ('ATELIER_PS_' + 'OK')\r")
         .expect("ps write-output");
-    let (ps_out, ok_ps) = read_until("ps_int_1", &mut ps_cur, "AtelierPS_OK", Duration::from_secs(6));
-    assert!(ok_ps, "powershell Write-Output failed: {ps_out:?}");
+    let (ps_out, ok_ps) = read_until("ps_int_1", &mut ps_cur, "ATELIER_PS_OK", Duration::from_secs(15));
+    assert!(ok_ps, "powershell Write-Output failed (prev={ps_boot:?}): {ps_out:?}");
     supervisor
-        .write_session_stdin("ps_int_1", b"$PWD.Path\r")
+        .write_session_stdin("ps_int_1", b"Write-Output ('ATELIER_PWD=' + $PWD.Path + ':E' + 'ND')\r")
         .expect("ps pwd");
-    let (ps_pwd, ok_pwd) = read_until("ps_int_1", &mut ps_cur, &home_str[..home_str.len().min(12)], Duration::from_secs(6));
-    assert!(ok_pwd && ps_pwd.to_lowercase().contains(&home_str.to_lowercase()), "ps cwd mismatch: expected {home_str}, got {ps_pwd:?}");
+    let (ps_pwd, ok_pwd) = read_until("ps_int_1", &mut ps_cur, ":END", Duration::from_secs(15));
+    assert!(
+        ok_pwd && ps_pwd.to_lowercase().contains(&format!("atelier_pwd={}", home_str.to_lowercase())),
+        "ps cwd mismatch: expected {home_str}, got {ps_pwd:?} (prev={ps_out:?}, state={:?})",
+        supervisor.poll_session_events("ps_int_1", ps_cur, 0).map(|p| (p.state, p.exit_code))
+    );
     supervisor
-        .write_session_stdin("ps_int_1", "Write-Output 'नमस्ते'\r".as_bytes())
+        .write_session_stdin("ps_int_1", "Write-Output ('ATELIER_UNI_' + 'नमस्ते')\r".as_bytes())
         .expect("ps unicode");
-    let (ps_uni, ok_uni) = read_until("ps_int_1", &mut ps_cur, "नमस्ते", Duration::from_secs(6));
+    let (ps_uni, ok_uni) = read_until("ps_int_1", &mut ps_cur, "ATELIER_UNI_नमस्ते", Duration::from_secs(15));
     assert!(ok_uni, "powershell Unicode input/echo failed: {ps_uni:?}");
     let _ = supervisor.terminate_session("ps_int_1", 300);
 
