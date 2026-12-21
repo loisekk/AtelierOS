@@ -44,10 +44,10 @@ const rightPanelSource = readFileSync(
   'utf8',
 );
 
-// 1. Unified Home navigation groups (A-E) and all required Phase 4/5 destinations
+// 1. Unified Home navigation groups (consolidated zero-duplicate Phase 10 destinations)
 const expectedLabels = [
   'Agents',
-  'Tasks & Verification',
+  'Tasks',
   'Inbox',
   'Approvals',
   'Processes',
@@ -58,18 +58,18 @@ const expectedLabels = [
   'Skills',
   'Tools',
   'Integrations',
-  'Task Box',
-  'Automations',
-  'Memory',
-  'Stepper',
   'Projects',
-  'Agent',
+  'Memory',
+  'Automations',
+  'Stepper',
   'Appearance & UI',
-  'AI Runtime & Providers',
+  'System & Voice',
 ];
 for (const label of expectedLabels) {
   assert.ok(contractsSource.includes(`label: '${label}'`), `Missing Home nav label in phase4Contracts: ${label}`);
 }
+assert.equal(contractsSource.includes("id: 'task_box', label:"), false, 'Duplicate Task Box nav entry must stay consolidated into Tasks');
+assert.equal(contractsSource.includes("id: 'agent', label:"), false, 'Duplicate Agent stub nav entry must stay consolidated into Agents');
 assert.ok(contractsSource.includes("label: 'Home Workspace'"), 'Missing preserved Home Workspace room in phase4Contracts');
 assert.ok(contractsSource.includes("label: 'CEO Brain'"), 'Missing preserved CEO Brain room in phase4Contracts');
 assert.ok(leftPanelSource.includes('HOME_NAV_GROUPS'), 'LeftPanel must render HOME_NAV_GROUPS');

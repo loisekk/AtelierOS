@@ -1113,7 +1113,7 @@ async def run_pass2_async(exe_path: Path, port: int, screenshots_dir: Path) -> d
                     buttons: {
                       mode2d: btnRect('[data-testid="mode-2d-btn"]'),
                       mode3d: btnRect('[data-testid="mode-3d-btn"]'),
-                      meeting: btnRect('button[title="Gather Team for Meeting"]'),
+                      meeting: btnRect('[data-testid="topbar-standup-btn"]'),
                       fullscreen: btnRect('[data-testid="fullscreen-toggle-btn"]'),
                       labels: btnRect('[data-testid="labels-toggle-btn"]'),
                     },
@@ -1252,7 +1252,7 @@ async def run_pass2_async(exe_path: Path, port: int, screenshots_dir: Path) -> d
             meeting_btn = (telemetry_3d or {}).get("buttons", {}).get("meeting")
             fps_3d_active_agents: Any = None
             if meeting_btn:
-                await _cdp_eval(ws, next_id(), "document.querySelector('button[title=\"Gather Team for Meeting\"]')?.click()")
+                await _cdp_eval(ws, next_id(), "document.querySelector('[data-testid=\"topbar-standup-btn\"]')?.click()")
                 await asyncio.sleep(0.25)
                 fps_3d_active_agents = await measure_raf_window(4.0)
 
@@ -1271,7 +1271,18 @@ async def run_pass2_async(exe_path: Path, port: int, screenshots_dir: Path) -> d
             switch_stress_post_gc: dict[str, Any] = {}
             if mode2d_btn:
                 await _cdp_eval(ws, next_id(), "document.querySelector('[data-testid=\"mode-2d-btn\"]').click()")
-                await asyncio.sleep(2.5)
+                # Wait for cold Phaser 2D mount + transition overlay dismissal + 2 steady rAF frames before timing steady-state idle.
+                for _ in range(80):
+                    ready_2d = await _cdp_eval(
+                        ws,
+                        next_id(),
+                        "Boolean(document.querySelector('.office2d-root canvas') && !document.querySelector('.pixel-transition-overlay'))",
+                    )
+                    if ready_2d:
+                        break
+                    await asyncio.sleep(0.15)
+                await _cdp_eval(ws, next_id(), "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+                await asyncio.sleep(1.5)
                 capture_window_png(hwnd, screenshots_dir / "pass2_2d_view.png")
                 await _cdp_screenshot(ws, next_id(), screenshots_dir / "pass2_cdp_2d.png")
                 fps_2d_idle = await measure_raf_window(4.0)
