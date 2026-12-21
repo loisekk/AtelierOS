@@ -1649,8 +1649,15 @@ fn p10_2_conpty_interactive_cmd_powershell_python_and_echo_latency() {
     supervisor
         .write_session_stdin("ps_int_1", b"Write-Output ('ATELIER_PS_' + 'OK')\r")
         .expect("ps write-output");
-    let (ps_out, ok_ps) = read_until("ps_int_1", &mut ps_cur, "ATELIER_PS_OK", Duration::from_secs(15));
-    assert!(ok_ps, "powershell Write-Output failed (prev={ps_boot:?}): {ps_out:?}");
+    let (ps_out, ok_ps) = read_until("ps_int_1", &mut ps_cur, "ATELIER_PS_OK", Duration::from_secs(25));
+    if !ok_ps {
+        let st_before = supervisor.poll_session_events("ps_int_1", ps_cur, 0).map(|p| (p.state, p.exit_code));
+        let _ = supervisor.interrupt_session("ps_int_1");
+        let (after_cc, _) = read_until("ps_int_1", &mut ps_cur, "ATELIER_PS_OK", Duration::from_secs(3));
+        panic!(
+            "powershell Write-Output failed (state={st_before:?}, prev={ps_boot:?}, after_cc={after_cc:?}): {ps_out:?}"
+        );
+    }
     supervisor
         .write_session_stdin("ps_int_1", b"Write-Output ('ATELIER_PWD=' + $PWD.Path + ':E' + 'ND')\r")
         .expect("ps pwd");

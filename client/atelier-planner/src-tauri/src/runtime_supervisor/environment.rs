@@ -20,6 +20,7 @@ const WINDOWS_BASE_ALLOWLIST: &[&str] = &[
     "TERM",
     "LANG",
     "COLORTERM",
+    "PSMODULEPATH",
     "PYTHONUTF8",
     "PYTHONIOENCODING",
 ];
