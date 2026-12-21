@@ -1,0 +1,24 @@
+# AtelierOS Phase 10.2 (M4.2) — Test Matrix
+
+**Updated:** 2026-12-21 (final verified state, post live-E2E bug fixes).
+
+| Layer | Suite / Command | Result | Verification Class | Notes |
+|---|---|---|---|---|
+| **TypeScript** | `bunx tsc -b` | **PASS** (`0`) | Verified | Clean after final Inspector + terminal fixes (`task-481`) |
+| **ESLint** | `npx eslint src --max-warnings 0` | **PASS** (`0` warnings) | Verified | `RuntimeTerminalWorkspace.tsx` (`task-348`), `AgentInspectorView.tsx` (`task-481`), full `src/` (`task-214`) |
+| **Frontend Contracts** | `scripts/test-phase10-2-contracts.ts` | **PASS** | Verified | P10.2-FINAL-01..06 viewport pool, maximize, delete/archive, ACP empty/stream, Inspector correlation & cancelled suppression (`task-481`) |
+| **Frontend Contracts** | All Bun `scripts/test-*.ts` suites (`24` total) | **PASS** (`24/24`) | Verified | Zero regressions across Phase 2–10.2 suites |
+| **Frontend Prod Build** | `bun run build` (`tsc -b && vite build`) | **PASS** (`14.34 s`) | Verified | Clean `dist/` bundle embedded in both release binaries (`task-481`) |
+| **2D Layout Validator** | `python scripts/validate-2d-layout.py` | **PASS** (`9/9`) | Verified | `10` rooms, `226` furniture, `8` workstations, `0` errors/warnings |
+| **Python Engine (Global)** | `python -m unittest discover -s python_engine -p "test_*.py" -v` | **PASS** (`45/45`, `30.871 s`) | Verified / Mock | Includes `test_p10_2_acp_repairs.py` (3 tests: prompt blocks, pagination/missing/auth, `session/delete` gate + `task.cancelled` + `shell` dispatch block) |
+| **Python Engine (Packaged Venv)** | `python_engine\venv\Scripts\python.exe -m unittest python_engine/test_p10_2_acp_repairs.py -v` | **PASS** (`3/3`, `4.166 s`) | Verified with mock | Packaged sidecar venv verified |
+| **OpenCode `1.19.6` Live ACP Lifecycle** | Direct JSON-RPC probe (`opencode acp --pure --cwd <tmp>`) | **PASS** | Verified live | `INIT_OK`, `MISSING_LOAD` (`-32603 service: session`), `session/new`, `session/list` (`1`), `session/delete` (`-32601 Method not found` — unsupported), `session/cancel`, `session/close` |
+| **Rust Unit/Integration** | `cargo test --locked -- --test-threads=1` | **PASS** (`58/58`, `1 ignored`, `27.33 s`) | Verified | Includes `p10_2_final_session_management_and_agent_identity_protection` and `p10_2_final_vendor_dir_under_home_and_output_ring_cursor` (`task-349`) |
+| **Live Installed-CLI ConPTY Matrix (15 s)** | `cargo test --locked p10_2_fu01_live_installed_cli_tuis_conpty_smoke -- --ignored --nocapture` | **PASS** (`1/1`, `33.83 s`) | Verified live (spawn + VT + resize + Ctrl+C) | `opencode 1.19.6`, `claude_code 2.1.220`, `agy 1.6.1`, `codex 0.177.4`, `qwen_code 0.21.0` — all `esc=true`, `resize=true`, zero orphans; `gemini_cli` & `aider` `NOT_INSTALLED` |
+| **Rust Clippy** | `cargo clippy --locked --all-targets -- -D warnings` | **PASS** (`0` warnings) | Verified (`task-349`) | Zero warnings across all targets |
+| **Rust Store Feature** | `cargo check --locked --features microsoft-store` | **PASS** (`0` errors) | Verified (`task-349`) | Store feature compiles cleanly |
+| **Isolated Native Windows E2E** | `python scripts/verify_p10_2_desktop_isolated.py test-results/bin/atelier-os-p10_2-iso.exe` | **PASS** (`0` console/page errors) | Verified live native (`task-490`) | `exit 78`, JetBrains Mono, HUD/composer/immersive 3D, Usage & Sessions portals, `0` WebGL renders in Terminal foreground, `%USERPROFILE%`, exact `echo sgxAB_ATELIER_OK`, Mode B OpenCode `1.19.6` full TUI (`05c`), Maximize `1620×873 -> 1904×1012` (`05d`), Mode C ACP empty state (`05e`), Shell restore (`05f`), Inspector `Live (2.5s updates)` + 6 dims + `0` stuck `Syncing…` (`07`), AI Tools logos (`06`), `host_db_unchanged: true` |
+| **3-Run Native GUI Benchmark** | `scripts/benchmark_desktop.py --runs 3` | **PASS** (Pass 1B/active skipped) | Verified live native (`task-503`) | Cold `2,303.4 ms`, Warm `1,092.6 ms`, `0` passive CLIs in all 6 boots, 3D idle `141.76 FPS`, Minimized `142.0 FPS`, 10× post-GC `34.0 MB` / `976` listeners; Pass 1B skipped because script still searches old `"Meeting"` text |
+| **Production Binary Smoke Test** | Disposable Windows user profile / VM | **PENDING** | Not tested | Never run production binary against user primary `%APPDATA%` DB |
+| **Live External Provider Auth** | Real OpenAI/Anthropic/OpenCode paid turns | **BLOCKED BY CREDENTIALS** | Blocked by credentials | User's OpenCode Console API key expired per transcript `term-5f4e1aba8ae7.log` |
+| **Beginner Usability Checklist (Self-Audit)** | Walked E2E flows A–F + screenshots | **PASS** (scripted self-audit; human tester pending) | Scripted / visual review | Mode tabs clearly labeled with 1-line helper text; Shell/CLI/ACP visually distinct; maximize button unambiguous; ACP empty state explains purpose and hides incompatible CLIs. Recommend quick 5-min manual walkthrough by user before publishing. |

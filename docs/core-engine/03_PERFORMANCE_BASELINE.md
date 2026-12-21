@@ -209,3 +209,32 @@ Measured on `atelier-os.exe --features test-isolation` (`16,066,560` bytes via `
 | **10x 2D <-> 3D Switch Stress (`switch_stress_10x`)** | `107.4–155.2 ms` / `1,376` DOM post-GC | **`103.5–118.2 ms` / `1,402` constant DOM (`1,365` nodes / `1,120` listeners / `38.53 MB` heap post-GC)** | Zero listener/DOM leak across 10 rapid transitions |
 | **Isolated Restart Persistence & Orphan Check (`verify_p9_desktop_isolated.py`)** | `N/A` | **Run 1 + Relaunch `PASS` (`0` console/page errors, `leftover_processes = []`)** | Fail-closed un-isolated launch rejected (`exit(78)`); host DB `E203028F...` unchanged |
 | **Three.js Scene Geometry & Draw Parity** | `628` calls / `499,783` tris (*host DB `293` items, `9` staff*) | **`590` calls / `484,421` tris (`423` geometries, `127` textures; *isolated preset `291` items, `7` staff*)** | Expected difference strictly from fixing P8 host-DB leak: isolated preset seeds `291` items/`7` staff rather than host DB's `+2` user desks (`bzj90vsip`, `ox8q54mr5`); `validate-2d-layout.py` `9/9` |
+
+---
+
+## 12. Phase 10.1 (M4.1) Measured Results (`2026-12-20`, `feat/core-engine-phase-10`)
+
+Measured on `test-results/bin/atelier-os-p10_1-iso.exe` (`16,117,760` bytes, `-207,872` B vs Phase 10) with fail-closed `ATELIEROS_REQUIRE_ISOLATED_DATA_DIR=1`, temporary `ATELIEROS_DATA_DIR` / `WEBVIEW2_USER_DATA_FOLDER`, and `ForensicProfiler` (`task-338`) + back-to-back startup A/B (`task-376`). See full tables in [PHASE_10.1_BENCHMARKS.md](./PHASE_10.1_BENCHMARKS.md).
+
+| Measurement | Phase 10 Baseline (`p10-iso.exe`) | Phase 10.1 Measured | Delta / Notes |
+|---|---:|---:|---|
+| **Static 3D / 2D / Minimized Idle (`p10_1-final`)** | `144.01` / `144.00` / `143.68 FPS` | **`144.02` / `143.80` / `143.68 FPS`** (`0` WebGL submits) | `p50=6.9 ms`, `0` jank >16ms |
+| **Terminal Foreground WebGL Delta (`1.5 s`)** | Continuous | **`0`** (`animations_paused: true`, `brain_paused: true`, `scheduler_blocked: true`) | Verified live in `verify_p10_1_desktop_isolated.py` (`task-287`) |
+| **`ForensicProfiler` Drag (`task-338`, pre-probe)** | `116.41 FPS` (`frame_total mean=9.258 ms`, `p50=6.3 ms`) | **`120.41 FPS` (`frame_total mean=8.516 ms`, `p50=5.6 ms`)** | `+3.4%` FPS, `-8.0%` frame CPU/wait |
+| **`ForensicProfiler` Active (`task-338`, pre-probe)** | `137.04 FPS` (`frame_total p50=5.4 ms`) | **`135.37 FPS` (`frame_total p50=5.1 ms`)** | Both share pre-existing `~3.4–3.5 s` first-standup shadow stall |
+| **Controlled Startup A/B (`task-376`, 3 runs)** | Cold `2,722.7 ms` / Warm `1,568.5 ms` | **Cold `2,480.4 ms` / Warm `1,138.1 ms`** | **Cold `-8.9%`, Warm `-27.4%`** |
+| **10x 2D <-> 3D Switch Stress** | `+1,296` pre-GC listeners (`38.04 MB` post-GC) | **`-381` pre-GC listeners (`36.77 MB` post-GC)** | `-115` retained post-GC listeners (`1,201 -> 1,086`) |
+| **Static 2D Idle / Minimized RAM** | `914.8 MB` / `737.4 MB` | **`759.5 MB` / `719.7 MB`** (`0.0%` CPU) | `-155.3 MB` 2D idle WS, `7` procs |
+| **ConPTY 10,000-Line Burst Test (`pty.rs`)** | `641` chunks / `12.15 s` (regression caught) | **`PASS` in `4.49 s`** (`<= 15 Hz` / `68 ms` burst + `12 ms` idle fast-path) | Fixed in `pty.rs` |
+
+*(Pending: post-tweak 3-run `benchmark_desktop.py` & `verify_p10_1_desktop_isolated.py` rerun on `15:28:08` binary once user closes active `target\debug\atelier-os.exe` PID `19440` holding `tauri_plugin_single_instance`.)*
+
+---
+
+## 13. Phase 10.2 (M4.2) Measured Results (`2026-12-20`, `feat/core-engine-phase-10`)
+
+| Measurement | Phase 10.1 Reference | Phase 10.2 Measured (Final Code) | Delta / Notes |
+|---|---|---|---|
+| **CMD Interactive Echo (`sgxAB_ECHO`)** | Broken (`s`,`g`,`x`,`A`,`B` swallowed by `StreamRedactor`; `68 ms` trap) | **`p50 = 0.41 ms`, `p95 = 0.64 ms`** | Real Win32 `cmd.exe` ConPTY test (`task-297`) |
+| **ConPTY 10,000-Line Stress (`430,131` B)** | `4.49 s` | **`1.558 s` (`19` chunks, `~276 KB/s`, `12.2 Hz`)** | **`2.88×` faster**, zero dropped bytes |
+| **Native GUI 3-Run Benchmark & E2E** | Cold `2,480.4 ms`, Warm `1,138.1 ms`, 3D idle `144.02 FPS`, Term delta `0` | **Pending user closing debug PID `932`** | `scripts/verify_p10_2_desktop_isolated.py` ready |
