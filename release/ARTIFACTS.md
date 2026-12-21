@@ -1,45 +1,31 @@
-# AtelierOS v1.2.1 — Release & Store Artifacts Manifest
+# AtelierOS v2.0.0 — Release & Store Artifacts Manifest
 
-## 1. Live Public GitHub Release (`v1.2.1`)
+**Updated:** `2026-12-21`  
+**Target Release:** `v2.0.0` (GitHub Direct Windows x64) / `2.0.0.0` (Microsoft Store MSIX `Loisekk.AtelierOS`, `9MSPJGC54T24`)  
+**Status:** **All `v2.0.0` packages built & verified locally — awaiting user final review before pushing `main` / `v2.0.0` tag or Partner Center upload.**
 
-- **Release Page:** https://github.com/loisekk/AtelierOS/releases/tag/v1.2.1
-- **Updater Feed:** https://github.com/loisekk/AtelierOS/releases/latest/download/latest.json
-- **Tag / Commit:** `v1.2.1` -> `2b07ae4` (source/Store/Pages edits `6f31eb6..53bb977`, CI fix `2b07ae4` on `main`)
-- **CI Source Build:** https://github.com/loisekk/AtelierOS/actions/runs/48027891520 (`success` in `9m36s`)
-- **Public Privacy Policy (GitHub Pages):** https://loisekk.github.io/AtelierOS/privacy.html (`HTTP 200`, workflow `48012093235` `success`)
-- **Minisign Public Key (`tauri.conf.json`):** `37333D2D7078F4D2A` (`RWQqTY8H19IzN2IH80/IYkYGMMFbJZ+432MPE39/aw8jthG/uu55l0jx`) — unchanged from `v1.0.0`, `v1.1.0`, and `v1.2.0`
+## 1. Local `v2.0.0` Release Candidate Artifacts (`dist/releases/v2.0.0/`, gitignored)
 
-### Published GitHub Release Assets (`dist/releases/v1.2.1/` mirror)
-
-| Filename | Size (Bytes) | Authenticode | Minisign `.sig` | SHA-256 |
+| Artifact | Size (B) | PE Version | Signing Status | SHA-256 |
 |---|---:|---|---|---|
-| `AtelierOS_1.2.1_x64-setup.exe` | `11,495,503` | `NotSigned` (SmartScreen prompt without CA cert) | **Verified** (`v1.2.1`) | `82F9AE01AF543D1A14953A9AA223EA8061107B72CEB93C0B8AD9283AD0B985FD` |
-| `AtelierOS_1.2.1_x64-setup.exe.sig` | `440` | N/A | Signs `.exe` | `4280B40D3333AEB2AF94A857FE5FD507D8AABA16ECB421E42223568631211D7C` |
-| `AtelierOS_1.2.1_x64_en-US.msi` | `12,333,056` | `NotSigned` | **Verified** (`v1.2.1`) | `2C50F318C184392EB9234F91ABB200DDD6D2553B79BC0A49F03FE422708AB764` |
-| `AtelierOS_1.2.1_x64_en-US.msi.sig` | `440` | N/A | Signs `.msi` | `71CE700BE5171E3BEC7FA4A3701904505B014019D6997A12AD9F22FFC201BEC2` |
-| `latest.json` | `4,308` | N/A | Embeds `.exe.sig` | `EABCFFAB7458F00DB8C16C169B76C933FB2689EE983460659383DF4647652D07` |
-| `SHA256SUMS.txt` | `475` | N/A | Digest list | `D190FC72B7328F0C36F4323016C42A22F56471F64C60DDB78FE31697A181D87D` |
+| `AtelierOS_2.0.0_x64-setup.exe` | `12,271,752` | `2.0.0` | Unsigned locally (CI signs Minisign `.sig` via `TAURI_SIGNING_PRIVATE_KEY`; no CA Authenticode cert) | `C39E1AABBC2C038711313B4EB4AD4233B9883F4A0570801E153E8D6DCAB038B3` |
+| `AtelierOS_2.0.0_x64_en-US.msi` | `14,557,184` | MSI | Unsigned locally (same as above) | `F961836EAB0D5DB0A30650B4E39EDF31A2B1C28632EF8A6ED93D98C65C429141` |
+| `atelier-os-v2.0.0-github.exe` | `16,186,368` | `2.0.0` | Raw GitHub-channel binary (`tauri_plugin_updater` = `True`, no `test-isolation`) | `E6CBDFBF5E6941F1A44A7BDBED1A89FB50F26E10325C202C9BE244AE1F426C24` |
+| `SHA256SUMS.txt` | — | — | Covers `.exe` setup and `.msi` | — |
+| `test-results/bin/atelier-os-v2.0.0-iso.exe` | `16,186,880` | `2.0.0` | `--features test-isolation` (`exit 78` fail-closed guard verified) | `6909601CB1DF7F9EF734E293E4766C9ABA010350704B1DA84980C7085D80D725` |
 
----
+## 2. Microsoft Store MSIX (`release/microsoft-store/`, `9MSPJGC54T24`)
 
-## 2. Microsoft Store Submission Package (`release/microsoft-store/`, `9MSPJGC54T24`)
-
-| Artifact | Size (Bytes) | Tracked in Git? | Purpose / Notes | SHA-256 |
+| Artifact | Size (B) | Identity / Version | Binary Markers | SHA-256 |
 |---|---:|---|---|---|
-| `AtelierOS_1.2.1_x64.msix` | `9,378,964` | **No** (`.gitignore`) | Store `--features microsoft-store` build packed & unpack-verified via `makeappx.exe` (`Loisekk.AtelierOS` `1.2.1.0`) | `1D5EE4C320CAAF5AA2B627D9A1D109C5190E5C8EED5025756FEF2F20623DC0F4` |
-| `AppxManifest.xml` | `1,643` | **Yes** | Windows 10/11 `x64` Desktop Bridge manifest with reserved Partner Center identity (`Loisekk.AtelierOS`, `CN=B9C07C94-6A23-44C4-A8ED-170ED2203BC3`, `Loisekk`) | — |
-| `Assets/StoreListingLogo300x300.png` | `58,169` | **Yes** | `300x300` PNG Partner Center listing logo (`+` 11 package/tile icon PNGs in `Assets/`) | — |
-| `screenshots/01_3d_headquarters_overview.png` | `2,684,625` | **Yes** | `1920x1080` real desktop capture: 3D headquarters overview | — |
-| `screenshots/02_2d_pixel_office_topview.png` | `1,333,803` | **Yes** | `1920x1080` real desktop capture: 2D Phaser pixel-art floorplan | — |
-| `screenshots/03_customize_floorplan_mode.png` | `2,613,411` | **Yes** | `1920x1080` real desktop capture: Customize floorplan mode | — |
-| `screenshots/04_settings_graphics_updater.png` | `654,077` | **Yes** | `1920x1080` live `v1.2.1` Store build capture: Settings, quality tiers & `"Managed by Store"` UI | — |
-| `screenshots/05_ceo_first_person_view.png` | `1,421,685` | **Yes** | `1920x1080` real desktop capture: CEO first-person reception view | — |
-| `LISTING_COPY.md`, `STORE_SUBMISSION_GUIDE.md`, `PRIVACY_POLICY.md`, `WACK_REPORT.md`, `FINAL_VALIDATION_REPORT.md`, `STORE_PUBLICATION_STATUS.md` | Markdown | **Yes** | Complete Partner Center copy, privacy mirror, WACK admin command, validation report & publication tracker | — |
+| `AtelierOS_2.0.0_x64.msix` (gitignored) | `10,520,325` | `Loisekk.AtelierOS` / `CN=B9C07C94-6A23-44C4-A8ED-170ED2203BC3` / **`2.0.0.0`** | Packed & unpack-verified via `makeappx.exe`; inner `atelier-os.exe` `14,627,840` B (`tauri_plugin_updater=False`, `--force-high-performance-gpu=True`, `-1.56 MB` vs GitHub binary) | `D035D93C67A8A21C688F8BBFC9F911C7420E5B7B44F31788F4A0685813C34021` |
 
----
+*Partner Center re-signs uploaded `.msix` packages during certification.*
 
-## 3. Preserved Legacy Release Artifacts (`v1.0.0`, `v1.1.0`, `v1.2.0`)
+## 3. Preserved Legacy Release Artifacts
 
-- **Published `v1.2.0` GitHub Release:** https://github.com/loisekk/AtelierOS/releases/tag/v1.2.0 (tag `6511dab1724ddb3671146a314b9518eec531fe91`, preserved untouched; local copy at `dist/releases/v1.2.0/`).
-- **Published `v1.1.0` GitHub Release:** https://github.com/loisekk/AtelierOS/releases/tag/v1.1.0 (`v1.1.0` tag untouched; local copy at `dist/releases/v1.1.0/`).
-- **Published `v1.0.0` GitHub Release & Bundle:** `v1.0.0` untouched (`AtelierOS_1.0.0_x64-setup.exe`, `AtelierOS_1.0.0_x64_en-US.msi`).
+- `v1.2.1` GitHub Release: https://github.com/loisekk/AtelierOS/releases/tag/v1.2.1 (untouched)
+- `v1.2.0` GitHub Release: https://github.com/loisekk/AtelierOS/releases/tag/v1.2.0 (untouched)
+- `v1.1.0` GitHub Release: https://github.com/loisekk/AtelierOS/releases/tag/v1.1.0 (untouched)
+- `v1.0.0` GitHub Release & tags (untouched)
+- Store `AtelierOS_1.2.1_x64.msix` and `AtelierOS_1.2.2_x64.msix` preserved untouched in `release/microsoft-store/`.
