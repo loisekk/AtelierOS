@@ -6,7 +6,11 @@ import {
   type BatchClockHooks,
   type StreamBatchFlush,
 } from '../src/features/workspace/gatewayStreamBuffer';
-import { sanitizeGatewayUrl, stripGatewayTokenFromUrl } from '../src/features/workspace/hooks/useGateway';
+import {
+  dispatchGatewaySocketMessage,
+  sanitizeGatewayUrl,
+  stripGatewayTokenFromUrl,
+} from '../src/features/workspace/hooks/useGateway';
 
 function createTimerHarness(): {
   clock: BatchClockHooks;
@@ -93,4 +97,31 @@ assert.equal(
   null,
 );
 
-console.log('✓ Stage 5 gateway ring-buffer batching & token URL checks passed');
+// 3. P1-04 outbound gateway dispatch never fails silently when disabled, disconnected, or unauthenticated
+{
+  const disabledRes = dispatchGatewaySocketMessage(null, false, false, { type: 'dispatch' });
+  assert.equal(disabledRes.sent, false);
+  assert.ok(disabledRes.error && disabledRes.error.toLowerCase().includes('disabled'));
+
+  const disconnectedRes = dispatchGatewaySocketMessage(null, true, false, { type: 'dispatch' }, 'Sidecar stopped');
+  assert.equal(disconnectedRes.sent, false);
+  assert.equal(disconnectedRes.error, 'Sidecar stopped');
+
+  const sentPayloads: string[] = [];
+  const fakeSocket = {
+    readyState: 1,
+    send: (data: string) => {
+      sentPayloads.push(data);
+    },
+  };
+  const unauthRes = dispatchGatewaySocketMessage(fakeSocket, true, false, { type: 'dispatch' });
+  assert.equal(unauthRes.sent, false);
+  assert.equal(sentPayloads.length, 0);
+
+  const okRes = dispatchGatewaySocketMessage(fakeSocket, true, true, { type: 'dispatch', task_id: 't-1' });
+  assert.equal(okRes.sent, true);
+  assert.equal(sentPayloads.length, 1);
+  assert.equal(JSON.parse(sentPayloads[0]).task_id, 't-1');
+}
+
+console.log('✓ Stage 5 gateway ring-buffer batching, token URL & disconnected error checks passed');

@@ -13,7 +13,11 @@ const {
   workspaceStorageKey,
 } = await import('../src/data/starter-workspace/workspacePersistence');
 const { getGatewayConfig, sanitizeGatewayUrl } = await import('../src/features/workspace/hooks/useGateway');
-const { computeRecordChecksum } = await import('../src/platform/desktopBridge');
+const {
+  computeRecordChecksum,
+  pickRecoveryBackupCandidate,
+  validateWorkspaceSqlRow,
+} = await import('../src/platform/desktopBridge');
 
 class MemoryStorage implements StorageLike {
   private map = new Map<string, string>();
@@ -114,4 +118,87 @@ try {
 
 assert.equal(computeRecordChecksum('atelier-test'), computeRecordChecksum('atelier-test'));
 assert.notEqual(computeRecordChecksum('atelier-test'), computeRecordChecksum('atelier-test-2'));
-console.log('✓ Gateway URL validation, offline default config & SQLite checksum helpers verified');
+
+// 7. P1-01 SQLite row checksum, item count, and intentional empty custom workspace verification
+const starter293 = {
+  ...firstBoot.record,
+  items: [
+    ...firstBoot.record.items,
+    { ...firstBoot.record.items[0], id: 'extra_item_292' },
+    { ...firstBoot.record.items[0], id: 'extra_item_293' },
+  ],
+};
+const payload293 = JSON.stringify(starter293);
+const validStarterCheck = validateWorkspaceSqlRow({
+  workspace_id: 'default',
+  payload_json: payload293,
+  item_count: 293,
+  checksum: computeRecordChecksum(payload293),
+  updated_at: '2026-12-13T00:00:00Z',
+});
+assert.equal(validStarterCheck.ok, true);
+if (validStarterCheck.ok) {
+  assert.equal(validStarterCheck.record.items.length, 293);
+}
+
+// Intentionally empty custom workspace must NOT be treated as corrupt when checksum + item_count match
+const emptyCustom = {
+  workspaceId: 'custom_blank',
+  preset: 'default' as const,
+  initialization: {
+    initialized: true,
+    starterPresetId: 'custom-blank',
+    starterPresetVersion: '1',
+    workspaceSchemaVersion: 1,
+    initializedAt: '2026-12-13T00:00:00Z',
+    updatedAt: '2026-12-13T00:00:00Z',
+  },
+  items: [],
+};
+const emptyCustomJson = JSON.stringify(emptyCustom);
+const emptyCustomCheck = validateWorkspaceSqlRow({
+  workspace_id: 'custom_blank',
+  payload_json: emptyCustomJson,
+  item_count: 0,
+  checksum: computeRecordChecksum(emptyCustomJson),
+  updated_at: '2026-12-13T00:00:00Z',
+});
+assert.equal(emptyCustomCheck.ok, true);
+
+// Corrupted checksum or truncated item_count triggers detection
+const badChecksum = validateWorkspaceSqlRow({
+  workspace_id: 'default',
+  payload_json: payload293,
+  item_count: 293,
+  checksum: 'deadbeef',
+  updated_at: '2026-12-13T00:00:00Z',
+});
+assert.deepEqual(badChecksum, { ok: false, reason: 'checksum_mismatch' });
+
+const truncatedCount = validateWorkspaceSqlRow({
+  workspace_id: 'default',
+  payload_json: emptyCustomJson,
+  item_count: 293,
+  checksum: computeRecordChecksum(emptyCustomJson),
+  updated_at: '2026-12-13T00:00:00Z',
+});
+assert.deepEqual(truncatedCount, { ok: false, reason: 'item_count_mismatch' });
+
+const missingChecksum = validateWorkspaceSqlRow({
+  workspace_id: 'default',
+  payload_json: payload293,
+  item_count: 293,
+  checksum: '',
+  updated_at: '2026-12-13T00:00:00Z',
+});
+assert.deepEqual(missingChecksum, { ok: false, reason: 'missing_checksum' });
+
+// Backup candidate selection skips corrupted JSON and prefers populated default backup over empty default
+const picked = pickRecoveryBackupCandidate('default', [
+  { id: 3, payload_json: '{bad', created_at: '2026-12-13T03:00:00Z' },
+  { id: 2, payload_json: JSON.stringify({ ...emptyCustom, workspaceId: 'default' }), created_at: '2026-12-13T02:00:00Z' },
+  { id: 1, payload_json: payload293, created_at: '2026-12-13T01:00:00Z' },
+]);
+assert.ok(picked);
+assert.equal(picked.record.items.length, 293);
+console.log('✓ Gateway URL validation, offline default config & P1-01 SQLite integrity checks verified');

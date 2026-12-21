@@ -2,6 +2,47 @@
 
 All notable changes to **AtelierOS Desktop** (`com.atelieros.desktop`) are documented in this file.
 
+## [2.0.0] - 2026-12-21
+
+Major Windows desktop release consolidating Phases 1–10.2 into a unified local-first AI-agent operating environment with independent terminal modes, capability-aware ACP workflows, persistent agents and orchestration, operational diagnostics, and hardened Windows packaging.
+
+### Major Improvements
+- **Three Mutually Exclusive Terminal Modes (One Canonical Viewport):** Rebuilt `RuntimeTerminalWorkspace` into **Mode A — Shell** (`cmd.exe` / PowerShell / `pwsh` defaulting to `%USERPROFILE%`), **Mode B — CLI TUI** (full-viewport interactive coding CLIs with alternate-screen, truecolor, mouse reporting, and `ResizePseudoConsole`), and **Mode C — ACP Session** (structured Agent Client Protocol conversations). Pooled per-session xterm instances eliminate overlapping layers and preserve inactive buffers across switches, with double-rAF `FitAddon.fit()` -> `ResizePseudoConsole`.
+- **Single Terminal Maximize / Restore (`Ctrl+Shift+M`):** Expands Shell, CLI TUI, or ACP edge-to-edge without stealing `Escape` from terminal applications.
+- **Session Management & SQLite Schema v10:** Added `agent_sessions.display_label` and `archived_at`, grouped **Running / Stopped / Recent history** rail, compact `⋯` menus (Rename, Stop, Stop & Remove, Reopen, Restore History, Remove from Recent, Delete Local Record, Clear Finished Sessions, Show Archived), and audit-preserving soft-archive when referenced by runs, approvals, inbox items, or events.
+
+### New Functionality
+- **Capability-Aware ACP Workflow & Event Stream (`AcpEventStreamView`):** Beginner-friendly ACP empty state listing compatible agents (`OpenCode`, `Antigravity`, `Gemini CLI`), negotiated `agentCapabilities` / `authMethods` persistence, structured streaming messages/tool diffs/plans/permissions, missing-session recovery without fabricated history, and capability-gated remote deletion (OpenCode `1.19.6` truthfully reports unsupported `-32601`).
+- **Dynamic CLI Discovery & Provider Branding:** Honest `ready` / `not_installed` / `Auth: unknown` reporting for `OpenCode`, `Codex CLI`, `Claude Code`, `Antigravity CLI (agy)`, `Qwen Code`, `Gemini CLI`, and `Aider`, bundled local official Antigravity & Codex SVG marks, and on-demand CLI model discovery.
+- **Persistent Agents, Tasks, Inbox, Memory, Projects & Capabilities:** Full local-first orchestration stack (Rust host authority + lazy Python engine), approved-root project routing, MCP server registry, Skills catalog, Integrations center, single-use exact-action approvals, independent checker verdicts, and optional Voice settings (zero ML/voice weights bundled).
+- **HUD Simplification & Immersive 3D Focus:** Removed redundant bottom HUD, moved `Start Standup` left of `Office`, moved `Seats Placed` / `Cognitive Engine` / `Transcripts & Activity` to `RightPanel`, moved `2D Room Zones` to `LeftPanel` (2D only), unified attachments into `Attach Context`, portaled `UsagePopover` / `ActiveSessionsPopover` / voice / time popovers, and added `F` / `Esc` immersive 3D focus mode.
+- **Default Typography (`JetBrains Mono`):** Switched UI/terminal/canvas defaults to offline bundled `@fontsource/jetbrains-mono` while preserving explicit saved user font preferences.
+
+### Performance Improvements
+- **ConPTY Streaming & Typing Latency:** Split `StreamRedactor::redact_live_chunk` (no prefix holdback during live keystroke echo) from on-disk `TranscriptWriter` split-secret holdback; replaced idle-time gating with rolling byte-rate burst coalescing over Tauri v2 `Channel` streaming; normalized `TERM=xterm-256color` / `COLORTERM=truecolor`. Verified CMD echo `p50=0.21 ms / p95=0.30 ms` and 10k-line stress in `0.520 s` (`7` chunks, `~828 KB/s`).
+- **Startup & Idle Efficiency:** Removed passive startup CLI polling (`0` CLI subprocesses in cold/warm `boot_10s`), kept `PerformanceGovernor` suspending 3D WebGL (`0` renders in Terminal foreground, `0.0%` idle/minimized CPU), and verified `34.0 MB` post-GC JS heap (`976` listeners) after 10× 2D↔3D switches.
+
+### Terminal, Lifecycle & Operational Diagnostics Fixes
+- Fixed `runtime_stream_terminal_output` `page.next_seq.saturating_sub(1)` off-by-one that dropped every second ConPTY output chunk.
+- Fixed `validate_cli_executable` rejecting vendor-installed CLIs inside `%USERPROFILE%` when `workspace_root` defaults to `%USERPROFILE%` (while keeping non-vendor, explicit-override, and repo-workspace binaries rejected).
+- Fixed `runtime_start_terminal_session` overwriting existing agent identity (`INSERT OR IGNORE` + dedicated `agent-console-<adapter>` IDs).
+- Fixed `TASK_STATUS_EVENT_MAP["cancelled"]` (`task.failed` -> `task.cancelled`), blocked `shell` dispatch in `orchestrator.dispatch_task`, classified operator-terminated Win32 exit `1` as `closed`, added 6-dimension state matrix + grouped alerts, and moved `probeCliRuntimes()` + sidecar RPCs out-of-band in `AgentInspectorView` (fixing stuck `Syncing…`).
+- Fixed `message_type` HTTP 400 (`'instruction'`/`'note'`/`'operator_message'` -> `'direct_message'`).
+
+### Security, Licensing & Packaging
+- Reconciled canonical license across `LICENSE`, `README.md`, `CONTRIBUTING.md`, `Cargo.toml`, `tauri.conf.json`, and `THIRD_PARTY_NOTICES.md` to **Apache License 2.0**.
+- Preserved OS Credential Manager secret storage, `Job Object` teardown, strict CSP, approved-root canonicalization, and Microsoft Store (`Loisekk.AtelierOS`, `2.0.0.0`) channel separation.
+- Updated `scripts/install-windows.ps1` default target to `v2.0.0` and updated CI/release workflows to run all 24 Bun contract suites, full Python `unittest discover`, `cargo clippy --locked`, `cargo check --features microsoft-store`, and `cargo test --locked -- --test-threads=1`.
+
+### Upgrade & Compatibility
+- Forward-only SQLite migration to schema `v10` preserves all `v1.0.0`–`v1.2.2` workspaces, settings, agents, tasks, projects, approvals, and sessions with rolling backups in `%APPDATA%\com.atelieros.desktop\backups\`. Downgrading older binaries against a migrated v10 DB is unsupported.
+
+### Known Limitations
+- **Windows-only release:** macOS builds/DMG/notarization are not yet available.
+- **Direct GitHub Authenticode:** Direct `.exe`/`.msi` installers use Minisign updater signatures only without a commercial CA Authenticode certificate (SmartScreen prompt possible).
+- **OpenCode `1.19.6` ACP remote delete:** Returns `-32601 Method not found`; local archive/removal only.
+- **First-Standup cold shadow-shader compile:** Measured at `3.46 s` once on a fresh WebView2 profile (`STANDUP_1`), dropping to `6.78 ms` max on `STANDUP_2`.
+
 ## [1.2.1] - 2026-12-08
 
 ### Added

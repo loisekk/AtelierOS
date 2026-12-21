@@ -46,6 +46,7 @@ export type HitTarget =
   | { kind: 'bot'; id: string; bot: HelperBotSnapshot }
   | { kind: 'pet'; id: string; name: string; species: PetHitCandidate['species']; state: string }
   | { kind: 'workstation'; id: string; label: string }
+  | { kind: 'display'; id: string; label: string; displayType: 'wall_screen' | 'projector_screen' }
   | { kind: 'room'; id: string; label: string }
   | null;
 
@@ -102,7 +103,24 @@ export function hitTestWorldPoint(
   }
   if (bestWs) return { kind: 'workstation', id: bestWs.id, label: bestWs.label };
 
-  // ── 3. room — the zone containing the world point ──
+  // ── 3b. room displays & projectors — selectable without altering building geometry ──
+  let bestDisp: { id: string; label: string; displayType: 'wall_screen' | 'projector_screen' } | null = null;
+  let bestDispD = 1.2;
+  for (const it of f.items) {
+    if (it.type !== 'wall_screen' && it.type !== 'projector_screen') continue;
+    const d = Math.hypot(it.position.x - wx, it.position.z - wz);
+    if (d < bestDispD) {
+      bestDispD = d;
+      bestDisp = {
+        id: it.id,
+        label: it.name || (it.type === 'projector_screen' ? 'Projector Screen' : 'Wall Display'),
+        displayType: it.type,
+      };
+    }
+  }
+  if (bestDisp) return { kind: 'display', ...bestDisp };
+
+  // ── 4. room — the zone containing the world point ──
   const zone = ROOM_ZONES_2D.find(z =>
     wx >= z.minX && wx <= z.maxX && wz >= z.minZ && wz <= z.maxZ);
   if (zone) return { kind: 'room', id: zone.id, label: zone.label };

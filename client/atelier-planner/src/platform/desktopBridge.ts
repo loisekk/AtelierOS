@@ -15,7 +15,7 @@ import {
 import type { PersistedWorkspaceRecord } from '../data/starter-workspace/types';
 
 export const DESKTOP_DB_URL = 'sqlite:atelieros.db';
-export const DESKTOP_SCHEMA_VERSION = 1;
+export const DESKTOP_SCHEMA_VERSION = 2;
 
 const DESKTOP_SETTING_KEYS = [
   ACTIVE_WORKSPACE_KEY,
@@ -24,9 +24,14 @@ const DESKTOP_SETTING_KEYS = [
   'atelier.qualityMode.v1',
   'atelier.targetFps.v1',
   'atelier.brainPreset.v1',
+  'atelier.appearance.v1',
   'atelier.simTime.v1',
   'atelier.gatewayEnabled.v1',
   'atelier.gatewayUrl.v1',
+  'atelier.projectorBindings.v1',
+  'atelier.activeProjectId.v1',
+  'atelier.activeProjectRoot.v1',
+  'atelier.voicePrefs.v1',
 ] as const;
 
 export interface DesktopRuntimeInfo {
@@ -41,6 +46,9 @@ export interface DesktopRuntimeInfo {
   arch: string;
   debugBuild: boolean;
   distributionChannel?: 'github' | 'microsoft-store';
+  defaultWorkspaceRoot?: string;
+  isolatedDataMode?: boolean;
+  activeDataDir?: string;
 }
 
 export interface DesktopRecoveryNotice {
@@ -49,16 +57,61 @@ export interface DesktopRecoveryNotice {
   detail: string;
 }
 
-interface WorkspaceSqlRow {
+export interface WorkspaceSqlRow {
   workspace_id: string;
   payload_json: string;
+  item_count?: number;
+  checksum?: string;
   updated_at: string;
 }
 
-interface WorkspaceBackupSqlRow {
+export interface WorkspaceBackupSqlRow {
   id: number;
   payload_json: string;
   created_at: string;
+}
+
+export type WorkspaceRowValidationResult =
+  | { ok: true; record: PersistedWorkspaceRecord }
+  | { ok: false; reason: 'missing_checksum' | 'checksum_mismatch' | 'invalid_workspace_payload' | 'item_count_mismatch' };
+
+export function validateWorkspaceSqlRow(row: WorkspaceSqlRow): WorkspaceRowValidationResult {
+  const normalizedChecksum = (row.checksum ?? '').trim().toLowerCase();
+  if (!normalizedChecksum) {
+    return { ok: false, reason: 'missing_checksum' };
+  }
+  const expectedChecksum = computeRecordChecksum(row.payload_json);
+  if (normalizedChecksum !== expectedChecksum) {
+    return { ok: false, reason: 'checksum_mismatch' };
+  }
+  const parsed = parseWorkspaceRecord(row.payload_json);
+  if (!parsed) {
+    return { ok: false, reason: 'invalid_workspace_payload' };
+  }
+  if (typeof row.item_count === 'number' && Number.isFinite(row.item_count) && row.item_count !== parsed.items.length) {
+    return { ok: false, reason: 'item_count_mismatch' };
+  }
+  return { ok: true, record: parsed };
+}
+
+export function pickRecoveryBackupCandidate(
+  workspaceId: string,
+  candidates: WorkspaceBackupSqlRow[],
+): { record: PersistedWorkspaceRecord; createdAt: string } | null {
+  const safeId = sanitizeWorkspaceId(workspaceId);
+  let emptyFallback: { record: PersistedWorkspaceRecord; createdAt: string } | null = null;
+  for (const candidate of candidates) {
+    const parsed = parseWorkspaceRecord(candidate.payload_json);
+    if (!parsed) continue;
+    if (safeId === 'default' && parsed.items.length === 0) {
+      if (!emptyFallback) {
+        emptyFallback = { record: parsed, createdAt: candidate.created_at };
+      }
+      continue;
+    }
+    return { record: parsed, createdAt: candidate.created_at };
+  }
+  return emptyFallback;
 }
 
 interface SettingSqlRow {
@@ -143,6 +196,7 @@ async function upsertSettingRow(key: string, value: string): Promise<void> {
 async function recoverCorruptWorkspaceRow(
   workspaceId: string,
   corruptPayload: string,
+  failureReason = 'corrupt_payload',
 ): Promise<void> {
   const safeId = sanitizeWorkspaceId(workspaceId);
   try {
@@ -157,18 +211,16 @@ async function recoverCorruptWorkspaceRow(
     nowIso: new Date().toISOString(),
   });
 
-  for (const candidate of backupCandidates) {
-    const parsed = parseWorkspaceRecord(candidate.payload_json);
-    if (parsed) {
-      await upsertWorkspaceRow(parsed);
-      writeWorkspaceRecordAtomic(parsed);
-      recoveryNotice = {
-        kind: 'restored_from_backup',
-        workspaceId: safeId,
-        detail: `Recovered workspace "${safeId}" from snapshot dated ${candidate.created_at}.`,
-      };
-      return;
-    }
+  const restored = pickRecoveryBackupCandidate(safeId, backupCandidates);
+  if (restored) {
+    await upsertWorkspaceRow(restored.record);
+    writeWorkspaceRecordAtomic(restored.record);
+    recoveryNotice = {
+      kind: 'restored_from_backup',
+      workspaceId: safeId,
+      detail: `Detected ${failureReason} for "${safeId}"; recovered from backup dated ${restored.createdAt}.`,
+    };
+    return;
   }
 
   const seeded = createStarterWorkspaceRecord(safeId);
@@ -177,7 +229,7 @@ async function recoverCorruptWorkspaceRow(
   recoveryNotice = {
     kind: 'reseeded_starter',
     workspaceId: safeId,
-    detail: `Corrupted layout data for "${safeId}" was quarantined and restored to Starter Workspace v1.`,
+    detail: `Detected ${failureReason} for "${safeId}"; quarantined corrupt data and restored Starter Workspace v1.`,
   };
 }
 
@@ -245,16 +297,16 @@ export async function bootstrapDesktopPersistence(timeoutMs = 2500): Promise<voi
     const syncedWorkspaceIds = new Set<string>();
 
     for (const row of snapshot.workspaces) {
-      const parsed = parseWorkspaceRecord(row.payload_json);
-      if (!parsed) {
-        await recoverCorruptWorkspaceRow(row.workspace_id, row.payload_json);
+      const validation = validateWorkspaceSqlRow(row);
+      if (!validation.ok) {
+        console.warn(`[desktopBridge] Workspace "${row.workspace_id}" failed integrity check (${validation.reason}); initiating backup recovery.`);
+        await recoverCorruptWorkspaceRow(row.workspace_id, row.payload_json, validation.reason);
         syncedWorkspaceIds.add(sanitizeWorkspaceId(row.workspace_id));
         continue;
       }
 
-      // Guard against partial item truncation on valid JSON envelope with empty payload mismatch
-      writeWorkspaceRecordAtomic(parsed);
-      syncedWorkspaceIds.add(parsed.workspaceId);
+      writeWorkspaceRecordAtomic(validation.record);
+      syncedWorkspaceIds.add(validation.record.workspaceId);
     }
 
     // Preserve any existing localStorage workspace records not yet recorded in SQLite.
@@ -314,6 +366,19 @@ export function syncDesktopSetting(key: string, value: string): void {
   void enqueueDbTask(async () => {
     await upsertSettingRow(key, value);
   });
+}
+
+export function getDesktopSetting(key: string, fallback = ''): string {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    return window.localStorage.getItem(key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function setDesktopSetting(key: string, value: string): void {
+  syncDesktopSetting(key, value);
 }
 
 export async function getDesktopRuntimeInfo(): Promise<DesktopRuntimeInfo | null> {
@@ -441,4 +506,154 @@ export function subscribeDesktopWindowMaximized(
 
 export function hasDesktopStorageKey(key: string): boolean {
   return key.startsWith(WORKSPACE_KEY_PREFIX) || DESKTOP_SETTING_KEYS.includes(key as (typeof DESKTOP_SETTING_KEYS)[number]);
+}
+
+export interface ApprovedRootRecord {
+  id: string;
+  label: string;
+  canonicalPath: string;
+  source: string;
+  enabled: boolean;
+  lastScannedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SuggestedUserRoot {
+  label: string;
+  canonicalPath: string;
+  source: string;
+}
+
+export interface DiscoveredProjectRecord {
+  id: string;
+  displayName: string;
+  canonicalPath: string;
+  locationLabel: string;
+  approvedRootId: string | null;
+  projectType: string;
+  markers: string[];
+  isGitRepo: boolean;
+  gitBranch: string | null;
+  lastUsedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectCandidateMatch {
+  project: DiscoveredProjectRecord;
+  confidence: number;
+  matchReason: string;
+  approvedRootMembership: boolean;
+}
+
+export interface ProjectResolutionResult {
+  status: 'matched' | 'ambiguous' | 'not_found' | string;
+  query: string;
+  selected: ProjectCandidateMatch | null;
+  candidates: ProjectCandidateMatch[];
+  reason: string;
+}
+
+export interface ProjectScanSummary {
+  scanId: string;
+  scannedDirs: number;
+  skippedReparse: number;
+  foundProjects: number;
+  cancelled: boolean;
+  durationMs: number;
+  projects: DiscoveredProjectRecord[];
+}
+
+export interface ProjectScanProgress {
+  scanId: string;
+  scannedDirs: number;
+  foundProjects: number;
+  currentPath: string;
+  done: boolean;
+  cancelled: boolean;
+}
+
+export async function listSuggestedProjectRoots(): Promise<SuggestedUserRoot[]> {
+  if (!isTauriDesktop()) return [];
+  return invoke<SuggestedUserRoot[]>('projects_list_suggested_roots');
+}
+
+export async function listApprovedProjectRoots(): Promise<ApprovedRootRecord[]> {
+  if (!isTauriDesktop()) return [];
+  return invoke<ApprovedRootRecord[]>('projects_list_approved_roots');
+}
+
+export async function upsertApprovedProjectRoot(input: {
+  label: string;
+  canonicalPath: string;
+  source?: string;
+  enabled?: boolean;
+}): Promise<ApprovedRootRecord> {
+  return invoke<ApprovedRootRecord>('projects_upsert_approved_root', {
+    label: input.label,
+    canonicalPath: input.canonicalPath,
+    source: input.source ?? 'user_selected',
+    enabled: input.enabled ?? true,
+  });
+}
+
+export async function removeApprovedProjectRoot(rootId: string): Promise<boolean> {
+  if (!isTauriDesktop()) return false;
+  return invoke<boolean>('projects_remove_approved_root', { rootId });
+}
+
+export async function scanApprovedProjects(
+  rootId?: string | null,
+  scanId?: string | null,
+): Promise<ProjectScanSummary> {
+  return invoke<ProjectScanSummary>('projects_scan_approved', {
+    rootId: rootId ?? null,
+    scanId: scanId ?? null,
+  });
+}
+
+export async function cancelProjectScan(scanId: string): Promise<boolean> {
+  if (!isTauriDesktop()) return false;
+  return invoke<boolean>('projects_cancel_scan', { scanId });
+}
+
+export async function listDiscoveredProjects(): Promise<DiscoveredProjectRecord[]> {
+  if (!isTauriDesktop()) return [];
+  return invoke<DiscoveredProjectRecord[]>('projects_list_discovered');
+}
+
+export async function searchApprovedProjects(
+  query: string,
+  limit = 10,
+): Promise<ProjectResolutionResult> {
+  if (!isTauriDesktop()) {
+    return {
+      status: 'not_found',
+      query,
+      selected: null,
+      candidates: [],
+      reason: 'Approved folder search requires the native AtelierOS Windows desktop runtime.',
+    };
+  }
+  return invoke<ProjectResolutionResult>('projects_search', { query, limit });
+}
+
+export async function registerOrMarkProjectUsed(
+  canonicalPath: string,
+  markUsed = true,
+): Promise<DiscoveredProjectRecord> {
+  return invoke<DiscoveredProjectRecord>('projects_register_or_mark_used', {
+    canonicalPath,
+    markUsed,
+  });
+}
+
+export async function pickProjectFolder(
+  promptTitle?: string,
+): Promise<DiscoveredProjectRecord | null> {
+  if (!isTauriDesktop()) return null;
+  return invoke<DiscoveredProjectRecord | null>('projects_pick_folder', {
+    promptTitle: promptTitle ?? null,
+  });
 }

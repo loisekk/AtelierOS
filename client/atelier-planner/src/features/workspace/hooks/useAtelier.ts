@@ -3,6 +3,7 @@ import type { RefObject } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { AtelierEngine } from '../../canvas/engine/AtelierEngine';
 import type { PlacedItemMeta } from '../../ai-agents/types';
+import { publishAgentAnchors } from '../agentBadgeModel';
 import type { QualityMode, QualityTier } from '../../simulation/qualitySettings';
 import { isTauriDesktop } from '../../../platform/desktopBridge';
 import { ITEM_CATALOG } from '../../furniture/catalog';
@@ -44,6 +45,7 @@ export function useAtelier(containerRef: RefObject<HTMLDivElement | null>) {
   const engineRef = useRef<AtelierEngine | null>(null);
   const [placedItems, setPlacedItems] = useState<PlacedItemMeta[]>(loadInitialPreviewStats);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [hoveredAgent3DId, setHoveredAgent3DId] = useState<string | null>(null);
   const [ghostDegrees, setGhostDegrees] = useState(0);
   const [webglContextLost, setWebglContextLost] = useState(false);
   const [engineError, setEngineError] = useState<string | null>(null);
@@ -86,6 +88,8 @@ export function useAtelier(containerRef: RefObject<HTMLDivElement | null>) {
           // Engine mutates its internal array in place — clone to trigger re-render.
           onStatsUpdate: (items) => setPlacedItems([...items]),
           onSelect: (id) => setSelectedId(id),
+          onHoverAgent: (id) => setHoveredAgent3DId(id),
+          onAgentAnchorsUpdate: (anchors) => publishAgentAnchors('3d', anchors),
           // Live ghost yaw for the rotation HUD (Customize Mode placement).
           onGhostRotate: (degrees) => setGhostDegrees(degrees),
           onContextLost: () => setWebglContextLost(true),
@@ -150,5 +154,5 @@ export function useAtelier(containerRef: RefObject<HTMLDivElement | null>) {
     };
   }, [containerRef]);
 
-  return { engineRef, placedItems, selectedId, ghostDegrees, webglContextLost, engineError, sceneReady, qualityReport };
+  return { engineRef, placedItems, selectedId, hoveredAgent3DId, ghostDegrees, webglContextLost, engineError, sceneReady, qualityReport };
 }

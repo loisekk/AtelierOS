@@ -207,7 +207,10 @@ const LINE_FRAGMENT_SHADER = /* glsl */ `
  * and persistent multi-theme color preset support.
  */
 export class NeuralBrainCore {
+  /** Controlled visual scale adjustment (+15%) without altering building geometry or camera physics. */
+  public static readonly BASE_SCALE = 1.15;
   public readonly group = new THREE.Group();
+  private paused = false;
   private nodeMat: THREE.ShaderMaterial;
   private lineMat: THREE.ShaderMaterial;
   private veilMat: THREE.MeshStandardMaterial;
@@ -477,6 +480,15 @@ export class NeuralBrainCore {
     });
     this.haloPoints = new THREE.Points(haloGeo, this.haloMat);
     this.group.add(this.haloPoints);
+    this.group.scale.setScalar(NeuralBrainCore.BASE_SCALE);
+  }
+
+  public setPaused(paused: boolean): void {
+    this.paused = Boolean(paused);
+  }
+
+  public isPaused(): boolean {
+    return this.paused;
   }
 
   public registerExternalRings(rings: THREE.Mesh[]): void {
@@ -517,6 +529,16 @@ export class NeuralBrainCore {
     audioBytes: Uint8Array | null,
     activityLevel: number,
   ): BrainAudioEnvelope {
+    if (this.paused) {
+      return {
+        amplitude: 0,
+        low: 0,
+        mid: 0,
+        high: 0,
+        isActive: false,
+      };
+    }
+
     let targetLow = 0;
     let targetMid = 0;
     let targetHigh = 0;
@@ -563,7 +585,7 @@ export class NeuralBrainCore {
     this.haloPoints.rotation.y -= dt * (0.14 + this.audioState.amplitude * 0.35);
     this.group.rotation.y += dt * (0.22 + activityLevel * 0.18 + this.audioState.mid * 0.25);
     const breath = 1.0 + Math.sin(t * 1.45) * 0.025 + this.audioState.low * 0.08;
-    this.group.scale.setScalar(breath);
+    this.group.scale.setScalar(NeuralBrainCore.BASE_SCALE * breath);
 
     return {
       amplitude: this.audioState.amplitude,

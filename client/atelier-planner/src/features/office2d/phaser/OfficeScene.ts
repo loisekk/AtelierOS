@@ -33,6 +33,7 @@ import { evaluateEnvironmentAtTime } from '../../canvas/architecture/Environment
 import type { RoomId } from '../../canvas/architecture/SpatialConfig';
 import { resolve2DSeatFacing } from '../../simulation/orientation';
 import type { SpriteFacing2D } from '../../simulation/types';
+import type { PerformanceMode } from '../../simulation/PerformanceGovernor';
 import {
   buildFurnitureObstacleBoxes,
   findGridPath2D,
@@ -59,6 +60,9 @@ export interface OfficeSceneDeps {
   onHover: (hit: HitTarget | null, at: { x: number; y: number }) => void;
   getViewportInsets?: () => { insets: ViewportSafeInsets; fullscreen: boolean };
   onAgentRuntimeUpdate?: (agents: AgentRuntimeState2D[]) => void;
+  onAgentAnchorsUpdate?: (
+    anchors: Array<{ id: string; screenX: number; screenY: number; distance: number; visible: boolean }>,
+  ) => void;
   onHelperBotsUpdate?: (bots: HelperBotSnapshot[]) => void;
   onNavigationNotice?: (message: string) => void;
   onReady?: () => void;
@@ -301,6 +305,7 @@ export class OfficeScene extends Phaser.Scene {
   private lastPreviewCalcAt = 0;
   private loopSleeping = false;
   private pausedByView = false;
+  private performanceMode: PerformanceMode = 'office_interactive';
   private labelLayer!: Phaser.GameObjects.Container;
   private labelSyncAt = 0;
   private lastPersist = 0;
@@ -315,6 +320,8 @@ export class OfficeScene extends Phaser.Scene {
   private pendingLazyTextures = new Set<string>();
   private lastSourceItemsRef: PlacedItemMeta[] | null = null;
   private hitItems2D: PlacedItemMeta[] = [];
+  private lastBadgeAnchorSig2D = '';
+  private lastBadgeAnchorEmitAt2D = 0;
 
   constructor(deps: OfficeSceneDeps) {
     super('office');
@@ -663,7 +670,7 @@ export class OfficeScene extends Phaser.Scene {
         return;
       }
 
-      if (hit?.kind === 'workstation') {
+      if (hit?.kind === 'workstation' || hit?.kind === 'display') {
         this.selectHelperBot(null);
         this.deps.onSelect(hit.id);
       } else {
@@ -934,6 +941,44 @@ export class OfficeScene extends Phaser.Scene {
     if (typeof document !== 'undefined' && document.hidden) return;
     this.loopSleeping = false;
     this.game?.loop?.wake();
+  }
+
+  /** Phase 10.1: apply centralized PerformanceGovernor mode using Phaser 3.90 pause/sleep lifecycle. */
+  public setPerformanceMode(mode: PerformanceMode): void {
+    this.performanceMode = mode;
+    const isInteractive = mode === 'office_interactive';
+    this.setPausedByView(!isInteractive);
+    const mgr = this.game?.scene;
+    if (!mgr || !this.created) return;
+    const key = this.scene?.key || 'office';
+    if (mode === 'modal_interaction') {
+      // Keep the static 2D office frame visible while suspending updates.
+      if (this.sys?.isSleeping?.()) mgr.wake(key);
+      if (!this.sys?.isPaused?.()) mgr.pause(key);
+      return;
+    }
+    if (!isInteractive) {
+      if (!this.sys?.isSleeping?.()) mgr.sleep(key);
+      return;
+    }
+    if (this.sys?.isSleeping?.()) mgr.wake(key);
+    if (this.sys?.isPaused?.()) mgr.resume(key);
+  }
+
+  public getPerformanceState(): {
+    mode: PerformanceMode;
+    pausedByView: boolean;
+    loopSleeping: boolean;
+    sceneSleeping: boolean;
+    scenePaused: boolean;
+  } {
+    return {
+      mode: this.performanceMode,
+      pausedByView: this.pausedByView,
+      loopSleeping: this.loopSleeping,
+      sceneSleeping: Boolean(this.sys?.isSleeping?.()),
+      scenePaused: Boolean(this.sys?.isPaused?.()),
+    };
   }
 
   /** Put Phaser game loop and global key listeners completely to sleep while 3D is active. */
@@ -2533,6 +2578,32 @@ export class OfficeScene extends Phaser.Scene {
     }
 
     if (time - this.lastPersist > 500) this.persistCamera();
+
+    if (
+      this.deps.onAgentAnchorsUpdate &&
+      !this.pausedByView &&
+      (this.lastBadgeAnchorSig2D === '' || time - this.lastBadgeAnchorEmitAt2D >= 48)
+    ) {
+      const wv = cam.worldView;
+      const cw = cam.width;
+      const ch = cam.height;
+      const zoomDist = Math.round((45 / Math.max(1, cam.zoom)) * 10) / 10;
+      const anchors2d: Array<{ id: string; screenX: number; screenY: number; distance: number; visible: boolean }> = [];
+      const sigParts: string[] = [];
+      for (const [id, sp] of this.sprites) {
+        const sx = Math.round((sp.glyph.x - wv.x) * zoom);
+        const sy = Math.round((sp.glyph.y - 0.72 - wv.y) * zoom);
+        const visible = sx >= -40 && sx <= cw + 40 && sy >= 0 && sy <= ch + 40 && zoom >= 4;
+        anchors2d.push({ id, screenX: sx, screenY: sy, distance: zoomDist, visible });
+        sigParts.push(`${id}:${Math.round(sx / 2) * 2},${Math.round(sy / 2) * 2},${visible ? 1 : 0}`);
+      }
+      const sig2d = sigParts.join('|');
+      this.lastBadgeAnchorEmitAt2D = time;
+      if (sig2d !== this.lastBadgeAnchorSig2D) {
+        this.lastBadgeAnchorSig2D = sig2d;
+        this.deps.onAgentAnchorsUpdate(anchors2d);
+      }
+    }
 
     // Sleep Phaser loop completely once interactive camera, drags, agents, bots, and wakeup settle
     if (this.wakeFrames > 0) this.wakeFrames--;

@@ -42,7 +42,7 @@ export class AppErrorBoundary extends React.Component<{ children: React.ReactNod
         style={{
           background: '#141110',
           color: '#F5EDE4',
-          fontFamily: "'Manrope', sans-serif",
+          fontFamily: "'JetBrains Mono', ui-monospace, monospace",
         }}
       >
         <div

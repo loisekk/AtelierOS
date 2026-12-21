@@ -22,62 +22,99 @@ import os
 from typing import TypedDict, List, Dict, Any
 
 from langgraph.graph import StateGraph, END
-import redis
-from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, VectorParams
-from neo4j import GraphDatabase
 
 from router import ModelTier, classify, get_router, verify_environment
 
 logger = logging.getLogger("atelier.graph")
 
 # ==========================================
-# 1. MEMORY MATRIX INITIALIZATION
+# 1. LAZY OPTIONAL MEMORY BACKENDS (Never block cold import)
 # ==========================================
 
-# Redis: Episodic Working Memory (Fast state)
-redis_client = redis.Redis(
-    host=os.environ.get("REDIS_HOST", "localhost"),
-    port=int(os.environ.get("REDIS_PORT", "6379")),
-    db=0,
-    decode_responses=True,
-)
+_redis_client: Any = None
+_redis_checked = False
+_qdrant_client: Any = None
+_qdrant_checked = False
+_neo4j_driver: Any = None
+_neo4j_checked = False
+# Backwards-compatible module attributes kept None until lazy access
+redis_client: Any = None
+qdrant_client: Any = None
+neo4j_driver: Any = None
 
-# Qdrant: Semantic Memory (Vector embeddings)
-try:
-    qdrant_client = QdrantClient(host='localhost', port=6333, timeout=1.0)
-    qdrant_client.get_collection("atelier_memory")
-except Exception:
+
+def get_redis_client() -> Any:
+    global _redis_client, _redis_checked
+    if _redis_checked:
+        return _redis_client
+    _redis_checked = True
+    if os.environ.get("ATELIER_ENABLE_DOCKER_MEMORY", "0").strip() != "1":
+        return None
     try:
-        qdrant_client = QdrantClient(location=":memory:")
-        qdrant_client.create_collection(
-            collection_name="atelier_memory",
-            vectors_config=VectorParams(size=4, distance=Distance.COSINE) # Dummy size for MVP
-        )
-    except Exception as e:
-        logger.warning(f"Qdrant fallback warning: {e}")
-        qdrant_client = None
+        import redis
 
-# Neo4j: Graph Memory (Entity & Dependency Mapping)
-NEO4J_URI = os.environ.get("NEO4J_URI", "bolt://localhost:7687")
-NEO4J_USER = os.environ.get("NEO4J_USER", "neo4j")
-NEO4J_PASSWORD = os.environ.get("NEO4J_PASSWORD", "").strip()
-neo4j_driver = (
-    GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USER, NEO4J_PASSWORD))
-    if NEO4J_PASSWORD
-    else None
-)
-if neo4j_driver is None:
-    logger.warning("NEO4J_PASSWORD env var not set; Neo4j graph persistence disabled.")
+        client = redis.Redis(
+            host=os.environ.get("REDIS_HOST", "localhost"),
+            port=int(os.environ.get("REDIS_PORT", "6379")),
+            db=0,
+            decode_responses=True,
+            socket_timeout=0.5,
+        )
+        client.ping()
+        _redis_client = client
+    except Exception as exc:
+        logger.debug("Optional Redis backend unavailable (%s)", exc)
+        _redis_client = None
+    return _redis_client
+
+
+def get_qdrant_client() -> Any:
+    global _qdrant_client, _qdrant_checked
+    if _qdrant_checked:
+        return _qdrant_client
+    _qdrant_checked = True
+    if os.environ.get("ATELIER_ENABLE_DOCKER_MEMORY", "0").strip() != "1":
+        return None
+    try:
+        from qdrant_client import QdrantClient
+
+        client = QdrantClient(host="localhost", port=6333, timeout=0.75)
+        client.get_collection("atelier_memory")
+        _qdrant_client = client
+    except Exception as exc:
+        logger.debug("Optional Qdrant backend unavailable (%s)", exc)
+        _qdrant_client = None
+    return _qdrant_client
+
+
+def get_neo4j_driver() -> Any:
+    global _neo4j_driver, _neo4j_checked
+    if _neo4j_checked:
+        return _neo4j_driver
+    _neo4j_checked = True
+    neo4j_password = os.environ.get("NEO4J_PASSWORD", "").strip()
+    if not neo4j_password:
+        return None
+    try:
+        from neo4j import GraphDatabase
+
+        uri = os.environ.get("NEO4J_URI", "bolt://localhost:7687")
+        user = os.environ.get("NEO4J_USER", "neo4j")
+        _neo4j_driver = GraphDatabase.driver(uri, auth=(user, neo4j_password))
+    except Exception as exc:
+        logger.debug("Optional Neo4j backend unavailable (%s)", exc)
+        _neo4j_driver = None
+    return _neo4j_driver
 
 
 def save_to_graph_memory(task_id: str, sub_task_id: str, role: str, task_name: str,
                          model_tier: str | None = None, model: str | None = None):
-    """Saves task completion and relationships to the Neo4j Knowledge Graph."""
-    if neo4j_driver is None:
+    """Saves task completion and relationships to optional Neo4j Knowledge Graph."""
+    driver = get_neo4j_driver()
+    if driver is None:
         return
     try:
-        with neo4j_driver.session() as session:
+        with driver.session() as session:
             session.run(
                 """
                 MERGE (t:Task {id: $task_id})
@@ -92,7 +129,7 @@ def save_to_graph_memory(task_id: str, sub_task_id: str, role: str, task_name: s
                 role=role, model_tier=model_tier, model=model
             )
     except Exception as e:
-        print(f"Neo4j Error: {e}")
+        logger.warning("Neo4j save failed: %s", e)
 
 # ==========================================
 # 2. COGNITIVE GRAPH STATE & NODES
@@ -188,28 +225,27 @@ async def _plan_with_llm(task_id: str, prompt: str, context: str) -> List[Dict[s
 
 
 async def decompose_task(state: TaskState):
-    """The CEO Brain decomposes the prompt, querying Semantic Memory (Qdrant) first."""
+    """The CEO Brain decomposes the prompt, preserving injected Phase 6 scoped context."""
     prompt = state["prompt"]
 
-    # 1. Query Semantic Memory (Mock vector for MVP)
-    try:
-        # Updated to use query_points (search is deprecated in newer qdrant-client versions)
-        search_response = qdrant_client.query_points(
-            collection_name="atelier_memory",
-            query=[0.1, 0.2, 0.3, 0.4], # In production, this would be an embedding of the prompt
-            limit=1
-        )
-        if search_response.points:
-            # Added explicit None check for payload to satisfy strict type checkers
-            payload = search_response.points[0].payload
-            if payload is not None:
-                context = payload.get("context", "No prior context found.")
-            else:
-                context = "No prior context found."
-        else:
-            context = "No prior context found."
-    except Exception:
-        context = "Semantic memory offline."
+    # 1. Preserve Phase 6 SQLite FTS5 scoped context if already assembled by orchestrator
+    context = str(state.get("context") or "").strip()
+    if not context:
+        context = "No prior context found."
+        qclient = get_qdrant_client()
+        if qclient is not None:
+            try:
+                search_response = qclient.query_points(
+                    collection_name="atelier_memory",
+                    query=[0.1, 0.2, 0.3, 0.4],
+                    limit=1,
+                )
+                if search_response.points:
+                    payload = search_response.points[0].payload
+                    if payload is not None:
+                        context = payload.get("context", "No prior context found.")
+            except Exception:
+                context = "Semantic memory offline."
 
     state["context"] = context
 
@@ -276,11 +312,13 @@ async def execute_sub_task(state: TaskState):
         # 2. Mark completed (preserved)
         sub_task["status"] = "completed"
 
-        # 3. Save Episodic State to Redis (Fast retrieval for other agents)
-        try:
-            redis_client.set(f"task:{state['task_id']}:state", json.dumps(state))
-        except Exception as exc:
-            logger.warning("Redis state save skipped (%s)", exc)
+        # 3. Optional Redis state mirror
+        rclient = get_redis_client()
+        if rclient is not None:
+            try:
+                rclient.set(f"task:{state['task_id']}:state", json.dumps(state))
+            except Exception as exc:
+                logger.warning("Redis state save skipped (%s)", exc)
 
         # 4. Save to Neo4j Knowledge Graph (Dependency tracking)
         save_to_graph_memory(
@@ -324,5 +362,10 @@ workflow.add_conditional_edges(
     }
 )
 
-# Compile the cognitive graph (nodes are async — use ainvoke / astream)
+# Default compiled graph (stateless / per-call invocation)
 cognitive_app = workflow.compile()
+
+
+def compile_durable_cognitive_app(checkpointer: Any = None):
+    """Builds a checkpoint-backed LangGraph instance for durable multi-step recovery."""
+    return workflow.compile(checkpointer=checkpointer)

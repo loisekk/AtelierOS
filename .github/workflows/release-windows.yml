@@ -1,4 +1,4 @@
-name: Release Windows Desktop (v1.x)
+name: Release Windows Desktop
 
 on:
   push:
@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to validate (e.g. v1.0.0)'
+        description: 'Release tag to validate (e.g. v2.0.0)'
         required: true
-        default: 'v1.0.0'
+        default: 'v2.0.0'
 
 permissions:
   contents: write
@@ -79,37 +79,30 @@ jobs:
         run: |
           python scripts/validate-2d-layout.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Push-Location python_engine
-          python test_security.py
+          python -m unittest discover -s python_engine -p "test_*.py" -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python test_router.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Pop-Location
           Push-Location client/atelier-planner
-          $tests = @(
-            'test:starter',
-            'test:voice',
-            'test:updater',
-            'test:scheduler',
-            'test:nav',
-            'test:rigs',
-            'test:2d-evict',
-            'test:gateway',
-            'test:simclock',
-            'test:stabilization'
-          )
-          foreach ($t in $tests) {
-            bun run $t
+          Get-ChildItem -Path 'scripts' -Filter 'test-*.ts' | Sort-Object Name | ForEach-Object {
+            Write-Host "Running $($_.Name)..."
+            bun $_.FullName
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+          bun run test:starter
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun run test:voice
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun run test:updater
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           bun run typecheck
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           bunx eslint . --max-warnings 0
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Push-Location src-tauri
-          cargo clippy --all-targets -- -D warnings
+          cargo clippy --locked --all-targets -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test
+          cargo check --locked --features microsoft-store
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -- --test-threads=1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
           Pop-Location

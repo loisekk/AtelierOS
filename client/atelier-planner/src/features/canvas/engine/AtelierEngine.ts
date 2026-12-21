@@ -35,7 +35,7 @@ import {
   buildArchitecturalOpeningRegistry,
   type ArchitecturalOpeningRegistry,
 } from '../architecture/ArchitecturalOpeningRegistry';
-import { BOUNDS, BRAIN_ANCHOR, BRAIN_DAIS_Y, BRAIN_FALLBACK, CAMERA_LIMITS, CAMERA_RIGS, EGRESS_POINTS, ROOM_CAMERA_RIGS, ROOM_ZONES, V, WORLD } from '../architecture/SpatialConfig';
+import { BOUNDS, BRAIN_ANCHOR, BRAIN_DAIS_Y, BRAIN_FALLBACK, CAMERA_LIMITS, CAMERA_RIGS, ROOM_CAMERA_RIGS, ROOM_ZONES, WORLD } from '../architecture/SpatialConfig';
 import type { RoomId } from '../architecture/SpatialConfig';
 import { RoomBoards } from './RoomBoards';
 import type { RoomLiveContext } from './RoomBoards';
@@ -58,6 +58,7 @@ import { DAYTIME_ENVIRONMENT_PRESET, evaluateEnvironmentAtTime } from '../archit
 import { AtmosphericSky } from '../environment/AtmosphericSky';
 import { LightingZoneManager, type LightingZoneMetrics } from '../lighting/LightingZoneManager';
 import { simulationTime, type DayPhaseId, type SimulationTimeState } from '../../simulation/SimulationTimeService';
+import { getPerformancePolicy, type PerformanceMode } from '../../simulation/PerformanceGovernor';
 import {
   AdaptiveQualityController,
   hasSavedQualityTier,
@@ -141,6 +142,10 @@ const ALLOW_IDLE_SPIN = false;
 interface EngineCallbacks {
   onStatsUpdate: (items: PlacedItemMeta[]) => void;
   onSelect: (id: string | null) => void;
+  onHoverAgent?: (id: string | null) => void;
+  onAgentAnchorsUpdate?: (
+    anchors: Array<{ id: string; screenX: number; screenY: number; distance: number; visible: boolean }>,
+  ) => void;
   /** Live ghost yaw (0–360°) — drives the rotation HUD readout while placing. */
   onGhostRotate?: (degrees: number) => void;
   onContextLost?: () => void;
@@ -204,8 +209,12 @@ export class AtelierEngine {
   private lastInteraction = performance.now();
 
   /** Phase 14 — 2D mode: skip GPU render while the 3D canvas is hidden.
-   *  Simulation (agents, walking, meeting timers) keeps running when active. */
+   *  Phase 10.1 — governed centrally by PerformanceGovernor so workspace/modal/background
+   *  modes pause visual simulation, brain spin, ambient effects, and continuous WebGL renders. */
   private renderingPaused = false;
+  private performanceMode: PerformanceMode = 'office_interactive';
+  private webglRenderCount = 0;
+  private lastWebglRenderAt = 0;
   private sceneReady = false;
   private dirtyFramesRemaining = 6;
   private orbitInteracting = false;
@@ -231,6 +240,11 @@ export class AtelierEngine {
   private avatars = new Map<string, THREE.Group>();
   private selectedId: string | null = null;
   private draggingId: string | null = null;
+  private lastHoverProbeAt = 0;
+  private lastHoveredAgentId: string | null = null;
+  private badgeProjScratch = new THREE.Vector3();
+  private lastBadgeAnchorSig = '';
+  private lastBadgeAnchorEmitAt = 0;
   private doorManager: DoorMeshManager | null = null;
   private glassArchitecture: ArchitecturalGlazingBundle | null = null;
   private wallArtGallery: WallArtGallery | null = null;
@@ -1572,10 +1586,61 @@ export class AtelierEngine {
     this.renderer.shadowMap.needsUpdate = true;
   }
 
-  /** Phase 14 — pause/resume the composer render (2D mode hides the canvas). */
+  /** Phase 14 / 10.1 — pause/resume rendering (delegates to centralized PerformanceGovernor mode). */
   public setRenderingPaused(paused: boolean) {
-    this.renderingPaused = paused;
-    if (!paused) this.invalidateRender(3);
+    this.setPerformanceMode(paused ? 'workspace_foreground' : 'office_interactive');
+  }
+
+  public setPerformanceMode(mode: PerformanceMode): void {
+    const prevMode = this.performanceMode;
+    this.performanceMode = mode;
+    const policy = getPerformancePolicy(mode);
+    const pauseVisuals = !policy.allowOfficeSimulation;
+
+    this.renderingPaused = !policy.allowOfficeRendering;
+    this.agentController.setAnimationsPaused(pauseVisuals);
+    this.neuralBrain?.setPaused(!policy.allowBrainAnimation);
+
+    if (pauseVisuals) {
+      this.orbitInteracting = false;
+      this.cancelCameraTween();
+      this.lastActiveRenderAt = 0;
+      this.frameScheduler.setBlocked(true);
+      return;
+    }
+
+    const blocked = this.isRenderBlocked();
+    this.frameScheduler.setBlocked(blocked);
+    if (!blocked && prevMode !== mode) {
+      const now = performance.now();
+      this.lastFrameTime = now;
+      this.simClock.reset(now);
+      this.invalidateRender(2);
+    }
+  }
+
+  public getPerformanceState(): {
+    mode: PerformanceMode;
+    renderingPaused: boolean;
+    animationsPaused: boolean;
+    brainPaused: boolean;
+    schedulerScheduled: boolean;
+    schedulerBlocked: boolean;
+    webglRenderCount: number;
+    lastWebglRenderAt: number;
+    hasActiveAgentAnimation: boolean;
+  } {
+    return {
+      mode: this.performanceMode,
+      renderingPaused: this.renderingPaused,
+      animationsPaused: this.agentController.areAnimationsPaused(),
+      brainPaused: this.neuralBrain?.isPaused() ?? true,
+      schedulerScheduled: this.frameScheduler.isScheduled(),
+      schedulerBlocked: this.frameScheduler.isBlocked(),
+      webglRenderCount: this.webglRenderCount,
+      lastWebglRenderAt: this.lastWebglRenderAt,
+      hasActiveAgentAnimation: this.agentController.hasActiveAnimation(),
+    };
   }
 
   private isViewportMinimized(): boolean {
@@ -1585,7 +1650,15 @@ export class AtelierEngine {
 
   private isRenderBlocked(): boolean {
     const docHidden = typeof document !== 'undefined' && document.hidden;
-    return this.disposed || this.tabHidden || docHidden || this.windowMinimized || this.contextLost;
+    const policy = getPerformancePolicy(this.performanceMode);
+    return (
+      this.disposed ||
+      this.tabHidden ||
+      docHidden ||
+      this.windowMinimized ||
+      this.contextLost ||
+      !policy.allowOfficeRendering
+    );
   }
 
   public setWindowMinimized(minimized: boolean): void {
@@ -1674,9 +1747,10 @@ export class AtelierEngine {
 
   private startIdleHeartbeat(): void {
     if (this.idleHeartbeatTimer !== null) window.clearInterval(this.idleHeartbeatTimer);
-    // Lightweight 1.5s simulation check only while window is visible and WebGL rAF is asleep
+    // Lightweight 1.5s simulation check only while office is interactive and WebGL rAF is asleep
     this.idleHeartbeatTimer = window.setInterval(() => {
       if (
+        !getPerformancePolicy(this.performanceMode).allowOfficeSimulation ||
         this.isRenderBlocked() ||
         this.frameScheduler.isScheduled() ||
         this.frameScheduler.isRunningTick()
@@ -2624,6 +2698,19 @@ export class AtelierEngine {
               this.draggingId = pid;
               this.rebuildStaticBatches(pid);
             }
+          } else if (!this.customizing && item) {
+            if (item.type === 'wall_screen' || item.type === 'projector_screen') {
+              if (this.selectedId === item.id) this.setSelected(null);
+              else this.setSelected(item.id);
+            } else {
+              const occupantId = this.workstationRegistry?.getByDeskItemId(item.id)?.spec.occupiedByAgentId ?? null;
+              if (occupantId && this.placedItems.some((i) => i.id === occupantId && isStaffEmployee(i))) {
+                if (this.selectedId === occupantId) this.setSelected(null);
+                else this.setSelected(occupantId);
+              } else {
+                this.setSelected(null);
+              }
+            }
           } else {
             this.setSelected(null);
           }
@@ -2661,6 +2748,43 @@ export class AtelierEngine {
           }
         }
         return;
+      }
+
+      if (!this.selectedItemType && !this.orbitInteracting && !this.renderingPaused && this.callbacks.onHoverAgent) {
+        const nowMs = performance.now();
+        if (nowMs - this.lastHoverProbeAt >= 48) {
+          this.lastHoverProbeAt = nowMs;
+          const rect = this.renderer.domElement.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            this.mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            this.mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+            this.raycaster.setFromCamera(this.mouse, this.activeCamera);
+            const hoverHits = this.raycaster.intersectObjects(
+              [...this.meshes.values(), ...this.staticBatcher.group.children],
+              true,
+            );
+            let hoveredId: string | null = null;
+            if (hoverHits.length > 0) {
+              const pid = resolvePlacedIdFromIntersection(hoverHits[0]);
+              if (pid) {
+                const hitItem = this.placedItems.find((i) => i.id === pid);
+                if (hitItem && isStaffEmployee(hitItem)) {
+                  hoveredId = hitItem.id;
+                } else if (hitItem) {
+                  const occupantId = this.workstationRegistry?.getByDeskItemId(hitItem.id)?.spec.occupiedByAgentId ?? null;
+                  hoveredId =
+                    occupantId && this.placedItems.some((i) => i.id === occupantId && isStaffEmployee(i))
+                      ? occupantId
+                      : null;
+                }
+              }
+            }
+            if (hoveredId !== this.lastHoveredAgentId) {
+              this.lastHoveredAgentId = hoveredId;
+              this.callbacks.onHoverAgent(hoveredId);
+            }
+          }
+        }
       }
 
       if (this.selectedItemType) {
@@ -3411,26 +3535,15 @@ export class AtelierEngine {
   fromView(view: 'office' | 'ceo' | 'command' | 'knowledge' | 'top'): boolean {
     return this.view === view;
   }
-  public toggleFireEgress(show: boolean) {
-    this.invalidateRender(3);
-    if (show) {
-      if (this.egressGroup) return;
-      this.egressGroup = new THREE.Group(); this.egressArrows = [];
-      const curve = new THREE.CatmullRomCurve3(EGRESS_POINTS.map(V));
-      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 80, 0.06, 8, false), new THREE.MeshBasicMaterial({ color: this.brandColor, transparent: true, opacity: 0.35 }));
-      tube.userData.egressPath = true; this.egressGroup.add(tube);
-      for (let i = 0; i < 6; i++) {
-        const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.32, 8), new THREE.MeshBasicMaterial({ color: this.brandColor }));
-        arrow.userData.phase = i / 6; arrow.userData.curve = curve;
-        this.egressGroup.add(arrow); this.egressArrows.push(arrow);
-      }
-      this.scene.add(this.egressGroup);
-    } else {
-      if (this.egressGroup) {
-        this.disposeObject(this.egressGroup, true);
-        this.scene.remove(this.egressGroup);
-        this.egressGroup = null; this.egressArrows = [];
-      }
+  public toggleFireEgress(_show: boolean) {
+    void _show;
+    // Phase 10.1 (P10.1-03): Fire egress overlay removed from office toolbar; dispose if any legacy instance exists.
+    if (this.egressGroup) {
+      this.disposeObject(this.egressGroup, true);
+      this.scene.remove(this.egressGroup);
+      this.egressGroup = null;
+      this.egressArrows = [];
+      this.invalidateRender(2);
     }
   }
 
@@ -3571,16 +3684,11 @@ export class AtelierEngine {
     let cameraMoving =
       this.orbitInteracting || this.cameraTween !== null || this.isCeoFirstPerson;
 
-    if (this.renderingPaused) {
-      if (agentsMoving) {
-        for (const stepDt of stepDts) {
-          this.stepEnvironmentAndLighting(now, stepDt, t, false);
-          doorRegistry.step(stepDt);
-          this.doorManager?.update(stepDt);
-          this.agentController.update(stepDt, t, this.callbacks);
-        }
-      }
-      return { continueLoop: this.agentController.hasActiveAnimation() };
+    if (this.renderingPaused || !getPerformancePolicy(this.performanceMode).allowOfficeSimulation) {
+      // Phase 10.1: suspend ALL office visual updates & rAF loops while covered/modal/hidden.
+      // Real CLI agents, ConPTY streams, and Python orchestration continue unaffected outside the renderer.
+      this.lastActiveRenderAt = 0;
+      return { continueLoop: false };
     }
 
     const tAgents0 = prof ? performance.now() : 0;
@@ -3716,6 +3824,8 @@ export class AtelierEngine {
           }
           const tRend0 = prof ? performance.now() : 0;
           this.renderer.render(this.scene, this.activeCamera);
+          this.webglRenderCount++;
+          this.lastWebglRenderAt = now;
           if (prof) {
             prof.counters.webglRendersSubmitted++;
             prof.record('postfx_cpu', performance.now() - tRend0);
@@ -3740,6 +3850,8 @@ export class AtelierEngine {
           }
           const tRend0 = prof ? performance.now() : 0;
           this.postfx.render(shadowDirtyThisFrame);
+          this.webglRenderCount++;
+          this.lastWebglRenderAt = now;
           if (prof) {
             prof.counters.webglRendersSubmitted++;
             prof.markAndMeasure('postfx_cpu', tRend0, performance.now());
@@ -3750,6 +3862,8 @@ export class AtelierEngine {
     }
 
     if (prof) prof.markAndMeasure('frame_total', frameStart, performance.now());
+
+    this.emitScreenAgentAnchors();
 
     // Re-check whether continuous rendering is still needed; otherwise sleep completely (0% idle GPU)
     agentsMoving = this.agentController.hasActiveAnimation();
@@ -3822,6 +3936,49 @@ export class AtelierEngine {
     return { continueLoop: true, delayMs: 0 };
   }
 
+  private emitScreenAgentAnchors(): void {
+    const cb = this.callbacks.onAgentAnchorsUpdate;
+    if (!cb || this.renderingPaused || this.isCeoFirstPerson) return;
+    const now = performance.now();
+    if (this.lastBadgeAnchorSig !== '' && now - this.lastBadgeAnchorEmitAt < 48) return;
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+    if (w <= 0 || h <= 0) return;
+
+    const anchors: Array<{ id: string; screenX: number; screenY: number; distance: number; visible: boolean }> = [];
+    const sigParts: string[] = [];
+    for (const item of this.placedItems) {
+      if (!isStaffEmployee(item)) continue;
+      const av = this.avatars.get(item.id);
+      if (!av || !av.visible) continue;
+      av.getWorldPosition(this.badgeProjScratch);
+      this.badgeProjScratch.y += 1.98;
+      const distance = Math.round(this.activeCamera.position.distanceTo(this.badgeProjScratch) * 10) / 10;
+      this.badgeProjScratch.project(this.activeCamera);
+      const visible =
+        this.badgeProjScratch.z >= -1 &&
+        this.badgeProjScratch.z <= 1 &&
+        Math.abs(this.badgeProjScratch.x) <= 1.05 &&
+        Math.abs(this.badgeProjScratch.y) <= 1.05;
+      const screenX = Math.round((this.badgeProjScratch.x * 0.5 + 0.5) * w);
+      const screenY = Math.round((-this.badgeProjScratch.y * 0.5 + 0.5) * h);
+      anchors.push({
+        id: item.id,
+        screenX,
+        screenY,
+        distance,
+        visible,
+      });
+      sigParts.push(`${item.id}:${Math.round(screenX / 2) * 2},${Math.round(screenY / 2) * 2},${visible ? 1 : 0}`);
+    }
+    const sig = sigParts.join('|');
+    this.lastBadgeAnchorEmitAt = now;
+    if (sig !== this.lastBadgeAnchorSig) {
+      this.lastBadgeAnchorSig = sig;
+      cb(anchors);
+    }
+  }
+
   public resize() {
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
@@ -3835,6 +3992,9 @@ export class AtelierEngine {
     this.renderer.setSize(w, h);
     this.postfx.resize(w, h); // Phase 13 H1 — keep the composer buffers in sync
     this.markSoftwareRenderDirty();
+    this.lastBadgeAnchorSig = '';
+    this.lastBadgeAnchorEmitAt = 0;
+    this.emitScreenAgentAnchors();
   }
 
   public dispose() {

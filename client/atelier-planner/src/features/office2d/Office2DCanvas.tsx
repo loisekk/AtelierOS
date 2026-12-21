@@ -9,8 +9,11 @@ import {
   teardownPhaserGameSafely,
 } from './evictionController';
 import type { PlacedItemMeta } from '../ai-agents/types';
+import { isStaffEmployee } from '../ai-agents/types';
 import type { BrainColorPresetId } from '../simulation/brainPresets';
+import type { PerformanceMode } from '../simulation/PerformanceGovernor';
 import type { HitTarget } from './renderer/hitTest';
+import type { ProjectedAgentAnchor } from '../workspace/agentBadgeModel';
 
 const LazyOffice2DCanvasFallback = lazy(() =>
   import('./Office2DCanvasFallback').then((mod) => ({ default: mod.Office2DCanvasFallback })),
@@ -76,6 +79,7 @@ export interface SceneAction2D {
 
 interface Office2DCanvasProps {
   active?: boolean;
+  performanceMode?: PerformanceMode;
   engineRef: RefObject<AtelierEngine | null>;
   items: PlacedItemMeta[];
   selectedId: string | null;
@@ -95,6 +99,8 @@ interface Office2DCanvasProps {
   sceneAction?: SceneAction2D | null;
   onSelect: (id: string | null) => void;
   onSelectBot?: (botId: string | null) => void;
+  onHoverAgent?: (id: string | null) => void;
+  onAgentAnchorsUpdate?: (anchors: ProjectedAgentAnchor[]) => void;
   onAgentRuntimeUpdate?: (snapshot: AgentRuntimeState2D[]) => void;
   onHelperBotsUpdate?: (snapshot: HelperBotSnapshot[]) => void;
   onNavigationNotice?: (message: string) => void;
@@ -143,6 +149,7 @@ function tooltipContent(hit: HitTarget): { title: string; subtitle: string } | n
     };
   }
   if (hit.kind === 'workstation') return { title: hit.label, subtitle: 'WORKSTATION' };
+  if (hit.kind === 'display') return { title: hit.label, subtitle: 'PROJECTOR DISPLAY' };
   if (hit.kind === 'room') return { title: hit.label, subtitle: ROOM_SUBTITLES[hit.id] ?? 'ROOM' };
   return null;
 }
@@ -202,6 +209,7 @@ interface Tooltip { x: number; y: number; title: string; subtitle: string; isRoo
  */
 export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   active = true,
+  performanceMode = 'office_interactive',
   engineRef,
   items,
   selectedId,
@@ -217,6 +225,8 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   sceneAction = null,
   onSelect,
   onSelectBot,
+  onHoverAgent,
+  onAgentAnchorsUpdate,
   onAgentRuntimeUpdate,
   onHelperBotsUpdate,
   onNavigationNotice,
@@ -232,6 +242,8 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   useEffect(() => { onSceneReadyRef.current = onSceneReady; }, [onSceneReady]);
   const activeRef = useRef(active);
   useEffect(() => { activeRef.current = active; }, [active]);
+  const perfModeRef = useRef<PerformanceMode>(performanceMode);
+  useEffect(() => { perfModeRef.current = performanceMode; }, [performanceMode]);
   const [evictedSinceLeave, setEvictedSinceLeave] = useState(!active);
   const shouldMountPhaser = active || !evictedSinceLeave;
   const [mode, setMode] = useState<'loading' | 'phaser' | 'fallback'>('loading');
@@ -274,6 +286,12 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   const onRuntimeRef = useRef(onAgentRuntimeUpdate);
   useEffect(() => { onRuntimeRef.current = onAgentRuntimeUpdate; }, [onAgentRuntimeUpdate]);
 
+  const onHoverAgentRef = useRef(onHoverAgent);
+  useEffect(() => { onHoverAgentRef.current = onHoverAgent; }, [onHoverAgent]);
+
+  const onAnchors2DRef = useRef(onAgentAnchorsUpdate);
+  useEffect(() => { onAnchors2DRef.current = onAgentAnchorsUpdate; }, [onAgentAnchorsUpdate]);
+
   const onBotsRef = useRef(onHelperBotsUpdate);
   useEffect(() => { onBotsRef.current = onHelperBotsUpdate; }, [onHelperBotsUpdate]);
 
@@ -295,6 +313,26 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
 
   // Latest-ref for the scene deps (created once, never stale).
   const hoverRef = useRef((hit: HitTarget | null, at: { x: number; y: number }) => {
+    if (hit?.kind === 'agent') {
+      onHoverAgentRef.current?.(hit.id);
+    } else if (hit?.kind === 'workstation') {
+      const desk = latestAppStateRef.current.items.find((i) => i.id === hit.id);
+      let occId: string | null = null;
+      if (desk) {
+        let bestD = 2.4;
+        for (const it of latestAppStateRef.current.items) {
+          if (!isStaffEmployee(it)) continue;
+          const d = Math.hypot(it.position.x - desk.position.x, it.position.z - desk.position.z);
+          if (d < bestD) {
+            bestD = d;
+            occId = it.id;
+          }
+        }
+      }
+      onHoverAgentRef.current?.(occId);
+    } else {
+      onHoverAgentRef.current?.(null);
+    }
     if (!activeRef.current || (!labelsVisibleRef.current && hit?.kind === 'room')) {
       setTooltip(null);
       return;
@@ -388,6 +426,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
           onHover: (hit, at) => hoverRef.current(hit, at),
           getViewportInsets: () => getInsets(),
           onAgentRuntimeUpdate: (snap) => onRuntimeRef.current?.(snap),
+          onAgentAnchorsUpdate: (anchors) => onAnchors2DRef.current?.(anchors),
           onHelperBotsUpdate: (bots) => onBotsRef.current?.(bots),
           onNavigationNotice: (msg) => onNoticeRef.current?.(msg),
           onReady: () => {
@@ -419,19 +458,24 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
         gameRef.current = game;
         sceneRef.current = scene;
         scene.setAppState(latestAppStateRef.current);
-        scene.setPausedByView(!activeRef.current);
+        scene.setPerformanceMode(activeRef.current ? perfModeRef.current : 'workspace_foreground');
         setEvictedSinceLeave(false);
         setMode('phaser');
       })
       .catch(() => { if (!disposed) setMode('fallback'); });
     const applyPauseState = (hiddenOrMinimized: boolean) => {
       if (!game) return;
-      if (hiddenOrMinimized || !activeRef.current) {
-        sceneRef.current?.setPausedByView(true);
+      if (hiddenOrMinimized) {
+        sceneRef.current?.setPerformanceMode('background_hidden');
+        game.loop?.sleep();
+      } else if (!activeRef.current) {
+        sceneRef.current?.setPerformanceMode('workspace_foreground');
         game.loop?.sleep();
       } else {
-        sceneRef.current?.setPausedByView(false);
-        sceneRef.current?.wakeLoop(10);
+        sceneRef.current?.setPerformanceMode(perfModeRef.current);
+        if (perfModeRef.current === 'office_interactive') {
+          sceneRef.current?.wakeLoop(10);
+        }
       }
     };
     const onVisibilityChange = () => {
@@ -476,9 +520,9 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
     evictionRef.current?.onViewChanged(active, shouldMountPhaser);
     const scene = sceneRef.current;
     if (!scene) return;
-    get2DLifecycleTelemetry().state = active ? 'active' : 'paused_3d';
-    scene.setPausedByView(!active);
-    if (!active) {
+    get2DLifecycleTelemetry().state = active ? (performanceMode === 'office_interactive' ? 'active' : 'paused_3d') : 'paused_3d';
+    scene.setPerformanceMode(active ? performanceMode : 'workspace_foreground');
+    if (!active || performanceMode !== 'office_interactive') {
       return;
     }
     const m = measureViewportInsets(hostRef.current, fullscreenRef.current);
@@ -494,7 +538,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
       }
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [active, shouldMountPhaser, mode]);
+  }, [active, performanceMode, shouldMountPhaser, mode]);
 
   // Forward engine walk commands (RightPanel / Start Standup / Voice) directly to 2D A* nav
   useEffect(() => {

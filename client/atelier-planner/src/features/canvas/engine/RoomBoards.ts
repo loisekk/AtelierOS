@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { ROOM_ZONES } from '../architecture/SpatialConfig';
 import { roomBannerFor } from '../architecture/roomLabels';
 import { isStaffEmployee, type PlacedItemMeta } from '../../ai-agents/types';
+import type { ProjectorSourceBinding } from '../../../platform/orchestration';
+import { buildAutoRoomActivityCard } from '../../workspace/projectorActivity';
 import type { ScreenManager } from './ScreenManager';
 
 export interface RoomLiveContext {
@@ -10,6 +12,21 @@ export interface RoomLiveContext {
   auditLog: Array<{ text: string; time: string }>;
   brainResponses: string[];
   dagNodes: Array<{ role: string; status: string }>;
+  projectorBindings?: Record<string, ProjectorSourceBinding>;
+  projectorRotationTick?: number;
+  runtimeAgents?: Array<{ id: string; displayName: string; role: string; state: string; runtimeAdapter: string; deskItemId?: string | null }>;
+  orchestratorTasks?: Array<{
+    id: string;
+    title: string;
+    status: string;
+    ownerAgentId?: string | null;
+    priority: number;
+    resultSummary?: string | null;
+    verificationSummary?: string | null;
+    changedFilesCount?: number;
+  }>;
+  liveSessions?: Array<{ sessionId: string; adapterId: string; state: string; workspaceRoot: string; pid?: number | null; agentId?: string | null }>;
+  subagentActivations?: Array<{ activationId: string; childAgentId: string; parentAgentId: string; roleProfileId?: string | null; status: string; taskId?: string | null; sessionId?: string | null }>;
 }
 
 interface RoomDisplayModel {
@@ -101,7 +118,7 @@ export class RoomBoards {
   }
 
   public redraw(placedItems: PlacedItemMeta[], meshes: Map<string, THREE.Group>): void {
-    const displaysByRoom = new Map<string, Array<{ mesh: THREE.Group; isProjector: boolean }>>();
+    const displaysByRoom = new Map<string, Array<{ id: string; mesh: THREE.Group; isProjector: boolean }>>();
 
     for (const item of placedItems) {
       if (item.type !== 'wall_screen' && item.type !== 'projector_screen') continue;
@@ -109,16 +126,177 @@ export class RoomBoards {
       const rid = RoomBoards.zoneIdForScreen(item.position.x, item.position.z, item.rotation);
       if (!mesh || !rid) continue;
       const list = displaysByRoom.get(rid) ?? [];
-      list.push({ mesh, isProjector: item.type === 'projector_screen' });
+      list.push({ id: item.id, mesh, isProjector: item.type === 'projector_screen' });
       displaysByRoom.set(rid, list);
     }
     if (displaysByRoom.size === 0) return;
 
+    const bindings = this.liveContext.projectorBindings ?? {};
+    const itemById = new Map(placedItems.map((it) => [it.id, it]));
+    const rtAgents = this.liveContext.runtimeAgents ?? [];
     for (const [rid, boards] of displaysByRoom) {
+      // Canonical deskItemId -> room association (never infer from visual coordinates when linked).
+      const roomRtAgents = rtAgents.filter((ag) => {
+        if (!ag.deskItemId) return false;
+        const desk = itemById.get(ag.deskItemId);
+        if (!desk) return false;
+        return RoomBoards.zoneIdAt(desk.position.x, desk.position.z) === rid;
+      });
       boards.forEach((entry, idx) => {
-        const model = this.buildRoomDisplayModel(rid, idx, placedItems);
+        const binding = bindings[entry.id];
+        let model: RoomDisplayModel;
+        if (binding && binding.sourceKind !== 'room_default') {
+          model = this.buildBoundDisplayModel(rid, entry.id, binding);
+        } else {
+          const autoCard = buildAutoRoomActivityCard({
+            roomLabel: roomBannerFor(rid)?.text || rid.replace('_', ' ').toUpperCase(),
+            roomAgents: roomRtAgents,
+            tasks: this.liveContext.orchestratorTasks ?? [],
+            sessions: this.liveContext.liveSessions ?? [],
+            rotationTick: this.liveContext.projectorRotationTick ?? 0,
+            recentAudit: this.liveContext.auditLog.map((a) => `[${a.time}] ${a.text}`),
+          });
+          model = autoCard
+            ? {
+                title: autoCard.heading,
+                subtitle: autoCard.subheading,
+                accent: autoCard.accent,
+                statusBadge: { text: autoCard.badgeText, color: autoCard.badgeColor },
+                kpis: [
+                  { label: 'ROOM AGENTS', value: `${roomRtAgents.length}`, color: '#f8fafc' },
+                  { label: 'CARD', value: `${autoCard.pageIndex + 1}/${autoCard.totalPages}`, color: autoCard.accent },
+                  { label: 'MODE', value: 'AUTO', color: '#34d399' },
+                ],
+                rows: autoCard.rows,
+                footerLines: [autoCard.footer],
+              }
+            : this.buildRoomDisplayModel(rid, idx, placedItems);
+        }
         this.drawBoard(entry.mesh, entry.isProjector ? 'dag' : 'room_board', model);
       });
+    }
+  }
+
+  private buildBoundDisplayModel(
+    rid: string,
+    displayId: string,
+    binding: ProjectorSourceBinding,
+  ): RoomDisplayModel {
+    const rtAgents = this.liveContext.runtimeAgents ?? [];
+    const orchTasks = this.liveContext.orchestratorTasks ?? [];
+    const liveSessions = this.liveContext.liveSessions ?? [];
+    const activations = this.liveContext.subagentActivations ?? [];
+    const ownerAgent = binding.agentId
+      ? rtAgents.find((a) => a.id === binding.agentId) ?? null
+      : null;
+    const ownerSession = binding.sessionId
+      ? liveSessions.find((s) => s.sessionId === binding.sessionId) ?? null
+      : ownerAgent
+        ? liveSessions[0] ?? null
+        : null;
+    const scopedTasks = binding.taskId
+      ? orchTasks.filter((t) => t.id === binding.taskId)
+      : binding.agentId
+        ? orchTasks.filter((t) => t.ownerAgentId === binding.agentId)
+        : orchTasks;
+
+    const readOnlyBadge = {
+      text: binding.allowInput ? 'INPUT GRANTED' : 'READ-ONLY SOURCE',
+      color: binding.allowInput ? '#fbbf24' : '#34d399',
+    };
+    const ownerTag = ownerAgent?.displayName || binding.agentId || binding.taskId || rid.toUpperCase();
+
+    switch (binding.sourceKind) {
+      case 'agent_terminal':
+        return {
+          title: `TERMINAL · ${ownerTag}`,
+          subtitle: `Display ${displayId.slice(0, 10)} · Session ${(ownerSession?.sessionId ?? binding.sessionId ?? 'idle').slice(0, 12)}`,
+          accent: '#fb923c',
+          statusBadge: ownerSession
+            ? { text: `${ownerSession.state.toUpperCase()} PID ${ownerSession.pid ?? '?'}`, color: '#34d399' }
+            : readOnlyBadge,
+          kpis: [
+            { label: 'AGENT', value: ownerAgent?.runtimeAdapter ?? 'cli', color: '#fb923c' },
+            { label: 'SESSION', value: (binding.sessionId ?? ownerSession?.sessionId ?? 'NONE').slice(0, 8), color: '#f8fafc' },
+            { label: 'POSTURE', value: binding.allowInput ? 'INTERACTIVE' : 'READ-ONLY', color: readOnlyBadge.color },
+          ],
+          rows: [
+            { text: `Workspace: ${ownerSession?.workspaceRoot ?? 'Awaiting active ConPTY session'}`, color: '#cbd5e1' },
+            ...scopedTasks.slice(0, 2).map((t) => ({ text: `Task: [${t.status}] ${t.title}`, color: '#fdba74' })),
+          ],
+          footerLines: [`Owner: ${ownerTag} · Bound display ${displayId}`],
+        };
+      case 'task_board':
+        return {
+          title: `TASK BOARD · ${ownerTag}`,
+          subtitle: `Canonical SQLite Tasks (${scopedTasks.length}) · Read-Only`,
+          accent: '#38bdf8',
+          statusBadge: readOnlyBadge,
+          kpis: [
+            { label: 'TOTAL', value: `${scopedTasks.length}`, color: '#38bdf8' },
+            { label: 'DOING', value: `${scopedTasks.filter((t) => t.status === 'doing').length}`, color: '#34d399' },
+            { label: 'REVIEW', value: `${scopedTasks.filter((t) => t.status === 'review').length}`, color: '#c084fc' },
+          ],
+          rows:
+            scopedTasks.length > 0
+              ? scopedTasks.slice(0, 4).map((t) => ({
+                  text: `[${t.status.toUpperCase()}] ${t.title}`,
+                  color: t.status === 'doing' ? '#34d399' : t.status === 'failed' ? '#f87171' : '#e2e8f0',
+                }))
+              : [{ text: 'No tasks recorded for this filter yet.', color: '#94a3b8' }],
+          footerLines: [`Display: ${displayId} · Owner: ${ownerTag}`],
+        };
+      case 'process_trace':
+      case 'execution_logs':
+        return {
+          title: `${binding.sourceKind === 'process_trace' ? 'PROCESS TRACE' : 'EXECUTION LOGS'} · ${ownerTag}`,
+          subtitle: `Supervised Runtimes & Audit Trail (${liveSessions.length} live)`,
+          accent: '#c084fc',
+          statusBadge: readOnlyBadge,
+          kpis: [
+            { label: 'LIVE SESSIONS', value: `${liveSessions.length}`, color: '#34d399' },
+            { label: 'SUBAGENTS', value: `${activations.length}`, color: '#c084fc' },
+          ],
+          rows:
+            this.liveContext.auditLog.slice(0, 4).map((l) => ({ text: `[${l.time}] ${l.text}`, color: '#e9d5ff' })),
+          footerLines: [`Bound display ${displayId} · Read-only telemetry`],
+        };
+      case 'team_status':
+      case 'team_summary':
+        return {
+          title: `TEAM STATUS · ${rtAgents.length} AGENTS`,
+          subtitle: `Hierarchy & Subagent Workers (${activations.length})`,
+          accent: '#A8C97F',
+          statusBadge: readOnlyBadge,
+          kpis: [
+            { label: 'AGENTS', value: `${rtAgents.length}`, color: '#A8C97F' },
+            { label: 'WORKERS', value: `${activations.length}`, color: '#c084fc' },
+            { label: 'ACTIVE', value: `${liveSessions.length}`, color: '#34d399' },
+          ],
+          rows: [
+            ...rtAgents.slice(0, 2).map((a) => ({ text: `● ${a.displayName} (${a.runtimeAdapter} · ${a.state})`, color: '#cbd5e1' })),
+            ...activations.slice(0, 2).map((act) => ({ text: `↳ Child ${act.roleProfileId || act.childAgentId}: ${act.status}`, color: '#e9d5ff' })),
+          ],
+          footerLines: [`Display: ${displayId} · Synced 2D/3D source`],
+        };
+      case 'memory_search':
+      case 'code_diff':
+      default:
+        return {
+          title: `${binding.sourceKind === 'code_diff' ? 'CODE DIFF SUMMARY' : 'MEMORY SEARCH'} · ${ownerTag}`,
+          subtitle: binding.query ? `Query: ${binding.query}` : `Display ${displayId} · Read-Only`,
+          accent: '#9FBEE8',
+          statusBadge: readOnlyBadge,
+          kpis: [
+            { label: 'SOURCE', value: binding.sourceKind.toUpperCase(), color: '#9FBEE8' },
+            { label: 'TASKS', value: `${scopedTasks.length}`, color: '#cbd5e1' },
+          ],
+          rows: [
+            { text: binding.query ? `Filter: ${binding.query}` : `Linked Owner: ${ownerTag}`, color: '#dbeafe' },
+            ...scopedTasks.slice(0, 2).map((t) => ({ text: `• ${t.title} [${t.status}]`, color: '#cbd5e1' })),
+          ],
+          footerLines: [`Display: ${displayId} · Read-only surface`],
+        };
     }
   }
 
