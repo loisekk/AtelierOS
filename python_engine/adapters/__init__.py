@@ -10,6 +10,7 @@ from .base import (
     StartSessionConfig,
     make_runtime_event,
 )
+from .cli_stream import StreamingCliAdapter
 from .gemini import GeminiCliAdapter
 from .opencode import OpenCodeAdapter
 from .registry import RuntimeAdapterRegistry
@@ -25,5 +26,6 @@ __all__ = [
     "RuntimeEvent",
     "RuntimeInstallation",
     "StartSessionConfig",
+    "StreamingCliAdapter",
     "make_runtime_event",
 ]

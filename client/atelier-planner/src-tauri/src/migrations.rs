@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::runtime_supervisor::redactor::StreamRedactor;
 
 #[cfg_attr(not(test), allow(dead_code))]
-pub const LATEST_SCHEMA_VERSION: i64 = 8;
+pub const LATEST_SCHEMA_VERSION: i64 = 10;
 pub const MAX_EXECUTION_EVENT_PAYLOAD_BYTES: usize = 16 * 1024;
 
 pub const ALLOWED_PROVIDER_TYPES: &[&str] = &[
@@ -773,6 +773,43 @@ const MIGRATION_V8_SQL: &str = "
     );
 ";
 
+const MIGRATION_V9_SQL: &str = "
+    CREATE TABLE IF NOT EXISTS approved_roots (
+        id              TEXT PRIMARY KEY,
+        label           TEXT NOT NULL,
+        canonical_path  TEXT NOT NULL UNIQUE,
+        source          TEXT NOT NULL DEFAULT 'user_selected',
+        enabled         INTEGER NOT NULL DEFAULT 1,
+        last_scanned_at TEXT,
+        created_at      TEXT NOT NULL,
+        updated_at      TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS projects (
+        id                TEXT PRIMARY KEY,
+        display_name      TEXT NOT NULL,
+        canonical_path    TEXT NOT NULL UNIQUE,
+        approved_root_id  TEXT REFERENCES approved_roots(id) ON DELETE SET NULL,
+        project_type      TEXT NOT NULL DEFAULT 'folder',
+        markers_json      TEXT NOT NULL DEFAULT '[]',
+        is_git_repo       INTEGER NOT NULL DEFAULT 0,
+        git_branch        TEXT,
+        last_used_at      TEXT,
+        created_at        TEXT NOT NULL,
+        updated_at        TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_projects_name ON projects (display_name);
+    CREATE INDEX IF NOT EXISTS idx_projects_used ON projects (last_used_at DESC);
+";
+
+const MIGRATION_V10_SQL: &str = "
+    ALTER TABLE agent_sessions ADD COLUMN display_label TEXT;
+    ALTER TABLE agent_sessions ADD COLUMN archived_at TEXT;
+    CREATE INDEX IF NOT EXISTS idx_sessions_archived
+        ON agent_sessions (archived_at, started_at DESC);
+";
+
 struct MigrationSpec {
     version: i64,
     name: &'static str,
@@ -814,6 +851,16 @@ const MIGRATIONS: &[MigrationSpec] = &[
         version: 8,
         name: "core_engine_v8_integrations_mcp_automations",
         sql: MIGRATION_V8_SQL,
+    },
+    MigrationSpec {
+        version: 9,
+        name: "core_engine_v9_approved_roots_projects",
+        sql: MIGRATION_V9_SQL,
+    },
+    MigrationSpec {
+        version: 10,
+        name: "core_engine_v10_session_labels_archive",
+        sql: MIGRATION_V10_SQL,
     },
 ];
 
@@ -1539,6 +1586,10 @@ pub struct AgentSessionRecord {
     pub started_at: String,
     #[serde(default)]
     pub ended_at: Option<String>,
+    #[serde(default)]
+    pub display_label: Option<String>,
+    #[serde(default)]
+    pub archived_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -2142,28 +2193,43 @@ pub fn get_runtime_agent_conn(
     }
 }
 
-pub fn ensure_runtime_agent_conn(
+#[allow(clippy::too_many_arguments)]
+pub fn ensure_runtime_agent_with_identity_conn(
     conn: &Connection,
     agent_id: &str,
+    display_name: Option<&str>,
+    role: &str,
     runtime_adapter: &str,
     workspace_root: &str,
     isolation_mode: &str,
     now_iso: &str,
 ) -> Result<(), String> {
     let id = sanitize_runtime_id("agentId", agent_id)?;
-    let display = if id.starts_with("term-") {
+    let fallback_display = if id.starts_with("term-") {
         "Interactive Terminal Agent"
+    } else if id == "agent-workspace-console" {
+        "Shell Console"
     } else {
         id.as_str()
+    };
+    let display = display_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(fallback_display);
+    let safe_role = if role.trim().is_empty() {
+        "coding_agent"
+    } else {
+        role.trim()
     };
     conn.execute(
         "INSERT OR IGNORE INTO agents (
             id, display_name, role, goal, runtime_adapter,
             workspace_root, isolation_mode, state, created_at, updated_at
-        ) VALUES (?1, ?2, 'coding_agent', '', ?3, ?4, ?5, 'ready', ?6, ?6)",
+        ) VALUES (?1, ?2, ?3, '', ?4, ?5, ?6, 'ready', ?7, ?7)",
         params![
             &id,
             display,
+            safe_role,
             runtime_adapter,
             workspace_root,
             if isolation_mode.trim().is_empty() {
@@ -2176,6 +2242,31 @@ pub fn ensure_runtime_agent_conn(
     )
     .map_err(|e| format!("Failed to ensure runtime agent {id}: {e}"))?;
     Ok(())
+}
+
+pub fn ensure_runtime_agent_conn(
+    conn: &Connection,
+    agent_id: &str,
+    runtime_adapter: &str,
+    workspace_root: &str,
+    isolation_mode: &str,
+    now_iso: &str,
+) -> Result<(), String> {
+    let role = if runtime_adapter.trim().eq_ignore_ascii_case("shell") {
+        "shell_console"
+    } else {
+        "coding_agent"
+    };
+    ensure_runtime_agent_with_identity_conn(
+        conn,
+        agent_id,
+        None,
+        role,
+        runtime_adapter,
+        workspace_root,
+        isolation_mode,
+        now_iso,
+    )
 }
 
 fn map_runtime_agent_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RuntimeAgentRecord> {
@@ -2330,6 +2421,8 @@ fn map_session_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AgentSessionReco
         capabilities_json: row.get(14)?,
         started_at: row.get(15)?,
         ended_at: row.get(16)?,
+        display_label: row.get(17)?,
+        archived_at: row.get(18)?,
     })
 }
 
@@ -2342,7 +2435,8 @@ pub fn get_agent_session_conn(
         "SELECT id, agent_id, adapter, transport_mode, upstream_session_id,
                 process_id, working_directory, model_resolved, auth_mode,
                 isolation_mode, status, exit_code, last_event_cursor,
-                transcript_path, capabilities_json, started_at, ended_at
+                transcript_path, capabilities_json, started_at, ended_at,
+                display_label, archived_at
          FROM agent_sessions
          WHERE id = ?1
          LIMIT 1",
@@ -2360,20 +2454,36 @@ pub fn list_agent_sessions_conn(
     agent_id: Option<&str>,
     limit: usize,
 ) -> Result<Vec<AgentSessionRecord>, String> {
+    list_agent_sessions_filtered_conn(conn, agent_id, limit, false)
+}
+
+pub fn list_agent_sessions_filtered_conn(
+    conn: &Connection,
+    agent_id: Option<&str>,
+    limit: usize,
+    include_archived: bool,
+) -> Result<Vec<AgentSessionRecord>, String> {
     let capped_limit = limit.clamp(1, 200) as i64;
+    let archive_clause = if include_archived {
+        ""
+    } else {
+        " AND archived_at IS NULL"
+    };
     if let Some(raw_agent) = agent_id.filter(|a| !a.trim().is_empty()) {
         let safe_agent = sanitize_runtime_id("agentId", raw_agent)?;
+        let sql = format!(
+            "SELECT id, agent_id, adapter, transport_mode, upstream_session_id,
+                    process_id, working_directory, model_resolved, auth_mode,
+                    isolation_mode, status, exit_code, last_event_cursor,
+                    transcript_path, capabilities_json, started_at, ended_at,
+                    display_label, archived_at
+             FROM agent_sessions
+             WHERE agent_id = ?1{archive_clause}
+             ORDER BY started_at DESC
+             LIMIT ?2"
+        );
         let mut stmt = conn
-            .prepare(
-                "SELECT id, agent_id, adapter, transport_mode, upstream_session_id,
-                        process_id, working_directory, model_resolved, auth_mode,
-                        isolation_mode, status, exit_code, last_event_cursor,
-                        transcript_path, capabilities_json, started_at, ended_at
-                 FROM agent_sessions
-                 WHERE agent_id = ?1
-                 ORDER BY started_at DESC
-                 LIMIT ?2",
-            )
+            .prepare(&sql)
             .map_err(|e| format!("Failed to prepare agent_sessions query: {e}"))?;
         let rows = stmt
             .query_map(params![&safe_agent, capped_limit], map_session_row)
@@ -2383,16 +2493,23 @@ pub fn list_agent_sessions_conn(
         return Ok(rows);
     }
 
+    let where_clause = if include_archived {
+        ""
+    } else {
+        " WHERE archived_at IS NULL"
+    };
+    let sql = format!(
+        "SELECT id, agent_id, adapter, transport_mode, upstream_session_id,
+                process_id, working_directory, model_resolved, auth_mode,
+                isolation_mode, status, exit_code, last_event_cursor,
+                transcript_path, capabilities_json, started_at, ended_at,
+                display_label, archived_at
+         FROM agent_sessions{where_clause}
+         ORDER BY started_at DESC
+         LIMIT ?1"
+    );
     let mut stmt = conn
-        .prepare(
-            "SELECT id, agent_id, adapter, transport_mode, upstream_session_id,
-                    process_id, working_directory, model_resolved, auth_mode,
-                    isolation_mode, status, exit_code, last_event_cursor,
-                    transcript_path, capabilities_json, started_at, ended_at
-             FROM agent_sessions
-             ORDER BY started_at DESC
-             LIMIT ?1",
-        )
+        .prepare(&sql)
         .map_err(|e| format!("Failed to prepare agent_sessions query: {e}"))?;
     let rows = stmt
         .query_map(params![capped_limit], map_session_row)
@@ -2400,6 +2517,187 @@ pub fn list_agent_sessions_conn(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("Failed to decode agent_sessions: {e}"))?;
     Ok(rows)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionRemovalResult {
+    pub session_id: String,
+    pub mode: String, // "deleted" | "archived_audit_preserved" | "archived"
+    pub reason: String,
+    pub transcript_removed: bool,
+}
+
+pub fn rename_agent_session_conn(
+    conn: &Connection,
+    session_id: &str,
+    display_label: &str,
+) -> Result<AgentSessionRecord, String> {
+    let safe_id = sanitize_runtime_id("sessionId", session_id)?;
+    let trimmed = display_label.trim();
+    if trimmed.len() > 80 {
+        return Err("Session name must be 80 characters or fewer".to_string());
+    }
+    let val: Option<&str> = if trimmed.is_empty() { None } else { Some(trimmed) };
+    let updated = conn
+        .execute(
+            "UPDATE agent_sessions SET display_label = ?1 WHERE id = ?2",
+            params![val, &safe_id],
+        )
+        .map_err(|e| format!("Failed renaming session {safe_id}: {e}"))?;
+    if updated == 0 {
+        return Err(format!("Session '{safe_id}' not found"));
+    }
+    get_agent_session_conn(conn, &safe_id)?
+        .ok_or_else(|| format!("Session '{safe_id}' disappeared after rename"))
+}
+
+pub fn set_agent_session_archived_conn(
+    conn: &Connection,
+    session_id: &str,
+    archived: bool,
+    now_iso: &str,
+) -> Result<AgentSessionRecord, String> {
+    let safe_id = sanitize_runtime_id("sessionId", session_id)?;
+    let val: Option<&str> = if archived { Some(now_iso) } else { None };
+    let updated = conn
+        .execute(
+            "UPDATE agent_sessions SET archived_at = ?1 WHERE id = ?2",
+            params![val, &safe_id],
+        )
+        .map_err(|e| format!("Failed updating archive flag for {safe_id}: {e}"))?;
+    if updated == 0 {
+        return Err(format!("Session '{safe_id}' not found"));
+    }
+    get_agent_session_conn(conn, &safe_id)?
+        .ok_or_else(|| format!("Session '{safe_id}' disappeared after archive update"))
+}
+
+pub fn archive_finished_agent_sessions_conn(
+    conn: &Connection,
+    agent_id: Option<&str>,
+    live_session_ids: &HashSet<String>,
+    now_iso: &str,
+) -> Result<usize, String> {
+    let mut stmt = if let Some(raw_agent) = agent_id.filter(|a| !a.trim().is_empty()) {
+        let safe_agent = sanitize_runtime_id("agentId", raw_agent)?;
+        let mut s = conn
+            .prepare(
+                "SELECT id FROM agent_sessions
+                 WHERE agent_id = ?1
+                   AND archived_at IS NULL
+                   AND status NOT IN ('starting', 'active')",
+            )
+            .map_err(|e| format!("Failed preparing finished-sessions scan: {e}"))?;
+        let ids = s
+            .query_map(params![&safe_agent], |row| row.get::<_, String>(0))
+            .map_err(|e| format!("Failed querying finished sessions: {e}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Failed decoding finished sessions: {e}"))?;
+        drop(s);
+        let mut count = 0usize;
+        for id in ids {
+            if live_session_ids.contains(&id) {
+                continue;
+            }
+            count += conn
+                .execute(
+                    "UPDATE agent_sessions SET archived_at = ?1 WHERE id = ?2 AND archived_at IS NULL",
+                    params![now_iso, &id],
+                )
+                .map_err(|e| format!("Failed archiving finished session {id}: {e}"))?;
+        }
+        return Ok(count);
+    } else {
+        conn.prepare(
+            "SELECT id FROM agent_sessions
+             WHERE archived_at IS NULL
+               AND status NOT IN ('starting', 'active')",
+        )
+        .map_err(|e| format!("Failed preparing finished-sessions scan: {e}"))?
+    };
+    let ids = stmt
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|e| format!("Failed querying finished sessions: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed decoding finished sessions: {e}"))?;
+    drop(stmt);
+    let mut count = 0usize;
+    for id in ids {
+        if live_session_ids.contains(&id) {
+            continue;
+        }
+        count += conn
+            .execute(
+                "UPDATE agent_sessions SET archived_at = ?1 WHERE id = ?2 AND archived_at IS NULL",
+                params![now_iso, &id],
+            )
+            .map_err(|e| format!("Failed archiving finished session {id}: {e}"))?;
+    }
+    Ok(count)
+}
+
+pub fn delete_or_archive_local_session_conn(
+    conn: &mut Connection,
+    session_id: &str,
+    now_iso: &str,
+) -> Result<(SessionRemovalResult, Option<String>), String> {
+    let safe_id = sanitize_runtime_id("sessionId", session_id)?;
+    let existing = get_agent_session_conn(conn, &safe_id)?
+        .ok_or_else(|| format!("Session '{safe_id}' not found"))?;
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("Failed starting session delete transaction: {e}"))?;
+
+    let mut refs = 0i64;
+    for (table, col) in [
+        ("process_runs", "session_id"),
+        ("approval_requests", "session_id"),
+        ("inbox_items", "session_id"),
+        ("execution_events", "session_id"),
+    ] {
+        if table_exists(&tx, table).unwrap_or(false) {
+            let q = format!("SELECT COUNT(*) FROM {table} WHERE {col} = ?1");
+            refs += tx
+                .query_row(&q, params![&safe_id], |row| row.get::<_, i64>(0))
+                .unwrap_or(0);
+        }
+    }
+
+    if refs > 0 {
+        tx.execute(
+            "UPDATE agent_sessions SET archived_at = COALESCE(archived_at, ?1) WHERE id = ?2",
+            params![now_iso, &safe_id],
+        )
+        .map_err(|e| format!("Failed archiving referenced session {safe_id}: {e}"))?;
+        tx.commit()
+            .map_err(|e| format!("Failed committing session archive: {e}"))?;
+        return Ok((
+            SessionRemovalResult {
+                session_id: safe_id,
+                mode: "archived_audit_preserved".to_string(),
+                reason: format!(
+                    "Removed from active session list and archived ({refs} linked audit/event/run record(s) preserved)."
+                ),
+                transcript_removed: false,
+            },
+            None,
+        ));
+    }
+
+    tx.execute("DELETE FROM agent_sessions WHERE id = ?1", params![&safe_id])
+        .map_err(|e| format!("Failed deleting local session {safe_id}: {e}"))?;
+    tx.commit()
+        .map_err(|e| format!("Failed committing session delete: {e}"))?;
+    Ok((
+        SessionRemovalResult {
+            session_id: safe_id,
+            mode: "deleted".to_string(),
+            reason: "Local session record permanently deleted (no linked audit records existed).".to_string(),
+            transcript_removed: false,
+        },
+        existing.transcript_path,
+    ))
 }
 
 pub fn upsert_process_run_conn(

@@ -3803,6 +3803,8 @@ mod tests {
                 capabilities_json: "{}".to_string(),
                 started_at: now.clone(),
                 ended_at: Some(now.clone()),
+                display_label: None,
+                archived_at: None,
             },
         )
         .expect("session");

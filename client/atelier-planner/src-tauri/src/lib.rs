@@ -14,7 +14,11 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, WindowEvent};
 use migrations::{ProviderConfigRecord, UpsertProviderConfigInput};
-use runtime_supervisor::discovery::RuntimeInstallation;
+use runtime_supervisor::discovery::{CliModelCatalogResponse, RuntimeInstallation};
+use runtime_supervisor::projects::{
+    ApprovedRootRecord, DiscoveredProjectRecord, ProjectResolutionResult, ProjectScanSummary,
+    SuggestedUserRoot,
+};
 use runtime_supervisor::{CanonicalWorkspaceResponse, RuntimeSupervisor};
 use sidecar::{SidecarManager, SidecarStatus, UiWsCredentials};
 use vault::VaultSecretStatus;
@@ -38,6 +42,8 @@ const ALLOWED_SETTING_KEYS: &[&str] = &[
     "atelier.gatewayUrl.v1",
     "atelier.voiceTranscriptRetention.v1",
     "atelier.voiceConfig.v1",
+    "atelier.voicePrefs.v1",
+    "atelier.activeProjectRoot.v1",
     "atelier.localUsageBudgetUsd.v1",
     "atelier.projectorBindings.v1",
 ];
@@ -586,6 +592,27 @@ fn prune_old_backups(backup_dir: &Path, keep: usize) {
     }
 }
 
+/// Resolves the current Windows user's canonical home directory (`%USERPROFILE%` / `home_dir()`),
+/// never falling back to `src-tauri` or `.` when a valid user profile exists.
+fn resolve_user_home_workspace(app: &tauri::AppHandle, fallback_dir: &Path) -> String {
+    let candidate = std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+        .or_else(|| app.path().home_dir().ok().filter(|p| p.is_dir()))
+        .or_else(|| {
+            std::env::current_dir().ok().filter(|p| {
+                let s = p.to_string_lossy().to_ascii_lowercase();
+                !s.contains("\\windows\\system32") && !s.contains("\\windowsapps\\")
+            })
+        })
+        .unwrap_or_else(|| fallback_dir.to_path_buf());
+    let canon = std::fs::canonicalize(&candidate)
+        .unwrap_or(candidate)
+        .to_string_lossy()
+        .to_string();
+    canon.strip_prefix(r"\\?\").unwrap_or(&canon).to_string()
+}
+
 #[tauri::command]
 fn get_desktop_runtime_info(app: tauri::AppHandle) -> Result<DesktopRuntimeInfo, String> {
     let app_data = app
@@ -603,22 +630,7 @@ fn get_desktop_runtime_info(app: tauri::AppHandle) -> Result<DesktopRuntimeInfo,
         sqlite_db_url,
         db_dir.join(DB_FILENAME).display()
     );
-    let default_ws_candidate = std::env::current_dir()
-        .ok()
-        .filter(|p| {
-            let s = p.to_string_lossy().to_ascii_lowercase();
-            !s.contains("\\windows\\system32") && !s.contains("\\windowsapps\\")
-        })
-        .or_else(|| app.path().home_dir().ok())
-        .unwrap_or_else(|| db_dir.clone());
-    let default_ws_canon = std::fs::canonicalize(&default_ws_candidate)
-        .unwrap_or(default_ws_candidate)
-        .to_string_lossy()
-        .to_string();
-    let default_workspace_root = default_ws_canon
-        .strip_prefix(r"\\?\")
-        .unwrap_or(&default_ws_canon)
-        .to_string();
+    let default_workspace_root = resolve_user_home_workspace(&app, &db_dir);
     Ok(DesktopRuntimeInfo {
         app_name: app.package_info().name.clone(),
         app_version: app.package_info().version.to_string(),
@@ -1012,6 +1024,26 @@ async fn supervisor_probe_clis(
 }
 
 #[tauri::command]
+async fn supervisor_probe_cli_models(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    adapter_id: String,
+    workspace_root: Option<String>,
+    refresh: Option<bool>,
+) -> Result<CliModelCatalogResponse, String> {
+    let sup_arc = Arc::clone(&sup);
+    if let Ok(db_dir) = resolve_db_directory(&app) {
+        sup_arc.attach_db_path(db_dir.join(DB_FILENAME));
+    }
+    let do_refresh = refresh.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        sup_arc.probe_cli_models(&adapter_id, workspace_root.as_deref(), do_refresh)
+    })
+    .await
+    .map_err(|e| format!("Supervisor CLI model discovery join failed: {e}"))?
+}
+
+#[tauri::command]
 async fn supervisor_set_cli_override(
     sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
     adapter_id: String,
@@ -1034,6 +1066,228 @@ async fn supervisor_canonicalize_workspace(
     sup.canonicalize_workspace(&workspace_root, target_path.as_deref())
 }
 
+#[cfg(target_os = "windows")]
+#[repr(C)]
+pub(crate) struct BrowseInfoW {
+    hwnd_owner: isize,
+    pidl_root: *const std::ffi::c_void,
+    psz_display_name: *mut u16,
+    lpsz_title: *const u16,
+    ul_flags: u32,
+    lpfn: *const std::ffi::c_void,
+    lparam: isize,
+    i_image: i32,
+}
+
+#[cfg(target_os = "windows")]
+#[link(name = "shell32")]
+extern "system" {
+    fn SHBrowseForFolderW(lpbi: *mut BrowseInfoW) -> *mut std::ffi::c_void;
+    fn SHGetPathFromIDListW(pidl: *const std::ffi::c_void, psz_path: *mut u16) -> i32;
+}
+
+#[cfg(target_os = "windows")]
+#[link(name = "ole32")]
+extern "system" {
+    fn CoInitializeEx(pv_reserved: *const std::ffi::c_void, dw_co_init: u32) -> i32;
+    fn CoUninitialize();
+    fn CoTaskMemFree(pv: *mut std::ffi::c_void);
+}
+
+#[cfg(target_os = "windows")]
+fn open_native_folder_dialog(prompt_title: Option<&str>) -> Option<PathBuf> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+
+    unsafe {
+        let co_hr = CoInitializeEx(std::ptr::null(), 0x2); // COINIT_APARTMENTTHREADED
+        let title_wide: Vec<u16> = prompt_title
+            .unwrap_or("Select project or workspace folder for AtelierOS")
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut display_buf = [0u16; 260];
+        let mut path_buf = [0u16; 32768];
+        let mut bi = BrowseInfoW {
+            hwnd_owner: 0,
+            pidl_root: std::ptr::null(),
+            psz_display_name: display_buf.as_mut_ptr(),
+            lpsz_title: title_wide.as_ptr(),
+            ul_flags: 0x0001 | 0x0040, // BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE
+            lpfn: std::ptr::null(),
+            lparam: 0,
+            i_image: 0,
+        };
+        let pidl = SHBrowseForFolderW(&mut bi);
+        let picked = if !pidl.is_null() {
+            let ok = SHGetPathFromIDListW(pidl, path_buf.as_mut_ptr());
+            CoTaskMemFree(pidl);
+            if ok != 0 {
+                let len = path_buf.iter().position(|&c| c == 0).unwrap_or(0);
+                if len > 0 {
+                    Some(PathBuf::from(OsString::from_wide(&path_buf[..len])))
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if co_hr == 0 || co_hr == 1 {
+            CoUninitialize();
+        }
+        picked
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn open_native_folder_dialog(_prompt_title: Option<&str>) -> Option<PathBuf> {
+    None
+}
+
+fn attach_sup_db(app: &tauri::AppHandle, sup: &Arc<RuntimeSupervisor>) -> Result<(), String> {
+    let db_dir = resolve_db_directory(app)?;
+    sup.attach_db_path(db_dir.join(DB_FILENAME));
+    Ok(())
+}
+
+#[tauri::command]
+fn projects_list_suggested_roots(
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+) -> Vec<SuggestedUserRoot> {
+    sup.list_suggested_project_roots()
+}
+
+#[tauri::command]
+fn projects_list_approved_roots(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+) -> Result<Vec<ApprovedRootRecord>, String> {
+    let sup_arc = Arc::clone(&sup);
+    attach_sup_db(&app, &sup_arc)?;
+    sup_arc.list_approved_project_roots()
+}
+
+#[tauri::command]
+fn projects_upsert_approved_root(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    label: String,
+    canonical_path: String,
+    source: Option<String>,
+    enabled: Option<bool>,
+) -> Result<ApprovedRootRecord, String> {
+    let sup_arc = Arc::clone(&sup);
+    attach_sup_db(&app, &sup_arc)?;
+    sup_arc.upsert_approved_project_root(
+        &label,
+        &canonical_path,
+        source.as_deref().unwrap_or("user_selected"),
+        enabled.unwrap_or(true),
+    )
+}
+
+#[tauri::command]
+fn projects_remove_approved_root(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    root_id: String,
+) -> Result<bool, String> {
+    let sup_arc = Arc::clone(&sup);
+    attach_sup_db(&app, &sup_arc)?;
+    sup_arc.remove_approved_project_root(&root_id)
+}
+
+#[tauri::command]
+async fn projects_scan_approved(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    root_id: Option<String>,
+    scan_id: Option<String>,
+) -> Result<ProjectScanSummary, String> {
+    let sup_arc = Arc::clone(&sup);
+    attach_sup_db(&app, &sup_arc)?;
+    let sid = scan_id.unwrap_or_else(|| {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        format!("scan_{now_ms}")
+    });
+    let app_emit = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        sup_arc.scan_approved_projects(&sid, root_id.as_deref(), |prog| {
+            let _ = app_emit.emit("atelier://project-scan-progress", prog);
+        })
+    })
+    .await
+    .map_err(|e| format!("Project discovery scan join failed: {e}"))?
+}
+
+#[tauri::command]
+fn projects_cancel_scan(
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    scan_id: String,
+) -> bool {
+    sup.cancel_project_scan(&scan_id)
+}
+
+#[tauri::command]
+fn projects_list_discovered(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+) -> Result<Vec<DiscoveredProjectRecord>, String> {
+    let sup_arc = Arc::clone(&sup);
+    attach_sup_db(&app, &sup_arc)?;
+    sup_arc.list_discovered_projects()
+}
+
+#[tauri::command]
+fn projects_search(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    query: String,
+    limit: Option<usize>,
+) -> Result<ProjectResolutionResult, String> {
+    let sup_arc = Arc::clone(&sup);
+    attach_sup_db(&app, &sup_arc)?;
+    sup_arc.search_approved_projects(&query, limit.unwrap_or(10))
+}
+
+#[tauri::command]
+fn projects_register_or_mark_used(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    canonical_path: String,
+    mark_used: Option<bool>,
+) -> Result<DiscoveredProjectRecord, String> {
+    let sup_arc = Arc::clone(&sup);
+    attach_sup_db(&app, &sup_arc)?;
+    sup_arc.register_or_mark_project_used(&canonical_path, mark_used.unwrap_or(true))
+}
+
+#[tauri::command]
+async fn projects_pick_folder(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    prompt_title: Option<String>,
+) -> Result<Option<DiscoveredProjectRecord>, String> {
+    let sup_arc = Arc::clone(&sup);
+    attach_sup_db(&app, &sup_arc)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(picked) = open_native_folder_dialog(prompt_title.as_deref()) else {
+            return Ok(None);
+        };
+        let raw = picked.to_string_lossy().to_string();
+        let proj = sup_arc.register_or_mark_project_used(&raw, true)?;
+        Ok(Some(proj))
+    })
+    .await
+    .map_err(|e| format!("Native folder picker join failed: {e}"))?
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct StartTerminalSessionInput {
@@ -1043,6 +1297,8 @@ struct StartTerminalSessionInput {
     #[serde(default)]
     agent_name: Option<String>,
     adapter_id: String,
+    #[serde(default)]
+    shell_profile: Option<String>,
     workspace_root: String,
     #[serde(default)]
     args: Vec<String>,
@@ -1128,6 +1384,7 @@ async fn runtime_start_terminal_session(
     let db_dir = resolve_db_directory(&app)?;
     let db_path = db_dir.join(DB_FILENAME);
     let transcript_dir = db_dir.join("transcripts");
+    let home_default = resolve_user_home_workspace(&app, &db_dir);
 
     tauri::async_runtime::spawn_blocking(move || -> Result<StartedTerminalSessionResponse, String> {
         sup_arc.attach_db_path(db_path.clone());
@@ -1140,12 +1397,35 @@ async fn runtime_start_terminal_session(
             .isolation_class
             .unwrap_or(runtime_supervisor::process::IsolationClass::HostSupervised);
 
+        let effective_workspace = {
+            let trimmed = input.workspace_root.trim();
+            if trimmed.is_empty() || trimmed == "." {
+                home_default
+            } else {
+                trimmed.to_string()
+            }
+        };
+
+        let (executable_override, resolved_args) = if input.adapter_id == "shell" {
+            let profile = input.shell_profile.as_deref().unwrap_or("auto");
+            let (exe_path, default_args) =
+                runtime_supervisor::discovery::resolve_shell_profile(profile)?;
+            let args = if input.args.is_empty() {
+                default_args
+            } else {
+                input.args.clone()
+            };
+            (Some(exe_path.to_string_lossy().to_string()), args)
+        } else {
+            (None, input.args.clone())
+        };
+
         let info = sup_arc.spawn_process(runtime_supervisor::SpawnProcessRequest {
             session_id: session_id.clone(),
             adapter_id: input.adapter_id.clone(),
-            executable_override: None,
-            args: input.args.clone(),
-            workspace_root: input.workspace_root.clone(),
+            executable_override,
+            args: resolved_args,
+            workspace_root: effective_workspace,
             transport_mode: runtime_supervisor::process::TransportMode::Conpty,
             isolation_class: isolation,
             extra_env: None,
@@ -1187,38 +1467,32 @@ async fn runtime_start_terminal_session(
             .to_string(),
             started_at: info.started_at.clone(),
             ended_at: None,
+            display_label: None,
+            archived_at: None,
         };
 
         let run_id = format!("run-{session_id}");
         let secrets = sup_arc.collected_runtime_secrets();
         let conn = open_workspace_connection(&db_path)?;
-        if let Some(ref display_name) = input.agent_name {
-            let trimmed = display_name.trim();
-            if !trimmed.is_empty() {
-                migrations::upsert_runtime_agent_conn(
-                    &conn,
-                    &migrations::RuntimeAgentRecord {
-                        id: agent_id.clone(),
-                        display_name: trimmed.to_string(),
-                        role: "coding_agent".to_string(),
-                        goal: String::new(),
-                        department: None,
-                        runtime_adapter: info.adapter_id.clone(),
-                        provider_id: None,
-                        model_preference: None,
-                        effort_preference: None,
-                        workspace_root: info.workspace_root.clone(),
-                        isolation_mode: isolation_str.to_string(),
-                        state: "working".to_string(),
-                        desk_item_id: None,
-                        parent_agent_id: None,
-                        policy_profile: "{\"profile\":\"workspace_approve_writes\"}".to_string(),
-                        budget_profile: "{}".to_string(),
-                        last_transition_reason: Some("terminal_session_started".to_string()),
-                        created_at: now_iso.clone(),
-                        updated_at: now_iso.clone(),
-                    },
-                )?;
+        // Never clobber an existing agent's runtime_adapter, role, display_name, or failed state when opening a terminal session.
+        let role_for_insert = if info.adapter_id == "shell" {
+            "shell_console"
+        } else {
+            "coding_agent"
+        };
+        migrations::ensure_runtime_agent_with_identity_conn(
+            &conn,
+            &agent_id,
+            input.agent_name.as_deref(),
+            role_for_insert,
+            &info.adapter_id,
+            &info.workspace_root,
+            isolation_str,
+            &now_iso,
+        )?;
+        if let Ok(Some(existing_agent)) = migrations::get_runtime_agent_conn(&conn, &agent_id) {
+            let matches_adapter = existing_agent.runtime_adapter.eq_ignore_ascii_case(&info.adapter_id);
+            if matches_adapter && matches!(existing_agent.state.as_str(), "ready" | "idle" | "stopped" | "completed") {
                 let _ = migrations::transition_runtime_agent_conn(
                     &conn,
                     &migrations::TransitionAgentInput {
@@ -1301,6 +1575,58 @@ async fn runtime_poll_terminal_output(
     tauri::async_runtime::spawn_blocking(move || sup_arc.poll_session_events(&session_id, seq, wait))
         .await
         .map_err(|e| format!("Poll ConPTY terminal output join failed: {e}"))?
+}
+
+#[tauri::command]
+async fn runtime_stream_terminal_output(
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    session_id: String,
+    after_seq: Option<u64>,
+    on_event: tauri::ipc::Channel<runtime_supervisor::process::ProcessEventsPage>,
+) -> Result<(), String> {
+    let sup_arc = Arc::clone(&sup);
+    let gen = sup_arc.begin_terminal_stream(&session_id)?;
+    let mut seq = after_seq.unwrap_or(0);
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let mut last_state: Option<runtime_supervisor::process::ProcessLifecycleState> = None;
+        let mut last_exit: Option<i32> = None;
+        let mut last_dropped: u64 = 0;
+        while sup_arc.is_terminal_stream_current(&session_id, gen) {
+            let page = sup_arc.poll_session_events(&session_id, seq, 100)?;
+            let state_changed = last_state != Some(page.state) || last_exit != page.exit_code;
+            let dropped_changed = page.dropped_bytes != last_dropped;
+            let has_chunks = !page.chunks.is_empty();
+            let is_terminal = matches!(
+                page.state,
+                runtime_supervisor::process::ProcessLifecycleState::Exited
+                    | runtime_supervisor::process::ProcessLifecycleState::Terminated
+                    | runtime_supervisor::process::ProcessLifecycleState::Failed
+            );
+            if has_chunks || state_changed || dropped_changed {
+                seq = page.next_seq.saturating_sub(1);
+                last_state = Some(page.state);
+                last_exit = page.exit_code;
+                last_dropped = page.dropped_bytes;
+                if on_event.send(page).is_err() {
+                    break;
+                }
+            }
+            if is_terminal && !has_chunks {
+                break;
+            }
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("Stream ConPTY terminal output join failed: {e}"))?
+}
+
+#[tauri::command]
+fn runtime_stop_terminal_stream(
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    session_id: String,
+) {
+    sup.stop_terminal_stream(&session_id);
 }
 
 #[tauri::command]
@@ -1391,11 +1717,121 @@ fn db_list_runtime_sessions(
     sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
     agent_id: Option<String>,
     limit: Option<usize>,
+    include_archived: Option<bool>,
 ) -> Result<Vec<migrations::AgentSessionRecord>, String> {
     let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
     sup.attach_db_path(db_path.clone());
     let conn = open_workspace_connection(&db_path)?;
-    migrations::list_agent_sessions_conn(&conn, agent_id.as_deref(), limit.unwrap_or(50))
+    migrations::list_agent_sessions_filtered_conn(
+        &conn,
+        agent_id.as_deref(),
+        limit.unwrap_or(50),
+        include_archived.unwrap_or(false),
+    )
+}
+
+#[tauri::command]
+fn db_rename_runtime_session(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    session_id: String,
+    display_label: String,
+) -> Result<migrations::AgentSessionRecord, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    migrations::rename_agent_session_conn(&conn, &session_id, &display_label)
+}
+
+#[tauri::command]
+fn db_archive_runtime_session(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    session_id: String,
+    archived: bool,
+) -> Result<migrations::AgentSessionRecord, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let conn = open_workspace_connection(&db_path)?;
+    let now_iso = migrations::current_utc_iso();
+    migrations::set_agent_session_archived_conn(&conn, &session_id, archived, &now_iso)
+}
+
+#[tauri::command]
+fn db_clear_finished_runtime_sessions(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    agent_id: Option<String>,
+) -> Result<usize, String> {
+    let db_path = resolve_db_directory(&app)?.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let live_ids: std::collections::HashSet<String> = sup
+        .list_sessions()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|s| {
+            matches!(
+                s.state,
+                runtime_supervisor::process::ProcessLifecycleState::Starting
+                    | runtime_supervisor::process::ProcessLifecycleState::Running
+                    | runtime_supervisor::process::ProcessLifecycleState::Stopping
+            )
+        })
+        .map(|s| s.session_id)
+        .collect();
+    let conn = open_workspace_connection(&db_path)?;
+    let now_iso = migrations::current_utc_iso();
+    migrations::archive_finished_agent_sessions_conn(
+        &conn,
+        agent_id.as_deref(),
+        &live_ids,
+        &now_iso,
+    )
+}
+
+#[tauri::command]
+fn db_delete_runtime_session(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    session_id: String,
+) -> Result<migrations::SessionRemovalResult, String> {
+    let valid_id = runtime_supervisor::validate_session_id(&session_id)?;
+    let is_live = sup
+        .session_info(&valid_id)
+        .map(|i| {
+            matches!(
+                i.state,
+                runtime_supervisor::process::ProcessLifecycleState::Starting
+                    | runtime_supervisor::process::ProcessLifecycleState::Running
+                    | runtime_supervisor::process::ProcessLifecycleState::Stopping
+            )
+        })
+        .unwrap_or(false);
+    if is_live {
+        return Err("Session is still running. Stop it before removing its local record.".to_string());
+    }
+    let db_dir = resolve_db_directory(&app)?;
+    let db_path = db_dir.join(DB_FILENAME);
+    sup.attach_db_path(db_path.clone());
+    let mut conn = open_workspace_connection(&db_path)?;
+    let now_iso = migrations::current_utc_iso();
+    let (mut result, transcript_opt) =
+        migrations::delete_or_archive_local_session_conn(&mut conn, &valid_id, &now_iso)?;
+    if let Some(raw_transcript) = transcript_opt {
+        let tdir = db_dir.join("transcripts");
+        if let (Ok(canon_dir), Ok(canon_file)) = (
+            fs::canonicalize(&tdir),
+            fs::canonicalize(Path::new(raw_transcript.trim())),
+        ) {
+            if canon_file.starts_with(&canon_dir)
+                && canon_file.is_file()
+                && fs::remove_file(&canon_file).is_ok()
+            {
+                result.transcript_removed = true;
+            }
+        }
+    }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -3303,6 +3739,108 @@ async fn ceo_voice_turn(
 }
 
 #[tauri::command]
+fn vault_set_tts_secret(provider_id: String, secret: String) -> Result<VaultSecretStatus, String> {
+    vault::set_tts_secret(&provider_id, &secret)
+}
+
+#[tauri::command]
+fn vault_tts_secret_status(provider_id: String) -> Result<VaultSecretStatus, String> {
+    vault::get_tts_secret_status(&provider_id)
+}
+
+#[tauri::command]
+fn vault_delete_tts_secret(provider_id: String) -> Result<VaultSecretStatus, String> {
+    vault::delete_tts_secret(&provider_id)
+}
+
+#[tauri::command]
+async fn voice_list_models(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+) -> Result<serde_json::Value, String> {
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "GET",
+        "/api/voice/models".to_string(),
+        None,
+        Duration::from_secs(20),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn voice_manage_model(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    model_id: String,
+    action: String,
+) -> Result<serde_json::Value, String> {
+    let valid_model = validate_orchestrator_id(&model_id, "modelId")?;
+    let clean_action = action.trim().to_ascii_lowercase();
+    let (method, path) = match clean_action.as_str() {
+        "download" => ("POST", format!("/api/voice/models/{valid_model}/download")),
+        "cancel" => ("POST", format!("/api/voice/models/{valid_model}/cancel")),
+        "load" => ("POST", format!("/api/voice/models/{valid_model}/load")),
+        "unload" => ("POST", format!("/api/voice/models/{valid_model}/unload")),
+        "delete" => ("DELETE", format!("/api/voice/models/{valid_model}")),
+        _ => return Err(format!("Unsupported voice model action '{action}'")),
+    };
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        method,
+        path,
+        None,
+        Duration::from_secs(60),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn voice_list_tts_voices(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    provider: String,
+) -> Result<serde_json::Value, String> {
+    let valid_prov = validate_orchestrator_id(&provider, "provider")?;
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "GET",
+        format!("/api/voice/tts/accounts/{valid_prov}/voices"),
+        None,
+        Duration::from_secs(30),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn voice_test_tts(
+    app: tauri::AppHandle,
+    sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
+    mgr: tauri::State<'_, Arc<SidecarManager>>,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    invoke_sidecar_json(
+        app,
+        Arc::clone(&sup),
+        Arc::clone(&mgr),
+        "POST",
+        "/api/voice/tts/test".to_string(),
+        Some(payload),
+        Duration::from_secs(45),
+    )
+    .await
+}
+
+#[tauri::command]
 async fn ceo_delegate_batch(
     app: tauri::AppHandle,
     sup: tauri::State<'_, Arc<RuntimeSupervisor>>,
@@ -4222,15 +4760,32 @@ pub fn run() {
             gateway_discover_models,
             gateway_complete,
             supervisor_probe_clis,
+            supervisor_probe_cli_models,
             supervisor_set_cli_override,
             supervisor_canonicalize_workspace,
+            projects_list_suggested_roots,
+            projects_list_approved_roots,
+            projects_upsert_approved_root,
+            projects_remove_approved_root,
+            projects_scan_approved,
+            projects_cancel_scan,
+            projects_list_discovered,
+            projects_search,
+            projects_register_or_mark_used,
+            projects_pick_folder,
             runtime_start_terminal_session,
             runtime_poll_terminal_output,
+            runtime_stream_terminal_output,
+            runtime_stop_terminal_stream,
             runtime_write_terminal_input,
             runtime_resize_terminal,
             runtime_interrupt_terminal,
             runtime_terminate_terminal,
             db_list_runtime_sessions,
+            db_rename_runtime_session,
+            db_archive_runtime_session,
+            db_clear_finished_runtime_sessions,
+            db_delete_runtime_session,
             db_get_session_history,
             runtime_acp_capabilities,
             runtime_acp_start_session,
@@ -4303,6 +4858,13 @@ pub fn run() {
             runtime_list_session_process_trees,
             ceo_turn,
             ceo_voice_turn,
+            vault_set_tts_secret,
+            vault_tts_secret_status,
+            vault_delete_tts_secret,
+            voice_list_models,
+            voice_manage_model,
+            voice_list_tts_voices,
+            voice_test_tts,
             ceo_delegate_batch,
             subagent_cancel,
             subagent_send_message,
@@ -4355,12 +4917,18 @@ pub fn run() {
         ])
         .on_window_event(|window, event| {
             if matches!(event, WindowEvent::Resized(_) | WindowEvent::Moved(_) | WindowEvent::Focused(_)) {
+                use std::sync::atomic::{AtomicU8, Ordering};
+                // 0 = unknown, 1 = visible, 2 = minimized/zero-sized; deduplicate so resize/drag never spams IPC.
+                static LAST_VIS_STATE: AtomicU8 = AtomicU8::new(0);
                 let minimized = window.is_minimized().unwrap_or(false)
                     || window
                         .inner_size()
                         .map(|sz| sz.width == 0 || sz.height == 0)
                         .unwrap_or(false);
-                let _ = window.emit("atelier://window-visibility", minimized);
+                let encoded = if minimized { 2 } else { 1 };
+                if LAST_VIS_STATE.swap(encoded, Ordering::Relaxed) != encoded {
+                    let _ = window.emit("atelier://window-visibility", minimized);
+                }
             }
         })
         .setup(|app| {
@@ -5018,6 +5586,8 @@ mod tests {
                 capabilities_json: "{}".to_string(),
                 started_at: "2026-12-14T00:00:00Z".to_string(),
                 ended_at: None,
+                display_label: None,
+                archived_at: None,
             },
         )
         .expect("upsert active session");
@@ -5042,6 +5612,8 @@ mod tests {
                 capabilities_json: "{}".to_string(),
                 started_at: "2026-12-14T00:00:01Z".to_string(),
                 ended_at: None,
+                display_label: None,
+                archived_at: None,
             },
         )
         .expect("upsert idle session");
@@ -5323,6 +5895,8 @@ mod tests {
                 capabilities_json: "{}".to_string(),
                 started_at: "2026-12-14T00:00:00Z".to_string(),
                 ended_at: None,
+                display_label: None,
+                archived_at: None,
             },
         )
         .expect("seed active session");
@@ -5740,6 +6314,8 @@ mod tests {
                 capabilities_json: "{}".to_string(),
                 started_at: "2026-12-15T00:01:10Z".to_string(),
                 ended_at: Some("2026-12-15T00:01:20Z".to_string()),
+                display_label: None,
+                archived_at: None,
             },
         )
         .expect("seed retry session");
@@ -6175,6 +6751,8 @@ mod tests {
                 capabilities_json: "{}".to_string(),
                 started_at: "2026-12-15T01:00:00Z".to_string(),
                 ended_at: None,
+                display_label: None,
+                archived_at: None,
             },
         )
         .expect("seed parent session");
@@ -6309,5 +6887,152 @@ mod tests {
         assert!(res.diff_preview.contains("[REDACTED]"));
 
         let _ = fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn p10_2_final_session_management_and_agent_identity_protection() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("atelier_p10_2_final_sess_{nanos}"));
+        fs::create_dir_all(&dir).expect("create test dir");
+        let db_path = dir.join(DB_FILENAME);
+        let mut conn = open_workspace_connection(&db_path).expect("open v10 db");
+
+        // 1. Standalone shell creates role=shell_console; subsequent opencode call on same ID must NOT overwrite it.
+        migrations::ensure_runtime_agent_with_identity_conn(
+            &conn,
+            "agent-workspace-console",
+            Some("Shell Console"),
+            "shell_console",
+            "shell",
+            &dir.to_string_lossy(),
+            "host_supervised",
+            "2026-12-20T00:00:00Z",
+        )
+        .expect("insert shell console");
+        migrations::ensure_runtime_agent_with_identity_conn(
+            &conn,
+            "agent-workspace-console",
+            Some("OpenCode Console"),
+            "coding_agent",
+            "opencode",
+            &dir.to_string_lossy(),
+            "host_supervised",
+            "2026-12-20T00:01:00Z",
+        )
+        .expect("must ignore existing");
+        let shell_ag = migrations::get_runtime_agent_conn(&conn, "agent-workspace-console")
+            .expect("read agent")
+            .expect("agent exists");
+        assert_eq!(shell_ag.runtime_adapter, "shell");
+        assert_eq!(shell_ag.role, "shell_console");
+        assert_eq!(shell_ag.display_name, "Shell Console");
+
+        // 2. Seed active, finished unreferenced, and finished referenced sessions.
+        for (sid, status) in [
+            ("sess-active", "active"),
+            ("sess-done-clean", "closed"),
+            ("sess-done-audit", "closed"),
+        ] {
+            migrations::upsert_agent_session_conn(
+                &conn,
+                &migrations::AgentSessionRecord {
+                    id: sid.to_string(),
+                    agent_id: "agent-workspace-console".to_string(),
+                    adapter: "shell".to_string(),
+                    transport_mode: "conpty".to_string(),
+                    upstream_session_id: None,
+                    process_id: None,
+                    working_directory: dir.to_string_lossy().to_string(),
+                    model_resolved: None,
+                    auth_mode: "cli_native".to_string(),
+                    isolation_mode: "host_supervised".to_string(),
+                    status: status.to_string(),
+                    exit_code: if status == "closed" { Some(0) } else { None },
+                    last_event_cursor: 0,
+                    transcript_path: None,
+                    capabilities_json: "{}".to_string(),
+                    started_at: "2026-12-20T00:02:00Z".to_string(),
+                    ended_at: if status == "closed" {
+                        Some("2026-12-20T00:03:00Z".to_string())
+                    } else {
+                        None
+                    },
+                    display_label: None,
+                    archived_at: None,
+                },
+            )
+            .expect("seed session");
+        }
+        migrations::append_execution_event_conn(
+            &conn,
+            &migrations::ExecutionEventInput {
+                event_id: "ev-audit-keep".to_string(),
+                schema_version: 1,
+                correlation_id: "sess-done-audit".to_string(),
+                agent_id: "agent-workspace-console".to_string(),
+                run_id: None,
+                session_id: Some("sess-done-audit".to_string()),
+                task_id: None,
+                event_type: "session.closed".to_string(),
+                source: "test".to_string(),
+                occurred_at: "2026-12-20T00:03:00Z".to_string(),
+                payload_json: "{\"reason\":\"user_terminated\"}".to_string(),
+                redacted: false,
+            },
+            &[],
+        )
+        .expect("seed audit event");
+
+        // 3. Rename & clear finished (never touches active!)
+        let renamed = migrations::rename_agent_session_conn(&conn, "sess-done-clean", "My Shell")
+            .expect("rename");
+        assert_eq!(renamed.display_label.as_deref(), Some("My Shell"));
+
+        let live_set = std::collections::HashSet::from(["sess-active".to_string()]);
+        let archived_count = migrations::archive_finished_agent_sessions_conn(
+            &conn,
+            None,
+            &live_set,
+            "2026-12-20T00:04:00Z",
+        )
+        .expect("archive finished");
+        assert_eq!(archived_count, 2);
+
+        let visible = migrations::list_agent_sessions_filtered_conn(&conn, None, 20, false)
+            .expect("list visible");
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].id, "sess-active");
+
+        // 4. Delete unreferenced hard-deletes; delete referenced soft-archives preserving audit event.
+        let (clean_res, _) = migrations::delete_or_archive_local_session_conn(
+            &mut conn,
+            "sess-done-clean",
+            "2026-12-20T00:05:00Z",
+        )
+        .expect("delete clean");
+        assert_eq!(clean_res.mode, "deleted");
+        assert!(migrations::get_agent_session_conn(&conn, "sess-done-clean")
+            .expect("check clean")
+            .is_none());
+
+        let (audit_res, _) = migrations::delete_or_archive_local_session_conn(
+            &mut conn,
+            "sess-done-audit",
+            "2026-12-20T00:05:00Z",
+        )
+        .expect("delete audit session");
+        assert_eq!(audit_res.mode, "archived_audit_preserved");
+        assert!(migrations::get_agent_session_conn(&conn, "sess-done-audit")
+            .expect("check audit session")
+            .is_some());
+        let events_kept = migrations::list_session_events_conn(&conn, "sess-done-audit", 0, 10)
+            .expect("check events");
+        assert_eq!(events_kept.len(), 1);
+
+        drop(conn);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

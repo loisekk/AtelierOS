@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from typing import Any
 
 from supervisor_client import SupervisorClientProtocol
@@ -11,6 +12,7 @@ from .base import PermissionCallback, StartSessionConfig, make_runtime_event
 
 SUPPORTED_ACP_PROTOCOL_VERSION = 1
 MAX_ACP_LINE_BYTES = 1_048_576
+VALID_ACP_CONTENT_TYPES = frozenset({"text", "image", "audio", "resource", "resource_link"})
 
 
 class AcpRpcError(RuntimeError):
@@ -22,12 +24,112 @@ class AcpRpcError(RuntimeError):
         *,
         code: int = -1,
         is_auth_error: bool = False,
+        is_session_missing: bool = False,
         data: Any = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.is_auth_error = is_auth_error
+        self.is_session_missing = is_session_missing
         self.data = data
+
+
+class AcpSessionMissingError(AcpRpcError):
+    """Raised when an external ACP session ID no longer exists upstream."""
+
+    def __init__(self, message: str, *, session_id: str, cwd: str, adapter: str, code: int = -32603, data: Any = None) -> None:
+        super().__init__(message, code=code, is_session_missing=True, data=data)
+        self.session_id = session_id
+        self.cwd = cwd
+        self.adapter = adapter
+
+
+def _looks_like_session_missing(code: int, message: str, data: Any = None) -> bool:
+    low = message.lower()
+    if any(k in low for k in ("session not found", "unknown session", "missing session", "no such session", "not found in sqlite")):
+        return True
+    if isinstance(data, dict) and data.get("service") == "session" and code in (-32603, -32602, -32004):
+        return True
+    return False
+
+
+def normalize_acp_prompt_blocks(
+    prompt_text: str,
+    *,
+    system_prompt: str | None = None,
+    acceptance_criteria: str | None = None,
+    attachments: list[dict[str, Any]] | None = None,
+    prompt_capabilities: dict[str, Any] | None = None,
+    supports_system_prompt_field: bool = False,
+) -> tuple[list[dict[str, Any]], str | None]:
+    """Validate and serialize AtelierOS prompt inputs into standard ACP v1 ContentBlock objects.
+
+    Never emits non-standard block types such as `{"type": "instruction"}`.
+    Uses separate `system_prompt` only when negotiated agent capabilities support it.
+    """
+    if not isinstance(prompt_text, str) or not prompt_text.strip():
+        raise ValueError("ACP prompt text cannot be empty")
+
+    caps = prompt_capabilities if isinstance(prompt_capabilities, dict) else {}
+    supports_embedded = bool(caps.get("embeddedContext") or caps.get("embedded_context"))
+    supports_image = bool(caps.get("image"))
+    supports_audio = bool(caps.get("audio"))
+
+    clean_system = system_prompt.strip() if isinstance(system_prompt, str) and system_prompt.strip() else None
+    out_system: str | None = clean_system if (clean_system and supports_system_prompt_field) else None
+
+    sections: list[str] = []
+    if clean_system and not supports_system_prompt_field:
+        sections.append(f"[System Context]\n{clean_system}")
+    sections.append(prompt_text.strip())
+    if isinstance(acceptance_criteria, str) and acceptance_criteria.strip():
+        sections.append(f"[Acceptance Criteria]\n{acceptance_criteria.strip()}")
+
+    blocks: list[dict[str, Any]] = [{"type": "text", "text": "\n\n".join(sections)}]
+
+    for att in attachments or []:
+        if not isinstance(att, dict):
+            raise ValueError("ACP attachment must be an object")
+        kind = str(att.get("type") or "").strip()
+        if kind not in VALID_ACP_CONTENT_TYPES:
+            raise ValueError(
+                f"Unsupported ACP content block type '{kind}'. Allowed: {sorted(VALID_ACP_CONTENT_TYPES)}"
+            )
+        if kind == "text":
+            txt = att.get("text")
+            if not isinstance(txt, str) or not txt.strip():
+                raise ValueError("ACP text attachment requires non-empty 'text'")
+            blocks.append({"type": "text", "text": txt})
+        elif kind == "resource_link":
+            uri = str(att.get("uri") or "").strip()
+            name = str(att.get("name") or uri).strip()
+            if not uri:
+                raise ValueError("ACP resource_link requires 'uri'")
+            link: dict[str, Any] = {"type": "resource_link", "uri": uri, "name": name}
+            if isinstance(att.get("mimeType"), str) and att["mimeType"].strip():
+                link["mimeType"] = att["mimeType"].strip()
+            blocks.append(link)
+        elif kind == "resource":
+            if not supports_embedded:
+                raise ValueError("Connected ACP agent does not advertise embeddedContext capability for resource blocks")
+            res_obj = att.get("resource")
+            if not isinstance(res_obj, dict) or not str(res_obj.get("uri") or "").strip():
+                raise ValueError("ACP resource block requires resource object with 'uri'")
+            blocks.append({"type": "resource", "resource": res_obj})
+        elif kind == "image":
+            if not supports_image:
+                raise ValueError("Connected ACP agent does not advertise image prompt capability")
+            if not isinstance(att.get("data"), str) or not isinstance(att.get("mimeType"), str):
+                raise ValueError("ACP image block requires 'data' and 'mimeType'")
+            blocks.append({"type": "image", "data": att["data"], "mimeType": att["mimeType"]})
+        elif kind == "audio":
+            if not supports_audio:
+                raise ValueError("Connected ACP agent does not advertise audio prompt capability")
+            if not isinstance(att.get("data"), str) or not isinstance(att.get("mimeType"), str):
+                raise ValueError("ACP audio block requires 'data' and 'mimeType'")
+            blocks.append({"type": "audio", "data": att["data"], "mimeType": att["mimeType"]})
+
+    return blocks, out_system
 
 
 def _looks_like_auth_failure(code: int, message: str) -> bool:
@@ -95,6 +197,8 @@ class AcpSessionDriver:
 
         self.process_id: int | None = None
         self.upstream_session_id: str | None = None
+        self.session_cwd: str | None = None
+        self.replay_mode: str | None = None
         self.protocol_version: int | None = None
         self.agent_capabilities: dict[str, Any] = {}
         self.agent_info: dict[str, Any] = {}
@@ -206,7 +310,43 @@ class AcpSessionDriver:
         self.auth_methods = list(res.get("authMethods") or [])
         return res
 
+    async def list_sessions(self, cwd: str, *, max_pages: int = 10) -> tuple[list[dict[str, Any]], bool]:
+        """Paginated ACP `session/list` gated on negotiated `sessionCapabilities.list`.
+
+        Returns `(sessions, complete)` where `complete=False` if pagination hit `max_pages`.
+        """
+        if not cwd or not os.path.isabs(cwd):
+            raise AcpRpcError(f"ACP session/list requires an absolute cwd, got '{cwd}'")
+        sess_caps = (
+            self.agent_capabilities.get("sessionCapabilities")
+            or self.agent_capabilities.get("session_capabilities")
+            or {}
+        )
+        if not (isinstance(sess_caps, dict) and ("list" in sess_caps)):
+            return [], False
+
+        all_sessions: list[dict[str, Any]] = []
+        cursor: str | None = None
+        for _ in range(max_pages):
+            params: dict[str, Any] = {"cwd": cwd}
+            if cursor:
+                params["cursor"] = cursor
+            res = await self.send_request("session/list", params, timeout_s=20.0)
+            page_items = res.get("sessions")
+            if isinstance(page_items, list):
+                all_sessions.extend(s for s in page_items if isinstance(s, dict))
+            next_cursor = res.get("nextCursor")
+            if isinstance(next_cursor, str) and next_cursor.strip():
+                cursor = next_cursor.strip()
+            else:
+                return all_sessions, True
+        return all_sessions, False
+
     async def open_or_resume_session(self, cwd: str) -> dict[str, Any]:
+        if not cwd or not os.path.isabs(cwd):
+            raise AcpRpcError(
+                f"ACP session setup requires an absolute canonical cwd, got '{cwd}'"
+            )
         resume_id = self._config.resume_session_id
         can_load = bool(
             self.agent_capabilities.get("loadSession")
@@ -218,22 +358,64 @@ class AcpSessionDriver:
             or {}
         )
         can_resume = isinstance(sess_caps, dict) and ("resume" in sess_caps)
+        can_list = isinstance(sess_caps, dict) and ("list" in sess_caps)
 
         if resume_id:
             if not (can_load or can_resume):
                 raise AcpRpcError(
                     f"Runtime '{self.source_name}' does not support resuming session '{resume_id}'"
                 )
+            if can_list:
+                try:
+                    listed, complete = await self.list_sessions(cwd)
+                    if complete:
+                        found = any(str(s.get("sessionId") or "") == resume_id for s in listed)
+                        if not found:
+                            raise AcpSessionMissingError(
+                                f"External ACP session '{resume_id}' was not found in {self.source_name} for workspace '{cwd}'. Original AtelierOS metadata was preserved; start a new session explicitly to continue.",
+                                session_id=resume_id,
+                                cwd=cwd,
+                                adapter=self.source_name,
+                            )
+                except AcpSessionMissingError:
+                    raise
+                except AcpRpcError:
+                    # Fall through to resume/load if listing itself errored transitively
+                    pass
+
             method = "session/resume" if can_resume else "session/load"
             try:
                 res = await self.send_request(
                     method, {"sessionId": resume_id, "cwd": cwd, "mcpServers": []}, timeout_s=75.0
                 )
-            except AcpRpcError:
+                self.replay_mode = "resume_reconnect" if method == "session/resume" else "load_replay"
+            except AcpRpcError as exc:
                 if can_load and method != "session/load":
-                    res = await self.send_request(
-                        "session/load", {"sessionId": resume_id, "cwd": cwd, "mcpServers": []}, timeout_s=75.0
-                    )
+                    try:
+                        res = await self.send_request(
+                            "session/load", {"sessionId": resume_id, "cwd": cwd, "mcpServers": []}, timeout_s=75.0
+                        )
+                        self.replay_mode = "load_replay"
+                    except AcpRpcError as load_exc:
+                        if _looks_like_session_missing(load_exc.code, str(load_exc), load_exc.data):
+                            raise AcpSessionMissingError(
+                                f"External ACP session '{resume_id}' could not be loaded for workspace '{cwd}': {load_exc}",
+                                session_id=resume_id,
+                                cwd=cwd,
+                                adapter=self.source_name,
+                                code=load_exc.code,
+                                data=load_exc.data,
+                            ) from load_exc
+                        raise
+                elif _looks_like_session_missing(exc.code, str(exc), exc.data):
+                    raise AcpSessionMissingError(
+                        f"External ACP session '{resume_id}' could not be loaded for workspace '{cwd}': {exc}",
+                        session_id=resume_id,
+                        cwd=cwd,
+                        adapter=self.source_name,
+                        code=exc.code,
+                        data=exc.data,
+                    ) from exc
                 else:
                     raise
             self.upstream_session_id = str(res.get("sessionId") or resume_id)
@@ -246,8 +428,10 @@ class AcpSessionDriver:
             self.upstream_session_id = str(res.get("sessionId") or "")
             if not self.upstream_session_id:
                 raise AcpRpcError("ACP server returned empty sessionId from session/new")
+            self.replay_mode = "new"
             ev_type = "session.created"
 
+        self.session_cwd = cwd
         self.config_options = list(res.get("configOptions") or [])
         self.models_info = dict(res.get("models") or {})
         self.modes_info = dict(res.get("modes") or {})
@@ -256,8 +440,11 @@ class AcpSessionDriver:
             ev_type,
             {
                 "upstreamSessionId": self.upstream_session_id,
+                "cwd": cwd,
+                "replayMode": self.replay_mode,
                 "protocolVersion": self.protocol_version,
                 "agentInfo": self.agent_info,
+                "agentCapabilities": self.agent_capabilities,
                 "authMethods": [m.get("id") for m in self.auth_methods if isinstance(m, dict)],
                 "sandboxMode": self._config.sandbox_mode,
                 "authContext": self._config.auth_context,
@@ -283,18 +470,35 @@ class AcpSessionDriver:
         return True
 
     async def prompt(
-        self, prompt_text: str, *, correlation_id: str | None = None, timeout_s: float = 300.0
+        self,
+        prompt_text: str,
+        *,
+        correlation_id: str | None = None,
+        timeout_s: float = 300.0,
+        system_prompt: str | None = None,
+        acceptance_criteria: str | None = None,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         if not self.upstream_session_id:
             raise AcpRpcError("Cannot submit prompt before ACP session/new completes")
         self.current_correlation_id = correlation_id or self.current_correlation_id
-        self.emit("model.requested", {"promptLength": len(prompt_text), "model": self._config.model})
+        prompt_caps = self.agent_capabilities.get("promptCapabilities") or self.agent_capabilities.get("prompt_capabilities") or {}
+        supports_sys = bool(self.agent_capabilities.get("systemPrompt"))
+        content_blocks, _ = normalize_acp_prompt_blocks(
+            prompt_text,
+            system_prompt=system_prompt,
+            acceptance_criteria=acceptance_criteria,
+            attachments=attachments,
+            prompt_capabilities=prompt_caps if isinstance(prompt_caps, dict) else {},
+            supports_system_prompt_field=supports_sys,
+        )
+        self.emit("model.requested", {"promptLength": len(prompt_text), "model": self._config.model, "blockCount": len(content_blocks)})
         try:
             res = await self.send_request(
                 "session/prompt",
                 {
                     "sessionId": self.upstream_session_id,
-                    "prompt": [{"type": "text", "text": prompt_text}],
+                    "prompt": content_blocks,
                 },
                 timeout_s=timeout_s,
             )
@@ -325,6 +529,27 @@ class AcpSessionDriver:
             "session/cancel", {"sessionId": self.upstream_session_id}
         )
         self.emit("agent.stopping", {"reason": "session/cancel"})
+
+    def supports_remote_delete(self) -> bool:
+        sess_caps = (
+            self.agent_capabilities.get("sessionCapabilities")
+            or self.agent_capabilities.get("session_capabilities")
+            or {}
+        )
+        return isinstance(sess_caps, dict) and ("delete" in sess_caps)
+
+    async def delete_remote_session(self) -> dict[str, Any]:
+        """Calls `session/delete` ONLY when negotiated `sessionCapabilities.delete` exists."""
+        if not self.upstream_session_id:
+            return {"deleted": False, "supported": self.supports_remote_delete(), "reason": "No upstream session ID"}
+        if not self.supports_remote_delete():
+            return {
+                "deleted": False,
+                "supported": False,
+                "reason": f"{self.source_name} does not advertise remote session deletion (session/delete).",
+            }
+        await self.send_request("session/delete", {"sessionId": self.upstream_session_id}, timeout_s=20.0)
+        return {"deleted": True, "supported": True, "upstreamSessionId": self.upstream_session_id}
 
     async def close(self, grace_ms: int = 400) -> dict[str, Any]:
         if self.upstream_session_id and not self._closed:
@@ -567,11 +792,14 @@ class AcpSessionDriver:
                     "status": status,
                     "rawOutput": update.get("rawOutput"),
                     "content": update.get("content"),
+                    "locations": update.get("locations"),
                 },
             )
         elif kind == "usage_update":
             self.emit("model.completed", {"channel": "usage_update", "usage": update})
-        elif kind in ("plan", "current_mode_update", "available_commands_update", "config_option_update"):
+        elif kind == "plan":
+            self.emit("terminal.output", {"stream": "acp", "channel": "plan", "entries": update.get("entries") or [], "update": update})
+        elif kind in ("current_mode_update", "available_commands_update", "config_option_update"):
             self.emit("terminal.output", {"stream": "acp", "channel": kind, "update": update})
         else:
             self.emit("terminal.output", {"stream": "acp", "channel": kind or "update", "update": update})

@@ -1,8 +1,16 @@
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { isTauriDesktop } from './desktopBridge';
 
 export type TransportMode = 'stdio_structured' | 'conpty';
-export type ConptyAdapterId = 'shell' | 'opencode' | 'gemini_cli' | 'agy';
+export type ConptyAdapterId =
+  | 'shell'
+  | 'opencode'
+  | 'codex'
+  | 'claude_code'
+  | 'gemini_cli'
+  | 'qwen_code'
+  | 'aider'
+  | 'agy';
 
 export interface ProcessTreeEntry {
   pid: number;
@@ -33,15 +41,52 @@ export type ProcessLifecycleState =
 export interface RuntimeInstallation {
   adapterId: string;
   displayName: string;
-  executableName: string;
+  executableName?: string;
   executablePath: string | null;
   version: string | null;
   installationState: 'ready' | 'not_installed' | 'invalid_binary' | string;
+  binarySource?: string;
   installHint: string | null;
-  docsUrl: string | null;
-  overrideConfigured: boolean;
+  docsUrl?: string | null;
+  overrideConfigured?: boolean;
   supportedProtocols: string[];
   supportedModes: string[];
+  authState?: 'authenticated' | 'unauthenticated' | 'unknown' | 'not_installed' | 'unsupported' | string;
+  authDetail?: string | null;
+  catalogState?: 'loaded' | 'not_loaded' | 'unsupported' | 'error' | string;
+  supportsAutoMode?: boolean;
+}
+
+export interface CliDiscoveredModel {
+  id: string;
+  displayName: string;
+  provider: string;
+  adapterId: string;
+  discoverySource: string;
+  projectScope: string | null;
+  entitlementStatus: 'auto_default' | 'catalog_listed' | 'verified' | 'unknown' | string;
+  isDefault: boolean;
+  supportsReasoningEfforts: string[];
+  description: string | null;
+  limitationNote: string | null;
+}
+
+export interface CliModelCatalogResponse {
+  adapterId: string;
+  displayName: string;
+  installationState: string;
+  version: string | null;
+  authState: string;
+  authDetail: string | null;
+  catalogState: string;
+  discoverySource: string;
+  projectScope: string | null;
+  supportsAutoMode: boolean;
+  cached: boolean;
+  refreshedAt: string;
+  error: string | null;
+  limitationNote: string | null;
+  models: CliDiscoveredModel[];
 }
 
 export interface CanonicalWorkspaceResponse {
@@ -98,6 +143,15 @@ export interface AgentSessionRecord {
   capabilitiesJson: string;
   startedAt: string;
   endedAt: string | null;
+  displayLabel?: string | null;
+  archivedAt?: string | null;
+}
+
+export interface SessionRemovalResult {
+  sessionId: string;
+  mode: 'deleted' | 'archived_audit_preserved' | 'archived' | string;
+  reason: string;
+  transcriptRemoved: boolean;
 }
 
 export interface ExecutionEventRecord {
@@ -177,10 +231,15 @@ export interface AcpEventsPollResponse {
   events: AcpNormalizedEvent[];
 }
 
-export function normalizeHarnessToAdapterId(harness?: string | null): 'opencode' | 'gemini_cli' | 'agy' {
+export function normalizeHarnessToAdapterId(harness?: string | null): ConptyAdapterId {
   const key = (harness ?? '').trim().toLowerCase();
+  if (key === 'codex' || key === 'openai_codex' || key === 'codex_cli') return 'codex';
+  if (key === 'claude' || key === 'claude_code') return 'claude_code';
   if (key === 'gemini' || key === 'gemini_cli') return 'gemini_cli';
+  if (key === 'qwen' || key === 'qwen_code') return 'qwen_code';
+  if (key === 'aider') return 'aider';
   if (key === 'agy' || key === 'antigravity' || key === 'antigravity_cli') return 'agy';
+  if (key === 'shell') return 'shell';
   return 'opencode';
 }
 
@@ -201,6 +260,21 @@ export async function probeCliRuntimes(refresh = false): Promise<RuntimeInstalla
     return [];
   }
   return invoke<RuntimeInstallation[]>('supervisor_probe_clis', { refresh });
+}
+
+export async function probeCliModels(
+  adapterId: string,
+  workspaceRoot?: string | null,
+  refresh = false,
+): Promise<CliModelCatalogResponse | null> {
+  if (!isTauriDesktop()) {
+    return null;
+  }
+  return invoke<CliModelCatalogResponse>('supervisor_probe_cli_models', {
+    adapterId,
+    workspaceRoot: workspaceRoot?.trim() || null,
+    refresh,
+  });
 }
 
 export async function setCliExecutableOverride(
@@ -225,11 +299,14 @@ export async function canonicalizeRuntimeWorkspace(
   });
 }
 
+export type ShellProfileId = 'auto' | 'powershell' | 'pwsh' | 'cmd';
+
 export async function startConptyTerminalSession(input: {
   sessionId?: string;
   agentId: string;
   agentName?: string;
   adapterId: string;
+  shellProfile?: ShellProfileId;
   workspaceRoot: string;
   args?: string[];
   isolationClass?: IsolationClass;
@@ -243,6 +320,7 @@ export async function startConptyTerminalSession(input: {
       agentId: input.agentId,
       agentName: input.agentName ?? null,
       adapterId: input.adapterId,
+      shellProfile: input.shellProfile ?? null,
       workspaceRoot: input.workspaceRoot,
       args: input.args ?? [],
       isolationClass: input.isolationClass ?? 'host_supervised',
@@ -263,6 +341,30 @@ export async function pollConptyTerminalOutput(
     afterSeq,
     waitMs,
   });
+}
+
+/**
+ * Streams ordered ConPTY output frames from Rust over a Tauri v2 IPC Channel
+ * so interactive keystroke echo bypasses JS polling delays completely.
+ */
+export async function streamConptyTerminalOutput(
+  sessionId: string,
+  afterSeq: number,
+  onPage: (page: ProcessEventsPage) => void,
+): Promise<void> {
+  requireDesktopRuntime('Streaming ConPTY output');
+  const channel = new Channel<ProcessEventsPage>();
+  channel.onmessage = onPage;
+  await invoke('runtime_stream_terminal_output', {
+    sessionId,
+    afterSeq,
+    onEvent: channel,
+  });
+}
+
+export async function stopConptyTerminalStream(sessionId: string): Promise<void> {
+  if (!isTauriDesktop()) return;
+  await invoke('runtime_stop_terminal_stream', { sessionId }).catch(() => {});
 }
 
 export async function writeConptyTerminalInput(
@@ -306,11 +408,53 @@ export async function terminateConptyTerminal(
 export async function listPersistedRuntimeSessions(
   agentId?: string | null,
   limit = 40,
+  includeArchived = false,
 ): Promise<AgentSessionRecord[]> {
   if (!isTauriDesktop()) return [];
   return invoke<AgentSessionRecord[]>('db_list_runtime_sessions', {
     agentId: agentId ?? null,
     limit,
+    includeArchived,
+  });
+}
+
+export async function renameRuntimeSession(
+  sessionId: string,
+  displayLabel: string,
+): Promise<AgentSessionRecord> {
+  requireDesktopRuntime('Renaming terminal session');
+  return invoke<AgentSessionRecord>('db_rename_runtime_session', {
+    sessionId,
+    displayLabel,
+  });
+}
+
+export async function archiveRuntimeSession(
+  sessionId: string,
+  archived: boolean,
+): Promise<AgentSessionRecord> {
+  requireDesktopRuntime('Archiving terminal session');
+  return invoke<AgentSessionRecord>('db_archive_runtime_session', {
+    sessionId,
+    archived,
+  });
+}
+
+export async function clearFinishedRuntimeSessions(
+  agentId?: string | null,
+): Promise<number> {
+  requireDesktopRuntime('Clearing finished sessions');
+  return invoke<number>('db_clear_finished_runtime_sessions', {
+    agentId: agentId ?? null,
+  });
+}
+
+export async function deleteLocalRuntimeSession(
+  sessionId: string,
+): Promise<SessionRemovalResult> {
+  requireDesktopRuntime('Deleting local session record');
+  return invoke<SessionRemovalResult>('db_delete_runtime_session', {
+    sessionId,
   });
 }
 

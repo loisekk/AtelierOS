@@ -380,6 +380,9 @@ class AntigravityCliAdapter:
             "upstreamSessionId": driver.upstream_session_id,
             "protocolVersion": driver.protocol_version,
             "agentInfo": driver.agent_info,
+            "agentCapabilities": driver.agent_capabilities,
+            "authMethods": [m.get("id") for m in driver.auth_methods if isinstance(m, dict)],
+            "replayMode": driver.replay_mode,
             "state": "ready",
         }
 

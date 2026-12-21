@@ -1247,7 +1247,7 @@ mod tests {
             )
             .expect("seed starter workspace");
 
-            let r8 = apply_pending_migrations(&db_path, &mut conn, "2026-12-16T00:00:00Z")
+            let r8 = apply_migrations_up_to(&db_path, &mut conn, 8, "2026-12-16T00:00:00Z")
                 .expect("migrate v7 to v8");
             assert_eq!(r8.current_version, 8);
             assert_eq!(r8.applied_versions, vec![8]);

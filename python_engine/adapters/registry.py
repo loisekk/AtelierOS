@@ -7,13 +7,22 @@ from typing import Any
 from supervisor_client import SupervisorClientProtocol
 from .antigravity import AntigravityCliAdapter
 from .base import PermissionCallback
+from .cli_stream import StreamingCliAdapter
 from .gemini import GeminiCliAdapter
 from .opencode import OpenCodeAdapter
 
 ADAPTER_ALIASES: dict[str, str] = {
     "opencode": "opencode",
+    "codex": "codex",
+    "openai_codex": "codex",
+    "codex_cli": "codex",
+    "claude_code": "claude_code",
+    "claude": "claude_code",
     "gemini_cli": "gemini_cli",
     "gemini": "gemini_cli",
+    "qwen_code": "qwen_code",
+    "qwen": "qwen_code",
+    "aider": "aider",
     "agy": "agy",
     "antigravity": "agy",
     "antigravity_cli": "agy",
@@ -36,7 +45,31 @@ class RuntimeAdapterRegistry:
                 permission_callback=permission_callback,
                 known_secrets=known_secrets,
             ),
+            "codex": StreamingCliAdapter(
+                "codex",
+                supervisor,
+                permission_callback=permission_callback,
+                known_secrets=known_secrets,
+            ),
+            "claude_code": StreamingCliAdapter(
+                "claude_code",
+                supervisor,
+                permission_callback=permission_callback,
+                known_secrets=known_secrets,
+            ),
             "gemini_cli": GeminiCliAdapter(
+                supervisor,
+                permission_callback=permission_callback,
+                known_secrets=known_secrets,
+            ),
+            "qwen_code": StreamingCliAdapter(
+                "qwen_code",
+                supervisor,
+                permission_callback=permission_callback,
+                known_secrets=known_secrets,
+            ),
+            "aider": StreamingCliAdapter(
+                "aider",
                 supervisor,
                 permission_callback=permission_callback,
                 known_secrets=known_secrets,
@@ -55,7 +88,7 @@ class RuntimeAdapterRegistry:
             raise ValueError(f"Unsupported CLI runtime adapter '{adapter_id}'")
         return canonical
 
-    def get(self, adapter_id: str) -> OpenCodeAdapter | GeminiCliAdapter | AntigravityCliAdapter:
+    def get(self, adapter_id: str) -> Any:
         return self._adapters[self.normalize_id(adapter_id)]
 
     async def detect_all(self, *, refresh: bool = False) -> list[dict[str, Any]]:
