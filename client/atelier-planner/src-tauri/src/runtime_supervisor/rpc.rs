@@ -66,12 +66,14 @@ use super::workspace::canonicalize_workspace_root;
 use crate::sidecar::generate_entropy_hex_256;
 use crate::vault::{
     delete_integration_refresh_secret, delete_integration_secret, delete_mcp_env_secret,
-    delete_mcp_secret, delete_webhook_secret, get_integration_refresh_secret_status,
-    get_integration_secret_status, get_mcp_env_secret_status, get_webhook_secret_status,
+    delete_mcp_secret, delete_tts_secret, delete_webhook_secret,
+    get_integration_refresh_secret_status, get_integration_secret_status,
+    get_mcp_env_secret_status, get_tts_secret_status, get_webhook_secret_status,
     make_mcp_env_vault_id, read_integration_refresh_secret_internal,
     read_integration_secret_internal, read_mcp_env_secret_internal, read_mcp_secret_internal,
-    read_webhook_secret_internal, set_integration_refresh_secret, set_integration_secret,
-    set_mcp_env_secret, set_mcp_secret, set_webhook_secret, ZeroizingSecret,
+    read_tts_secret_internal, read_webhook_secret_internal, set_integration_refresh_secret,
+    set_integration_secret, set_mcp_env_secret, set_mcp_secret, set_tts_secret, set_webhook_secret,
+    ZeroizingSecret,
 };
 
 const MAX_HEADER_BYTES: usize = 16 * 1024;
@@ -189,6 +191,34 @@ struct VerifyNonceReq {
     nonce: String,
     #[serde(default)]
     ttl_seconds: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ApprovedRootUpsertReq {
+    label: String,
+    canonical_path: String,
+    #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
+    enabled: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectScanReq {
+    #[serde(default)]
+    scan_id: Option<String>,
+    #[serde(default)]
+    root_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectSelectReq {
+    canonical_path: String,
+    #[serde(default)]
+    mark_used: Option<bool>,
 }
 
 pub struct RpcServerHandle {
@@ -521,6 +551,21 @@ fn dispatch_route(
             match supervisor.probe_clis(refresh) {
                 Ok(clis) => (200, "OK", serde_json::json!({ "clis": clis })),
                 Err(e) => to_api_err(500, e),
+            }
+        }
+        ("GET", "/supervisor/cli-models") => {
+            let adapter_id = query.get("adapterId").cloned().unwrap_or_default();
+            if adapter_id.trim().is_empty() {
+                return to_api_err(400, "Missing adapterId query parameter".to_string());
+            }
+            let workspace_root = query.get("workspaceRoot").map(String::as_str);
+            let refresh = query
+                .get("refresh")
+                .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+                .unwrap_or(false);
+            match supervisor.probe_cli_models(&adapter_id, workspace_root, refresh) {
+                Ok(catalog) => (200, "OK", serde_json::json!(catalog)),
+                Err(e) => to_api_err(400, e),
             }
         }
         ("POST", "/supervisor/workspace/canonicalize") => {
@@ -1390,6 +1435,62 @@ fn dispatch_route(
                 }
             }
         }
+        ("GET", "/supervisor/db/projects/roots") => match supervisor.list_approved_project_roots() {
+            Ok(roots) => (200, "OK", serde_json::json!({
+                "roots": roots,
+                "suggested": supervisor.list_suggested_project_roots()
+            })),
+            Err(e) => to_api_err(500, e),
+        },
+        ("POST", "/supervisor/db/projects/roots") => {
+            let Ok(req) = serde_json::from_slice::<ApprovedRootUpsertReq>(body_bytes) else {
+                return to_api_err(400, "Invalid approved root JSON body".to_string());
+            };
+            match supervisor.upsert_approved_project_root(
+                &req.label,
+                &req.canonical_path,
+                req.source.as_deref().unwrap_or("user_selected"),
+                req.enabled.unwrap_or(true),
+            ) {
+                Ok(root) => (200, "OK", serde_json::json!({ "root": root })),
+                Err(e) => to_api_err(403, e),
+            }
+        }
+        ("GET", "/supervisor/db/projects") => match supervisor.list_discovered_projects() {
+            Ok(projects) => (200, "OK", serde_json::json!({ "projects": projects })),
+            Err(e) => to_api_err(500, e),
+        },
+        ("GET", "/supervisor/db/projects/search") => {
+            let q = query.get("q").map(String::as_str).unwrap_or("");
+            let limit = query
+                .get("limit")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(10);
+            match supervisor.search_approved_projects(q, limit) {
+                Ok(result) => (200, "OK", serde_json::json!(result)),
+                Err(e) => to_api_err(500, e),
+            }
+        }
+        ("POST", "/supervisor/db/projects/scan") => {
+            let req = serde_json::from_slice::<ProjectScanReq>(body_bytes).unwrap_or(ProjectScanReq {
+                scan_id: None,
+                root_id: None,
+            });
+            let sid = req.scan_id.unwrap_or_else(|| format!("rpc_scan_{}", current_utc_iso()));
+            match supervisor.scan_approved_projects(&sid, req.root_id.as_deref(), |_| {}) {
+                Ok(summary) => (200, "OK", serde_json::json!(summary)),
+                Err(e) => to_api_err(500, e),
+            }
+        }
+        ("POST", "/supervisor/db/projects/select") => {
+            let Ok(req) = serde_json::from_slice::<ProjectSelectReq>(body_bytes) else {
+                return to_api_err(400, "Invalid project select JSON body".to_string());
+            };
+            match supervisor.register_or_mark_project_used(&req.canonical_path, req.mark_used.unwrap_or(true)) {
+                Ok(proj) => (200, "OK", serde_json::json!({ "project": proj })),
+                Err(e) => to_api_err(403, e),
+            }
+        }
         _ => {
             if let Some(rest) = path.strip_prefix("/supervisor/db/phase7/hierarchies/") {
                 if method == "GET" && !rest.contains('/') {
@@ -1703,6 +1804,40 @@ fn dispatch_route(
                             }
                         }
                         "DELETE" => match delete_webhook_secret(rest) {
+                            Ok(status) => (200, "OK", serde_json::json!({ "ok": true, "status": status })),
+                            Err(e) => to_api_err(400, e),
+                        },
+                        _ => to_api_err(404, format!("Unknown supervisor secret endpoint '{method} {path}'")),
+                    };
+                }
+                return to_api_err(404, format!("Unknown supervisor secret endpoint '{method} {path}'"));
+            }
+            if let Some(rest) = path.strip_prefix("/supervisor/secrets/tts/") {
+                if !rest.is_empty() && !rest.contains('/') {
+                    return match method {
+                        "GET" => {
+                            if query.get("statusOnly").map(|s| s == "true").unwrap_or(false) {
+                                return match get_tts_secret_status(rest) {
+                                    Ok(status) => (200, "OK", serde_json::json!({ "status": status })),
+                                    Err(e) => to_api_err(400, e),
+                                };
+                            }
+                            match read_tts_secret_internal(rest) {
+                                Ok(Some(secret)) => (200, "OK", serde_json::json!({ "hasSecret": true, "secret": secret.as_str() })),
+                                Ok(None) => (200, "OK", serde_json::json!({ "hasSecret": false, "secret": serde_json::Value::Null })),
+                                Err(e) => to_api_err(400, e),
+                            }
+                        }
+                        "POST" => {
+                            let Ok(req) = serde_json::from_slice::<SecretWriteReq>(body_bytes) else {
+                                return to_api_err(400, "Invalid TTS secret JSON body".to_string());
+                            };
+                            match set_tts_secret(rest, req.secret.as_deref().unwrap_or("")) {
+                                Ok(status) => (200, "OK", serde_json::json!({ "ok": true, "status": status })),
+                                Err(e) => to_api_err(400, e),
+                            }
+                        }
+                        "DELETE" => match delete_tts_secret(rest) {
                             Ok(status) => (200, "OK", serde_json::json!({ "ok": true, "status": status })),
                             Err(e) => to_api_err(400, e),
                         },

@@ -88,6 +88,11 @@ pub fn build_webhook_secret_ref(automation_id: &str) -> Result<String, String> {
     Ok(format!("atelier:webhook:{safe_id}"))
 }
 
+pub fn build_tts_secret_ref(provider_id: &str) -> Result<String, String> {
+    let safe_id = sanitize_provider_id(provider_id)?;
+    Ok(format!("atelier:voice_tts:{safe_id}"))
+}
+
 pub fn mask_secret_hint(secret: &str) -> String {
     let chars: Vec<char> = secret.chars().collect();
     if chars.len() >= 8 {
@@ -601,6 +606,33 @@ pub(crate) fn read_webhook_secret_internal(
     wincred::read_secret("webhook", &safe_id)
 }
 
+pub fn set_tts_secret(provider_id: &str, raw_secret: &str) -> Result<VaultSecretStatus, String> {
+    let _ = build_tts_secret_ref(provider_id)?;
+    set_scoped_secret(
+        "voice_tts",
+        "atelier:voice_tts:",
+        "AtelierOS Voice TTS API Key",
+        "atelier-voice-tts-vault",
+        provider_id,
+        raw_secret,
+    )
+}
+
+pub fn get_tts_secret_status(provider_id: &str) -> Result<VaultSecretStatus, String> {
+    get_scoped_secret_status("voice_tts", "atelier:voice_tts:", provider_id)
+}
+
+pub fn delete_tts_secret(provider_id: &str) -> Result<VaultSecretStatus, String> {
+    delete_scoped_secret("voice_tts", "atelier:voice_tts:", provider_id)
+}
+
+pub(crate) fn read_tts_secret_internal(
+    provider_id: &str,
+) -> Result<Option<ZeroizingSecret>, String> {
+    let safe_id = sanitize_provider_id(provider_id)?;
+    wincred::read_secret("voice_tts", &safe_id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -686,5 +718,35 @@ mod tests {
         let after_delete = get_provider_secret_status(&test_provider).expect("status after delete");
         assert!(!after_delete.has_secret);
         assert!(delete_provider_secret(&test_provider).is_ok());
+    }
+
+    #[test]
+    fn windows_credential_manager_tts_secret_roundtrip_and_redaction() {
+        let test_provider = format!(
+            "fish_audio_p10_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(1)
+        );
+        let _cleanup = crate::vault::delete_tts_secret(&test_provider);
+        let raw_key = "fish_live_test_secret_token_9876";
+        let stored = set_tts_secret(&test_provider, raw_key).expect("store tts secret");
+        assert!(stored.has_secret);
+        assert_eq!(stored.masked_hint.as_deref(), Some("••••9876"));
+        let json_status = serde_json::to_string(&stored).expect("serialize status");
+        assert!(!json_status.contains("fish_live_test"));
+
+        let internal = read_tts_secret_internal(&test_provider)
+            .expect("read tts internal")
+            .expect("tts secret present");
+        assert_eq!(internal.as_str(), raw_key);
+        drop(internal);
+
+        let deleted = delete_tts_secret(&test_provider).expect("delete tts secret");
+        assert!(!deleted.has_secret);
+        assert!(read_tts_secret_internal(&test_provider)
+            .expect("after delete")
+            .is_none());
     }
 }

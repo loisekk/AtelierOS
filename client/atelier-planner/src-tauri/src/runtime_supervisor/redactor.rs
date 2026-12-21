@@ -81,6 +81,30 @@ impl StreamRedactor {
         self.process_buffer(false)
     }
 
+    /// Redacts complete secrets, known vault tokens, and active no-echo lines immediately
+    /// WITHOUT holding back trailing partial prefixes (such as `'s'`, `'g'`, `'x'`, `'A'`, `'B'`),
+    /// which would otherwise swallow interactive ConPTY keystroke echo.
+    pub fn redact_live_chunk(&mut self, incoming: &str) -> String {
+        if incoming.is_empty() {
+            return String::new();
+        }
+        let mut buf = incoming.to_string();
+        if self.suppress_line_values {
+            buf = self.apply_no_echo_line_suppression(&buf);
+        }
+        for secret in &self.known_secrets {
+            let needle = secret.as_str();
+            if buf.contains(needle) {
+                buf = buf.replace(needle, REDACTED_MARKER);
+            }
+        }
+        // Pass is_eof=true only for complete token/assignment matching without mutating suppress_line_values.
+        let saved_suppress = self.suppress_line_values;
+        let out = self.redact_structured_tokens(&buf, true);
+        self.suppress_line_values = saved_suppress;
+        out
+    }
+
     /// Flushes and redacts all remaining buffered text on stream EOF.
     pub fn finish(&mut self) -> String {
         if self.pending.is_empty() {

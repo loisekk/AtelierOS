@@ -117,15 +117,39 @@ pub fn validate_adapter_launch_for_transport(
     let first = args.first().map(|s| s.as_str()).unwrap_or("");
     match adapter_id {
         "opencode" => {
-            let valid_sub = matches!(first, "acp" | "run" | "--pure" | "--version" | "--help" | "-v" | "-h")
-                || (first.is_empty() && matches!(requested_isolation, IsolationClass::HostSupervised));
+            let valid_sub = matches!(
+                first,
+                "acp" | "run" | "models" | "providers" | "--pure" | "--version" | "--help" | "-v" | "-h"
+            ) || (first.is_empty() && matches!(requested_isolation, IsolationClass::HostSupervised));
             if !valid_sub {
                 return Err(format!(
-                    "Unsupported OpenCode subcommand '{first}'; allowed: acp, run, --pure, --version, --help"
+                    "Unsupported OpenCode subcommand '{first}'; allowed: acp, run, models, providers, --pure, --version, --help"
                 ));
             }
             if args.iter().any(|a| a == "--cors" || a == "--mdns") {
                 return Err("OpenCode flags --cors and --mdns are forbidden by supervisor policy".to_string());
+            }
+        }
+        "codex" => {
+            let valid_sub = matches!(
+                first,
+                "app-server" | "exec" | "--version" | "--help" | "-V" | "-h"
+            ) || (first.is_empty() && matches!(requested_isolation, IsolationClass::HostSupervised));
+            if !valid_sub {
+                return Err(format!(
+                    "Unsupported Codex CLI mode '{first}'; allowed: app-server, exec, --version, --help"
+                ));
+            }
+        }
+        "claude_code" => {
+            let valid_sub = matches!(
+                first,
+                "-p" | "--print" | "auth" | "--version" | "--help" | "-v" | "-h"
+            ) || (first.is_empty() && matches!(requested_isolation, IsolationClass::HostSupervised));
+            if !valid_sub {
+                return Err(format!(
+                    "Unsupported Claude Code CLI mode '{first}'; allowed: -p, --print, auth, --version, --help"
+                ));
             }
         }
         "gemini_cli" => {
@@ -143,12 +167,34 @@ pub fn validate_adapter_launch_for_transport(
                 );
             }
         }
+        "qwen_code" => {
+            let valid_qwen = matches!(
+                first,
+                "-p" | "--prompt" | "--version" | "--help" | "-v" | "-h" | "--sandbox"
+            ) || (first.is_empty() && matches!(requested_isolation, IsolationClass::HostSupervised));
+            if !valid_qwen {
+                return Err(format!(
+                    "Unsupported Qwen Code CLI mode '{first}'; allowed: -p, --prompt, --version, --help, --sandbox"
+                ));
+            }
+        }
+        "aider" => {
+            let valid_aider = matches!(
+                first,
+                "--list-models" | "--version" | "--help" | "-h"
+            ) || (first.is_empty() && matches!(requested_isolation, IsolationClass::HostSupervised));
+            if !valid_aider {
+                return Err(format!(
+                    "Unsupported Aider CLI mode '{first}'; allowed: --list-models, --version, --help"
+                ));
+            }
+        }
         "agy" => {
-            let valid_agy = matches!(first, "acp" | "-p" | "--version" | "--help" | "-h" | "--sandbox")
+            let valid_agy = matches!(first, "acp" | "models" | "-p" | "--version" | "--help" | "-h" | "--sandbox")
                 || (first.is_empty() && matches!(requested_isolation, IsolationClass::HostSupervised));
             if !valid_agy {
                 return Err(format!(
-                    "Unsupported Antigravity CLI mode '{first}'; allowed: acp, -p, --version, --help"
+                    "Unsupported Antigravity CLI mode '{first}'; allowed: acp, models, -p, --version, --help"
                 ));
             }
         }
@@ -190,7 +236,7 @@ pub fn validate_adapter_launch_for_transport(
 
     if matches!(requested_isolation, IsolationClass::CliSandbox) {
         let sandbox_verified = match adapter_id {
-            "agy" | "gemini_cli" => args.iter().any(|a| a == "--sandbox"),
+            "agy" | "gemini_cli" | "qwen_code" => args.iter().any(|a| a == "--sandbox" || a == "-s"),
             _ => false,
         };
         if !sandbox_verified {
@@ -310,6 +356,15 @@ impl OutputRing {
             }
         }
         self.notify.notify_all();
+    }
+
+    pub fn add_dropped_bytes(&self, count: u64) {
+        if count == 0 {
+            return;
+        }
+        if let Ok(mut inner) = self.state.lock() {
+            inner.dropped_bytes = inner.dropped_bytes.saturating_add(count);
+        }
     }
 
     pub fn mark_stream_eof(&self) {

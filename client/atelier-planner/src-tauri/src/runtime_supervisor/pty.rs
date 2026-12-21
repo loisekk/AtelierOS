@@ -29,9 +29,16 @@ mod win_pty {
     const CREATE_SUSPENDED: u32 = 0x0000_0004;
     const CREATE_UNICODE_ENVIRONMENT: u32 = 0x0000_0400;
 
-    /// Rust delivery throttle: <= 15 Hz (~66 ms) coalesced batching window.
-    const PTY_BATCH_INTERVAL: Duration = Duration::from_millis(66);
+    /// Adaptive Rust delivery throttle: 0–2 ms immediate echo for interactive typing, strictly <= 15 Hz coalesced bursts up to 256 KiB.
+    const PTY_INTERACTIVE_INTERVAL: Duration = Duration::from_millis(2);
+    const PTY_BURST_INTERVAL: Duration = Duration::from_millis(68);
+    const PTY_BURST_WINDOW: Duration = Duration::from_millis(150);
+    const PTY_BURST_ENTER_BYTES: usize = 2 * 1024;
+    const PTY_BURST_HOLD: Duration = Duration::from_millis(400);
+    const PTY_INTERACTIVE_THRESHOLD_BYTES: usize = 1024;
     const PTY_MAX_COALESCE_BYTES: usize = 256 * 1024;
+    /// Hard cap on raw pre-coalesce bytes so slow UI/redaction never causes unbounded growth while OS pipe keeps draining.
+    const PTY_MAX_QUEUE_BYTES: usize = 4 * 1024 * 1024;
 
     #[repr(C)]
     #[derive(Clone, Copy)]
@@ -81,6 +88,7 @@ mod win_pty {
 
     struct BatchQueue {
         bytes: Vec<u8>,
+        dropped_bytes: u64,
         eof: bool,
     }
 
@@ -144,7 +152,16 @@ mod win_pty {
             transcript_path: Option<std::path::PathBuf>,
         ) -> Result<Self, String> {
             let size = validate_dimensions(cols, rows)?;
-            let env_pairs = build_minimal_child_env(extra_env)?;
+            let mut pty_env = extra_env.cloned().unwrap_or_default();
+            // ConPTY + xterm.js always exposes 256-color VT/truecolor; never inherit `TERM=dumb` from a headless parent shell.
+            let parent_term = std::env::var("TERM").unwrap_or_default();
+            if !pty_env.contains_key("TERM") && (parent_term.trim().is_empty() || parent_term.trim().eq_ignore_ascii_case("dumb")) {
+                pty_env.insert("TERM".to_string(), "xterm-256color".to_string());
+            }
+            if !pty_env.contains_key("COLORTERM") {
+                pty_env.insert("COLORTERM".to_string(), "truecolor".to_string());
+            }
+            let env_pairs = build_minimal_child_env(Some(&pty_env))?;
             let env_block = encode_windows_env_block(&env_pairs);
 
             let mut exe_wide: Vec<u16> = std::ffi::OsStr::new(executable_canon.as_os_str())
@@ -336,7 +353,8 @@ mod win_pty {
 
             let started_at = current_utc_iso();
             let output = Arc::new(OutputRing::new(1));
-            let redactor = Arc::new(Mutex::new(StreamRedactor::new(known_secrets)));
+            let redactor = Arc::new(Mutex::new(StreamRedactor::new(known_secrets.clone())));
+            let transcript_redactor = StreamRedactor::new(known_secrets);
             let status = Arc::new(Mutex::new(RuntimeStatusInner {
                 job: Some(job),
                 state: ProcessLifecycleState::Running,
@@ -348,6 +366,7 @@ mod win_pty {
             let batch_state = Arc::new((
                 Mutex::new(BatchQueue {
                     bytes: Vec::with_capacity(8192),
+                    dropped_bytes: 0,
                     eof: false,
                 }),
                 Condvar::new(),
@@ -368,6 +387,7 @@ mod win_pty {
                 Arc::clone(&batch_state),
                 Arc::clone(&output),
                 Arc::clone(&redactor),
+                transcript_redactor,
                 transcript,
             );
             let wait_thread = spawn_exit_waiter(process_handle_box, Arc::clone(&status), Some(exit_hook));
@@ -401,7 +421,25 @@ mod win_pty {
                         Ok(n) => {
                             let (lock, cvar) = &*queue;
                             if let Ok(mut q) = lock.lock() {
-                                q.bytes.extend_from_slice(&buf[..n]);
+                                if q.bytes.len().saturating_add(n) > PTY_MAX_QUEUE_BYTES {
+                                    let excess = q.bytes.len().saturating_add(n) - PTY_MAX_QUEUE_BYTES;
+                                    if excess >= q.bytes.len() {
+                                        q.dropped_bytes = q.dropped_bytes.saturating_add(q.bytes.len() as u64);
+                                        q.bytes.clear();
+                                    } else {
+                                        q.bytes.drain(..excess);
+                                        q.dropped_bytes = q.dropped_bytes.saturating_add(excess as u64);
+                                    }
+                                    if n > PTY_MAX_QUEUE_BYTES {
+                                        let skip = n - PTY_MAX_QUEUE_BYTES;
+                                        q.dropped_bytes = q.dropped_bytes.saturating_add(skip as u64);
+                                        q.bytes.extend_from_slice(&buf[skip..n]);
+                                    } else {
+                                        q.bytes.extend_from_slice(&buf[..n]);
+                                    }
+                                } else {
+                                    q.bytes.extend_from_slice(&buf[..n]);
+                                }
                                 cvar.notify_all();
                             }
                         }
@@ -419,31 +457,64 @@ mod win_pty {
             queue: Arc<(Mutex<BatchQueue>, Condvar)>,
             ring: Arc<OutputRing>,
             redactor: Arc<Mutex<StreamRedactor>>,
+            mut transcript_redactor: StreamRedactor,
             mut transcript: Option<TranscriptWriter>,
         ) -> JoinHandle<()> {
             std::thread::spawn(move || {
                 let mut utf8_carry: Vec<u8> = Vec::new();
-                let mut last_flush = Instant::now() - PTY_BATCH_INTERVAL;
+                let mut last_flush = Instant::now() - PTY_BURST_INTERVAL;
+                let mut burst_window_start = Instant::now() - PTY_BURST_WINDOW;
+                let mut burst_window_bytes: usize = 0;
+                let mut last_burst_at = Instant::now() - PTY_BURST_HOLD;
 
                 loop {
-                    let (raw_slice, is_eof) = {
+                    let (raw_slice, queue_dropped, is_eof) = {
                         let (lock, cvar) = &*queue;
                         let Ok(mut guard) = lock.lock() else {
                             break;
                         };
                         while guard.bytes.is_empty() && !guard.eof {
-                            let Ok((next, _)) = cvar.wait_timeout(guard, PTY_BATCH_INTERVAL) else {
+                            let Ok((next, _)) = cvar.wait_timeout(guard, PTY_BURST_INTERVAL) else {
                                 return;
                             };
                             guard = next;
                         }
 
+                        if burst_window_start.elapsed() >= PTY_BURST_WINDOW {
+                            burst_window_start = Instant::now();
+                            burst_window_bytes = 0;
+                        }
+
+                        // Stay on the low-latency interactive path for ordinary typing echo regardless of typing cadence;
+                        // engage 68 ms burst coalescing with hysteresis only when byte throughput crosses the burst threshold.
+                        let entered_burst = guard.bytes.len() >= PTY_INTERACTIVE_THRESHOLD_BYTES
+                            || burst_window_bytes >= PTY_BURST_ENTER_BYTES;
+                        if entered_burst {
+                            last_burst_at = Instant::now();
+                        }
+                        let is_burst = entered_burst || last_burst_at.elapsed() < PTY_BURST_HOLD;
+                        let target_interval = if is_burst {
+                            PTY_BURST_INTERVAL
+                        } else {
+                            PTY_INTERACTIVE_INTERVAL
+                        };
+
                         while !guard.eof && guard.bytes.len() < PTY_MAX_COALESCE_BYTES {
+                            let now_burst = guard.bytes.len() >= PTY_INTERACTIVE_THRESHOLD_BYTES
+                                || burst_window_bytes >= PTY_BURST_ENTER_BYTES;
+                            if now_burst {
+                                last_burst_at = Instant::now();
+                            }
+                            let interval = if now_burst || last_burst_at.elapsed() < PTY_BURST_HOLD {
+                                PTY_BURST_INTERVAL
+                            } else {
+                                target_interval
+                            };
                             let elapsed = last_flush.elapsed();
-                            if elapsed >= PTY_BATCH_INTERVAL {
+                            if elapsed >= interval {
                                 break;
                             }
-                            let remaining = PTY_BATCH_INTERVAL - elapsed;
+                            let remaining = interval - elapsed;
                             if let Ok((next, timeout_res)) = cvar.wait_timeout(guard, remaining) {
                                 guard = next;
                                 if timeout_res.timed_out() {
@@ -455,9 +526,25 @@ mod win_pty {
                         }
 
                         let take_bytes = std::mem::take(&mut guard.bytes);
+                        let dropped = std::mem::take(&mut guard.dropped_bytes);
                         let eof = guard.eof;
-                        (take_bytes, eof)
+                        if burst_window_start.elapsed() >= PTY_BURST_WINDOW {
+                            burst_window_start = Instant::now();
+                            burst_window_bytes = take_bytes.len();
+                        } else {
+                            burst_window_bytes = burst_window_bytes.saturating_add(take_bytes.len());
+                        }
+                        if burst_window_bytes >= PTY_BURST_ENTER_BYTES
+                            || take_bytes.len() >= PTY_INTERACTIVE_THRESHOLD_BYTES
+                        {
+                            last_burst_at = Instant::now();
+                        }
+                        (take_bytes, dropped, eof)
                     };
+
+                    if queue_dropped > 0 {
+                        ring.add_dropped_bytes(queue_dropped);
+                    }
 
                     if !raw_slice.is_empty() {
                         utf8_carry.extend_from_slice(&raw_slice);
@@ -479,16 +566,23 @@ mod win_pty {
                         };
 
                         if !emit_str.is_empty() {
-                            let redacted = if let Ok(mut r) = redactor.lock() {
-                                r.push_chunk(&emit_str)
+                            // Live ConPTY display never holds back trailing partial prefixes ('s','g','x','A','B'),
+                            // while disk transcripts keep full cross-chunk split-secret holdback.
+                            let live_redacted = if let Ok(mut r) = redactor.lock() {
+                                r.redact_live_chunk(&emit_str)
                             } else {
-                                emit_str
+                                emit_str.clone()
                             };
-                            if !redacted.is_empty() {
-                                if let Some(ref mut tw) = transcript {
-                                    let _ = tw.write_redacted(&redacted);
+                            if transcript.is_some() {
+                                let disk_redacted = transcript_redactor.push_chunk(&emit_str);
+                                if !disk_redacted.is_empty() {
+                                    if let Some(ref mut tw) = transcript {
+                                        let _ = tw.write_redacted(&disk_redacted);
+                                    }
                                 }
-                                ring.push_chunk("pty", redacted, false);
+                            }
+                            if !live_redacted.is_empty() {
+                                ring.push_chunk("pty", live_redacted, false);
                                 last_flush = Instant::now();
                             }
                         }
@@ -499,21 +593,31 @@ mod win_pty {
                             let tail_s = String::from_utf8_lossy(&utf8_carry).to_string();
                             utf8_carry.clear();
                             if let Ok(mut r) = redactor.lock() {
-                                let part = r.push_chunk(&tail_s);
+                                let part = r.redact_live_chunk(&tail_s);
                                 if !part.is_empty() {
-                                    if let Some(ref mut tw) = transcript {
-                                        let _ = tw.write_redacted(&part);
-                                    }
                                     ring.push_chunk("pty", part, false);
+                                }
+                            }
+                            if transcript.is_some() {
+                                let disk_part = transcript_redactor.push_chunk(&tail_s);
+                                if !disk_part.is_empty() {
+                                    if let Some(ref mut tw) = transcript {
+                                        let _ = tw.write_redacted(&disk_part);
+                                    }
+                                }
+                            }
+                        }
+                        if transcript.is_some() {
+                            let rem = transcript_redactor.finish();
+                            if !rem.is_empty() {
+                                if let Some(ref mut tw) = transcript {
+                                    let _ = tw.write_redacted(&rem);
                                 }
                             }
                         }
                         if let Ok(mut r) = redactor.lock() {
                             let rem = r.finish();
                             if !rem.is_empty() {
-                                if let Some(ref mut tw) = transcript {
-                                    let _ = tw.write_redacted(&rem);
-                                }
                                 ring.push_chunk("pty", rem, false);
                             }
                         }

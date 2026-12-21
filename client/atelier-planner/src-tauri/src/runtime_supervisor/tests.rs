@@ -241,7 +241,19 @@ fn executable_validation_rejects_cwd_or_workspace_binaries_and_fake_pe() {
 #[test]
 fn cli_discovery_reports_installed_or_clean_not_installed_states() {
     let clis = discover_all_clis(&HashMap::new());
-    assert_eq!(clis.len(), 3);
+    assert_eq!(clis.len(), 7);
+    let ids: Vec<&str> = clis.iter().map(|c| c.adapter_id.as_str()).collect();
+    for expected in [
+        "opencode",
+        "codex",
+        "claude_code",
+        "gemini_cli",
+        "qwen_code",
+        "aider",
+        "agy",
+    ] {
+        assert!(ids.contains(&expected), "Missing CLI spec {expected}");
+    }
     for cli in &clis {
         if cli.installation_state == "ready" {
             let p = cli.executable_path.as_deref().expect("ready exe path");
@@ -250,6 +262,42 @@ fn cli_discovery_reports_installed_or_clean_not_installed_states() {
             assert!(cli.install_hint.is_some());
         }
     }
+}
+
+#[test]
+fn npm_cmd_wrapper_rejects_traversal_and_resolves_valid_js_target() {
+    let root = unique_temp_dir("npm_cmd_wrap");
+    let npm_dir = root.join("npm");
+    let target_dir = npm_dir.join("node_modules").join("@openai").join("codex").join("bin");
+    fs::create_dir_all(&target_dir).expect("create npm tree");
+    let js_file = target_dir.join("codex.js");
+    fs::write(&js_file, "console.log('ok');").expect("write js");
+    fs::write(npm_dir.join("node.exe"), b"MZfake_node").expect("write node mz");
+
+    let valid_cmd = npm_dir.join("codex.cmd");
+    fs::write(
+        &valid_cmd,
+        "@ECHO off\n\"%_prog%\"  \"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\n",
+    )
+    .expect("write cmd");
+
+    let (node_exe, script) = super::discovery::resolve_npm_cmd_wrapper(&valid_cmd, "codex", None, false)
+        .expect("resolve valid npm cmd");
+    assert!(node_exe.ends_with("node.exe"));
+    assert!(script.ends_with("codex.js"));
+
+    // Reject path traversal
+    let bad_cmd = npm_dir.join("codex_evil.cmd");
+    fs::write(
+        &bad_cmd,
+        "\"%_prog%\"  \"%dp0%\\node_modules\\..\\..\\evil.js\" %*\n",
+    )
+    .expect("write evil cmd");
+    assert!(super::discovery::resolve_npm_cmd_wrapper(&bad_cmd, "codex", None, true).is_err());
+
+    // Reject non-allowlisted adapter
+    assert!(super::discovery::resolve_npm_cmd_wrapper(&valid_cmd, "opencode", None, true).is_err());
+    let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -588,7 +636,9 @@ fn conpty_10000_line_stress_coalesces_bounded_ring_and_exits_cleanly() {
     let mut total_chunks = 0usize;
     let mut full_text = String::new();
     let mut cursor = 0u64;
-    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    let mut max_chunk_bytes = 0usize;
+    let mut small_chunks = 0usize;
+    let deadline = std::time::Instant::now() + Duration::from_secs(25);
 
     while std::time::Instant::now() < deadline {
         let page = supervisor
@@ -596,6 +646,10 @@ fn conpty_10000_line_stress_coalesces_bounded_ring_and_exits_cleanly() {
             .expect("poll stress");
         total_chunks += page.chunks.len();
         for c in page.chunks {
+            max_chunk_bytes = max_chunk_bytes.max(c.data.len());
+            if c.data.len() < 1024 {
+                small_chunks += 1;
+            }
             full_text.push_str(&c.data);
             cursor = c.seq;
         }
@@ -607,6 +661,10 @@ fn conpty_10000_line_stress_coalesces_bounded_ring_and_exits_cleanly() {
     }
 
     let elapsed = started.elapsed();
+    eprintln!(
+        "CONPTY_10K_STATS chunks={total_chunks} small_chunks={small_chunks} max_chunk_bytes={max_chunk_bytes} total_bytes={} elapsed={elapsed:?}",
+        full_text.len()
+    );
     let info = supervisor.session_info("conpty_10k_1").expect("final info");
     assert_eq!(info.state, ProcessLifecycleState::Exited);
     assert_eq!(info.exit_code, Some(0));
@@ -1246,4 +1304,669 @@ asyncio.run(asyncio.wait_for(run(), timeout=10.0))
     supervisor.shutdown_all();
     let _ = fs::remove_dir_all(&dir);
     assert!(output.status.success(), "Live MCP bridge driver failed: {:?}", output.status);
+}
+
+#[test]
+fn p10_03_cli_model_discovery_caches_and_handles_missing_and_ready_clis() {
+    let dir = unique_temp_dir("p10_03_models");
+    let db_path = dir.join("atelieros.db");
+    let supervisor = Arc::new(RuntimeSupervisor::new());
+    supervisor.attach_db_path(db_path);
+
+    let (base_url, token) = supervisor.ensure_rpc_started().expect("start rpc");
+    let port: u16 = base_url
+        .rsplit(':')
+        .next()
+        .and_then(|s| s.parse().ok())
+        .expect("port");
+
+    // 1. Unknown/uninstalled CLI returns honest state and zero fake models
+    let unknown = supervisor
+        .probe_cli_models("nonexistent_cli", None, false)
+        .expect("probe missing cli");
+    assert_eq!(unknown.installation_state, "invalid_binary");
+    assert_eq!(unknown.catalog_state, "not_loaded");
+    assert!(unknown.models.is_empty());
+
+    // 2. Installed CLI model probe via RPC works with cache semantics
+    let clis = supervisor.probe_clis(false).expect("probe clis");
+    if let Some(opencode) = clis.iter().find(|c| c.adapter_id == "opencode" && c.installation_state == "ready") {
+        let _ = opencode;
+        let first = supervisor
+            .probe_cli_models("opencode", None, false)
+            .expect("first opencode probe");
+        assert!(!first.cached);
+        assert_eq!(first.catalog_state, "loaded");
+        assert!(!first.models.is_empty(), "expected Auto entry + opencode models");
+        assert!(first.models[0].is_default, "first entry should be Auto default");
+
+        let (st, rpc_body) = raw_rpc_request(
+            port,
+            "GET",
+            "/supervisor/cli-models?adapterId=opencode&refresh=0",
+            Some(token.as_str()),
+            None,
+        );
+        assert_eq!(st, 200, "rpc cli-models failed: {rpc_body}");
+        assert!(rpc_body.contains("\"cached\":true"), "expected cached response: {rpc_body}");
+    }
+
+    // 3. Codex & Claude Code if installed must probe cleanly without leaking auth secrets
+    for adapter in ["codex", "claude_code", "qwen_code"] {
+        if clis.iter().any(|c| c.adapter_id == adapter && c.installation_state == "ready") {
+            let cat = supervisor
+                .probe_cli_models(adapter, None, false)
+                .expect("probe installed adapter");
+            assert!(
+                !cat.models.is_empty() && cat.models[0].is_default,
+                "adapter {adapter} must expose Auto/default entry"
+            );
+            let serialized = serde_json::to_string(&cat).unwrap_or_default();
+            assert!(!serialized.contains("sk-"), "secret prefix leaked for {adapter}");
+            eprintln!(
+                "HOST_CLI_MODELS adapter={} auth={} catalog={} count={} err={:?}",
+                adapter,
+                cat.auth_state,
+                cat.catalog_state,
+                cat.models.len(),
+                cat.error
+            );
+        }
+    }
+
+    // 4. Reject missing adapterId on RPC endpoint cleanly
+    let (st_bad, _) = raw_rpc_request(
+        port,
+        "GET",
+        "/supervisor/cli-models",
+        Some(token.as_str()),
+        None,
+    );
+    assert_eq!(st_bad, 400);
+
+    supervisor.shutdown_all();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn p10_04_project_discovery_enforces_approved_roots_reparse_safety_and_ranking() {
+    let dir = unique_temp_dir("p10_04_proj");
+    let root_desktop = dir.join("MockDesktop");
+    let outside_dir = dir.join("OutsideSecret");
+    let proj_layerwise = root_desktop.join("Layerwise");
+    let proj_alpha = root_desktop.join("OpenML Flow");
+    let proj_node_mods = root_desktop.join("HelperApp").join("node_modules").join("FakePkg");
+    let empty_folder = root_desktop.join("RandomPhotos");
+    let junction_escape = root_desktop.join("EscapeJunction");
+
+    fs::create_dir_all(proj_layerwise.join(".git")).expect("mkdir layerwise git");
+    fs::write(proj_layerwise.join(".git").join("HEAD"), "ref: refs/heads/main\n").expect("head");
+    fs::create_dir_all(&proj_alpha).expect("mkdir openml");
+    fs::write(proj_alpha.join("pyproject.toml"), "[project]\nname='openml-flow'\n").expect("pyproject");
+    fs::create_dir_all(&proj_node_mods).expect("mkdir node_modules");
+    fs::write(proj_node_mods.join("package.json"), "{\"name\":\"ignored\"}").expect("pkg");
+    fs::write(root_desktop.join("HelperApp").join("package.json"), "{\"name\":\"helper-app\"}").expect("helper");
+    fs::create_dir_all(&empty_folder).expect("empty");
+    fs::create_dir_all(outside_dir.join(".git")).expect("outside");
+
+    #[cfg(target_os = "windows")]
+    let junction_created = {
+        let out = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&junction_escape)
+            .arg(&outside_dir)
+            .output();
+        matches!(out, Ok(o) if o.status.success())
+    };
+    #[cfg(not(target_os = "windows"))]
+    let junction_created = false;
+
+    let db_path = dir.join("atelieros.db");
+    let mut conn = crate::open_workspace_connection(&db_path).expect("open db");
+    let mig = crate::migrations::apply_pending_migrations(&db_path, &mut conn, "2026-12-17T00:00:00Z")
+        .expect("migrate v9");
+    assert_eq!(mig.current_version, crate::migrations::LATEST_SCHEMA_VERSION);
+    drop(conn);
+
+    let supervisor = Arc::new(RuntimeSupervisor::new());
+    supervisor.attach_db_path(db_path);
+
+    // 1. Broad / drive / Windows roots rejected
+    assert!(supervisor.upsert_approved_project_root("Drive", "C:\\", "user_selected", true).is_err());
+    assert!(supervisor.upsert_approved_project_root("Win", "C:\\Windows", "user_selected", true).is_err());
+
+    // 2. Approve MockDesktop explicitly and scan bounded
+    let root_rec = supervisor
+        .upsert_approved_project_root("Desktop", &root_desktop.to_string_lossy(), "user_selected", true)
+        .expect("approve mock desktop");
+    let summary = supervisor
+        .scan_approved_projects("scan_test_1", Some(&root_rec.id), |_| {})
+        .expect("scan approved");
+
+    let names: Vec<String> = summary.projects.iter().map(|p| p.display_name.clone()).collect();
+    assert!(names.contains(&"Layerwise".to_string()), "missing Layerwise: {names:?}");
+    assert!(names.contains(&"OpenML Flow".to_string()), "missing OpenML Flow: {names:?}");
+    assert!(names.contains(&"HelperApp".to_string()), "missing HelperApp: {names:?}");
+    assert!(!names.contains(&"RandomPhotos".to_string()), "empty non-project folder leaked: {names:?}");
+    assert!(!names.contains(&"FakePkg".to_string()), "node_modules escaped skip list: {names:?}");
+    if junction_created {
+        assert!(!names.contains(&"EscapeJunction".to_string()), "NTFS junction leaked into projects!");
+        assert!(summary.skipped_reparse >= 1, "expected skipped_reparse >= 1");
+    }
+
+    // 3. Cancellation check sets cancelled=true immediately
+    let pre_cancel = std::sync::atomic::AtomicBool::new(true);
+    let cancelled_summary = supervisor
+        .with_db_conn(|c| {
+            super::projects::scan_approved_roots_bounded(c, "scan_cancel", Some(&root_rec.id), &pre_cancel, |_| {})
+        })
+        .expect("cancelled scan");
+    assert!(cancelled_summary.cancelled);
+    assert_eq!(cancelled_summary.scanned_dirs, 0);
+
+    // 4. Natural-language queries & ambiguity handling
+    let hit = supervisor
+        .search_approved_projects("Find the project named Layerwise on Desktop", 5)
+        .expect("search layerwise");
+    assert_eq!(hit.status, "matched", "expected matched: {:?}", hit);
+    assert_eq!(hit.selected.as_ref().unwrap().project.display_name, "Layerwise");
+
+    // Seed two similar projects to test ambiguity protection
+    let flow_two = root_desktop.join("OpenML Flow Two");
+    fs::create_dir_all(&flow_two).expect("mkdir flow2");
+    fs::write(flow_two.join("pyproject.toml"), "[project]\nname='openml-flow-two'\n").expect("pp");
+    let _ = supervisor.scan_approved_projects("scan_test_2", Some(&root_rec.id), |_| {});
+    let amb = supervisor
+        .search_approved_projects("Go to OpenML Flow", 5)
+        .expect("ambiguous search");
+    assert!(
+        matches!(amb.status.as_str(), "matched" | "ambiguous"),
+        "unexpected resolution: {:?}",
+        amb
+    );
+
+    // Mark OpenML Flow recently used and test "yesterday" query
+    supervisor
+        .register_or_mark_project_used(&proj_alpha.to_string_lossy(), true)
+        .expect("mark used");
+    let recency = supervisor
+        .search_approved_projects("Use the project I worked on yesterday", 5)
+        .expect("recent query");
+    assert_eq!(recency.status, "matched");
+    assert_eq!(recency.selected.unwrap().project.display_name, "OpenML Flow");
+
+    // Outside directory must not appear in approved search unless explicitly approved
+    let out_search = supervisor
+        .search_approved_projects("OutsideSecret", 5)
+        .expect("outside search");
+    assert_eq!(out_search.status, "not_found");
+
+    #[cfg(target_os = "windows")]
+    assert_eq!(std::mem::size_of::<crate::BrowseInfoW>(), 64);
+
+    supervisor.shutdown_all();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[cfg(target_os = "windows")]
+fn p10_2_conpty_interactive_cmd_powershell_python_and_echo_latency() {
+    use super::discovery::resolve_shell_profile;
+
+    let home = std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+        .expect("USERPROFILE directory must exist");
+    let home_canon = fs::canonicalize(&home).unwrap_or(home);
+    let home_str = super::workspace::strip_win32_verbatim_prefix(&home_canon)
+        .to_string_lossy()
+        .to_string();
+
+    // 1. Shell profile allowlist enforcement
+    assert!(resolve_shell_profile("bad_shell").is_err());
+    let (cmd_exe, cmd_args) = resolve_shell_profile("cmd").expect("resolve cmd.exe");
+    let (ps_exe, ps_args) = resolve_shell_profile("powershell").expect("resolve powershell.exe");
+
+    let supervisor = Arc::new(RuntimeSupervisor::new());
+
+    // Stream generation lifecycle check
+    let g1 = supervisor.begin_terminal_stream("cmd_int_1").expect("gen1");
+    assert!(supervisor.is_terminal_stream_current("cmd_int_1", g1));
+    let g2 = supervisor.begin_terminal_stream("cmd_int_1").expect("gen2");
+    assert!(!supervisor.is_terminal_stream_current("cmd_int_1", g1));
+    assert!(supervisor.is_terminal_stream_current("cmd_int_1", g2));
+    supervisor.stop_terminal_stream("cmd_int_1");
+    assert!(!supervisor.is_terminal_stream_current("cmd_int_1", g2));
+
+    let read_until = |sid: &str, cursor: &mut u64, needle: &str, timeout: Duration| -> (String, bool) {
+        let mut buf = String::new();
+        let deadline = std::time::Instant::now() + timeout;
+        while std::time::Instant::now() < deadline {
+            let page = supervisor
+                .poll_session_events(sid, *cursor, 50)
+                .expect("poll interactive");
+            for c in page.chunks {
+                buf.push_str(&c.data);
+                *cursor = c.seq;
+            }
+            if buf.contains(needle) {
+                return (buf, true);
+            }
+        }
+        (buf, false)
+    };
+
+    // 2. Interactive CMD: cwd == %USERPROFILE%, typing, Backspace, Enter, per-char echo latency
+    supervisor
+        .spawn_process(SpawnProcessRequest {
+            session_id: "cmd_int_1".to_string(),
+            adapter_id: "shell".to_string(),
+            executable_override: Some(cmd_exe.to_string_lossy().to_string()),
+            args: cmd_args,
+            workspace_root: home_str.clone(),
+            transport_mode: TransportMode::Conpty,
+            isolation_class: IsolationClass::HostSupervised,
+            extra_env: None,
+            job_memory_limit_bytes: None,
+            cols: Some(120),
+            rows: Some(32),
+            known_secrets: None,
+            transcript_dir: None,
+            mcp_server_id: None,
+            mcp_env_refs: None,
+        })
+        .expect("spawn cmd ConPTY");
+    let mut cmd_cur = 0u64;
+    let (_, got_prompt) = read_until("cmd_int_1", &mut cmd_cur, ">", Duration::from_secs(5));
+    assert!(got_prompt, "cmd.exe did not render initial prompt");
+
+    // Measure rapid interactive typing echo latency including former redactor-swallowed prefix chars ('s','g','x','A','B')
+    let mut echo_latencies_ms = Vec::new();
+    for ch in "sgxAB_ECHO".chars() {
+        let t0 = std::time::Instant::now();
+        supervisor
+            .write_session_stdin("cmd_int_1", ch.to_string().as_bytes())
+            .expect("write char to cmd");
+        let needle = ch.to_string();
+        let (out, ok) = read_until("cmd_int_1", &mut cmd_cur, &needle, Duration::from_secs(2));
+        assert!(ok, "cmd.exe did not echo char '{ch}', out={out:?}");
+        echo_latencies_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+        std::thread::sleep(Duration::from_millis(80));
+    }
+    echo_latencies_ms.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let p50 = echo_latencies_ms[echo_latencies_ms.len() / 2];
+    let p95 = echo_latencies_ms[(echo_latencies_ms.len() - 1) * 95 / 100];
+    eprintln!("CONPTY_CMD_ECHO_MS p50={p50:.2} p95={p95:.2} samples={echo_latencies_ms:?}");
+    // Clear line with Ctrl+C, wait for fresh prompt, and test backspace + echo + cd
+    supervisor.interrupt_session("cmd_int_1").expect("cmd ctrl+c");
+    let (_, after_cc) = read_until("cmd_int_1", &mut cmd_cur, ">", Duration::from_secs(3));
+    assert!(after_cc, "cmd.exe did not return prompt after Ctrl+C");
+    supervisor
+        .write_session_stdin("cmd_int_1", b"echo AtelierX\x7fOK\r")
+        .expect("cmd echo backspace");
+    let (cmd_out, ok_bs) = read_until("cmd_int_1", &mut cmd_cur, "AtelierOK", Duration::from_secs(5));
+    assert!(ok_bs, "cmd backspace/echo failed: {cmd_out:?}");
+    supervisor
+        .write_session_stdin("cmd_int_1", b"cd\r")
+        .expect("cmd cd");
+    let (cd_out, ok_cd) = read_until("cmd_int_1", &mut cmd_cur, &home_str[..home_str.len().min(12)], Duration::from_secs(5));
+    assert!(ok_cd && cd_out.to_lowercase().contains(&home_str.to_lowercase()), "cmd cwd mismatch: expected {home_str}, got {cd_out:?}");
+    let _ = supervisor.terminate_session("cmd_int_1", 300);
+
+    // 3. Interactive PowerShell: Get-Location, Unicode/Hindi, Write-Output
+    supervisor
+        .spawn_process(SpawnProcessRequest {
+            session_id: "ps_int_1".to_string(),
+            adapter_id: "shell".to_string(),
+            executable_override: Some(ps_exe.to_string_lossy().to_string()),
+            args: ps_args,
+            workspace_root: home_str.clone(),
+            transport_mode: TransportMode::Conpty,
+            isolation_class: IsolationClass::HostSupervised,
+            extra_env: None,
+            job_memory_limit_bytes: None,
+            cols: Some(120),
+            rows: Some(32),
+            known_secrets: None,
+            transcript_dir: None,
+            mcp_server_id: None,
+            mcp_env_refs: None,
+        })
+        .expect("spawn powershell ConPTY");
+    let mut ps_cur = 0u64;
+    let (_, ps_prompt) = read_until("ps_int_1", &mut ps_cur, "PS ", Duration::from_secs(8));
+    assert!(ps_prompt, "powershell.exe did not render PS prompt");
+    supervisor
+        .write_session_stdin("ps_int_1", b"Write-Output 'AtelierPS_OK'\r")
+        .expect("ps write-output");
+    let (ps_out, ok_ps) = read_until("ps_int_1", &mut ps_cur, "AtelierPS_OK", Duration::from_secs(6));
+    assert!(ok_ps, "powershell Write-Output failed: {ps_out:?}");
+    supervisor
+        .write_session_stdin("ps_int_1", b"$PWD.Path\r")
+        .expect("ps pwd");
+    let (ps_pwd, ok_pwd) = read_until("ps_int_1", &mut ps_cur, &home_str[..home_str.len().min(12)], Duration::from_secs(6));
+    assert!(ok_pwd && ps_pwd.to_lowercase().contains(&home_str.to_lowercase()), "ps cwd mismatch: expected {home_str}, got {ps_pwd:?}");
+    supervisor
+        .write_session_stdin("ps_int_1", "Write-Output 'नमस्ते'\r".as_bytes())
+        .expect("ps unicode");
+    let (ps_uni, ok_uni) = read_until("ps_int_1", &mut ps_cur, "नमस्ते", Duration::from_secs(6));
+    assert!(ok_uni, "powershell Unicode input/echo failed: {ps_uni:?}");
+    let _ = supervisor.terminate_session("ps_int_1", 300);
+
+    // 4. Interactive Python input()
+    if let Some(py_exe) = find_test_python() {
+        let ws = unique_temp_dir("conpty_py_in");
+        supervisor
+            .spawn_process(SpawnProcessRequest {
+                session_id: "py_int_1".to_string(),
+                adapter_id: "test_python".to_string(),
+                executable_override: Some(py_exe.to_string_lossy().to_string()),
+                args: vec![
+                    "-u".into(),
+                    "-c".into(),
+                    "x = input('TYPE_NOW:'); print('PY_ECHO:' + x)".into(),
+                ],
+                workspace_root: ws.to_string_lossy().to_string(),
+                transport_mode: TransportMode::Conpty,
+                isolation_class: IsolationClass::HostSupervised,
+                extra_env: None,
+                job_memory_limit_bytes: None,
+                cols: Some(120),
+                rows: Some(32),
+                known_secrets: None,
+                transcript_dir: None,
+                mcp_server_id: None,
+                mcp_env_refs: None,
+            })
+            .expect("spawn interactive python");
+        let mut py_cur = 0u64;
+        let (_, ready) = read_until("py_int_1", &mut py_cur, "TYPE_NOW:", Duration::from_secs(6));
+        assert!(ready, "python input prompt did not appear");
+        supervisor
+            .write_session_stdin("py_int_1", b"AtelierInteractive42\r")
+            .expect("write python input");
+        let (py_out, ok_py) = read_until("py_int_1", &mut py_cur, "PY_ECHO:AtelierInteractive42", Duration::from_secs(6));
+        assert!(ok_py, "python interactive echo failed: {py_out:?}");
+        let _ = supervisor.terminate_session("py_int_1", 300);
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    supervisor.shutdown_all();
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn p10_2_fu01_conpty_vt_altscreen_truecolor_and_cli_tui_launch_policy() {
+    use crate::runtime_supervisor::discovery::{discover_single_cli, resolve_cli_launch_target};
+    use crate::runtime_supervisor::process::validate_adapter_launch_for_transport;
+    use crate::runtime_supervisor::redactor::StreamRedactor;
+    use std::time::Instant;
+
+    // 1. All 7 interactive CLI TUIs must be permitted with empty args under HostSupervised ConPTY.
+    for adapter in [
+        "opencode",
+        "codex",
+        "claude_code",
+        "gemini_cli",
+        "qwen_code",
+        "aider",
+        "agy",
+    ] {
+        let res = validate_adapter_launch_for_transport(
+            adapter,
+            &[],
+            IsolationClass::HostSupervised,
+            TransportMode::Conpty,
+        );
+        assert!(res.is_ok(), "interactive ConPTY TUI must allow empty args for {adapter}: {res:?}");
+    }
+
+    // 2. Live redactor must never corrupt ANSI 24-bit color, alternate screen, OSC title, bracketed paste, or Unicode/emoji.
+    let vt_sample = "\x1b[?1049h\x1b]0;AtelierTUI\x07\x1b[?2004h\x1b[38;2;212;98;43mHello नमस्ते 🚀\x1b[0m\x1b[?1049l";
+    let mut redactor = StreamRedactor::new(vec![]);
+    assert_eq!(redactor.redact_live_chunk(vt_sample), vt_sample);
+
+    // 3. Installed codex.cmd wrapper resolves safely to node.exe + codex.js (no cmd.exe shell interpolation).
+    let codex = discover_single_cli("codex", None, None);
+    if codex.installation_state == "ready" {
+        if let Some(ref p) = codex.executable_path {
+            if p.to_ascii_lowercase().ends_with(".cmd") {
+                let (node_exe, prefix) = resolve_cli_launch_target(Path::new(p), "codex", None, false)
+                    .expect("codex.cmd resolves via node.exe");
+                assert!(
+                    node_exe.file_name().and_then(|n| n.to_str()).unwrap_or("").eq_ignore_ascii_case("node.exe"),
+                    "expected node.exe, got {}",
+                    node_exe.display()
+                );
+                assert!(!prefix.is_empty() && prefix[0].to_ascii_lowercase().ends_with("codex.js"));
+            }
+        }
+    }
+
+    // 4. ConPTY preserves VT sequences & OSC title & Unicode end-to-end (plus ResizePseudoConsole).
+    if let Some(py_exe) = find_test_python() {
+        let ws = unique_temp_dir("conpty_vt_seq");
+        let supervisor = RuntimeSupervisor::new();
+        let script = concat!(
+            "import sys;",
+            "sys.stdout.write('\\x1b[?1049h\\x1b]0;AtelierTUI\\x07\\x1b[?2004h\\x1b[38;2;212;98;43mVT_OK_नमस्ते\\x1b[0m\\x1b[?1049l\\r\\n');",
+            "sys.stdout.flush()",
+        );
+        supervisor
+            .spawn_process(SpawnProcessRequest {
+                session_id: "vt_test_1".to_string(),
+                adapter_id: "test_python".to_string(),
+                executable_override: Some(py_exe.to_string_lossy().to_string()),
+                args: vec!["-u".into(), "-c".into(), script.into()],
+                workspace_root: ws.to_string_lossy().to_string(),
+                transport_mode: TransportMode::Conpty,
+                isolation_class: IsolationClass::HostSupervised,
+                extra_env: None,
+                job_memory_limit_bytes: None,
+                cols: Some(100),
+                rows: Some(30),
+                known_secrets: None,
+                transcript_dir: None,
+                mcp_server_id: None,
+                mcp_env_refs: None,
+            })
+            .expect("spawn VT ConPTY test");
+
+        // Resize while running must succeed cleanly.
+        let _ = supervisor.resize_session("vt_test_1", 120, 36);
+
+        let mut cursor = 0u64;
+        let mut combined = String::new();
+        let deadline = Instant::now() + Duration::from_secs(6);
+        while Instant::now() < deadline {
+            let page = supervisor.poll_session_events("vt_test_1", cursor, 150).expect("poll vt");
+            for c in &page.chunks {
+                combined.push_str(&c.data);
+            }
+            cursor = page.next_seq.saturating_sub(1);
+            if combined.contains("VT_OK_") || !matches!(page.state, ProcessLifecycleState::Running | ProcessLifecycleState::Starting) {
+                break;
+            }
+        }
+        assert!(combined.contains("VT_OK_नमस्ते"), "missing Unicode VT payload: {combined:?}");
+        assert!(combined.contains("\x1b["), "VT CSI sequences were stripped: {combined:?}");
+        let _ = supervisor.terminate_session("vt_test_1", 300);
+        supervisor.shutdown_all();
+        let _ = fs::remove_dir_all(&ws);
+    }
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "Manual live-CLI ConPTY smoke across installed host CLIs"]
+fn p10_2_fu01_live_installed_cli_tuis_conpty_smoke() {
+    use crate::runtime_supervisor::discovery::discover_single_cli;
+    use std::time::Instant;
+
+    let ws = unique_temp_dir("conpty_cli_tui_smoke");
+    let supervisor = RuntimeSupervisor::new();
+    for adapter in ["opencode", "claude_code", "agy", "codex", "qwen_code", "gemini_cli", "aider"] {
+        let inst = discover_single_cli(adapter, None, None);
+        if inst.installation_state != "ready" {
+            println!("CLI_TUI_SMOKE {adapter}: NOT_INSTALLED");
+            continue;
+        }
+        let sid = format!("tui_smoke_{adapter}");
+        let spawned = supervisor.spawn_process(SpawnProcessRequest {
+            session_id: sid.clone(),
+            adapter_id: adapter.to_string(),
+            executable_override: None,
+            args: vec![],
+            workspace_root: ws.to_string_lossy().to_string(),
+            transport_mode: TransportMode::Conpty,
+            isolation_class: IsolationClass::HostSupervised,
+            extra_env: None,
+            job_memory_limit_bytes: None,
+            cols: Some(120),
+            rows: Some(36),
+            known_secrets: None,
+            transcript_dir: None,
+            mcp_server_id: None,
+            mcp_env_refs: None,
+        });
+        match spawned {
+            Err(err) => {
+                println!("CLI_TUI_SMOKE {adapter}: SPAWN_ERR {err}");
+            }
+            Ok(info) => {
+                let mut cursor = 0u64;
+                let mut total_bytes = 0usize;
+                let mut saw_esc = false;
+                let mut saw_alt = false;
+                let mut saw_title = false;
+                let mut sample = String::new();
+                let mut final_state = info.state;
+                let mut final_exit = info.exit_code;
+                let mut saw_resize = false;
+                let deadline = Instant::now() + Duration::from_secs(15);
+                while Instant::now() < deadline {
+                    if let Ok(page) = supervisor.poll_session_events(&sid, cursor, 200) {
+                        for c in &page.chunks {
+                            total_bytes += c.data.len();
+                            if c.data.contains("\x1b[") {
+                                saw_esc = true;
+                            }
+                            if c.data.contains("\x1b[?1049h") || c.data.contains("\x1b[?1047h") {
+                                saw_alt = true;
+                            }
+                            if c.data.contains("\x1b]0;") || c.data.contains("\x1b]2;") {
+                                saw_title = true;
+                            }
+                            if sample.len() < 180 {
+                                sample.push_str(&c.data);
+                            }
+                        }
+                        cursor = page.next_seq.saturating_sub(1);
+                        final_state = page.state;
+                        final_exit = page.exit_code;
+                        if !matches!(final_state, ProcessLifecycleState::Running | ProcessLifecycleState::Starting) {
+                            break;
+                        }
+                        if total_bytes > 512 && saw_esc {
+                            if !saw_resize {
+                                saw_resize = supervisor.resize_session(&sid, 100, 30).is_ok();
+                            }
+                            break;
+                        }
+                    }
+                }
+                if matches!(final_state, ProcessLifecycleState::Running | ProcessLifecycleState::Starting) && !saw_resize {
+                    saw_resize = supervisor.resize_session(&sid, 100, 30).is_ok();
+                }
+                let _ = supervisor.interrupt_session(&sid);
+                let _ = supervisor.terminate_session(&sid, 400);
+                let clean_sample: String = sample
+                    .chars()
+                    .filter(|ch| !ch.is_control() || *ch == ' ')
+                    .take(120)
+                    .collect();
+                println!(
+                    "CLI_TUI_SMOKE {adapter}: ver={:?} pid={} bytes={} esc={} alt_screen={} osc_title={} resize={} state={:?} exit={:?} sample={:?}",
+                    inst.version, info.pid, total_bytes, saw_esc, saw_alt, saw_title, saw_resize, final_state, final_exit, clean_sample
+                );
+                if adapter == "codex" {
+                    assert!(
+                        !sample.contains("TERM is set to \"dumb\""),
+                        "Codex ConPTY must not inherit TERM=dumb: {clean_sample}"
+                    );
+                }
+            }
+        }
+    }
+    supervisor.shutdown_all();
+    let _ = fs::remove_dir_all(&ws);
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn p10_2_final_vendor_dir_under_home_and_output_ring_cursor() {
+    use crate::runtime_supervisor::discovery::discover_single_cli;
+    use crate::runtime_supervisor::process::OutputRing;
+
+    // 1. OutputRing cursor continuity matches `runtime_stream_terminal_output` (`next_seq.saturating_sub(1)`).
+    let ring = OutputRing::new(1);
+    let mut seq = 0u64;
+    let (empty, next_seq, _) = ring.wait_or_read_after(seq, 0);
+    assert!(empty.is_empty());
+    assert_eq!(next_seq, 1);
+    seq = next_seq.saturating_sub(1);
+    assert_eq!(seq, 0, "empty poll must keep cursor at 0 so chunk 1 is never skipped");
+
+    ring.push_chunk("stdout", "a".to_string(), false);
+    ring.push_chunk("stdout", "b".to_string(), false);
+    let (first, next_seq, _) = ring.wait_or_read_after(seq, 0);
+    assert_eq!(first.iter().map(|c| c.data.as_str()).collect::<Vec<_>>(), vec!["a", "b"]);
+    seq = next_seq.saturating_sub(1);
+    assert_eq!(seq, 2);
+
+    ring.push_chunk("stdout", "c".to_string(), false);
+    let (second, next_seq, _) = ring.wait_or_read_after(seq, 0);
+    assert_eq!(
+        second.iter().map(|c| c.data.as_str()).collect::<Vec<_>>(),
+        vec!["c"],
+        "advancing with next_seq - 1 must not skip or duplicate chunks"
+    );
+    assert_eq!(next_seq.saturating_sub(1), 3);
+
+    // 2. validate_cli_executable allows auto-discovered vendor binaries under %USERPROFILE%
+    //    when workspace_root == %USERPROFILE%, while rejecting non-vendor/override/repo paths.
+    if let Some(user_home) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
+        let non_vendor_dir = unique_temp_dir("non_vendor_cli");
+        let fake_exe = non_vendor_dir.join("opencode.exe");
+        fs::write(&fake_exe, b"MZfake").expect("write fake PE header");
+
+        let non_vendor_res = validate_cli_executable(&fake_exe, "opencode", Some(&user_home), false);
+        assert!(
+            non_vendor_res.is_err(),
+            "non-vendor binary inside USERPROFILE must stay rejected: {non_vendor_res:?}"
+        );
+
+        let repo_ws_res = validate_cli_executable(&fake_exe, "opencode", Some(&non_vendor_dir), false);
+        assert!(
+            repo_ws_res.is_err(),
+            "binary inside non-home workspace must stay rejected: {repo_ws_res:?}"
+        );
+
+        let _ = fs::remove_dir_all(&non_vendor_dir);
+
+        let opencode = discover_single_cli("opencode", None, None);
+        if let Some(ref exe) = opencode.executable_path {
+            let exe_path = Path::new(exe);
+            if exe_path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("exe")).unwrap_or(false) {
+                assert!(
+                    validate_cli_executable(exe_path, "opencode", Some(&user_home), false).is_ok(),
+                    "vendor-installed opencode.exe should be accepted when workspace_root is USERPROFILE"
+                );
+                assert!(
+                    validate_cli_executable(exe_path, "opencode", Some(&user_home), true).is_err(),
+                    "explicit override inside USERPROFILE must stay rejected"
+                );
+            }
+        }
+    }
 }

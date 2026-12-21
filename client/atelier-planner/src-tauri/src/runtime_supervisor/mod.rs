@@ -2,6 +2,7 @@ pub mod discovery;
 pub mod environment;
 pub mod job;
 pub mod process;
+pub mod projects;
 pub mod pty;
 pub mod redactor;
 pub mod rpc;
@@ -12,6 +13,7 @@ mod tests;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -26,13 +28,22 @@ use crate::vault::{
     ZeroizingSecret,
 };
 use discovery::{
-    discover_all_clis, discover_single_cli, validate_cli_executable, validate_mcp_stdio_command,
-    RuntimeInstallation,
+    discover_all_clis, discover_single_cli, probe_cli_models as probe_cli_models_sync,
+    resolve_cli_launch_target, validate_cli_executable, validate_mcp_stdio_command,
+    CliModelCatalogResponse, RuntimeInstallation,
 };
 use environment::build_mcp_child_env;
 use process::{
     validate_adapter_launch_for_transport, IsolationClass, ProcessEventsPage,
     ProcessLifecycleState, SupervisedProcess, SupervisedSessionInfo, TransportMode,
+};
+use projects::{
+    ensure_default_approved_roots_if_empty, list_discovered_projects as list_discovered_projects_db,
+    register_project_explicit, remove_approved_root as remove_approved_root_db,
+    scan_approved_roots_bounded, search_approved_projects as search_approved_projects_db,
+    suggest_default_user_roots, upsert_approved_root as upsert_approved_root_db,
+    ApprovedRootRecord, DiscoveredProjectRecord, ProjectResolutionResult, ProjectScanProgress,
+    ProjectScanSummary, SuggestedUserRoot,
 };
 use pty::SupervisedConpty;
 use rpc::{start_rpc_server, RpcServerHandle};
@@ -172,9 +183,12 @@ impl SupervisedSession {
 
 struct SupervisorInner {
     cli_cache: Option<Vec<RuntimeInstallation>>,
+    cli_model_cache: HashMap<String, CliModelCatalogResponse>,
     cli_overrides: HashMap<String, PathBuf>,
     sessions: HashMap<String, Arc<SupervisedSession>>,
     terminal_db_synced: HashSet<String>,
+    scan_cancels: HashMap<String, Arc<AtomicBool>>,
+    stream_generations: HashMap<String, u64>,
 }
 
 pub struct RuntimeSupervisor {
@@ -202,14 +216,54 @@ impl RuntimeSupervisor {
         Self {
             inner: Mutex::new(SupervisorInner {
                 cli_cache: None,
+                cli_model_cache: HashMap::new(),
                 cli_overrides: HashMap::new(),
                 sessions: HashMap::new(),
                 terminal_db_synced: HashSet::new(),
+                scan_cancels: HashMap::new(),
+                stream_generations: HashMap::new(),
             }),
             rpc: Mutex::new(None),
             db_path: Mutex::new(None),
             reconciled_db_path: Mutex::new(None),
             pkce_store: Arc::new(OAuthPkceMemoryStore::new()),
+        }
+    }
+
+    pub fn begin_terminal_stream(&self, session_id: &str) -> Result<u64, String> {
+        let valid_id = validate_session_id(session_id)?;
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| "RuntimeSupervisor mutex poisoned".to_string())?;
+        let next = guard
+            .stream_generations
+            .get(&valid_id)
+            .copied()
+            .unwrap_or(0)
+            .wrapping_add(1);
+        guard.stream_generations.insert(valid_id, next);
+        Ok(next)
+    }
+
+    pub fn is_terminal_stream_current(&self, session_id: &str, generation: u64) -> bool {
+        let Ok(guard) = self.inner.lock() else {
+            return false;
+        };
+        guard.stream_generations.get(session_id).copied() == Some(generation)
+    }
+
+    pub fn stop_terminal_stream(&self, session_id: &str) {
+        if let Ok(valid_id) = validate_session_id(session_id) {
+            if let Ok(mut guard) = self.inner.lock() {
+                let next = guard
+                    .stream_generations
+                    .get(&valid_id)
+                    .copied()
+                    .unwrap_or(0)
+                    .wrapping_add(1);
+                guard.stream_generations.insert(valid_id, next);
+            }
         }
     }
 
@@ -374,11 +428,63 @@ impl RuntimeSupervisor {
             }
         }
         guard.cli_cache = None;
+        guard.cli_model_cache.clear();
         let override_path = guard.cli_overrides.get(adapter_id).cloned();
         drop(guard);
 
         let info = discover_single_cli(adapter_id, override_path.as_deref(), None);
         Ok(info)
+    }
+
+    pub fn probe_cli_models(
+        &self,
+        adapter_id: &str,
+        workspace_root: Option<&str>,
+        refresh: bool,
+    ) -> Result<CliModelCatalogResponse, String> {
+        let canon_ws = match workspace_root.map(str::trim).filter(|s| !s.is_empty() && *s != ".") {
+            Some(raw) => Some(canonicalize_workspace_root(raw)?.canonical_root),
+            None => None,
+        };
+        let cache_key = format!(
+            "{}::{}",
+            adapter_id.trim().to_ascii_lowercase(),
+            canon_ws
+                .as_ref()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_else(|| "global".to_string())
+        );
+
+        let override_path = {
+            let mut guard = self
+                .inner
+                .lock()
+                .map_err(|_| "RuntimeSupervisor mutex poisoned".to_string())?;
+            if refresh {
+                guard.cli_model_cache.remove(&cache_key);
+            } else if let Some(cached) = guard.cli_model_cache.get(&cache_key) {
+                let mut hit = cached.clone();
+                hit.cached = true;
+                return Ok(hit);
+            }
+            guard.cli_overrides.get(adapter_id).cloned()
+        };
+
+        let result = probe_cli_models_sync(adapter_id, canon_ws.as_deref(), override_path.as_deref());
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.cli_model_cache.insert(cache_key, result.clone());
+            if let Some(ref mut clis) = guard.cli_cache {
+                for item in clis.iter_mut() {
+                    if item.adapter_id == result.adapter_id {
+                        item.auth_state = result.auth_state.clone();
+                        item.auth_detail = result.auth_detail.clone();
+                        item.catalog_state = result.catalog_state.clone();
+                        item.supports_auto_mode = result.supports_auto_mode;
+                    }
+                }
+            }
+        }
+        Ok(result)
     }
 
     pub fn canonicalize_workspace(
@@ -515,28 +621,45 @@ impl RuntimeSupervisor {
             verified_mcp_server_id = Some(server.id);
             canon_exe
         } else if let Some(ref raw_override) = req.executable_override {
-            validate_cli_executable(
+            let (launch_exe, mut prefix_args) = resolve_cli_launch_target(
                 std::path::Path::new(raw_override.trim()),
                 &req.adapter_id,
                 Some(&ws.canonical_root),
                 true,
-            )?
+            )?;
+            if !prefix_args.is_empty() {
+                prefix_args.extend(effective_args);
+                effective_args = prefix_args;
+            }
+            launch_exe
         } else if let Some(ref state_override) = override_from_state {
-            validate_cli_executable(
+            let (launch_exe, mut prefix_args) = resolve_cli_launch_target(
                 state_override,
                 &req.adapter_id,
                 Some(&ws.canonical_root),
                 true,
-            )?
+            )?;
+            if !prefix_args.is_empty() {
+                prefix_args.extend(effective_args);
+                effective_args = prefix_args;
+            }
+            launch_exe
         } else {
             let found = discover_single_cli(&req.adapter_id, None, Some(&ws.canonical_root));
             match (found.installation_state.as_str(), found.executable_path) {
-                ("ready", Some(path)) => validate_cli_executable(
-                    std::path::Path::new(&path),
-                    &req.adapter_id,
-                    Some(&ws.canonical_root),
-                    false,
-                )?,
+                ("ready", Some(path)) => {
+                    let (launch_exe, mut prefix_args) = resolve_cli_launch_target(
+                        std::path::Path::new(&path),
+                        &req.adapter_id,
+                        Some(&ws.canonical_root),
+                        false,
+                    )?;
+                    if !prefix_args.is_empty() {
+                        prefix_args.extend(effective_args);
+                        effective_args = prefix_args;
+                    }
+                    launch_exe
+                }
                 (state, _) => {
                     return Err(format!(
                         "Runtime '{}' is {} ({})",
@@ -791,6 +914,87 @@ impl RuntimeSupervisor {
         let info = self.get_session(session_id)?.info();
         self.sync_session_exit_if_terminal(&info);
         Ok(info)
+    }
+
+    pub fn list_suggested_project_roots(&self) -> Vec<SuggestedUserRoot> {
+        suggest_default_user_roots()
+    }
+
+    pub fn list_approved_project_roots(&self) -> Result<Vec<ApprovedRootRecord>, String> {
+        self.with_db_conn(|conn| ensure_default_approved_roots_if_empty(conn))
+    }
+
+    pub fn upsert_approved_project_root(
+        &self,
+        label: &str,
+        canonical_path: &str,
+        source: &str,
+        enabled: bool,
+    ) -> Result<ApprovedRootRecord, String> {
+        self.with_db_conn(|conn| {
+            upsert_approved_root_db(conn, label, canonical_path, source, enabled)
+        })
+    }
+
+    pub fn remove_approved_project_root(&self, root_id: &str) -> Result<bool, String> {
+        self.with_db_conn(|conn| remove_approved_root_db(conn, root_id))
+    }
+
+    pub fn list_discovered_projects(&self) -> Result<Vec<DiscoveredProjectRecord>, String> {
+        self.with_db_conn(|conn| {
+            let _ = ensure_default_approved_roots_if_empty(conn)?;
+            list_discovered_projects_db(conn)
+        })
+    }
+
+    pub fn search_approved_projects(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<ProjectResolutionResult, String> {
+        self.with_db_conn(|conn| search_approved_projects_db(conn, query, limit))
+    }
+
+    pub fn scan_approved_projects<F>(
+        &self,
+        scan_id: &str,
+        root_id: Option<&str>,
+        on_progress: F,
+    ) -> Result<ProjectScanSummary, String>
+    where
+        F: FnMut(ProjectScanProgress),
+    {
+        let cancel_flag = Arc::new(AtomicBool::new(false));
+        if let Ok(mut guard) = self.inner.lock() {
+            guard
+                .scan_cancels
+                .insert(scan_id.to_string(), Arc::clone(&cancel_flag));
+        }
+        let res = self.with_db_conn(|conn| {
+            scan_approved_roots_bounded(conn, scan_id, root_id, &cancel_flag, on_progress)
+        });
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.scan_cancels.remove(scan_id);
+        }
+        res
+    }
+
+    pub fn cancel_project_scan(&self, scan_id: &str) -> bool {
+        if let Ok(guard) = self.inner.lock() {
+            if let Some(flag) = guard.scan_cancels.get(scan_id) {
+                flag.store(true, Ordering::Relaxed);
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn register_or_mark_project_used(
+        &self,
+        canonical_path: &str,
+        mark_used: bool,
+    ) -> Result<DiscoveredProjectRecord, String> {
+        self.with_db_conn(|conn| register_project_explicit(conn, canonical_path, mark_used))
     }
 
     pub fn poll_session_events(
