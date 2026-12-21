@@ -58,35 +58,21 @@ jobs:
       - name: Run unit, navigation, simulation, security & router tests
         run: |
           Push-Location client/atelier-planner
-          $tests = @(
-            'test:starter',
-            'test:voice',
-            'test:updater',
-            'test:scheduler',
-            'test:nav',
-            'test:rigs',
-            'test:2d-evict',
-            'test:gateway',
-            'test:provider-ui',
-            'test:simclock',
-            'test:stabilization'
-          )
-          foreach ($t in $tests) {
-            bun run $t
+          Get-ChildItem -Path 'scripts' -Filter 'test-*.ts' | Sort-Object Name | ForEach-Object {
+            Write-Host "Running $($_.Name)..."
+            bun $_.FullName
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+          bun run test:starter
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun run test:voice
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun run test:updater
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           bun audit --audit-level high
           Pop-Location
-          Push-Location python_engine
-          python test_security.py
+          python -m unittest discover -s python_engine -p "test_*.py" -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python test_router.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python test_gateway_p1_03.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python test_sidecar_p1_04.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Pop-Location
 
       - name: TypeScript & strict ESLint checks
         working-directory: client/atelier-planner
@@ -100,10 +86,12 @@ jobs:
         working-directory: client/atelier-planner
         run: bun run build
 
-      - name: Run Rust Clippy & unit tests
+      - name: Run Rust Clippy, Store feature check & unit tests
         working-directory: client/atelier-planner/src-tauri
         run: |
-          cargo clippy --all-targets -- -D warnings
+          cargo clippy --locked --all-targets -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test
+          cargo check --locked --features microsoft-store
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -- --test-threads=1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
