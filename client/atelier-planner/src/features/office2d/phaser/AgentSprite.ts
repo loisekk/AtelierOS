@@ -105,7 +105,7 @@ export class AgentSprite {
     this.aura = scene.add.image(a.x, a.z, AgentSprite.auraKey(a)).setDepth(groundContactDepth(a.z - 0.10)).setVisible(false)
       .setDisplaySize(AURA_WORLD, AURA_WORLD);
     this.pill = scene.add.text(a.x, a.z, '', {
-      fontFamily: 'Archivo, sans-serif', fontSize: '10px', color: P2D.label,
+      fontFamily: "'JetBrains Mono', ui-monospace, monospace", fontSize: '10px', color: P2D.label,
       align: 'center', resolution: 2,
     }).setOrigin(0.5, 0).setDepth(6);
     this.retex(a);

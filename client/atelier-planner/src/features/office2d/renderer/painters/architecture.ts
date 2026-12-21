@@ -46,9 +46,9 @@ function paintDressing(ctx: CanvasRenderingContext2D, cam: Camera2D, _W: number,
 
   // Title block — top-left, right of the LeftPanel column
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-  ctx.font = '700 11px Archivo, sans-serif';
+  ctx.font = '700 11px JetBrains Mono, monospace';
   ctx.fillText('ATELIER HQ', 272, 84);
-  ctx.font = '9px Manrope, sans-serif';
+  ctx.font = '9px JetBrains Mono, monospace';
   ctx.fillStyle = P2D.sub;
   ctx.fillText('LIVE OPERATING PLAN · CEO EDITION', 272, 97);
 
@@ -60,7 +60,7 @@ function paintDressing(ctx: CanvasRenderingContext2D, cam: Camera2D, _W: number,
   ctx.beginPath();
   ctx.moveTo(nx, ny - 10); ctx.lineTo(nx - 4, ny + 5); ctx.lineTo(nx, ny + 1); ctx.lineTo(nx + 4, ny + 5);
   ctx.closePath(); ctx.fill();
-  ctx.font = '700 9px Archivo, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = '700 9px JetBrains Mono, monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText('N', nx, ny - 22);
 
   // Scale bar — zoom-aware: its pixel length is always an honest 5 world meters
@@ -74,7 +74,7 @@ function paintDressing(ctx: CanvasRenderingContext2D, cam: Camera2D, _W: number,
     ctx.lineTo(bx + i * m, by + (i % 2 ? 3 : 5));
   }
   ctx.stroke();
-  ctx.font = '9px Manrope, sans-serif'; ctx.textAlign = 'left';
+  ctx.font = '9px JetBrains Mono, monospace'; ctx.textAlign = 'left';
   ctx.fillText('0', bx - 3, by + 15);
   ctx.fillText('5 m', bx + 5 * m - 8, by + 15);
   ctx.restore();
@@ -191,11 +191,11 @@ export function paintArchitecture(ctx: CanvasRenderingContext2D, cam: Camera2D, 
       const isBrain = z.id === 'brain_chamber';
       const cx = cam.toScreenX(isBrain ? BRAIN_ANCHOR.x : (z.minX + z.maxX) / 2);
       const cy = cam.toScreenY(isBrain ? BRAIN_ANCHOR.z - 3.4 : (z.minZ + z.maxZ) / 2);
-      ctx.font = '700 11px Archivo, sans-serif';
+      ctx.font = '700 11px JetBrains Mono, monospace';
       ctx.fillStyle = P2D.label;
       ctx.fillText((banner?.text ?? z.label).toUpperCase(), cx, cy - 6);
       if (cam.scale > 7 && banner?.sub) {
-        ctx.font = '9px Manrope, sans-serif';
+        ctx.font = '9px JetBrains Mono, monospace';
         ctx.fillStyle = P2D.sub;
         ctx.fillText(banner.sub, cx, cy + 8);
       }

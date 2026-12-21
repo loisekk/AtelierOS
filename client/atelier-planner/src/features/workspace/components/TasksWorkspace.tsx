@@ -37,6 +37,15 @@ import {
 } from '../../../platform/runtimeSupervisor';
 import type { HomeNavId } from '../phase4Contracts';
 import type { InspectorTargetContext } from './RightPanel';
+import { CliModelPicker } from './CliModelPicker';
+import { ProjectPicker } from './ProjectPicker';
+import { TaskCompletionCard } from './TaskCompletionCard';
+import {
+  buildPreCodingConfirmation,
+  fetchDiscoveredProjectsCached,
+  getCachedDiscoveredProjects,
+} from '../projectRoutingModel';
+import type { DiscoveredProjectRecord } from '../../../platform/desktopBridge';
 
 export type TaskStatusView =
   | 'all'
@@ -56,6 +65,8 @@ interface TasksWorkspaceProps {
   providers?: ProviderWithVaultView[];
   initialTasks?: TaskRecord[];
   orchestratorStatus?: OrchestratorStatus | null;
+  activeProjectRoot?: string;
+  onSelectProjectRoot?: (canonicalPath: string) => void;
   onSelectRoute?: (id: HomeNavId) => void;
   onOpenInspector?: (ctx: InspectorTargetContext) => void;
   onOpenTerminal?: (agent: { id: string; name: string; harness?: string; model?: string; sessionId?: string }) => void;
@@ -114,6 +125,8 @@ export const TasksWorkspace: FC<TasksWorkspaceProps> = ({
   providers = [],
   initialTasks = [],
   orchestratorStatus = null,
+  activeProjectRoot,
+  onSelectProjectRoot,
   onSelectRoute,
   onOpenInspector,
   onOpenTerminal,
@@ -121,6 +134,13 @@ export const TasksWorkspace: FC<TasksWorkspaceProps> = ({
   onNotify,
 }) => {
   const isDesktop = isTauriDesktop();
+  const [discoveredProjects, setDiscoveredProjects] = useState<DiscoveredProjectRecord[]>(() =>
+    getCachedDiscoveredProjects(),
+  );
+  useEffect(() => {
+    if (!isDesktop) return;
+    void fetchDiscoveredProjectsCached(false).then(setDiscoveredProjects).catch(() => {});
+  }, [isDesktop]);
   const [tasks, setTasks] = useState<TaskRecord[]>(initialTasks);
   const [desktopAgents, setDesktopAgents] = useState<RuntimeAgentRecord[]>(agentsProp);
   const agents = useMemo(
@@ -152,7 +172,9 @@ export const TasksWorkspace: FC<TasksWorkspaceProps> = ({
   const [formAgentId, setFormAgentId] = useState(agentsProp[0]?.id ?? '');
   const [formMode, setFormMode] = useState<'direct' | 'langgraph'>('direct');
   const [formModel, setFormModel] = useState('');
-  const [formWorkspace, setFormWorkspace] = useState(agentsProp[0]?.workspaceRoot ?? '');
+  const [formWorkspace, setFormWorkspace] = useState(
+    () => activeProjectRoot || getCachedDiscoveredProjects()[0]?.canonicalPath || agentsProp[0]?.workspaceRoot || '',
+  );
   const [formPriority, setFormPriority] = useState(2);
   const [formDeps, setFormDeps] = useState<string[]>([]);
 
@@ -385,7 +407,7 @@ export const TasksWorkspace: FC<TasksWorkspaceProps> = ({
         verificationJson: existing?.verificationJson ?? '{}',
         resultSummary: existing?.resultSummary ?? null,
         projectWorkspace: resolvedWorkspace,
-        modelOverride: modelOverrideSupported && formModel.trim() ? formModel.trim() : null,
+        modelOverride: selectedFormAgent && modelOverrideSupported && formModel.trim() ? formModel.trim() : formModel.trim() || null,
         checkpointThreadId: existing?.checkpointThreadId ?? (formMode === 'langgraph' ? id : null),
         latestRunId: existing?.latestRunId ?? null,
         createdSource: existing?.createdSource ?? (compactMode ? 'task_box' : 'ui'),
@@ -857,51 +879,45 @@ export const TasksWorkspace: FC<TasksWorkspaceProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-[10px] font-mono mb-1" style={{ color: 'var(--charcoal-3)' }}>
-                    Project / Workspace Root
+                    Project (Approved Roots / Picker)
                   </label>
-                  <input
-                    type="text"
-                    list="atelier-known-workspaces"
+                  <ProjectPicker
+                    compact
                     value={formWorkspace}
-                    onChange={(e) => setFormWorkspace(e.target.value)}
-                    data-testid="tasks-form-workspace"
-                    placeholder="Canonical folder path"
-                    className="w-full rounded px-2 py-1 text-[11px] font-mono bg-[#141110] border text-[#f5ede4]"
-                    style={{ borderColor: 'var(--line-soft)' }}
+                    onChange={(next) => {
+                      setFormWorkspace(next);
+                      onSelectProjectRoot?.(next);
+                    }}
+                    knownPaths={knownWorkspaces}
+                    selectTestId="tasks-form-workspace"
+                    onNotify={onNotify}
                   />
-                  <datalist id="atelier-known-workspaces">
-                    {knownWorkspaces.map((ws) => (
-                      <option key={ws} value={ws} />
-                    ))}
-                  </datalist>
                 </div>
                 <div>
                   <label className="block text-[10px] font-mono mb-1" style={{ color: 'var(--charcoal-3)' }}>
                     Model Override
                   </label>
-                  {modelOverrideSupported ? (
-                    <select
-                      value={formModel}
-                      onChange={(e) => setFormModel(e.target.value)}
-                      data-testid="tasks-form-model"
-                      className="w-full rounded px-2 py-1 text-[11px] bg-[#141110] border text-[#f5ede4]"
-                      style={{ borderColor: 'var(--line-soft)' }}
-                    >
-                      <option value="">Agent / CLI Default</option>
-                      {modelOptions.map((m) => (
-                        <option key={m.value} value={m.modelId}>
-                          {m.providerName}: {m.displayName}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <div
-                      className="rounded px-2 py-1 text-[10px]"
-                      style={{ background: 'rgba(255,255,255,0.04)', color: 'var(--charcoal-3)' }}
-                    >
-                      Adapter uses native CLI config
-                    </div>
-                  )}
+                  <CliModelPicker
+                    compact
+                    adapterId={
+                      formMode === 'langgraph'
+                        ? 'gateway_api'
+                        : selectedFormAgent?.runtimeAdapter || 'opencode'
+                    }
+                    providerId={selectedFormAgent?.providerId ?? null}
+                    workspaceRoot={formWorkspace.trim() || selectedFormAgent?.workspaceRoot || null}
+                    value={formModel}
+                    onChange={setFormModel}
+                    gatewayModels={modelOptions}
+                    selectTestId="tasks-form-model"
+                    autoLabel={
+                      selectedFormAgent?.modelPreference
+                        ? `Inherit Agent (${selectedFormAgent.modelPreference})`
+                        : 'Agent / CLI Default (Auto)'
+                    }
+                    allowAdvancedRawInput={false}
+                    disabled={!modelOverrideSupported}
+                  />
                 </div>
               </div>
             </div>
@@ -943,6 +959,31 @@ export const TasksWorkspace: FC<TasksWorkspaceProps> = ({
               </div>
             </div>
           )}
+
+          {(() => {
+            const targetPath = formWorkspace.trim() || selectedFormAgent?.workspaceRoot || '';
+            if (!targetPath && !selectedFormAgent) return null;
+            const confirm = buildPreCodingConfirmation({
+              projectPath: targetPath,
+              discoveredProjects,
+              agentName: selectedFormAgent?.displayName,
+              adapterLabel: selectedFormAgent?.runtimeAdapter,
+              modelLabel: formModel.trim() || selectedFormAgent?.modelPreference || 'CLI Default (Auto)',
+            });
+            return (
+              <div
+                data-testid="tasks-execution-confirmation"
+                className="rounded border px-2.5 py-1.5 text-[10px] flex flex-wrap items-center gap-x-3 gap-y-0.5"
+                style={{ borderColor: 'rgba(168, 85, 247, 0.3)', background: 'rgba(168, 85, 247, 0.08)', color: 'var(--charcoal-2)' }}
+              >
+                <span><strong>Project:</strong> {confirm.projectName}</span>
+                <span><strong>Location:</strong> {confirm.locationLabel}</span>
+                <span><strong>Agent:</strong> {confirm.agentLabel}</span>
+                <span><strong>Model:</strong> {confirm.modelLabel}</span>
+                <span className="font-mono" style={{ color: '#86efac' }}>{confirm.validationLabel}</span>
+              </div>
+            );
+          })()}
 
           <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
             <button type="submit" disabled={!isDesktop || busyAction !== null} className="btn text-[11px] py-1 px-3">
@@ -1414,11 +1455,18 @@ export const TasksWorkspace: FC<TasksWorkspaceProps> = ({
               </div>
             )}
 
-            {/* Verification Evidence Section */}
+            {/* Unified Task Lifecycle & Objective Completion Evidence Card */}
+            <TaskCompletionCard
+              task={selectedTask}
+              ownerAgent={selectedOwner}
+              teamEvidenceJson={selectedTeamMetaEvidence}
+            />
+
+            {/* Verification Controls */}
             <div className="rounded-lg p-2.5 border space-y-2" style={{ borderColor: 'var(--line-soft)', background: 'rgba(18, 14, 13, 0.85)' }}>
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold" style={{ color: 'var(--charcoal)' }}>
-                  Completion Verification
+                  Completion Verification Controls
                 </span>
                 {selectedVerification && (
                   <span
@@ -1433,11 +1481,6 @@ export const TasksWorkspace: FC<TasksWorkspaceProps> = ({
                   </span>
                 )}
               </div>
-              {selectedVerification && (
-                <div className="text-[10.5px]" style={{ color: 'var(--charcoal-2)' }}>
-                  {selectedVerification.summary}
-                </div>
-              )}
               {selectedVerification?.report?.testOutputTail && (
                 <pre className="text-[10px] font-mono p-2 rounded overflow-x-auto max-h-24 bg-[#141110]" style={{ color: '#cbd5e1' }}>
                   {selectedVerification.report.testOutputTail}

@@ -15,11 +15,20 @@ import {
   type IntegrationStatusKind,
 } from '../../../platform/orchestration';
 
+import type { RuntimeInstallation } from '../../../platform/runtimeSupervisor';
+import type { ProviderWithVaultView } from '../../../platform/providerGateway';
+import { ProviderLogo } from './ProviderLogo';
+
+export type IntegrationsSectionTab = 'apps' | 'ai_providers' | 'keys_secrets' | 'ai_tools';
+
 interface IntegrationsCenterPanelProps {
   desktop: boolean;
   sidecarReady: boolean;
   providerVaultCount: number;
+  providers?: ProviderWithVaultView[];
+  installations?: RuntimeInstallation[];
   scanRoot?: string | null;
+  onNavigateTab?: (tab: 'providers' | 'mcp' | 'skills') => void;
   onNotify?: (msg: string) => void;
 }
 
@@ -70,9 +79,13 @@ export const IntegrationsCenterPanel: FC<IntegrationsCenterPanelProps> = ({
   desktop,
   sidecarReady,
   providerVaultCount,
+  providers = [],
+  installations = [],
   scanRoot,
+  onNavigateTab,
   onNotify,
 }) => {
+  const [sectionTab, setSectionTab] = useState<IntegrationsSectionTab>('apps');
   const [items, setItems] = useState<IntegrationRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -332,9 +345,197 @@ export const IntegrationsCenterPanel: FC<IntegrationsCenterPanelProps> = ({
         </div>
       )}
 
-      {!desktop ? (
+      {/* 4-section Integrations Information Architecture (P10.1-10) */}
+      <div
+        role="tablist"
+        aria-label="Integrations sections"
+        className="flex flex-wrap items-center gap-1.5 pb-2 border-b"
+        style={{ borderColor: 'var(--line-soft)' }}
+        data-testid="integrations-four-tabs"
+      >
+        {([
+          ['apps', 'Apps & Services', 'fa-plug'],
+          ['ai_providers', 'AI Providers', 'fa-brain'],
+          ['keys_secrets', 'Keys & Secrets', 'fa-key'],
+          ['ai_tools', 'AI Tools', 'fa-terminal'],
+        ] as Array<[IntegrationsSectionTab, string, string]>).map(([id, label, icon]) => {
+          const active = sectionTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              data-testid={`integrations-tab-${id}`}
+              aria-selected={active}
+              onClick={() => setSectionTab(id)}
+              className="btn text-[11px] py-1 px-2.5"
+              style={
+                active
+                  ? { background: 'rgba(212, 98, 43, 0.2)', borderColor: 'rgba(212, 98, 43, 0.55)', color: '#fed7aa' }
+                  : undefined
+              }
+            >
+              <i className={`fa-solid ${icon} text-[10px]`} />
+              <span>{label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {sectionTab === 'ai_providers' && (
+        <div className="glass-card p-3.5 space-y-2.5" data-testid="integrations-ai-providers-section">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="font-semibold text-[13px]" style={{ color: 'var(--charcoal)' }}>AI Providers</div>
+              <div className="text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
+                Gateway API endpoints and discovered models managed canonically in Providers ({providers.length} configured · {providerVaultCount} with Vault keys).
+              </div>
+            </div>
+            {onNavigateTab && (
+              <button type="button" className="btn btn-primary text-[11px] py-1 px-2.5" onClick={() => onNavigateTab('providers')}>
+                Open Providers Registry
+              </button>
+            )}
+          </div>
+          {providers.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              {providers.map((p) => (
+                <div key={p.id} className="rounded p-2.5 border flex items-center justify-between gap-2 text-[11px]" style={{ borderColor: 'var(--line-soft)', background: 'rgba(255,255,255,0.025)' }}>
+                  <div className="min-w-0">
+                    <div className="font-semibold truncate">{p.displayName}</div>
+                    <div className="text-[10px] font-mono truncate" style={{ color: 'var(--charcoal-3)' }}>
+                      {p.providerType} · {p.defaultModel || 'no default model'}
+                    </div>
+                  </div>
+                  <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded border shrink-0" style={{ borderColor: 'var(--line-soft)', color: p.hasSecret ? '#86efac' : '#fdba74' }}>
+                    {p.hasSecret ? 'Key stored' : 'No key'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {sectionTab === 'keys_secrets' && (
+        <div className="glass-card p-3.5 space-y-2.5" data-testid="integrations-keys-secrets-section">
+          <div>
+            <div className="font-semibold text-[13px]" style={{ color: 'var(--charcoal)' }}>Keys &amp; Secrets (OS Credential Vault)</div>
+            <div className="text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
+              Plaintext credentials never enter SQLite, logs, or React state. Manage individual keys inside their canonical Providers, Apps &amp; Services, or Voice setup sections.
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
+            <div className="rounded p-2.5 border" style={{ borderColor: 'var(--line-soft)', background: 'rgba(255,255,255,0.025)' }}>
+              <div className="text-[10px] uppercase font-mono" style={{ color: 'var(--charcoal-3)' }}>Provider API Keys</div>
+              <div className="text-lg font-mono font-bold mt-0.5" style={{ color: '#86efac' }}>{providerVaultCount}</div>
+              <div className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>Stored in Windows Credential Manager</div>
+            </div>
+            <div className="rounded p-2.5 border" style={{ borderColor: 'var(--line-soft)', background: 'rgba(255,255,255,0.025)' }}>
+              <div className="text-[10px] uppercase font-mono" style={{ color: 'var(--charcoal-3)' }}>Integration Tokens</div>
+              <div className="text-lg font-mono font-bold mt-0.5" style={{ color: '#93c5fd' }}>
+                {items.filter((i) => i.catalogMeta?.hasVaultSecret).length}
+              </div>
+              <div className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>Opaque `atelier:*` references only</div>
+            </div>
+            <div className="rounded p-2.5 border" style={{ borderColor: 'var(--line-soft)', background: 'rgba(255,255,255,0.025)' }}>
+              <div className="text-[10px] uppercase font-mono" style={{ color: 'var(--charcoal-3)' }}>Sidecar Status</div>
+              <div className="text-lg font-mono font-bold mt-0.5" style={{ color: sidecarReady ? '#86efac' : '#fdba74' }}>
+                {sidecarReady ? 'Ready' : 'Idle'}
+              </div>
+              <div className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>Secrets resolved strictly inside Rust</div>
+            </div>
+          </div>
+          {onNavigateTab && (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn text-[11px] py-1 px-2.5" onClick={() => onNavigateTab('providers')}>Manage Provider Keys</button>
+              <button type="button" className="btn text-[11px] py-1 px-2.5" onClick={() => onNavigateTab('mcp')}>Open MCP Registry</button>
+              <button type="button" className="btn text-[11px] py-1 px-2.5" onClick={() => onNavigateTab('skills')}>Open Skills</button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {sectionTab === 'ai_tools' && (
+        <div className="glass-card p-3.5 space-y-3" data-testid="integrations-ai-tools-section">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="font-semibold text-[13px]" style={{ color: 'var(--charcoal)' }}>AI Tools &amp; Coding CLIs</div>
+              <div className="text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
+                Honest installation and auth discovery. Installed binaries are not assumed authenticated; desktop IDEs are clearly separated from headless CLI agents.
+              </div>
+            </div>
+            {onNavigateTab && (
+              <div className="flex gap-1.5">
+                <button type="button" className="btn text-[10.5px] py-1 px-2" onClick={() => onNavigateTab('mcp')}>MCP Servers</button>
+                <button type="button" className="btn text-[10.5px] py-1 px-2" onClick={() => onNavigateTab('skills')}>Skills</button>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            {installations.filter((i) => i.adapterId !== 'shell').length === 0 ? (
+              <div className="col-span-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
+                {desktop ? 'Probing supported coding CLIs…' : 'Native Windows desktop runtime required to discover installed coding CLIs.'}
+              </div>
+            ) : (
+              installations
+                .filter((i) => i.adapterId !== 'shell')
+                .map((inst) => (
+                  <div key={inst.adapterId} className="rounded-lg p-2.5 border space-y-1 text-[11px]" style={{ borderColor: 'var(--line-soft)', background: 'rgba(255,255,255,0.025)' }}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 font-semibold min-w-0">
+                        <ProviderLogo providerKey={inst.adapterId} size={15} fallbackIconClass="fa-terminal" />
+                        <span className="truncate">{inst.displayName}</span>
+                      </span>
+                      <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded border" style={{ borderColor: 'var(--line-soft)', color: inst.installationState === 'ready' ? '#86efac' : '#94a3b8' }}>
+                        {inst.installationState}
+                      </span>
+                    </div>
+                    <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                      Kind: CLI Agent · Version: {inst.version ?? '—'} · Auth: {inst.authState}
+                    </div>
+                    <div className="text-[10px] font-mono truncate" style={{ color: 'var(--charcoal-3)' }}>
+                      {inst.executablePath ?? inst.installHint ?? 'Not installed'}
+                    </div>
+                  </div>
+                ))
+            )}
+          </div>
+
+          <div className="pt-2 border-t grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]" style={{ borderColor: 'var(--line-soft)' }}>
+            {([
+              ['VS Code', 'Desktop IDE (not a CLI agent). Pair via project workspace folders and AtelierOS Tasks.'],
+              ['Cursor', 'Desktop IDE (not a CLI agent). Keep MCP/Skills configured in their canonical registries.'],
+            ] as const).map(([ideName, desc]) => (
+              <div key={ideName} className="rounded-lg p-2.5 border space-y-0.5" style={{ borderColor: 'var(--line-soft)', background: 'rgba(255,255,255,0.02)' }}>
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold">{ideName}</span>
+                  <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded border" style={{ borderColor: 'var(--line-soft)', color: '#cbd5e1' }}>
+                    IDE · External Editor
+                  </span>
+                </div>
+                <div className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>{desc}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {sectionTab === 'apps' && (!desktop ? (
         <div className="glass-card p-3" style={{ color: 'var(--charcoal-3)' }}>
           OAuth 2.0 PKCE flows, Windows Credential Vault tokens, and live connector tests require the AtelierOS desktop runtime. Zero fake connected accounts shown.
+        </div>
+      ) : items.length === 0 ? (
+        <div className="glass-card p-4 space-y-2" style={{ color: 'var(--charcoal-3)' }} data-testid="integrations-apps-empty">
+          <div className="text-[12px] font-semibold" style={{ color: 'var(--charcoal)' }}>
+            {loading ? 'Loading official connectors…' : 'Connectors not loaded yet'}
+          </div>
+          <div className="text-[11px]">
+            {loading
+              ? 'Querying the AtelierOS integration catalog.'
+              : 'Click Refresh above to start the sidecar and load the 8 official connectors.'}
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -531,7 +732,7 @@ export const IntegrationsCenterPanel: FC<IntegrationsCenterPanelProps> = ({
             );
           })}
         </div>
-      )}
+      ))}
     </div>
   );
 };

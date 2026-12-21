@@ -20,7 +20,7 @@ export interface AppearancePreferences {
 }
 
 export const DEFAULT_APPEARANCE_PREFERENCES: AppearancePreferences = {
-  interfaceFont: 'manrope',
+  interfaceFont: 'jetbrains_mono',
   monoFont: 'jetbrains_mono',
   fontScale: 'default',
   uiScale: 1,
@@ -37,9 +37,15 @@ export const INTERFACE_FONT_OPTIONS: Array<{
   cssFamily: string;
 }> = [
   {
+    id: 'jetbrains_mono',
+    label: 'JetBrains Mono',
+    description: 'Uniform offline monospace across UI & terminal (default)',
+    cssFamily: "'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace",
+  },
+  {
     id: 'manrope',
     label: 'Manrope',
-    description: 'Clean proportional UI font (default)',
+    description: 'Clean proportional UI font',
     cssFamily: "'Manrope', system-ui, sans-serif",
   },
   {
@@ -47,12 +53,6 @@ export const INTERFACE_FONT_OPTIONS: Array<{
     label: 'Archivo',
     description: 'Structured geometric sans-serif',
     cssFamily: "'Archivo', 'Manrope', system-ui, sans-serif",
-  },
-  {
-    id: 'jetbrains_mono',
-    label: 'JetBrains Mono',
-    description: 'Uniform technical monospace across UI',
-    cssFamily: "'JetBrains Mono', ui-monospace, monospace",
   },
   {
     id: 'system',

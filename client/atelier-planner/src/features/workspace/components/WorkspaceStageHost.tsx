@@ -50,14 +50,20 @@ import {
   extractAgentUsageLedger,
   findHomeNavMeta,
   formatTelemetryMetric,
+  normalizeHomeNavId,
   type HomeNavId,
   type UsageConfidence,
 } from '../phase4Contracts';
 import type { CapabilitiesTabId } from './CapabilitiesCenter';
-import { ProviderSettingsSection } from './ProviderSettingsSection';
 import { RuntimeSettingsSection } from './RuntimeSettingsSection';
+import { VoiceSettingsPanel } from './VoiceSettingsPanel';
+import {
+  createDefaultVoicePreferences,
+  type VoicePreferences,
+} from '../voice/voicePreferences';
 import type { InspectorTargetContext } from './RightPanel';
 import type { LinkedRuntimeAgent } from './RuntimeTerminalWorkspace';
+import type { PlacedItemMeta } from '../../ai-agents/types';
 
 const RuntimeTerminalWorkspace = lazy(() =>
   import('./RuntimeTerminalWorkspace').then((mod) => ({ default: mod.RuntimeTerminalWorkspace })),
@@ -91,7 +97,6 @@ const CAPABILITY_ROUTE_IDS = new Set<CapabilitiesTabId>([
   'memory',
   'stepper',
   'projects',
-  'agent',
 ]);
 
 export interface WorkspaceStageHostProps {
@@ -102,7 +107,10 @@ export interface WorkspaceStageHostProps {
   terminalAgent: LinkedRuntimeAgent | null;
   inspectorContext: InspectorTargetContext | null;
   selectedId: string | null;
+  placedItems?: PlacedItemMeta[];
   runtimeAgents: RuntimeAgentRecord[];
+  activeProjectRoot?: string;
+  onSelectProjectRoot?: (canonicalPath: string) => void;
   orchestratorTasks: TaskRecord[];
   orchestratorStatus: OrchestratorStatus | null;
   providers: ProviderWithVaultView[];
@@ -114,6 +122,11 @@ export interface WorkspaceStageHostProps {
   onRefreshWorkspace: () => Promise<void>;
   onOpenInspector: (ctx?: InspectorTargetContext) => void;
   onOpenTerminal: (agent?: LinkedRuntimeAgent | null) => void;
+  onFocusEmployeeInOffice?: (agentIdOrDeskId: string) => void;
+  onSyncEmployeeConfigFromAgent?: (
+    deskItemId: string,
+    cfg: { displayName: string; runtimeAdapter: string; modelPreference?: string | null; providerId?: string | null },
+  ) => void;
   onPinToProjector?: (ctx: { agentId: string; sessionId: string; label: string }) => void;
   onNotify: (msg: string) => void;
   // Appearance & runtime settings controls
@@ -144,12 +157,17 @@ export interface WorkspaceStageHostProps {
   onSetHardwareGraphics: (g: ReturnType<AtelierEngine['getHardwareGraphicsStatus']> | null) => void;
   breakdown: Record<string, { count: number; unit: number }>;
   totalCost: number;
+  brandColor?: string;
+  onSetBrandColor?: (color: string) => void;
   onEnterCustomize: () => void;
   onResetOffice: () => void;
   onAppendAudit: (msg: string) => void;
   appearance: AppearancePreferences;
   onUpdateAppearance: (next: AppearancePreferences) => void;
   onResetAppearance: () => void;
+  voicePrefs?: VoicePreferences;
+  onUpdateVoicePrefs?: (patch: Partial<VoicePreferences>) => void;
+  onPlayVoicePreviewAudio?: (audioBase64: string, mimeType: string, fallbackText?: string) => Promise<void> | void;
 }
 
 const StageFallback: FC<{ title: string }> = ({ title }) => (
@@ -166,7 +184,10 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
   terminalAgent,
   inspectorContext,
   selectedId,
+  placedItems = [],
   runtimeAgents,
+  activeProjectRoot,
+  onSelectProjectRoot,
   orchestratorTasks,
   orchestratorStatus,
   providers,
@@ -178,6 +199,8 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
   onRefreshWorkspace,
   onOpenInspector,
   onOpenTerminal,
+  onFocusEmployeeInOffice,
+  onSyncEmployeeConfigFromAgent,
   onPinToProjector,
   onNotify,
   engineRef,
@@ -207,20 +230,39 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
   onSetHardwareGraphics,
   breakdown,
   totalCost,
+  brandColor = '#C75D3F',
+  onSetBrandColor,
   onEnterCustomize,
   onResetOffice,
   onAppendAudit,
   appearance,
   onUpdateAppearance,
   onResetAppearance,
+  voicePrefs,
+  onUpdateVoicePrefs,
+  onPlayVoicePreviewAudio,
 }) => {
   const desktop = isTauriDesktop();
-  const meta = findHomeNavMeta(activeRoute);
+  const effectiveRoute = normalizeHomeNavId(activeRoute);
+  const meta = findHomeNavMeta(effectiveRoute);
   const [usageSessions, setUsageSessions] = useState<AgentSessionRecord[]>([]);
   const [usageEvents, setUsageEvents] = useState<ExecutionEventRecord[]>([]);
   const [usageLoading, setUsageLoading] = useState(false);
   const [usageError, setUsageError] = useState<string | null>(null);
   const [runtimeInstalls, setRuntimeInstalls] = useState<RuntimeInstallation[]>([]);
+  const [terminalMaximized, setTerminalMaximized] = useState(false);
+
+  useEffect(() => {
+    if (effectiveRoute !== 'terminals') return;
+    const onMaxKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        setTerminalMaximized((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onMaxKey);
+    return () => window.removeEventListener('keydown', onMaxKey);
+  }, [effectiveRoute]);
 
   const loadRuntimeTelemetry = useCallback(async () => {
     setUsageLoading(true);
@@ -242,12 +284,12 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
   }, [desktop]);
 
   useEffect(() => {
-    if (activeRoute !== 'settings_runtime') return;
+    if (effectiveRoute !== 'settings_runtime') return;
     const timer = window.setTimeout(() => {
       void loadRuntimeTelemetry();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [activeRoute, loadRuntimeTelemetry]);
+  }, [effectiveRoute, loadRuntimeTelemetry]);
 
   const usageLedger = useMemo(
     () =>
@@ -273,13 +315,19 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
   };
 
   useEffect(() => {
-    if (activeRoute === 'office_home') return;
+    if (effectiveRoute === 'office_home') return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      // Never steal Escape from interactive terminals or CLI TUIs.
+      if (effectiveRoute === 'terminals') return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable ||
+          Boolean(target.closest('[data-testid="xterm-conpty-container"], [data-testid="runtime-terminal-modal"]')))
       ) {
         return;
       }
@@ -287,24 +335,28 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeRoute, onBackHome]);
+  }, [effectiveRoute, onBackHome]);
 
-  if (activeRoute === 'office_home') return null;
+  if (effectiveRoute === 'office_home') return null;
 
-  const isOrchestration = activeRoute === 'agents' || activeRoute === 'approvals';
-  const isTasksRoute = activeRoute === 'tasks' || activeRoute === 'task_box';
-  const isCapabilityRoute = CAPABILITY_ROUTE_IDS.has(activeRoute as CapabilitiesTabId);
-  const pageTitle = meta?.entry.label ?? activeRoute;
+  const isOrchestration = effectiveRoute === 'agents' || effectiveRoute === 'approvals';
+  const isTasksRoute = effectiveRoute === 'tasks';
+  const isCapabilityRoute = CAPABILITY_ROUTE_IDS.has(effectiveRoute as CapabilitiesTabId);
+  const pageTitle = meta?.entry.label ?? effectiveRoute;
   const groupTitle = meta?.groupTitle ?? 'WORKSPACE';
+
+  const isTerminalMax = effectiveRoute === 'terminals' && terminalMaximized;
 
   return (
     <section
-      className="workspace-stage-host"
+      className={`workspace-stage-host${isTerminalMax ? ' workspace-stage-maximized' : ''}`}
       data-testid="dedicated-workspace-shell"
-      data-workspace-route={activeRoute}
+      data-workspace-route={effectiveRoute}
+      data-terminal-maximized={isTerminalMax ? 'true' : 'false'}
       aria-label={`${pageTitle} workspace`}
     >
-      {/* Shared Workspace Chrome */}
+      {/* Shared Workspace Chrome (hidden when terminal is maximized so the active surface fills 100% of the app) */}
+      {!isTerminalMax && (
       <header
         className="px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 shrink-0"
         style={{ borderColor: 'var(--line-soft)', background: 'rgba(28, 22, 20, 0.92)' }}
@@ -337,13 +389,13 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {(activeRoute === 'settings_appearance' || activeRoute === 'settings_runtime') && (
+          {(effectiveRoute === 'settings_appearance' || effectiveRoute === 'settings_runtime') && (
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 data-testid="switch-settings-appearance-btn"
                 onClick={() => onSelectRoute('settings_appearance')}
-                className={`btn text-[11px] py-1 px-2.5 ${activeRoute === 'settings_appearance' ? 'btn-primary' : ''}`}
+                className={`btn text-[11px] py-1 px-2.5 ${effectiveRoute === 'settings_appearance' ? 'btn-primary' : ''}`}
               >
                 Appearance &amp; UI
               </button>
@@ -351,9 +403,9 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
                 type="button"
                 data-testid="switch-settings-runtime-btn"
                 onClick={() => onSelectRoute('settings_runtime')}
-                className={`btn text-[11px] py-1 px-2.5 ${activeRoute === 'settings_runtime' ? 'btn-primary' : ''}`}
+                className={`btn text-[11px] py-1 px-2.5 ${effectiveRoute === 'settings_runtime' ? 'btn-primary' : ''}`}
               >
-                AI Runtime &amp; Providers
+                System &amp; Voice
               </button>
             </div>
           )}
@@ -369,17 +421,23 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
           </button>
         </div>
       </header>
+      )}
 
       {/* Route Body */}
       {isOrchestration && (
         <Suspense fallback={<StageFallback title={pageTitle} />}>
           <AgentOrchestrationWorkspace
-            key={`${terminalAgent?.id ?? 'orchestrator'}:${activeRoute}`}
+            key={`${terminalAgent?.id ?? 'orchestrator'}:${effectiveRoute}`}
             open
             embedded
-            initialTab={activeRoute}
+            initialTab={effectiveRoute === 'approvals' ? 'approvals' : 'agents'}
             preselectedAgent={terminalAgent}
             providers={providers}
+            placedItems={placedItems}
+            activeProjectRoot={activeProjectRoot}
+            onSelectProjectRoot={onSelectProjectRoot}
+            onFocusEmployeeInOffice={onFocusEmployeeInOffice}
+            onSyncEmployeeConfigFromAgent={onSyncEmployeeConfigFromAgent}
             onClose={onBackHome}
             onOpenTerminal={(ag) => onOpenTerminal(ag)}
             onOpenInspector={(ctx) => onOpenInspector(ctx)}
@@ -391,11 +449,13 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
       {isTasksRoute && (
         <Suspense fallback={<StageFallback title={pageTitle} />}>
           <TasksWorkspace
-            compactMode={activeRoute === 'task_box'}
+            compactMode={false}
             agents={runtimeAgents}
             providers={providers}
             initialTasks={orchestratorTasks}
             orchestratorStatus={orchestratorStatus}
+            activeProjectRoot={activeProjectRoot}
+            onSelectProjectRoot={onSelectProjectRoot}
             onSelectRoute={onSelectRoute}
             onOpenInspector={onOpenInspector}
             onOpenTerminal={onOpenTerminal}
@@ -405,13 +465,17 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
         </Suspense>
       )}
 
-      {activeRoute === 'terminals' && (
+      {effectiveRoute === 'terminals' && (
         <Suspense fallback={<StageFallback title="Terminals & Sessions" />}>
           <RuntimeTerminalWorkspace
             key={terminalAgent ? `${terminalAgent.id}:${terminalAgent.sessionId ?? ''}` : 'global-runtime'}
             open
             embedded
+            isMaximized={terminalMaximized}
+            onToggleMaximize={() => setTerminalMaximized((v) => !v)}
             linkedAgent={terminalAgent}
+            activeProjectRoot={activeProjectRoot}
+            onSelectProjectRoot={onSelectProjectRoot}
             onClose={onBackHome}
             onOpenInspector={(ctx) => onOpenInspector(ctx)}
             onPinToProjector={onPinToProjector}
@@ -420,17 +484,19 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
         </Suspense>
       )}
 
-      {activeRoute === 'inspectors' && (
+      {effectiveRoute === 'inspectors' && (
         <Suspense fallback={<StageFallback title="Operational Inspector" />}>
           <AgentInspectorView
-            key={`${inspectorContext?.agentId ?? ''}:${inspectorContext?.taskId ?? ''}:${inspectorContext?.sessionId ?? ''}`}
+            key={`${inspectorContext?.agentId ?? ''}:${inspectorContext?.deskItemId ?? ''}:${inspectorContext?.taskId ?? ''}:${inspectorContext?.sessionId ?? ''}`}
             open
             embedded
             initialContext={inspectorContext}
             agents={runtimeAgents}
+            placedItems={placedItems}
             tasks={orchestratorTasks}
             onClose={onBackHome}
             onOpenTerminal={(ag) => onOpenTerminal(ag)}
+            onFocusEmployeeInOffice={onFocusEmployeeInOffice}
             onRefreshWorkspace={onRefreshWorkspace}
             onNotify={onNotify}
           />
@@ -443,7 +509,7 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
             open
             embedded
             hideTabStrip
-            activeTab={activeRoute as CapabilitiesTabId}
+            activeTab={effectiveRoute as CapabilitiesTabId}
             onSelectTab={(tab) => onSelectRoute(tab)}
             onClose={onBackHome}
             providers={providers}
@@ -454,6 +520,8 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
             runtimeAgents={runtimeAgents}
             tasks={orchestratorTasks}
             selectedAgentId={selectedId}
+            activeProjectRoot={activeProjectRoot}
+            onSelectProjectRoot={onSelectProjectRoot}
             orchestratorStatus={orchestratorStatus}
             onOpenOrchestration={(tab) => onSelectRoute(tab)}
             onOpenInspector={(ctx) => onOpenInspector(ctx)}
@@ -464,7 +532,7 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
         </Suspense>
       )}
 
-      {activeRoute === 'inbox' && (
+      {effectiveRoute === 'inbox' && (
         <Suspense fallback={<StageFallback title="Inbox" />}>
           <InboxWorkspace
             agents={runtimeAgents}
@@ -478,7 +546,7 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
         </Suspense>
       )}
 
-      {activeRoute === 'processes' && (
+      {effectiveRoute === 'processes' && (
         <Suspense fallback={<StageFallback title="Processes" />}>
           <ProcessesWorkspace
             agents={runtimeAgents}
@@ -492,7 +560,7 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
         </Suspense>
       )}
 
-      {activeRoute === 'settings_appearance' && (
+      {effectiveRoute === 'settings_appearance' && (
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin p-5 space-y-5" data-testid="settings-appearance-workspace">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-xs" style={{ borderColor: 'var(--line-soft)', background: 'var(--surface-2)', color: 'var(--charcoal-3)' }}>
             <span>
@@ -722,6 +790,43 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
                     <i className="fa-solid fa-rotate text-[11px]" /> Reset Office Layout
                   </button>
                 </div>
+                {onSetBrandColor && (
+                  <div className="pt-2.5 mt-1 border-t space-y-1.5" style={{ borderColor: 'var(--line-soft)' }} data-testid="appearance-brand-section">
+                    <div className="text-[10.5px] font-medium" style={{ color: 'var(--charcoal-2)' }}>
+                      Brand Accent (Office Furnishings &amp; Selection Ring)
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {['#C75D3F', '#1F3A5F', '#6B8E4E', '#D49B3B', '#2A2826'].map((swatch) => (
+                        <button
+                          key={swatch}
+                          type="button"
+                          aria-label={`Set brand color ${swatch}`}
+                          aria-pressed={brandColor.toLowerCase() === swatch.toLowerCase()}
+                          onClick={() => {
+                            onSetBrandColor(swatch);
+                            onNotify(`Brand accent set to ${swatch}`);
+                          }}
+                          className="w-6 h-6 rounded-md border-2 cursor-pointer transition-transform hover:scale-110"
+                          style={{
+                            background: swatch,
+                            borderColor: brandColor.toLowerCase() === swatch.toLowerCase() ? '#f5ede4' : 'transparent',
+                          }}
+                        />
+                      ))}
+                      <input
+                        type="color"
+                        aria-label="Custom brand color"
+                        value={/^#[0-9a-fA-F]{6}$/.test(brandColor) ? brandColor : '#C75D3F'}
+                        onChange={(e) => onSetBrandColor(e.target.value)}
+                        className="w-7 h-6 rounded cursor-pointer border bg-transparent"
+                        style={{ borderColor: 'var(--line-soft)' }}
+                      />
+                      <span className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                        {brandColor.toUpperCase()}
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1078,7 +1183,7 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
                     onSetGatewayEnabled(next);
                     setGatewayConfig(next);
                     if (!next && desktop) {
-                      void stopSidecar().then(onSetSidecarStatus).catch(() => {});
+                      void stopSidecar().then(onSetSidecarStatus).catch(() => { });
                     }
                     onNotify(next ? 'Developer Cognitive Gateway enabled' : 'Switched to standalone offline mode');
                   }}
@@ -1313,16 +1418,41 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
             )}
           </div>
 
-          <div>
-            <h2 className="text-xs font-semibold mb-2" style={{ color: 'var(--charcoal)' }}>Configured API Providers &amp; Vault Credentials</h2>
-            <ProviderSettingsSection
-              providers={providers}
-              loading={providersLoading}
-              loadError={providersError}
-              sidecarStatus={sidecarStatus}
-              onRefresh={onRefreshProviders}
+          {voicePrefs && onUpdateVoicePrefs && (
+            <VoiceSettingsPanel
+              prefs={voicePrefs}
+              onUpdatePrefs={onUpdateVoicePrefs}
+              openAiProviderAvailable={providers.some((p) => p.enabled && p.providerType === 'openai' && p.hasSecret)}
+              onPlayPreviewAudio={onPlayVoicePreviewAudio ?? ((_b, _m, fallback) => { if (fallback && window.speechSynthesis) { window.speechSynthesis.speak(new SpeechSynthesisUtterance(fallback)); } })}
               onNotify={onNotify}
             />
+          )}
+          {!voicePrefs && (
+            <VoiceSettingsPanel
+              prefs={createDefaultVoicePreferences(desktop)}
+              onUpdatePrefs={() => { }}
+              openAiProviderAvailable={providers.some((p) => p.enabled && p.providerType === 'openai' && p.hasSecret)}
+              onNotify={onNotify}
+            />
+          )}
+
+          <div className="p-4 rounded-lg border flex flex-wrap items-center justify-between gap-3" style={{ borderColor: 'var(--line-soft)', background: 'var(--surface-2)' }} data-testid="runtime-providers-redirect-card">
+            <div className="space-y-1">
+              <h2 className="text-xs font-semibold m-0" style={{ color: 'var(--charcoal)' }}>
+                API Providers &amp; Vault Credentials
+              </h2>
+              <div className="text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
+                Consolidated in Capabilities -&gt; Providers ({providers.filter((p) => p.enabled).length} enabled / {providers.length} total; {providersError ? 'provider error reported' : providersLoading ? 'refreshing...' : 'Vault state loaded'}).
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="open-capabilities-providers-btn"
+              className="btn btn-primary text-[11px]"
+              onClick={() => onSelectRoute('providers')}
+            >
+              Open Capabilities -&gt; Providers
+            </button>
           </div>
         </div>
       )}

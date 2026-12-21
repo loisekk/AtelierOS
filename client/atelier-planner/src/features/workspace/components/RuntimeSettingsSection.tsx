@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { isTauriDesktop } from '../../../platform/desktopBridge';
 import {
+  probeCliModels,
   probeCliRuntimes,
   setCliExecutableOverride,
+  type CliModelCatalogResponse,
   type RuntimeInstallation,
 } from '../../../platform/runtimeSupervisor';
 
@@ -21,6 +23,35 @@ export const RuntimeSettingsSection: React.FC<RuntimeSettingsSectionProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [overrideInput, setOverrideInput] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [catalogByAdapter, setCatalogByAdapter] = useState<Record<string, CliModelCatalogResponse>>({});
+  const [probingModelId, setProbingModelId] = useState<string | null>(null);
+
+  const handleProbeModels = async (adapterId: string) => {
+    if (!desktopRuntime || probingModelId) return;
+    setProbingModelId(adapterId);
+    try {
+      const res = await probeCliModels(adapterId, null, true);
+      if (res) {
+        setCatalogByAdapter((prev) => ({ ...prev, [adapterId]: res }));
+        setRuntimes((prev) =>
+          prev.map((r) =>
+            r.adapterId === adapterId
+              ? {
+                  ...r,
+                  authState: res.authState,
+                  authDetail: res.authDetail,
+                  catalogState: res.catalogState,
+                }
+              : r,
+          ),
+        );
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed probing CLI models.');
+    } finally {
+      setProbingModelId(null);
+    }
+  };
 
   const loadProbe = async (refresh: boolean) => {
     if (!desktopRuntime) return;
@@ -143,8 +174,38 @@ export const RuntimeSettingsSection: React.FC<RuntimeSettingsSectionProps> = ({
                               }
                         }
                       >
-                        {isReady ? `Ready${rt.version ? ` v${rt.version}` : ''}` : rt.installationState.replace('_', ' ')}
+                        {isReady ? `Installed${rt.version ? ` v${rt.version}` : ''}` : rt.installationState.replace('_', ' ')}
                       </span>
+                      {isReady && (
+                        <span
+                          className="text-[9.5px] font-mono px-1.5 py-0.5 rounded border"
+                          style={
+                            rt.authState === 'authenticated'
+                              ? {
+                                  background: 'rgba(34, 197, 94, 0.12)',
+                                  borderColor: 'rgba(34, 197, 94, 0.35)',
+                                  color: '#86efac',
+                                }
+                              : rt.authState === 'unauthenticated'
+                                ? {
+                                    background: 'rgba(245, 158, 11, 0.14)',
+                                    borderColor: 'rgba(245, 158, 11, 0.35)',
+                                    color: '#fde68a',
+                                  }
+                                : {
+                                    background: 'rgba(148, 163, 184, 0.12)',
+                                    borderColor: 'rgba(148, 163, 184, 0.3)',
+                                    color: 'var(--charcoal-2)',
+                                  }
+                          }
+                        >
+                          {rt.authState === 'authenticated'
+                            ? 'Authenticated'
+                            : rt.authState === 'unauthenticated'
+                              ? 'Sign in needed'
+                              : 'Auth unverified'}
+                        </span>
+                      )}
                       {rt.overrideConfigured && (
                         <span
                           className="text-[9px] font-mono px-1.5 py-0.5 rounded border"
@@ -162,22 +223,51 @@ export const RuntimeSettingsSection: React.FC<RuntimeSettingsSectionProps> = ({
                       {rt.executablePath ?? rt.installHint ?? 'Executable not detected in trusted system/user paths.'}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    className="btn text-[10px]"
-                    onClick={() => {
-                      if (isEditing) {
-                        setEditingId(null);
-                      } else {
-                        setEditingId(rt.adapterId);
-                        setOverrideInput(rt.executablePath ?? '');
-                      }
-                    }}
-                  >
-                    <i className="fa-solid fa-folder-open text-[10px]" />
-                    {isEditing ? 'Cancel' : 'Set Binary Path'}
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isReady && (
+                      <button
+                        type="button"
+                        data-testid={`probe-cli-models-${rt.adapterId}`}
+                        disabled={probingModelId === rt.adapterId}
+                        className="btn text-[10px]"
+                        onClick={() => void handleProbeModels(rt.adapterId)}
+                      >
+                        <i className={`fa-solid ${probingModelId === rt.adapterId ? 'fa-circle-notch fa-spin' : 'fa-microchip'} text-[10px]`} />
+                        Models
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn text-[10px]"
+                      onClick={() => {
+                        if (isEditing) {
+                          setEditingId(null);
+                        } else {
+                          setEditingId(rt.adapterId);
+                          setOverrideInput(rt.executablePath ?? '');
+                        }
+                      }}
+                    >
+                      <i className="fa-solid fa-folder-open text-[10px]" />
+                      {isEditing ? 'Cancel' : 'Set Binary Path'}
+                    </button>
+                  </div>
                 </div>
+                {catalogByAdapter[rt.adapterId] && (
+                  <div
+                    className="text-[10px] px-2 py-1 rounded border"
+                    style={{ borderColor: 'var(--line-soft)', background: 'rgba(0,0,0,0.22)', color: 'var(--charcoal-2)' }}
+                  >
+                    <div>
+                      <strong>Catalog ({catalogByAdapter[rt.adapterId].catalogState}):</strong>{' '}
+                      {Math.max(0, catalogByAdapter[rt.adapterId].models.length - 1)} model(s) + Auto
+                      {catalogByAdapter[rt.adapterId].authDetail ? ` · ${catalogByAdapter[rt.adapterId].authDetail}` : ''}
+                    </div>
+                    {catalogByAdapter[rt.adapterId].limitationNote && (
+                      <div className="text-[9.5px] opacity-80 mt-0.5">{catalogByAdapter[rt.adapterId].limitationNote}</div>
+                    )}
+                  </div>
+                )}
 
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {rt.supportedProtocols.map((p) => (
@@ -206,7 +296,7 @@ export const RuntimeSettingsSection: React.FC<RuntimeSettingsSectionProps> = ({
                       type="text"
                       value={overrideInput}
                       onChange={(e) => setOverrideInput(e.target.value)}
-                      placeholder={`Absolute path to ${rt.executableName}`}
+                      placeholder={`Absolute path to ${rt.executableName ?? rt.adapterId}`}
                       className="flex-1 px-2 py-1 rounded border bg-transparent text-[10.5px] font-mono"
                       style={{ borderColor: 'var(--line)', color: 'var(--charcoal)' }}
                     />

@@ -1,4 +1,21 @@
 import { useCallback, useEffect, useMemo, useState, type FC } from 'react';
+import { listen } from '@tauri-apps/api/event';
+import {
+  cancelProjectScan,
+  listApprovedProjectRoots,
+  listDiscoveredProjects,
+  listSuggestedProjectRoots,
+  pickProjectFolder,
+  registerOrMarkProjectUsed,
+  removeApprovedProjectRoot,
+  scanApprovedProjects,
+  upsertApprovedProjectRoot,
+  type ApprovedRootRecord,
+  type DiscoveredProjectRecord,
+  type ProjectScanProgress,
+  type SuggestedUserRoot,
+} from '../../../platform/desktopBridge';
+import { setCachedDiscoveredProjects } from '../projectRoutingModel';
 import {
   formatIpcError,
   getWorkspaceGitStatus,
@@ -24,6 +41,8 @@ export interface ProjectsWorkspaceProps {
   tasks: TaskRecord[];
   sessions: AgentSessionRecord[];
   initialWorkspaceRoot?: string;
+  activeProjectRoot?: string;
+  onSelectProjectRoot?: (canonicalPath: string) => void;
   onInspectSkills?: (workspaceRoot: string) => void;
   onOpenInspector?: (ctx: InspectorTargetContext) => void;
   onNotify?: (msg: string) => void;
@@ -35,15 +54,24 @@ export const ProjectsWorkspace: FC<ProjectsWorkspaceProps> = ({
   tasks,
   sessions,
   initialWorkspaceRoot = '',
+  activeProjectRoot = '',
+  onSelectProjectRoot,
   onInspectSkills,
   onOpenInspector,
+  onNotify,
 }) => {
   const [leases, setLeases] = useState<WorkspaceLeaseRecord[]>([]);
-  const [selectedRoot, setSelectedRoot] = useState<string>(initialWorkspaceRoot);
+  const [selectedRoot, setSelectedRoot] = useState<string>(activeProjectRoot || initialWorkspaceRoot);
   const [gitStatus, setGitStatus] = useState<WorkspaceGitStatusResponse | null>(null);
   const [projectMemories, setProjectMemories] = useState<RankedMemoryResult[]>([]);
   const [loadingGit, setLoadingGit] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [approvedRoots, setApprovedRoots] = useState<ApprovedRootRecord[]>([]);
+  const [suggestedRoots, setSuggestedRoots] = useState<SuggestedUserRoot[]>([]);
+  const [discoveredProjects, setDiscoveredProjects] = useState<DiscoveredProjectRecord[]>([]);
+  const [activeScanId, setActiveScanId] = useState<string | null>(null);
+  const [scanProgress, setScanProgress] = useState<ProjectScanProgress | null>(null);
+  const [pickingFolder, setPickingFolder] = useState(false);
 
   useEffect(() => {
     if (!desktop) return;
@@ -51,6 +79,105 @@ export const ProjectsWorkspace: FC<ProjectsWorkspaceProps> = ({
       .then(setLeases)
       .catch(() => setLeases([]));
   }, [desktop]);
+
+  const refreshProjectDiscoveryState = useCallback(async () => {
+    if (!desktop) return;
+    try {
+      const [roots, suggested, projs] = await Promise.all([
+        listApprovedProjectRoots(),
+        listSuggestedProjectRoots(),
+        listDiscoveredProjects(),
+      ]);
+      setApprovedRoots(roots);
+      setSuggestedRoots(suggested);
+      setDiscoveredProjects(projs);
+      setCachedDiscoveredProjects(projs);
+    } catch {
+      // Leave panel responsive if discovery store has not been scanned yet
+    }
+  }, [desktop]);
+
+  useEffect(() => {
+    if (!desktop) return;
+    let cancelled = false;
+    let unlisten: (() => void) | null = null;
+    void Promise.all([
+      listApprovedProjectRoots(),
+      listSuggestedProjectRoots(),
+      listDiscoveredProjects(),
+    ])
+      .then(([roots, suggested, projs]) => {
+        if (cancelled) return;
+        setApprovedRoots(roots);
+        setSuggestedRoots(suggested);
+        setDiscoveredProjects(projs);
+        setCachedDiscoveredProjects(projs);
+      })
+      .catch(() => {});
+    void listen<ProjectScanProgress>('atelier://project-scan-progress', (ev) => {
+      setScanProgress(ev.payload);
+      if (ev.payload.done) {
+        setActiveScanId(null);
+      }
+    }).then((fn) => {
+      if (cancelled) {
+        fn();
+      } else {
+        unlisten = fn;
+      }
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [desktop]);
+
+  const discoveredByPath = useMemo(() => {
+    const m = new Map<string, DiscoveredProjectRecord>();
+    for (const p of discoveredProjects) {
+      m.set(p.canonicalPath.toLowerCase(), p);
+    }
+    return m;
+  }, [discoveredProjects]);
+
+  const handleRunScan = async (rootId?: string) => {
+    if (!desktop || activeScanId) return;
+    const scanId = `scan_${Date.now()}`;
+    setActiveScanId(scanId);
+    setScanProgress(null);
+    setError(null);
+    try {
+      const summary = await scanApprovedProjects(rootId ?? null, scanId);
+      await refreshProjectDiscoveryState();
+      onNotify?.(
+        summary.cancelled
+          ? `Scan cancelled after inspecting ${summary.scannedDirs} directories.`
+          : `Found ${summary.foundProjects} projects across approved folders (${summary.durationMs}ms).`,
+      );
+    } catch (err) {
+      setError(formatIpcError(err, 'Project scan failed.'));
+    } finally {
+      setActiveScanId(null);
+    }
+  };
+
+  const handlePickProjectFolder = async () => {
+    if (!desktop || pickingFolder) return;
+    setPickingFolder(true);
+    try {
+      const rec = await pickProjectFolder('Choose a project folder for AtelierOS');
+      if (rec) {
+        await refreshProjectDiscoveryState();
+        setSelectedRoot(rec.canonicalPath);
+        onSelectProjectRoot?.(rec.canonicalPath);
+        onNotify?.(`Added & selected ${rec.displayName} (${rec.locationLabel}).`);
+      }
+    } catch (err) {
+      setError(formatIpcError(err, 'Folder picker failed.'));
+    } finally {
+      setPickingFolder(false);
+    }
+  };
 
   const projectSummaries = useMemo(() => {
     const map = new Map<
@@ -77,13 +204,14 @@ export const ProjectsWorkspace: FC<ProjectsWorkspaceProps> = ({
     if (initialWorkspaceRoot && initialWorkspaceRoot.trim() && initialWorkspaceRoot !== '.') {
       ensure(initialWorkspaceRoot);
     }
+    for (const p of discoveredProjects) ensure(p.canonicalPath);
     for (const a of agents) ensure(a.workspaceRoot)?.agents.push(a);
     for (const t of tasks) ensure(t.projectWorkspace)?.tasks.push(t);
     for (const s of sessions) ensure(s.workingDirectory)?.sessions.push(s);
     for (const l of leases) ensure(l.workspaceRoot)?.leases.push(l);
 
     return Array.from(map.values()).sort((a, b) => b.agents.length - a.agents.length);
-  }, [agents, initialWorkspaceRoot, leases, sessions, tasks]);
+  }, [agents, discoveredProjects, initialWorkspaceRoot, leases, sessions, tasks]);
 
   const activeProject =
     projectSummaries.find((p) => p.root === selectedRoot) ?? projectSummaries[0] ?? null;
@@ -131,17 +259,131 @@ export const ProjectsWorkspace: FC<ProjectsWorkspaceProps> = ({
             Read-only Git branch, worktree lease inspection, and bound agents/tasks/memories (no auto-commits or destructive git ops).
           </div>
         </div>
-        {activeRoot && desktop && (
-          <button
-            type="button"
-            disabled={loadingGit}
-            onClick={() => void loadWorkspaceDetails(activeRoot)}
-            className="btn text-[11px] py-1 px-2.5"
-          >
-            <i className={`fa-solid fa-rotate ${loadingGit ? 'fa-spin' : ''} text-[10px]`} aria-hidden="true" /> Refresh Git Status
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {desktop && (
+            <>
+              <button
+                type="button"
+                data-testid="projects-browse-folder-btn"
+                disabled={pickingFolder}
+                onClick={() => void handlePickProjectFolder()}
+                className="btn text-[11px] py-1 px-2.5"
+              >
+                <i className={`fa-solid ${pickingFolder ? 'fa-circle-notch fa-spin' : 'fa-folder-open'} text-[10px]`} aria-hidden="true" />
+                Browse Folder…
+              </button>
+              {activeScanId ? (
+                <button
+                  type="button"
+                  data-testid="projects-cancel-scan-btn"
+                  onClick={() => void cancelProjectScan(activeScanId)}
+                  className="btn text-[11px] py-1 px-2.5"
+                >
+                  Cancel Scan
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="projects-scan-roots-btn"
+                  onClick={() => void handleRunScan()}
+                  className="btn btn-primary text-[11px] py-1 px-2.5"
+                >
+                  <i className="fa-solid fa-magnifying-glass text-[10px]" aria-hidden="true" /> Scan Approved Folders
+                </button>
+              )}
+            </>
+          )}
+          {activeRoot && desktop && (
+            <button
+              type="button"
+              disabled={loadingGit}
+              onClick={() => void loadWorkspaceDetails(activeRoot)}
+              className="btn text-[11px] py-1 px-2.5"
+            >
+              <i className={`fa-solid fa-rotate ${loadingGit ? 'fa-spin' : ''} text-[10px]`} aria-hidden="true" /> Refresh Git Status
+            </button>
+          )}
+        </div>
       </div>
+
+      {desktop && (
+        <div
+          data-testid="approved-discovery-roots-panel"
+          className="rounded border p-2.5 space-y-2"
+          style={{ borderColor: 'var(--line-soft)', background: 'rgba(20, 17, 16, 0.72)' }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-[11px]" style={{ color: 'var(--charcoal)' }}>
+              User-Approved Project Locations ({approvedRoots.filter((r) => r.enabled).length} enabled)
+            </span>
+            {scanProgress && activeScanId && (
+              <span className="text-[10px] font-mono" style={{ color: '#c4b5fd' }}>
+                Scanning: {scanProgress.scannedDirs} dirs · {scanProgress.foundProjects} projects
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {approvedRoots.map((root) => (
+              <div
+                key={root.id}
+                className="flex items-center gap-1.5 px-2 py-1 rounded border text-[10px]"
+                style={{
+                  borderColor: root.enabled ? 'rgba(34, 197, 94, 0.35)' : 'var(--line-soft)',
+                  background: root.enabled ? 'rgba(34, 197, 94, 0.08)' : 'rgba(255,255,255,0.02)',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    void upsertApprovedProjectRoot({
+                      label: root.label,
+                      canonicalPath: root.canonicalPath,
+                      source: root.source,
+                      enabled: !root.enabled,
+                    }).then(refreshProjectDiscoveryState)
+                  }
+                  className="bg-transparent border-0 p-0 cursor-pointer font-medium"
+                  style={{ color: root.enabled ? '#86efac' : 'var(--charcoal-3)' }}
+                  title={root.canonicalPath}
+                >
+                  {root.enabled ? '✓' : '○'} {root.label}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void removeApprovedProjectRoot(root.id).then(refreshProjectDiscoveryState)}
+                  className="bg-transparent border-0 p-0 cursor-pointer opacity-70 hover:opacity-100"
+                  aria-label={`Remove ${root.label}`}
+                  title="Remove approved root"
+                  style={{ color: 'var(--charcoal-3)' }}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+            {suggestedRoots
+              .filter((s) => !approvedRoots.some((r) => r.canonicalPath.toLowerCase() === s.canonicalPath.toLowerCase()))
+              .slice(0, 4)
+              .map((sug) => (
+                <button
+                  key={sug.canonicalPath}
+                  type="button"
+                  onClick={() =>
+                    void upsertApprovedProjectRoot({
+                      label: sug.label,
+                      canonicalPath: sug.canonicalPath,
+                      source: sug.source,
+                      enabled: true,
+                    }).then(() => handleRunScan())
+                  }
+                  className="btn text-[10px] py-0.5 px-2"
+                  title={`Approve ${sug.canonicalPath}`}
+                >
+                  + Approve {sug.label}
+                </button>
+              ))}
+          </div>
+        </div>
+      )}
 
       {error && (
         <div
@@ -165,26 +407,59 @@ export const ProjectsWorkspace: FC<ProjectsWorkspaceProps> = ({
           <div className="lg:col-span-4 space-y-1.5 max-h-[460px] overflow-y-auto scroll-thin">
             {projectSummaries.map((proj) => {
               const active = proj.root === activeProject?.root;
+              const isAppActive = Boolean(activeProjectRoot && proj.root.toLowerCase() === activeProjectRoot.toLowerCase());
+              const disc = discoveredByPath.get(proj.root.toLowerCase());
               const activeLeases = proj.leases.filter((l) => l.status === 'active').length;
               return (
-                <button
+                <div
                   key={proj.root}
-                  type="button"
-                  onClick={() => setSelectedRoot(proj.root)}
-                  data-testid={`project-item-${proj.root}`}
-                  className="w-full text-left rounded border p-2.5 space-y-1 transition-colors"
+                  className="rounded border p-2.5 space-y-1 transition-colors"
                   style={{
                     borderColor: active ? 'var(--accent)' : 'var(--line-soft)',
                     background: active ? 'rgba(212,98,43,0.1)' : 'rgba(255,255,255,0.02)',
                   }}
                 >
-                  <div className="font-mono text-[11px] font-semibold truncate" title={proj.root}>
-                    {proj.root}
-                  </div>
-                  <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
-                    {proj.agents.length} agents · {proj.tasks.length} tasks · {proj.sessions.length} sessions · {activeLeases} active leases
-                  </div>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedRoot(proj.root)}
+                    data-testid={`project-item-${proj.root}`}
+                    className="w-full text-left bg-transparent border-0 p-0 cursor-pointer space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11.5px] font-semibold truncate" title={proj.root} style={{ color: 'var(--charcoal)' }}>
+                        {disc ? disc.displayName : proj.root}
+                      </span>
+                      {isAppActive && (
+                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded" style={{ background: 'rgba(34, 197, 94, 0.16)', color: '#86efac' }}>
+                          Active
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] truncate" style={{ color: 'var(--charcoal-3)' }}>
+                      {disc ? `${disc.locationLabel}${disc.gitBranch ? ` · ${disc.gitBranch}` : ''}` : proj.root}
+                    </div>
+                    <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                      {proj.agents.length} agents · {proj.tasks.length} tasks · {proj.sessions.length} sessions · {activeLeases} leases
+                    </div>
+                  </button>
+                  {onSelectProjectRoot && (
+                    <div className="pt-1 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectProjectRoot(proj.root);
+                          if (desktop) {
+                            void registerOrMarkProjectUsed(proj.root, true).catch(() => {});
+                          }
+                          onNotify?.(`Active project set to ${disc?.displayName ?? proj.root}`);
+                        }}
+                        className="btn text-[9.5px] py-0.5 px-2"
+                      >
+                        {isAppActive ? 'Active Target' : 'Use Project'}
+                      </button>
+                    </div>
+                  )}
+                </div>
               );
             })}
           </div>

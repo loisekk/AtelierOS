@@ -13,6 +13,71 @@ import type { AtelierEngine } from '../../canvas/engine/AtelierEngine';
 
 export type VoiceView = 'office' | 'ceo' | 'command' | 'knowledge' | 'top';
 
+export type OfficeNlAction =
+  | { kind: 'open_route'; route: 'tasks' | 'inbox' | 'terminals' | 'processes' | 'agents' | 'projects' | 'memory' | 'inspectors' }
+  | { kind: 'switch_mode'; mode: '2d' | '3d' }
+  | { kind: 'toggle_room_labels'; visible?: boolean }
+  | { kind: 'show_active_agents' }
+  | { kind: 'open_create_agent_draft'; suggestedRoleType: string; suggestedName: string }
+  | { kind: 'open_project_query'; query: string }
+  | { kind: 'standup' };
+
+/**
+ * Safe deterministic parser for natural-language office UI intents (never grants permissions or executes shell).
+ * Agent creation returns a draft intent that opens the canonical confirmation modal for explicit user approval.
+ */
+export function parseOfficeNlIntent(raw: string): OfficeNlAction | null {
+  const t = raw.trim().replace(/^(?:hey\s+)?atlas[,:\s]+/i, '').trim();
+  const low = t.toLowerCase();
+  if (!low) return null;
+
+  if (/\b(?:create|add|hire|spawn)\s+(?:a\s+)?(?:new\s+)?([a-z\s]{2,28}?)\s*agent\b/i.test(t)) {
+    const m = t.match(/\b(?:create|add|hire|spawn)\s+(?:a\s+)?(?:new\s+)?([a-z\s]{2,28}?)\s*agent\b/i);
+    const hint = (m?.[1] ?? '').trim().toLowerCase();
+    const roleMap: Array<[RegExp, string, string]> = [
+      [/research/, 'research_desk', 'Research Agent'],
+      [/qa|test|security/, 'qa_desk', 'QA & Security Agent'],
+      [/back\s*end|api|rust|python/, 'backend_desk', 'Backend Engineer'],
+      [/front\s*end|ui|ux/, 'frontend_desk', 'Frontend Engineer'],
+      [/design/, 'design_desk', 'Product Designer'],
+      [/ops|operat/, 'operations_desk', 'Operations Lead'],
+      [/market/, 'marketing_desk', 'Marketing Lead'],
+    ];
+    for (const [re, roleType, defaultName] of roleMap) {
+      if (re.test(hint)) {
+        return { kind: 'open_create_agent_draft', suggestedRoleType: roleType, suggestedName: defaultName };
+      }
+    }
+    return { kind: 'open_create_agent_draft', suggestedRoleType: 'research_desk', suggestedName: 'New Specialist Agent' };
+  }
+
+  if (/\b(?:switch|go|change)\s+(?:to\s+)?(?:the\s+)?2d\b/i.test(low)) return { kind: 'switch_mode', mode: '2d' };
+  if (/\b(?:switch|go|change)\s+(?:to\s+)?(?:the\s+)?3d\b/i.test(low)) return { kind: 'switch_mode', mode: '3d' };
+
+  if (/\b(?:hide|turn\s+off)\s+(?:the\s+)?room\s+labels?\b/i.test(low)) return { kind: 'toggle_room_labels', visible: false };
+  if (/\b(?:show|turn\s+on)\s+(?:the\s+)?room\s+labels?\b/i.test(low)) return { kind: 'toggle_room_labels', visible: true };
+  if (/\btoggle\s+(?:the\s+)?room\s+labels?\b/i.test(low)) return { kind: 'toggle_room_labels' };
+
+  if (/\b(?:show|list|view)\s+(?:the\s+)?active\s+agents?\b/i.test(low)) return { kind: 'show_active_agents' };
+  if (/\b(?:start|begin|call)\s+(?:a\s+)?stand-?up\b/i.test(low)) return { kind: 'standup' };
+
+  if (/\bopen\s+(?:the\s+)?tasks?\b/i.test(low)) return { kind: 'open_route', route: 'tasks' };
+  if (/\bopen\s+(?:the\s+)?inbox\b/i.test(low)) return { kind: 'open_route', route: 'inbox' };
+  if (/\bopen\s+(?:the\s+)?terminals?\b/i.test(low)) return { kind: 'open_route', route: 'terminals' };
+  if (/\bopen\s+(?:the\s+)?processes?\b/i.test(low)) return { kind: 'open_route', route: 'processes' };
+  if (/\bopen\s+(?:the\s+)?agents?\b/i.test(low)) return { kind: 'open_route', route: 'agents' };
+  if (/\bopen\s+(?:the\s+)?projects?\b/i.test(low)) return { kind: 'open_route', route: 'projects' };
+  if (/\bopen\s+(?:the\s+)?memory\b/i.test(low)) return { kind: 'open_route', route: 'memory' };
+  if (/\bopen\s+(?:the\s+)?inspector\b/i.test(low)) return { kind: 'open_route', route: 'inspectors' };
+
+  const projMatch = t.match(/\bopen\s+(?:the\s+)?project\s+(.{2,64})$/i);
+  if (projMatch) {
+    return { kind: 'open_project_query', query: projMatch[1].trim().replace(/[.!?]+$/, '') };
+  }
+
+  return null;
+}
+
 export interface VoiceCommandContext {
   employees: PlacedItemMeta[];                                  // role items only
   dispatch: (prompt: string, assigneeIds: string[]) => void;

@@ -93,33 +93,39 @@ export const PixelTransitionOverlay: React.FC<PixelTransitionOverlayProps> = ({
       }
     }, COVER_MS + 180);
 
+    let safetyFinishTimer: number | null = null;
     const safetyTimer = window.setTimeout(() => {
       fireMidpoint();
       setOverlayState({ triggerId: tid, phase: 'reveal', showHint: false });
-      window.setTimeout(finish, REVEAL_MS);
+      safetyFinishTimer = window.setTimeout(finish, REVEAL_MS);
     }, MAX_WAIT_MS);
 
     return () => {
       window.clearTimeout(coverTimer);
       window.clearTimeout(hintTimer);
       window.clearTimeout(safetyTimer);
+      if (safetyFinishTimer !== null) window.clearTimeout(safetyFinishTimer);
     };
   }, [trigger]);
 
   useEffect(() => {
     if (!trigger || activePhase !== 'hold' || !readySignal) return;
     const tid = trigger.id;
+    let completeTimer: number | null = null;
     const raf = window.requestAnimationFrame(() => {
       if (completedRef.current) return;
       setOverlayState({ triggerId: tid, phase: 'reveal', showHint: false });
-      window.setTimeout(() => {
+      completeTimer = window.setTimeout(() => {
         if (!completedRef.current) {
           completedRef.current = true;
           onCompleteRef.current();
         }
       }, REVEAL_MS);
     });
-    return () => window.cancelAnimationFrame(raf);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      if (completeTimer !== null) window.clearTimeout(completeTimer);
+    };
   }, [trigger, activePhase, readySignal]);
 
   if (!trigger) return null;

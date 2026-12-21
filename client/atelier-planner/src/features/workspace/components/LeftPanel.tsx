@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FC, KeyboardEvent } from 'react';
 import { ITEM_CATALOG } from '../../furniture/catalog';
+import { isTauriDesktop } from '../../../platform/desktopBridge';
 import {
   HOME_NAV_GROUPS,
   OFFICE_DEPARTMENT_DESTINATIONS,
@@ -8,6 +9,7 @@ import {
   type HomeNavGroup,
   type HomeNavId,
 } from '../phase4Contracts';
+import { resolveRuntimeTruthDimensions } from '../runtimeTruthModel';
 
 export type { HomeNavId, HomeNavEntry, HomeNavGroup } from '../phase4Contracts';
 
@@ -40,6 +42,8 @@ interface LeftPanelProps {
   activeProcessesCount?: number;
   homeLoading?: boolean;
   navHoverRevealEnabled?: boolean;
+  zonesVisible?: boolean;
+  onToggleZones?: () => void;
 }
 
 type HomeSubGroupKey = 'office_rooms' | 'office_depts' | 'office_hire' | HomeNavGroup['id'];
@@ -73,12 +77,14 @@ export const LeftPanel: FC<LeftPanelProps> = ({
   activeProcessesCount = 0,
   homeLoading = false,
   navHoverRevealEnabled = true,
+  zonesVisible = false,
+  onToggleZones,
 }) => {
   // Pinned expanded by default so Office rooms and A-E workspaces remain directly accessible.
   const [homePinned, setHomePinned] = useState(true);
   const [homeHovered, setHomeHovered] = useState(false);
   const [pinnedSections, setPinnedSections] = useState<Record<HomeSubGroupKey, boolean>>({
-    office_rooms: true,
+    office_rooms: false, // Phase 10.1 (P10.1-04): Studio Rooms always starts collapsed on launch.
     office_depts: false,
     office_hire: false,
     workspace_agents: true,
@@ -87,6 +93,7 @@ export const LeftPanel: FC<LeftPanelProps> = ({
     settings: true,
   });
   const [hoveredSection, setHoveredSection] = useState<HomeSubGroupKey | null>(null);
+  const [focusedSection, setFocusedSection] = useState<HomeSubGroupKey | null>(null);
   const homeLeaveTimerRef = useRef<number | null>(null);
   const sectionHoverTimerRef = useRef<number | null>(null);
   const homeNavListRef = useRef<HTMLDivElement | null>(null);
@@ -101,7 +108,11 @@ export const LeftPanel: FC<LeftPanelProps> = ({
   const homeExpanded = homePinned || (navHoverRevealEnabled && homeHovered);
 
   const isSectionOpen = (key: HomeSubGroupKey): boolean =>
-    Boolean(pinnedSections[key] || (navHoverRevealEnabled && hoveredSection === key));
+    Boolean(
+      pinnedSections[key] ||
+        focusedSection === key ||
+        (navHoverRevealEnabled && hoveredSection === key),
+    );
 
   const toggleSection = (key: HomeSubGroupKey) => {
     setPinnedSections((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -128,9 +139,11 @@ export const LeftPanel: FC<LeftPanelProps> = ({
   const handleSectionEnter = (key: HomeSubGroupKey) => {
     if (!navHoverRevealEnabled) return;
     if (sectionHoverTimerRef.current !== null) window.clearTimeout(sectionHoverTimerRef.current);
+    // Cancel pending collapse immediately when pointer returns inside the trigger/panel region (zero flicker).
+    if (hoveredSection === key) return;
     sectionHoverTimerRef.current = window.setTimeout(() => {
       setHoveredSection(key);
-    }, 55);
+    }, 65);
   };
 
   const handleSectionLeave = (key: HomeSubGroupKey) => {
@@ -138,7 +151,7 @@ export const LeftPanel: FC<LeftPanelProps> = ({
     if (sectionHoverTimerRef.current !== null) window.clearTimeout(sectionHoverTimerRef.current);
     sectionHoverTimerRef.current = window.setTimeout(() => {
       setHoveredSection((cur) => (cur === key ? null : cur));
-    }, 150);
+    }, 180);
   };
 
   const handleHomeListKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -167,6 +180,8 @@ export const LeftPanel: FC<LeftPanelProps> = ({
     } else if (e.key === 'Escape') {
       setHomeHovered(false);
       setHoveredSection(null);
+      setFocusedSection(null);
+      setPinnedSections((prev) => (prev.office_rooms ? { ...prev, office_rooms: false } : prev));
     }
   };
 
@@ -175,17 +190,27 @@ export const LeftPanel: FC<LeftPanelProps> = ({
       ? HOME_NAV_GROUPS.flatMap((g) => g.items).find((item) => item.id === activeHomeNav)?.label ?? null
       : null;
 
+  const desktopRuntime = isTauriDesktop();
+  const truthDims = resolveRuntimeTruthDimensions({
+    desktopRuntime,
+    sidecarState,
+    gatewayConnected,
+    gatewayEnabled,
+    liveSessionsCount,
+  });
+  const surfaceDim = truthDims.find((d) => d.id === 'surface')!;
+  const sidecarDim = truthDims.find((d) => d.id === 'sidecar')!;
+  const gatewayDim = truthDims.find((d) => d.id === 'gateway')!;
+
   const ceoPresence = gatewayConnected
-    ? { label: 'Engine Connected', color: 'var(--success)', glow: true }
+    ? { label: 'Gateway: Connected', color: 'var(--success)', glow: true }
     : gatewayEnabled
       ? sidecarState === 'starting'
-        ? { label: 'Engine Starting…', color: 'var(--warn)', glow: false }
+        ? { label: 'Sidecar: Starting…', color: 'var(--warn)', glow: false }
         : sidecarState === 'error'
-          ? { label: 'Engine Error', color: '#fca5a5', glow: false }
-          : { label: 'Engine Offline', color: 'var(--warn)', glow: false }
-      : sidecarState === 'ready'
-        ? { label: 'Gateway Standby', color: '#c084fc', glow: false }
-        : { label: 'Local Workspace', color: 'var(--charcoal-3)', glow: false };
+          ? { label: 'Gateway: Error', color: '#fca5a5', glow: false }
+          : { label: `Sidecar: ${sidecarDim.valueText}`, color: desktopRuntime ? 'var(--warn)' : 'var(--charcoal-3)', glow: false }
+      : { label: 'Mode: Standalone CLI', color: 'var(--charcoal-3)', glow: false };
   const employees = Object.entries(ITEM_CATALOG).filter(([key, item]) => Boolean(item.role) && key !== 'ceo_desk');
   const furniture = Object.entries(ITEM_CATALOG).filter(([, item]) => !item.role);
 
@@ -289,11 +314,19 @@ export const LeftPanel: FC<LeftPanelProps> = ({
                       A · Home / Office
                     </div>
                     <div
+                      data-testid="studio-rooms-region"
                       onMouseEnter={() => handleSectionEnter('office_rooms')}
                       onMouseLeave={() => handleSectionLeave('office_rooms')}
+                      onFocus={() => setFocusedSection('office_rooms')}
+                      onBlur={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                          setFocusedSection((cur) => (cur === 'office_rooms' ? null : cur));
+                        }
+                      }}
                     >
                       <button
                         type="button"
+                        data-testid="studio-rooms-toggle"
                         aria-expanded={isSectionOpen('office_rooms')}
                         aria-controls="home-group-office-rooms"
                         onClick={() => toggleSection('office_rooms')}
@@ -450,6 +483,23 @@ export const LeftPanel: FC<LeftPanelProps> = ({
                           <span className="text-[11px] truncate flex-1">Customize Layout</span>
                         </button>
                       )}
+                      {viewMode === '2d' && onToggleZones && (
+                        <button
+                          type="button"
+                          data-testid="zones-toggle-btn"
+                          aria-pressed={zonesVisible}
+                          onClick={onToggleZones}
+                          className={`nav-item-pixel w-full ${zonesVisible ? 'active' : ''}`}
+                          style={{ padding: '5px 8px' }}
+                          title="Show or hide architectural room zone overlays (2D floorplan only)"
+                        >
+                          <i className="fa-solid fa-layer-group text-[10.5px] w-4 text-center" style={{ color: zonesVisible ? 'var(--accent)' : 'var(--charcoal-3)' }} />
+                          <span className="text-[11px] truncate flex-1">2D Room Zones</span>
+                          <span className="text-[9px] font-mono" style={{ color: zonesVisible ? '#fdba74' : 'var(--charcoal-3)' }}>
+                            {zonesVisible ? 'ON' : 'OFF'}
+                          </span>
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -567,21 +617,38 @@ export const LeftPanel: FC<LeftPanelProps> = ({
               <i className="fa-solid fa-brain"></i>
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-[12px] font-bold truncate" style={{ color: 'var(--charcoal)' }}>You (CEO)</div>
-              <div className="text-[10px] font-mono leading-tight" style={{ color: 'var(--charcoal-3)' }}>Master Controller</div>
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[12px] font-bold truncate" style={{ color: 'var(--charcoal)' }}>Atlas (CEO)</span>
+                <span
+                  data-testid="surface-truth-pill"
+                  className="text-[8.5px] font-mono px-1.5 py-0.5 rounded shrink-0"
+                  title={surfaceDim.detail}
+                  style={{
+                    background: desktopRuntime ? 'rgba(52, 211, 153, 0.14)' : 'rgba(251, 191, 36, 0.16)',
+                    color: desktopRuntime ? '#86efac' : '#fde68a',
+                  }}
+                >
+                  {surfaceDim.valueText}
+                </span>
+              </div>
               <div
                 data-testid="ceo-presence-status"
-                className="text-[10px] flex items-center gap-1.5 mt-0.5"
+                className="text-[9.5px] font-mono flex items-center gap-1.5 mt-0.5"
+                title={gatewayDim.detail}
                 style={{ color: ceoPresence.color }}
               >
                 <span
-                  className="w-1.5 h-1.5 rounded-full"
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
                   style={{
                     background: ceoPresence.color,
                     boxShadow: ceoPresence.glow ? `0 0 6px ${ceoPresence.color}` : 'none',
                   }}
+                  aria-hidden="true"
                 ></span>
-                <span>{ceoPresence.label}</span>
+                <span className="truncate">{ceoPresence.label}</span>
+              </div>
+              <div className="text-[9px] font-mono truncate" style={{ color: 'var(--charcoal-3)' }} title={sidecarDim.detail}>
+                Python Sidecar: {sidecarDim.valueText}
               </div>
             </div>
           </div>

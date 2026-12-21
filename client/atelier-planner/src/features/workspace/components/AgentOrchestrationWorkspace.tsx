@@ -23,6 +23,7 @@ import type { ProviderWithVaultView } from '../../../platform/providerGateway';
 import { toneStyle, statusTone as opStatusTone } from './inspectorHelpers';
 import { AgentWorkbench } from './AgentWorkbench';
 import type { LinkedRuntimeAgent } from './RuntimeTerminalWorkspace';
+import type { PlacedItemMeta } from '../../ai-agents/types';
 
 interface AgentOrchestrationWorkspaceProps {
   open: boolean;
@@ -30,9 +31,17 @@ interface AgentOrchestrationWorkspaceProps {
   initialTab?: 'agents' | 'tasks' | 'approvals';
   preselectedAgent?: LinkedRuntimeAgent | null;
   providers?: ProviderWithVaultView[];
+  placedItems?: PlacedItemMeta[];
+  activeProjectRoot?: string;
+  onSelectProjectRoot?: (canonicalPath: string) => void;
   onClose: () => void;
   onOpenTerminal?: (agent: LinkedRuntimeAgent) => void;
-  onOpenInspector?: (ctx: { agentId?: string | null; taskId?: string | null; sessionId?: string | null }) => void;
+  onOpenInspector?: (ctx: { agentId?: string | null; deskItemId?: string | null; taskId?: string | null; sessionId?: string | null }) => void;
+  onFocusEmployeeInOffice?: (agentIdOrDeskId: string) => void;
+  onSyncEmployeeConfigFromAgent?: (
+    deskItemId: string,
+    cfg: { displayName: string; runtimeAdapter: string; modelPreference?: string | null; providerId?: string | null },
+  ) => void;
   onNotify?: (msg: string) => void;
 }
 
@@ -51,9 +60,14 @@ export const AgentOrchestrationWorkspace: React.FC<AgentOrchestrationWorkspacePr
   initialTab = 'tasks',
   preselectedAgent = null,
   providers = [],
+  placedItems = [],
+  activeProjectRoot,
+  onSelectProjectRoot,
   onClose,
   onOpenTerminal,
   onOpenInspector,
+  onFocusEmployeeInOffice,
+  onSyncEmployeeConfigFromAgent,
   onNotify,
 }) => {
   const isDesktop = isTauriDesktop();
@@ -458,14 +472,19 @@ export const AgentOrchestrationWorkspace: React.FC<AgentOrchestrationWorkspacePr
           <AgentWorkbench
             desktop={isDesktop}
             agents={agents}
+            placedItems={placedItems}
             tasks={tasks}
             approvals={approvals}
             runtimes={runtimes}
             providers={providers}
             preselectedAgentId={preselectedAgent?.id ?? null}
+            activeProjectRoot={activeProjectRoot}
+            onSelectProjectRoot={onSelectProjectRoot}
             onRefreshAll={() => refreshAll(true)}
             onOpenTerminal={onOpenTerminal}
             onOpenInspector={onOpenInspector}
+            onFocusEmployeeInOffice={onFocusEmployeeInOffice}
+            onSyncEmployeeConfigFromAgent={onSyncEmployeeConfigFromAgent}
             onNotify={onNotify}
           />
         )}

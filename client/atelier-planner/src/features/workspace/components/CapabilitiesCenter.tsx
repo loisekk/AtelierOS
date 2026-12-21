@@ -59,6 +59,8 @@ export interface CapabilitiesCenterProps {
   runtimeAgents: RuntimeAgentRecord[];
   tasks: TaskRecord[];
   selectedAgentId?: string | null;
+  activeProjectRoot?: string;
+  onSelectProjectRoot?: (canonicalPath: string) => void;
   orchestratorStatus: OrchestratorStatus | null;
   onOpenOrchestration: (tab: 'agents' | 'tasks' | 'approvals') => void;
   onOpenInspector: (ctx?: InspectorTargetContext) => void;
@@ -97,6 +99,8 @@ export const CapabilitiesCenter: FC<CapabilitiesCenterProps> = ({
   tasks,
   selectedAgentId,
   orchestratorStatus,
+  activeProjectRoot,
+  onSelectProjectRoot,
   onOpenOrchestration,
   onOpenInspector,
   onOpenTerminal,
@@ -104,7 +108,7 @@ export const CapabilitiesCenter: FC<CapabilitiesCenterProps> = ({
   onNotify,
 }) => {
   const desktop = isTauriDesktop();
-  const [workspaceRootInput, setWorkspaceRootInput] = useState('.');
+  const [workspaceRootInput, setWorkspaceRootInput] = useState(() => activeProjectRoot || '.');
   const [scanResult, setScanResult] = useState<WorkspaceCapabilitiesScan | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanLoading, setScanLoading] = useState(false);
@@ -215,15 +219,17 @@ export const CapabilitiesCenter: FC<CapabilitiesCenterProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          className="btn text-xs py-1 px-2.5"
-          aria-label="Close capabilities center"
-          data-testid="capabilities-close-btn"
-          onClick={onClose}
-        >
-          {embedded ? 'Back to Office' : 'Close'}
-        </button>
+        {!(embedded && hideTabStrip) && (
+          <button
+            type="button"
+            className="btn text-xs py-1 px-2.5"
+            aria-label="Close capabilities center"
+            data-testid="capabilities-close-btn"
+            onClick={onClose}
+          >
+            {embedded ? 'Back to Office' : 'Close'}
+          </button>
+        )}
       </div>
 
       {/* Sub-navigation pills only shown when not in dedicated single-route mode */}
@@ -407,7 +413,10 @@ export const CapabilitiesCenter: FC<CapabilitiesCenterProps> = ({
           desktop={desktop}
           sidecarReady={sidecarStatus.state === 'ready'}
           providerVaultCount={providers.filter((p) => p.hasSecret).length}
+          providers={providers}
+          installations={installations}
           scanRoot={scanResult?.workspaceRoot ?? workspaceRootInput}
+          onNavigateTab={(tab) => onSelectTab(tab)}
           onNotify={onNotify}
         />
       )}
@@ -575,6 +584,11 @@ export const CapabilitiesCenter: FC<CapabilitiesCenterProps> = ({
           tasks={tasks}
           sessions={persistedSessions}
           initialWorkspaceRoot={scanResult?.workspaceRoot ?? workspaceRootInput}
+          activeProjectRoot={activeProjectRoot}
+          onSelectProjectRoot={(next) => {
+            setWorkspaceRootInput(next);
+            onSelectProjectRoot?.(next);
+          }}
           onInspectSkills={(root) => {
             setWorkspaceRootInput(root);
             onSelectTab('skills');

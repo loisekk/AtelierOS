@@ -368,10 +368,10 @@ function drawNamePill(
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '700 9px Archivo, sans-serif';
+  ctx.font = '700 9px JetBrains Mono, monospace';
   const nameW = ctx.measureText(a.name).width;
   const stText = st.toUpperCase();
-  ctx.font = '600 7px Manrope, sans-serif';
+  ctx.font = '600 7px JetBrains Mono, monospace';
   const stW = ctx.measureText(stText).width;
 
   const pillW = Math.max(nameW, stW * 0.9) + 18;
@@ -390,10 +390,10 @@ function drawNamePill(
   ctx.beginPath(); ctx.arc(px + 8, py + pillH / 2, 3, 0, TAU); ctx.fill();
 
   ctx.fillStyle = P2D.label; // name (bold) over status (light)
-  ctx.font = '700 9px Archivo, sans-serif';
+  ctx.font = '700 9px JetBrains Mono, monospace';
   ctx.fillText(a.name, px + pillW / 2 + 4, py + 8);
   ctx.fillStyle = rgba(stCol, 0.9);
-  ctx.font = '600 7px Manrope, sans-serif';
+  ctx.font = '600 7px JetBrains Mono, monospace';
   ctx.fillText(stText, px + pillW / 2 + 4, py + 16);
 }
 

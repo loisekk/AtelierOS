@@ -1,9 +1,22 @@
 import { useRef, useState, useCallback, useEffect } from 'react';
 import {
+  getDesktopSetting,
+  isTauriDesktop,
+  setDesktopSetting,
+} from '../../../platform/desktopBridge';
+import {
   armVoiceMicrophone,
   sendCeoVoiceTurn,
   type VoiceTurnResponse,
 } from '../../../platform/orchestration';
+import {
+  loadVoicePreferencesFromStorage,
+  resolveEffectiveSttConfig,
+  resolveEffectiveTtsConfig,
+  saveVoicePreferencesToStorage,
+  VOICE_PREFS_SETTING_KEY,
+  type VoicePreferences,
+} from '../voice/voicePreferences';
 
 export type CeoVoiceState =
   | 'idle'
@@ -59,6 +72,13 @@ export interface CeoVoiceControllerOptions {
   onQuickCommand?: (transcript: string) => boolean;
   onSpeakFallback?: (text: string, agentId?: string) => void;
   onNotify?: (msg: string) => void;
+  onProjectResolved?: (project: {
+    projectId?: string;
+    displayName?: string;
+    canonicalPath: string;
+    projectType?: string;
+    confidence?: number;
+  }) => void;
   getCeoProviderConfig?: () => {
     providerId?: string | null;
     model?: string | null;
@@ -78,12 +98,56 @@ export const useVoice = (
       ? { onQuickCommand: (txt) => { onTranscriptOrOpts(txt); return true; } }
       : onTranscriptOrOpts;
 
+  const [voicePrefs, setVoicePrefs] = useState<VoicePreferences>(() => {
+    const rawSetting = isTauriDesktop() ? getDesktopSetting(VOICE_PREFS_SETTING_KEY) : '';
+    if (rawSetting) {
+      try {
+        const parsed = JSON.parse(rawSetting) as Record<string, unknown>;
+        return saveVoicePreferencesToStorage(parsed, true);
+      } catch {
+        // fall through to local storage helper
+      }
+    }
+    return loadVoicePreferencesFromStorage(isTauriDesktop());
+  });
   const [voiceState, setVoiceState] = useState<CeoVoiceState>('idle');
-  const [languageHint, setLanguageHint] = useState<VoiceLanguageHint>('hi-en');
+  const [languageHint, setLanguageHintState] = useState<VoiceLanguageHint>(voicePrefs.languageHint);
   const [lastTranscript, setLastTranscript] = useState('');
+  const [pendingTranscript, setPendingTranscript] = useState<string | null>(null);
   const [lastReply, setLastReply] = useState('');
   const [lastError, setLastError] = useState<string | null>(null);
   const [lastTurnInfo, setLastTurnInfo] = useState<VoiceTurnResponse | null>(null);
+
+  const voicePrefsRef = useRef<VoicePreferences>(voicePrefs);
+  useEffect(() => {
+    voicePrefsRef.current = voicePrefs;
+  }, [voicePrefs]);
+
+  const updateVoicePrefs = useCallback((patch: Partial<VoicePreferences>) => {
+    setVoicePrefs((prev) => {
+      const next = saveVoicePreferencesToStorage({ ...prev, ...patch }, isTauriDesktop());
+      voicePrefsRef.current = next;
+      if (patch.languageHint) setLanguageHintState(next.languageHint);
+      if (isTauriDesktop()) {
+        setDesktopSetting(VOICE_PREFS_SETTING_KEY, JSON.stringify(next));
+      }
+      return next;
+    });
+    setLastError(null);
+  }, []);
+
+  const setLanguageHint = useCallback(
+    (hint: VoiceLanguageHint) => {
+      setLanguageHintState(hint);
+      updateVoicePrefs({ languageHint: hint });
+    },
+    [updateVoicePrefs],
+  );
+
+  const dismissVoiceError = useCallback(() => {
+    setLastError(null);
+    setVoiceState((prev) => (prev === 'error' ? 'idle' : prev));
+  }, []);
 
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
@@ -151,8 +215,23 @@ export const useVoice = (
     };
   }, [releaseHardwareMic, stopPlayback]);
 
+  const playAudioBase64 = useCallback(async (audioBase64: string, mimeType: string, fallbackText?: string, fallbackAgentId?: string) => {
+    setVoiceState('speaking');
+    const audio = new Audio(`data:${mimeType};base64,${audioBase64}`);
+    playbackAudioRef.current = audio;
+    audio.onended = () => setVoiceState('idle');
+    audio.onerror = () => {
+      if (fallbackText) optsRef.current.onSpeakFallback?.(fallbackText, fallbackAgentId);
+      setVoiceState('idle');
+    };
+    await audio.play().catch(() => {
+      if (fallbackText) optsRef.current.onSpeakFallback?.(fallbackText, fallbackAgentId);
+      setVoiceState('idle');
+    });
+  }, []);
+
   const executeCeoVoiceTurn = useCallback(
-    async (payload: { transcriptText?: string; audioBase64?: string; audioMimeType?: string }) => {
+    async (payload: { transcriptText?: string; audioBase64?: string; audioMimeType?: string; forceDispatch?: boolean }) => {
       if (cancelledRef.current) return;
       const transcript = (payload.transcriptText ?? '').trim();
       lastSubmissionRef.current = {
@@ -163,15 +242,27 @@ export const useVoice = (
 
       if (transcript && optsRef.current.onQuickCommand?.(transcript)) {
         setLastTranscript(transcript);
+        setPendingTranscript(null);
         setVoiceState('idle');
         return;
       }
 
-      setVoiceState(payload.audioBase64 && !transcript ? 'transcribing' : 'thinking');
+      const prefs = voicePrefsRef.current;
+      const cfg = optsRef.current.getCeoProviderConfig?.() ?? {};
+      const sttCfg = resolveEffectiveSttConfig(prefs, cfg.sttProviderId ?? null);
+      const ttsCfg = resolveEffectiveTtsConfig(prefs, cfg.ttsProviderId ?? null);
+      const isAudioOnly = Boolean(payload.audioBase64 && !transcript);
+
+      if (!isTauriDesktop() && isAudioOnly) {
+        setLastError('Local/cloud audio transcription requires the AtelierOS desktop runtime. Switch STT to Browser Speech or type your message.');
+        setVoiceState('error');
+        return;
+      }
+
+      setVoiceState(isAudioOnly ? 'transcribing' : 'thinking');
       setLastError(null);
       if (transcript) setLastTranscript(transcript);
 
-      const cfg = optsRef.current.getCeoProviderConfig?.() ?? {};
       try {
         const res = await sendCeoVoiceTurn({
           workspaceRoot: cfg.workspaceRoot ?? '.',
@@ -179,11 +270,17 @@ export const useVoice = (
           audioBase64: payload.audioBase64,
           audioMimeType: payload.audioMimeType ?? 'audio/webm',
           languageHint,
-          sttProviderId: cfg.sttProviderId ?? cfg.providerId ?? null,
+          sttMode: sttCfg.sttMode,
+          sttProviderId: sttCfg.sttProviderId,
+          sttModel: sttCfg.sttModel,
           ceoProviderId: cfg.providerId ?? null,
           ceoModel: cfg.model ?? null,
-          ttsProviderId: cfg.ttsProviderId ?? null,
+          ttsMode: ttsCfg.ttsMode,
+          ttsProviderId: ttsCfg.ttsProviderId,
+          ttsModel: ttsCfg.ttsModel,
+          ttsVoice: ttsCfg.ttsVoice,
           persistTranscript: Boolean(cfg.persistTranscript),
+          transcribeOnly: Boolean(isAudioOnly && !payload.forceDispatch && prefs.confirmSpokenTranscript),
         });
         if (cancelledRef.current) {
           setVoiceState('interrupted');
@@ -191,26 +288,29 @@ export const useVoice = (
         }
         setLastTurnInfo(res);
         setLastTranscript(res.transcript);
+        if (res.awaitingConfirmation) {
+          setPendingTranscript(res.transcript);
+          setVoiceState('idle');
+          return;
+        }
+
+        setPendingTranscript(null);
         setLastReply(res.reply);
+        if (res.ceo?.resolvedProject?.canonicalPath) {
+          optsRef.current.onProjectResolved?.(res.ceo.resolvedProject);
+        }
         if (res.ceo?.delegated) {
           optsRef.current.onDelegationComplete?.();
         }
-        if (res.reply) {
-          setVoiceState('speaking');
+        if (res.reply && ttsCfg.ttsMode !== 'disabled') {
           if (res.tts?.audioBase64 && res.tts.mimeType) {
-            const audio = new Audio(`data:${res.tts.mimeType};base64,${res.tts.audioBase64}`);
-            playbackAudioRef.current = audio;
-            audio.onended = () => setVoiceState('idle');
-            audio.onerror = () => {
-              optsRef.current.onSpeakFallback?.(res.reply, res.ceo.ceoAgentId);
-              setVoiceState('idle');
-            };
-            await audio.play().catch(() => {
-              optsRef.current.onSpeakFallback?.(res.reply, res.ceo.ceoAgentId);
-              setVoiceState('idle');
-            });
-          } else {
+            await playAudioBase64(res.tts.audioBase64, res.tts.mimeType, res.reply, res.ceo?.ceoAgentId);
+          } else if (ttsCfg.ttsMode === 'browser_speech' || res.tts?.fallbackBrowserTts) {
+            setVoiceState('speaking');
             optsRef.current.onSpeakFallback?.(res.reply, res.ceo?.ceoAgentId);
+            setVoiceState('idle');
+          } else {
+            if (res.tts?.error) setLastError(res.tts.error);
             setVoiceState('idle');
           }
         } else {
@@ -220,10 +320,10 @@ export const useVoice = (
         const msg = err instanceof Error ? err.message : String(err);
         setLastError(msg);
         setVoiceState('error');
-        optsRef.current.onNotify?.(`CEO Voice error: ${msg}`);
+        optsRef.current.onNotify?.(`Voice error: ${msg}`);
       }
     },
-    [languageHint],
+    [languageHint, playAudioBase64],
   );
 
   const stopListening = useCallback(() => {
@@ -262,8 +362,15 @@ export const useVoice = (
     recordedChunksRef.current = [];
     setLastError(null);
 
+    const prefs = voicePrefsRef.current;
+    if (prefs.sttMode === 'text_only') {
+      setVoiceState('idle');
+      optsRef.current.onNotify?.('STT is set to Text Only. Type your command in the Voice box or change STT mode.');
+      return;
+    }
+
     if (!navigator.mediaDevices?.getUserMedia) {
-      setLastError('Microphone API unavailable in this environment.');
+      setLastError('Microphone API unavailable in this environment. Use text input below.');
       setVoiceState('error');
       return;
     }
@@ -279,6 +386,16 @@ export const useVoice = (
       }
       streamRef.current = stream;
 
+      stream.getTracks().forEach((track) => {
+        track.onended = () => {
+          if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+            setLastError('Microphone was disconnected during recording.');
+            releaseHardwareMic();
+            setVoiceState('error');
+          }
+        };
+      });
+
       const w = window as WindowWithSpeech;
       const AudioCtx = window.AudioContext ?? w.webkitAudioContext;
       if (AudioCtx) {
@@ -290,7 +407,7 @@ export const useVoice = (
         source.connect(analyserRef.current);
       }
 
-      if (typeof MediaRecorder !== 'undefined') {
+      if (typeof MediaRecorder !== 'undefined' && prefs.sttMode !== 'browser_speech') {
         const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
         const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
         mediaRecorderRef.current = recorder;
@@ -306,29 +423,45 @@ export const useVoice = (
             setVoiceState('interrupted');
             return;
           }
-          const cfg = optsRef.current.getCeoProviderConfig?.() ?? {};
-          const hasRemoteStt = Boolean(cfg.sttProviderId);
+          const currentPrefs = voicePrefsRef.current;
           if (recognized) {
-            void executeCeoVoiceTurn({ transcriptText: recognized });
-          } else if (chunks.length > 0 && hasRemoteStt) {
-            const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
-            void blobToBase64(blob).then((b64) =>
-              executeCeoVoiceTurn({ audioBase64: b64, audioMimeType: recorder.mimeType || 'audio/webm' }),
-            );
-          } else if (chunks.length > 0) {
-            setLastError(
-              'Speech recognition did not detect words and no remote STT provider is configured. Type your message below or configure OpenAI STT.',
-            );
-            setVoiceState('error');
-          } else {
-            setVoiceState('idle');
+            if (currentPrefs.confirmSpokenTranscript) {
+              setPendingTranscript(recognized);
+              setLastTranscript(recognized);
+              setVoiceState('idle');
+            } else {
+              void executeCeoVoiceTurn({ transcriptText: recognized });
+            }
+            return;
           }
+          const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+          if (blob.size < 24) {
+            setLastError('Audio recording was too short or empty. Hold Speak slightly longer or type below.');
+            setVoiceState('error');
+            return;
+          }
+          const cfg = optsRef.current.getCeoProviderConfig?.() ?? {};
+          const sttCfg = resolveEffectiveSttConfig(currentPrefs, cfg.sttProviderId ?? null);
+          if (sttCfg.sttMode === 'cloud_openai' && !sttCfg.sttProviderId) {
+            setLastError('Cloud OpenAI STT selected without an OpenAI key. Configure OpenAI or switch to Local Whisper.');
+            setVoiceState('error');
+            return;
+          }
+          void blobToBase64(blob).then((b64) =>
+            executeCeoVoiceTurn({ audioBase64: b64, audioMimeType: recorder.mimeType || 'audio/webm' }),
+          );
         };
         recorder.start(250);
       }
 
       const SpeechRecognition = w.SpeechRecognition ?? w.webkitSpeechRecognition;
-      if (SpeechRecognition) {
+      if (prefs.sttMode === 'browser_speech') {
+        if (!SpeechRecognition) {
+          releaseHardwareMic();
+          setLastError('Browser WebSpeech is unavailable in WebView2. Switch STT to Local Offline Whisper (Desktop) or use text input.');
+          setVoiceState('error');
+          return;
+        }
         const recognition = new SpeechRecognition();
         recognitionRef.current = recognition;
         recognition.continuous = false;
@@ -338,11 +471,40 @@ export const useVoice = (
           const txt = ev.results?.[0]?.[0]?.transcript ?? '';
           if (txt.trim()) recognitionTranscriptRef.current = txt.trim();
         };
-        recognition.onerror = () => {
-          // Allow MediaRecorder fallback to handle remote STT if available
+        recognition.onerror = (ev) => {
+          const errCode = ev?.error || 'unknown';
+          releaseHardwareMic();
+          if (errCode === 'no-speech' || errCode === 'aborted') {
+            setVoiceState('idle');
+            optsRef.current.onNotify?.('No speech captured. Click Speak again or type your command.');
+            return;
+          }
+          setLastError(
+            errCode === 'not-allowed' || errCode === 'audio-capture'
+              ? 'Microphone access denied or capture device missing.'
+              : `WebSpeech unavailable (${errCode}) in this WebView. Switch STT to Local Whisper or use text input.`,
+          );
+          setVoiceState('error');
         };
         recognition.onend = () => {
-          stopListening();
+          const captured = recognitionTranscriptRef.current.trim();
+          recognitionTranscriptRef.current = '';
+          releaseHardwareMic();
+          if (cancelledRef.current) {
+            setVoiceState('interrupted');
+            return;
+          }
+          if (captured) {
+            if (voicePrefsRef.current.confirmSpokenTranscript) {
+              setPendingTranscript(captured);
+              setLastTranscript(captured);
+              setVoiceState('idle');
+            } else {
+              void executeCeoVoiceTurn({ transcriptText: captured });
+            }
+          } else {
+            setVoiceState((prev) => (prev === 'listening' ? 'idle' : prev));
+          }
         };
         recognition.start();
       }
@@ -353,7 +515,21 @@ export const useVoice = (
       setLastError(msg);
       setVoiceState('error');
     }
-  }, [executeCeoVoiceTurn, languageHint, releaseHardwareMic, stopListening, stopPlayback]);
+  }, [executeCeoVoiceTurn, languageHint, releaseHardwareMic, stopPlayback]);
+
+  const confirmPendingTranscript = useCallback(
+    async (editedText?: string) => {
+      const textToSend = (editedText ?? pendingTranscript ?? '').trim();
+      if (!textToSend) return;
+      setPendingTranscript(null);
+      await executeCeoVoiceTurn({ transcriptText: textToSend, forceDispatch: true });
+    },
+    [executeCeoVoiceTurn, pendingTranscript],
+  );
+
+  const discardPendingTranscript = useCallback(() => {
+    setPendingTranscript(null);
+  }, []);
 
   const submitTextFallback = useCallback(
     async (text: string) => {
@@ -387,11 +563,18 @@ export const useVoice = (
   return {
     isListening: voiceState === 'listening' || voiceState === 'requesting_microphone',
     voiceState,
+    voicePrefs,
+    updateVoicePrefs,
     languageHint,
     setLanguageHint,
     lastTranscript,
+    pendingTranscript,
+    setPendingTranscript,
+    confirmPendingTranscript,
+    discardPendingTranscript,
     lastReply,
     lastError,
+    dismissVoiceError,
     lastTurnInfo,
     startListening,
     stopListening,
@@ -399,6 +582,7 @@ export const useVoice = (
     stopPlayback,
     submitTextFallback,
     retryLastTurn,
+    playAudioBase64,
     getAudioData,
   };
 };

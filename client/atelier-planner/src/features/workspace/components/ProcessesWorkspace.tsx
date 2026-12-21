@@ -358,7 +358,11 @@ export const ProcessesWorkspace: FC<ProcessesWorkspaceProps> = ({
           {filteredRuns.length === 0 ? (
             <div className="glass-card p-6 text-center space-y-1.5" data-testid="processes-empty-state">
               <div className="text-[13px] font-semibold" style={{ color: 'var(--charcoal)' }}>
-                {runs.length === 0 ? 'No supervised processes recorded' : 'No process runs match this filter'}
+                {!isDesktop
+                  ? 'Browser Preview Mode — Native Processes Unavailable'
+                  : runs.length === 0
+                    ? 'No supervised processes recorded in SQLite yet'
+                    : 'No process runs match this filter'}
               </div>
               <div className="text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
                 Dispatch a task or launch a ConPTY/ACP runtime session to observe real Windows Job Object process runs here.

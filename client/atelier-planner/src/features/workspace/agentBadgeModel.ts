@@ -12,6 +12,7 @@ export interface ProjectedAgentAnchor {
 export interface AgentBadgeViewModel {
   agentId: string;
   deskItemId: string;
+  linked: boolean;
   displayName: string;
   initials: string;
   role: string;
@@ -141,18 +142,19 @@ export function buildAgentBadgeViewModels(params: {
         (act.status === 'running' || act.status === 'starting' || act.status === 'queued'),
     );
 
-    const status = String(rt?.state ?? item.status ?? 'idle');
+    const status = rt ? String(rt.state) : 'not_linked';
     models.push({
       agentId: stableId,
       deskItemId: item.id,
+      linked: Boolean(rt),
       displayName,
       initials: initialsById[stableId] ?? deriveAgentInitials(displayName),
       role: rt?.role || item.role || 'Agent',
       status,
-      runtimeAdapter: rt?.runtimeAdapter ?? item.config?.harness ?? null,
-      model: rt?.modelPreference ?? item.config?.model ?? null,
-      taskTitle: activeTask?.title ?? null,
-      activationStatus: activeAct?.status ?? null,
+      runtimeAdapter: rt?.runtimeAdapter ?? null,
+      model: rt?.modelPreference ?? null,
+      taskTitle: rt ? (activeTask?.title ?? null) : null,
+      activationStatus: rt ? (activeAct?.status ?? null) : null,
       screenX: anchor.screenX,
       screenY: anchor.screenY,
       visible: true,
@@ -184,6 +186,7 @@ export function buildAgentBadgeViewModels(params: {
       models.push({
         agentId: act.childAgentId,
         deskItemId: act.activationId,
+        linked: true,
         displayName: label,
         initials: deriveAgentInitials(label),
         role: act.roleProfileId || 'worker',

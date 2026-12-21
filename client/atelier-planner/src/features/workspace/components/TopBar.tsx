@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { DAY_PHASE_PRESETS, type DayPhaseId, type SimulationTimeState } from '../../simulation/SimulationTimeService';
 import type { CeoVoiceState, VoiceLanguageHint } from '../hooks/useVoice';
 import {
@@ -6,7 +7,15 @@ import {
   refreshUsageQuotas,
   type UsageSummaryResponse,
 } from '../../../platform/orchestration';
-import { formatRssBytes } from '../../../platform/runtimeSupervisor';
+import type {
+  AgentSessionRecord,
+  RuntimeInstallation,
+  SupervisedSessionInfo,
+} from '../../../platform/runtimeSupervisor';
+import { VoiceSettingsPanel } from './VoiceSettingsPanel';
+import { UsagePopover } from './UsagePopover';
+import { ActiveSessionsPopover } from './ActiveSessionsPopover';
+import type { VoicePreferences } from '../voice/voicePreferences';
 import {
   closeDesktopWindow,
   isTauriDesktop,
@@ -21,9 +30,7 @@ export type ViewMode = '3d' | '2d';
 
 export const TopBar: React.FC<{
   view: ViewKey; viewMode: ViewMode; setView: (v: ViewKey, origin?: { x: number; y: number }) => void;
-  brandColor: string; setBrandColor: (c: string) => void;
-  toggleFire: () => void; fireActive: boolean;
-  openExport: () => void; openHelp: () => void;
+  openHelp: () => void;
   openSettings: () => void;
   openDispatch?: () => void;
   isListening: boolean;
@@ -38,10 +45,31 @@ export const TopBar: React.FC<{
   onVoiceStopPlayback?: () => void;
   onVoiceRetry?: () => void;
   onVoiceSubmitText?: (text: string) => void;
+  voicePrefs?: VoicePreferences;
+  onUpdateVoicePrefs?: (patch: Partial<VoicePreferences>) => void;
+  pendingTranscript?: string | null;
+  onConfirmPendingTranscript?: (editedText?: string) => void;
+  onDiscardPendingTranscript?: () => void;
+  onDismissVoiceError?: () => void;
+  openAiProviderAvailable?: boolean;
+  onPlayPreviewAudio?: (audioBase64: string, mimeType: string, fallbackText?: string) => Promise<void> | void;
+  onNotify?: (msg: string) => void;
   ceoProviderLabel?: string;
   liveSessionsCount?: number;
+  liveSessions?: SupervisedSessionInfo[];
+  persistedSessions?: AgentSessionRecord[];
+  onSelectSession?: (session: {
+    sessionId: string;
+    agentId?: string;
+    adapter: string;
+    transportMode: string;
+  }) => void;
+  onOpenTerminals?: () => void;
+  runtimeInstallations?: RuntimeInstallation[];
+  onEnsureCliProbe?: () => void;
   labelsVisible: boolean;
   toggleLabels: () => void;
+  onStartMeeting?: () => void;
   fullscreen2d?: boolean;
   toggleFullscreen2d?: () => void;
   simTime?: SimulationTimeState;
@@ -50,19 +78,32 @@ export const TopBar: React.FC<{
   onSetDayPhase?: (phase: DayPhaseId) => void;
   ceoViewActive?: boolean;
   onToggleCeoView?: () => void;
-}> = ({ view, viewMode, setView, brandColor, setBrandColor, toggleFire, fireActive, openExport, openHelp, openSettings, isListening, toggleListening, voiceState = 'idle', voiceTranscript = '', voiceReply = '', voiceError = null, voiceLanguageHint = 'hi-en', onVoiceLanguageChange, onVoiceCancel, onVoiceStopPlayback, onVoiceRetry, onVoiceSubmitText, ceoProviderLabel = 'CEO Gateway', liveSessionsCount = 0, labelsVisible, toggleLabels, fullscreen2d = false, toggleFullscreen2d, simTime, onToggleTimePause, onSetTimeMinutes, onSetDayPhase, ceoViewActive = false, onToggleCeoView }) => {
+}> = ({ view, viewMode, setView, openHelp, openSettings, isListening, toggleListening, voiceState = 'idle', voiceTranscript = '', voiceReply = '', voiceError = null, voiceLanguageHint = 'hi-en', onVoiceLanguageChange, onVoiceCancel, onVoiceStopPlayback, onVoiceRetry, onVoiceSubmitText, voicePrefs, onUpdateVoicePrefs, pendingTranscript = null, onConfirmPendingTranscript, onDiscardPendingTranscript, onDismissVoiceError, openAiProviderAvailable = false, onPlayPreviewAudio, onNotify, ceoProviderLabel = 'CEO Gateway', liveSessionsCount = 0, liveSessions = [], persistedSessions = [], onSelectSession, onOpenTerminals, runtimeInstallations = [], onEnsureCliProbe, labelsVisible, toggleLabels, onStartMeeting, fullscreen2d = false, toggleFullscreen2d, simTime, onToggleTimePause, onSetTimeMinutes, onSetDayPhase, ceoViewActive = false, onToggleCeoView }) => {
   const [timeMenuOpen, setTimeMenuOpen] = useState(false);
   const [voicePopoverOpen, setVoicePopoverOpen] = useState(false);
+  const [sessionsPopoverOpen, setSessionsPopoverOpen] = useState(false);
+  const [showVoiceSetup, setShowVoiceSetup] = useState(false);
   const [voiceTextInput, setVoiceTextInput] = useState('');
+  const [pendingEdits, setPendingEdits] = useState<{ base: string; text: string } | null>(null);
+  const pendingDraft =
+    pendingTranscript === null
+      ? ''
+      : pendingEdits?.base === pendingTranscript
+        ? pendingEdits.text
+        : pendingTranscript;
   const [usagePopoverOpen, setUsagePopoverOpen] = useState(false);
   const [usageSummary, setUsageSummary] = useState<UsageSummaryResponse | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
   const [usageError, setUsageError] = useState<string | null>(null);
+  const lastUsageFetchRef = useRef<number>(0);
   const [windowMaximized, setWindowMaximized] = useState(true);
   const desktopMode = isTauriDesktop();
   const timePopoverRef = useRef<HTMLDivElement>(null);
+  const timePanelRef = useRef<HTMLDivElement>(null);
   const voicePopoverRef = useRef<HTMLDivElement>(null);
-  const usagePopoverRef = useRef<HTMLDivElement>(null);
+  const voicePanelRef = useRef<HTMLDivElement>(null);
+  const [timeCoords, setTimeCoords] = useState<{ top: number; right: number }>({ top: 58, right: 16 });
+  const [voiceCoords, setVoiceCoords] = useState<{ top: number; left: number }>({ top: 58, left: 16 });
 
   useEffect(() => {
     if (!desktopMode) return;
@@ -80,25 +121,67 @@ export const TopBar: React.FC<{
     void startDesktopWindowDragging();
   };
 
+  useLayoutEffect(() => {
+    if (!timeMenuOpen && !voicePopoverOpen) return;
+    const update = () => {
+      if (timeMenuOpen && timePopoverRef.current) {
+        const rect = timePopoverRef.current.getBoundingClientRect();
+        setTimeCoords({
+          top: Math.min(window.innerHeight - 120, Math.round(rect.bottom + 8)),
+          right: Math.max(12, Math.round(window.innerWidth - rect.right)),
+        });
+      }
+      if (voicePopoverOpen && voicePopoverRef.current) {
+        const rect = voicePopoverRef.current.getBoundingClientRect();
+        setVoiceCoords({
+          top: Math.min(window.innerHeight - 120, Math.round(rect.bottom + 8)),
+          left: Math.max(12, Math.min(window.innerWidth - 404, Math.round(rect.left))),
+        });
+      }
+    };
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [timeMenuOpen, voicePopoverOpen]);
+
   useEffect(() => {
-    if (!timeMenuOpen && !voicePopoverOpen && !usagePopoverOpen) return;
+    if (!timeMenuOpen && !voicePopoverOpen) return;
     const onDocDown = (e: MouseEvent) => {
-      if (timeMenuOpen && timePopoverRef.current && !timePopoverRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        timeMenuOpen &&
+        !timePopoverRef.current?.contains(target) &&
+        !timePanelRef.current?.contains(target)
+      ) {
         setTimeMenuOpen(false);
       }
-      if (voicePopoverOpen && voicePopoverRef.current && !voicePopoverRef.current.contains(e.target as Node)) {
+      if (
+        voicePopoverOpen &&
+        !voicePopoverRef.current?.contains(target) &&
+        !voicePanelRef.current?.contains(target)
+      ) {
         setVoicePopoverOpen(false);
       }
-      if (usagePopoverOpen && usagePopoverRef.current && !usagePopoverRef.current.contains(e.target as Node)) {
-        setUsagePopoverOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setTimeMenuOpen(false);
+        setVoicePopoverOpen(false);
       }
     };
     window.addEventListener('mousedown', onDocDown);
-    return () => window.removeEventListener('mousedown', onDocDown);
-  }, [timeMenuOpen, voicePopoverOpen, usagePopoverOpen]);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onDocDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [timeMenuOpen, voicePopoverOpen]);
 
   const loadUsageSummaryLazy = async (forceRefresh = false) => {
     if (!desktopMode) return;
+    if (!forceRefresh && Date.now() - lastUsageFetchRef.current < 60_000 && usageSummary) {
+      return;
+    }
     setUsageLoading(true);
     setUsageError(null);
     try {
@@ -106,7 +189,10 @@ export const TopBar: React.FC<{
         await refreshUsageQuotas(true);
       }
       const summary = await fetchUsageSummary();
-      if (summary) setUsageSummary(summary);
+      if (summary) {
+        setUsageSummary(summary);
+        lastUsageFetchRef.current = Date.now();
+      }
     } catch (err) {
       setUsageError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -203,39 +289,56 @@ export const TopBar: React.FC<{
             <i className={`fa-solid fa-chevron-${voicePopoverOpen ? 'up' : 'down'} text-[9px]`} />
           </button>
 
-          {voicePopoverOpen && (
-            <div
-              data-testid="ceo-voice-popover"
-              className="fixed left-4 top-[58px] w-[340px] rounded-xl p-3 border z-50 text-xs space-y-2"
-              style={{
-                borderColor: 'var(--line)',
-                background: 'rgba(18, 15, 14, 0.96)',
-                backdropFilter: 'blur(20px)',
-                boxShadow: '0 20px 48px rgba(0, 0, 0, 0.72)',
-              }}
-            >
+          {voicePopoverOpen &&
+            createPortal(
+              <div
+                ref={voicePanelRef}
+                data-testid="ceo-voice-popover"
+                className="fixed w-[390px] max-w-[92vw] max-h-[82vh] overflow-y-auto scroll-thin rounded-xl p-3 border text-xs space-y-2.5"
+                style={{
+                  top: `${voiceCoords.top}px`,
+                  left: `${voiceCoords.left}px`,
+                  zIndex: 1200,
+                  borderColor: 'var(--line)',
+                  background: 'rgba(18, 15, 14, 0.98)',
+                  boxShadow: '0 20px 48px rgba(0, 0, 0, 0.78)',
+                }}
+              >
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <div className="font-semibold text-[12px]" style={{ color: 'var(--charcoal)' }}>
-                    CEO Voice Session · {voiceLabelMap[voiceState]}
+                    Atlas Voice Session · {voiceLabelMap[voiceState]}
                   </div>
                   <div className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>
-                    Model: {ceoProviderLabel} · Raw audio never stored
+                    STT: {voicePrefs?.sttMode ?? 'auto'} · TTS: {voicePrefs?.ttsMode ?? 'disabled'} · Brain: {ceoProviderLabel}
                   </div>
                 </div>
-                {onVoiceLanguageChange && (
-                  <select
-                    data-testid="voice-language-select"
-                    value={voiceLanguageHint}
-                    onChange={(e) => onVoiceLanguageChange(e.target.value as VoiceLanguageHint)}
-                    className="rounded px-1.5 py-0.5 text-[10px] border bg-[#141110]"
-                    style={{ borderColor: 'var(--line-soft)', color: 'var(--charcoal)' }}
-                  >
-                    <option value="hi-en">Hinglish / Auto</option>
-                    <option value="en">English</option>
-                    <option value="hi">Hindi</option>
-                  </select>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {voicePrefs && onUpdateVoicePrefs && (
+                    <button
+                      type="button"
+                      data-testid="voice-setup-toggle-btn"
+                      onClick={() => setShowVoiceSetup((v) => !v)}
+                      className="btn text-[10px] py-0.5 px-2"
+                    >
+                      <i className="fa-solid fa-sliders text-[9px]" />
+                      {showVoiceSetup ? 'Hide Setup' : 'Voice Setup'}
+                    </button>
+                  )}
+                  {onVoiceLanguageChange && (
+                    <select
+                      data-testid="voice-language-select"
+                      value={voiceLanguageHint}
+                      onChange={(e) => onVoiceLanguageChange(e.target.value as VoiceLanguageHint)}
+                      className="rounded px-1.5 py-0.5 text-[10px] border bg-[#141110]"
+                      style={{ borderColor: 'var(--line-soft)', color: 'var(--charcoal)' }}
+                    >
+                      <option value="hi-en">Hinglish / Auto</option>
+                      <option value="en">English</option>
+                      <option value="hi">Hindi</option>
+                    </select>
+                  )}
+                </div>
               </div>
 
               <div className="flex flex-wrap gap-1.5">
@@ -264,6 +367,46 @@ export const TopBar: React.FC<{
                 )}
               </div>
 
+              {pendingTranscript !== null && onConfirmPendingTranscript && (
+                <div
+                  data-testid="voice-confirm-transcript-box"
+                  className="rounded-lg p-2 border space-y-1.5"
+                  style={{ borderColor: 'var(--accent)', background: 'rgba(212, 98, 43, 0.1)' }}
+                >
+                  <div className="text-[10px] font-semibold" style={{ color: '#fed7aa' }}>
+                    Review recognized command before Atlas acts:
+                  </div>
+                  <input
+                    type="text"
+                    data-testid="voice-pending-transcript-input"
+                    value={pendingDraft}
+                    onChange={(e) => setPendingEdits({ base: pendingTranscript, text: e.target.value })}
+                    className="w-full rounded px-2 py-1 text-[11px] border bg-[#141110]"
+                    style={{ borderColor: 'var(--line-soft)', color: 'var(--charcoal)' }}
+                  />
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="voice-pending-send-btn"
+                      onClick={() => onConfirmPendingTranscript(pendingDraft)}
+                      className="btn btn-primary text-[10px] py-0.5 px-2"
+                    >
+                      Confirm &amp; Send
+                    </button>
+                    {onDiscardPendingTranscript && (
+                      <button
+                        type="button"
+                        data-testid="voice-pending-discard-btn"
+                        onClick={onDiscardPendingTranscript}
+                        className="btn text-[10px] py-0.5 px-2"
+                      >
+                        Discard
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {voiceTranscript && (
                 <div className="rounded p-2 text-[11px]" style={{ background: 'rgba(255,255,255,0.04)', color: 'var(--charcoal-2)' }}>
                   <div className="text-[9.5px] uppercase opacity-70">You said</div>
@@ -276,14 +419,56 @@ export const TopBar: React.FC<{
                   className="rounded p-2 text-[11px] max-h-28 overflow-y-auto scroll-thin"
                   style={{ background: 'rgba(124, 58, 237, 0.12)', border: '1px solid rgba(124, 58, 237, 0.3)', color: 'var(--charcoal)' }}
                 >
-                  <div className="text-[9.5px] uppercase opacity-75">CEO response</div>
+                  <div className="text-[9.5px] uppercase opacity-75">Atlas response</div>
                   <div>{voiceReply}</div>
                 </div>
               )}
 
               {voiceError && (
-                <div className="rounded p-2 text-[10.5px]" style={{ background: 'rgba(239, 68, 68, 0.12)', color: '#fca5a5' }}>
-                  {voiceError}
+                <div
+                  data-testid="voice-error-banner"
+                  className="rounded p-2 text-[10.5px] space-y-1.5 border"
+                  style={{ background: 'rgba(239, 68, 68, 0.12)', borderColor: 'rgba(239, 68, 68, 0.35)', color: '#fca5a5' }}
+                >
+                  <div>{voiceError}</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {onUpdateVoicePrefs && (
+                      <button
+                        type="button"
+                        data-testid="voice-fallback-text-btn"
+                        onClick={() => {
+                          onUpdateVoicePrefs({ sttMode: 'text_only' });
+                          onDismissVoiceError?.();
+                        }}
+                        className="btn text-[10px] py-0.5 px-2"
+                      >
+                        Use Text Only
+                      </button>
+                    )}
+                    {onDismissVoiceError && (
+                      <button
+                        type="button"
+                        data-testid="voice-dismiss-error-btn"
+                        onClick={onDismissVoiceError}
+                        className="btn text-[10px] py-0.5 px-2"
+                      >
+                        Dismiss
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {showVoiceSetup && voicePrefs && onUpdateVoicePrefs && (
+                <div className="pt-1 border-t" style={{ borderColor: 'var(--line-soft)' }}>
+                  <VoiceSettingsPanel
+                    compact
+                    prefs={voicePrefs}
+                    onUpdatePrefs={onUpdateVoicePrefs}
+                    openAiProviderAvailable={openAiProviderAvailable}
+                    onPlayPreviewAudio={onPlayPreviewAudio}
+                    onNotify={onNotify}
+                  />
                 </div>
               )}
 
@@ -302,7 +487,7 @@ export const TopBar: React.FC<{
                     data-testid="voice-text-fallback"
                     value={voiceTextInput}
                     onChange={(e) => setVoiceTextInput(e.target.value)}
-                    placeholder="Speak or type to CEO…"
+                    placeholder="Speak or type to Atlas…"
                     className="flex-1 rounded px-2 py-1 text-[11px] border bg-[#141110]"
                     style={{ borderColor: 'var(--line-soft)', color: 'var(--charcoal)' }}
                   />
@@ -311,11 +496,34 @@ export const TopBar: React.FC<{
                   </button>
                 </form>
               )}
-            </div>
-          )}
+              </div>,
+              document.body,
+            )}
         </div>
 
         <div className="glass-chip">
+          {onStartMeeting && (
+            <button
+              type="button"
+              data-testid="topbar-standup-btn"
+              onClick={onStartMeeting}
+              className="whitespace-nowrap"
+              style={{
+                padding: '5px 9px',
+                border: 'none',
+                background: 'transparent',
+                color: '#fb923c',
+                fontSize: '11px',
+                borderRadius: '7px',
+                cursor: 'pointer',
+                fontWeight: 600,
+                transition: 'all 0.2s',
+              }}
+              title="Gather team in the Meeting Room for standup"
+            >
+              <i className="fa-solid fa-users text-[10px]"></i> Start Standup
+            </button>
+          )}
           {([
             ['office', 'fa-building', 'Office'],
             ['ceo', 'fa-brain', 'CEO Brain'],
@@ -382,14 +590,6 @@ export const TopBar: React.FC<{
         </div>
 
         <div className="glass-chip">
-          <span className="text-[11px] font-medium" style={{ color: 'var(--charcoal-3)' }}>Brand</span>
-          <div className="w-6 h-6 rounded-md border-2 cursor-pointer transition-transform hover:scale-110" style={{ background: brandColor, borderColor: 'var(--charcoal-3)' }} onClick={() => {
-            const c = prompt("Enter color hex:", brandColor);
-            if (c) setBrandColor(c);
-          }}></div>
-        </div>
-
-        <div className="glass-chip">
           <button
             data-testid="labels-toggle-btn"
             aria-pressed={labelsVisible}
@@ -401,15 +601,15 @@ export const TopBar: React.FC<{
               color: labelsVisible ? '#ffffff' : 'var(--charcoal-3)',
               boxShadow: 'none',
             }}
-            title={labelsVisible ? 'Hide room labels' : 'Show room labels'}
+            title={labelsVisible ? 'Hide room labels (agent labels stay visible)' : 'Show room labels (agent labels stay visible)'}
           >
             <i className={`fa-solid ${labelsVisible ? 'fa-tags' : 'fa-eye-slash'} text-[11px]`}></i>
-            <span>Labels</span>
+            <span>Room Labels</span>
           </button>
           {toggleFullscreen2d && (
             <button
               data-testid="fullscreen-toggle-btn"
-              aria-label={fullscreen2d ? 'Exit Full Screen' : 'Full Screen'}
+              aria-label={fullscreen2d ? 'Exit Focus Mode' : 'Immersive Office Focus'}
               aria-pressed={fullscreen2d}
               className={`btn btn-icon ${fullscreen2d ? 'active' : ''}`}
               onClick={toggleFullscreen2d}
@@ -419,14 +619,11 @@ export const TopBar: React.FC<{
                 color: fullscreen2d ? '#fff' : undefined,
                 boxShadow: 'none',
               }}
-              title={fullscreen2d ? 'Exit Full Screen (F)' : 'Lock Full Screen Frame (F)'}
+              title={fullscreen2d ? 'Exit Focus Mode (F / Esc)' : 'Immersive Office Focus (F)'}
             >
               <i className={`fa-solid ${fullscreen2d ? 'fa-compress' : 'fa-expand'} text-[11px]`}></i>
             </button>
           )}
-          <button className={`btn ${fireActive ? 'active' : ''}`} onClick={toggleFire} style={{ border: 'none', background: 'transparent', boxShadow: 'none' }}>
-            <i className="fa-solid fa-route text-[11px]"></i><span>Fire</span>
-          </button>
           {simTime && (
             <div ref={timePopoverRef} className="relative">
               <button
@@ -439,18 +636,21 @@ export const TopBar: React.FC<{
                 <i className={`fa-solid ${phaseIcon} text-[11px]`} style={{ color: phaseColor }} />
                 <span>{simTime.formattedTime}</span>
               </button>
-              {timeMenuOpen && (
-                <div
-                  data-testid="time-popover"
-                  className="absolute right-0 top-[42px] w-[268px] p-3 rounded-xl z-[140] border"
-                  style={{
-                    borderColor: 'var(--glass-border)',
-                    background: 'rgba(18, 15, 14, 0.96)',
-                    backdropFilter: 'blur(20px)',
-                    WebkitBackdropFilter: 'blur(20px)',
-                    boxShadow: '0 20px 48px rgba(0, 0, 0, 0.72)',
-                  }}
-                >
+              {timeMenuOpen &&
+                createPortal(
+                  <div
+                    ref={timePanelRef}
+                    data-testid="time-popover"
+                    className="fixed w-[268px] p-3 rounded-xl border"
+                    style={{
+                      top: `${timeCoords.top}px`,
+                      right: `${timeCoords.right}px`,
+                      zIndex: 1200,
+                      borderColor: 'var(--glass-border)',
+                      background: 'rgba(18, 15, 14, 0.98)',
+                      boxShadow: '0 20px 48px rgba(0, 0, 0, 0.78)',
+                    }}
+                  >
                   <div className="flex items-center justify-between mb-2">
                     <div>
                       <div className="text-[12px] font-mono font-bold" style={{ color: 'var(--charcoal)' }}>
@@ -498,149 +698,73 @@ export const TopBar: React.FC<{
                       </button>
                     ))}
                   </div>
-                </div>
-              )}
+                  </div>,
+                  document.body,
+                )}
             </div>
           )}
-          <div className="relative" ref={usagePopoverRef}>
-            <button
-              type="button"
-              data-testid="topbar-usage-btn"
-              className="btn whitespace-nowrap"
-              onClick={() => {
-                const next = !usagePopoverOpen;
-                setUsagePopoverOpen(next);
-                if (next) void loadUsageSummaryLazy(false);
-              }}
-              title="Usage, Quotas & Active Coding CLI Sessions"
-            >
-              <i className="fa-solid fa-gauge-high text-[10px]" style={{ color: liveSessionsCount > 0 ? '#86efac' : 'var(--charcoal-3)' }} />
-              <span>{liveSessionsCount > 0 ? `${liveSessionsCount} CLI` : 'Usage'}</span>
-            </button>
-            {usagePopoverOpen && (
-              <div
-                data-testid="topbar-usage-popover"
-                className="fixed right-4 top-[58px] w-[340px] rounded-xl p-3 border z-50 text-xs space-y-2.5"
-                style={{
-                  borderColor: 'var(--line)',
-                  background: 'rgba(18, 15, 14, 0.96)',
-                  backdropFilter: 'blur(20px)',
-                  boxShadow: '0 20px 48px rgba(0, 0, 0, 0.72)',
-                }}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-semibold text-[12px]" style={{ color: 'var(--charcoal)' }}>
-                      Usage &amp; Quota Telemetry
-                    </div>
-                    <div className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>
-                      {usageSummary?.generatedAt ? `Updated ${usageSummary.generatedAt}` : 'Lazy read-only snapshot'}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    data-testid="usage-refresh-btn"
-                    disabled={!desktopMode || usageLoading}
-                    onClick={() => void loadUsageSummaryLazy(true)}
-                    className="btn text-[10px] py-1 px-2 disabled:opacity-40"
-                  >
-                    {usageLoading ? 'Refreshing…' : 'Refresh'}
-                  </button>
-                </div>
-
-                {usageError && (
-                  <div className="rounded p-2 text-[10.5px]" style={{ background: 'rgba(239, 68, 68, 0.12)', color: '#fca5a5' }}>
-                    {usageError}
-                  </div>
-                )}
-
-                {usageSummary ? (
-                  <div className="space-y-2 max-h-72 overflow-y-auto scroll-thin pr-1">
-                    <div className="rounded p-2 border" style={{ borderColor: 'var(--line-soft)', background: 'rgba(255,255,255,0.03)' }}>
-                      <div className="text-[10px] font-semibold uppercase" style={{ color: 'var(--charcoal-3)' }}>
-                        AtelierOS Gateway Consumption
-                      </div>
-                      <div className="flex justify-between mt-1">
-                        <span>Tokens (reported)</span>
-                        <span className="font-mono">
-                          {usageSummary.gatewayUsage.hasReportedTokens
-                            ? (usageSummary.gatewayUsage.totalTokens ?? 0).toLocaleString()
-                            : 'Unknown'}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span>Spend</span>
-                        <span className="font-mono">
-                          {usageSummary.gatewayUsage.hasReportedCost && usageSummary.gatewayUsage.spendUsd !== null
-                            ? `$${usageSummary.gatewayUsage.spendUsd.toFixed(4)}`
-                            : 'Unknown'}
-                        </span>
-                      </div>
-                      <div className="flex justify-between text-[10px]" style={{ color: 'var(--charcoal-3)' }}>
-                        <span>Official Account Credits</span>
-                        <span className="font-mono">{usageSummary.gatewayUsage.accountCreditsRemaining}</span>
-                      </div>
-                    </div>
-
-                    <div className="rounded p-2 border" style={{ borderColor: 'var(--line-soft)', background: 'rgba(255,255,255,0.03)' }}>
-                      <div className="text-[10px] font-semibold uppercase" style={{ color: 'var(--charcoal-3)' }}>
-                        External CLI Quotas &amp; Sessions
-                      </div>
-                      {Object.values(usageSummary.cliProviders).length === 0 ? (
-                        <div className="text-[10.5px] mt-1" style={{ color: 'var(--charcoal-3)' }}>
-                          Click Refresh to probe installed CLI quota sources cleanly.
-                        </div>
-                      ) : (
-                        Object.values(usageSummary.cliProviders).map((cli) => (
-                          <div key={cli.providerKey} className="mt-1.5 pt-1.5 border-t" style={{ borderColor: 'var(--line-soft)' }}>
-                            <div className="flex justify-between font-medium">
-                              <span>{cli.displayName}</span>
-                              <span className="font-mono text-[10px]">
-                                {cli.accountQuota.available
-                                  ? cli.accountQuota.remainingLabel
-                                  : cli.sessionConsumption.totalTokens != null
-                                    ? `${cli.sessionConsumption.totalTokens} tok · Quota Unknown`
-                                    : cli.accountQuota.remainingLabel}
-                              </span>
-                            </div>
-                            <div className="text-[9.5px] flex justify-between" style={{ color: 'var(--charcoal-3)' }}>
-                              <span>{cli.freshnessStatus}{cli.version ? ` · v${cli.version}` : ''}</span>
-                              {cli.accountQuota.resetAt && <span>Reset {cli.accountQuota.resetAt}</span>}
-                            </div>
-                          </div>
-                        ))
-                      )}
-                    </div>
-
-                    {usageSummary.activeTerminals.length > 0 && (
-                      <div className="rounded p-2 border" style={{ borderColor: 'var(--line-soft)', background: 'rgba(255,255,255,0.03)' }}>
-                        <div className="text-[10px] font-semibold uppercase" style={{ color: 'var(--charcoal-3)' }}>
-                          Active Terminal Trees ({usageSummary.activeTerminals.length})
-                        </div>
-                        {usageSummary.activeTerminals.map((t) => (
-                          <div key={t.sessionId} className="mt-1 flex justify-between text-[10.5px]">
-                            <span className="truncate">
-                              {t.detectedCli ? `${t.detectedCli} (${t.executionModeLabel})` : `${t.adapterId} (${t.executionModeLabel})`}
-                            </span>
-                            <span className="font-mono shrink-0">{formatRssBytes(t.totalRssBytes)}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>
-                    {desktopMode
-                      ? 'Click Refresh to query documented read-only CLI telemetry and Gateway ledger.'
-                      : 'Usage telemetry requires the native AtelierOS desktop runtime.'}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-          <button className="btn btn-primary" onClick={openExport}><i className="fa-solid fa-file-arrow-down text-[11px]"></i><span>Export</span></button>
-          <button className="btn btn-icon" onClick={openHelp}><i className="fa-solid fa-keyboard text-[11px]"></i></button>
-          <button className="btn btn-icon" onClick={openSettings} title="Settings"><i className="fa-solid fa-gear text-[11px]"></i></button>
+          <ActiveSessionsPopover
+            desktopMode={desktopMode}
+            liveSessions={liveSessions}
+            persistedSessions={persistedSessions}
+            open={sessionsPopoverOpen}
+            onToggleOpen={() => {
+              const next = !sessionsPopoverOpen;
+              setSessionsPopoverOpen(next);
+              if (next) {
+                setUsagePopoverOpen(false);
+                setTimeMenuOpen(false);
+                setVoicePopoverOpen(false);
+              }
+            }}
+            onClose={() => setSessionsPopoverOpen(false)}
+            onSelectSession={(s) => onSelectSession?.(s)}
+            onOpenTerminals={() => onOpenTerminals?.()}
+          />
+          <UsagePopover
+            desktopMode={desktopMode}
+            liveSessionsCount={liveSessionsCount}
+            usageSummary={usageSummary}
+            usageLoading={usageLoading}
+            usageError={usageError}
+            installations={runtimeInstallations}
+            open={usagePopoverOpen}
+            onToggleOpen={() => {
+              const next = !usagePopoverOpen;
+              setUsagePopoverOpen(next);
+              if (next) {
+                setSessionsPopoverOpen(false);
+                setTimeMenuOpen(false);
+                setVoicePopoverOpen(false);
+                onEnsureCliProbe?.();
+                void loadUsageSummaryLazy(false);
+              }
+            }}
+            onRefresh={() => {
+              onEnsureCliProbe?.();
+              void loadUsageSummaryLazy(true);
+            }}
+          />
+          <button
+            type="button"
+            data-testid="topbar-shortcuts-btn"
+            className="btn btn-icon"
+            onClick={openHelp}
+            aria-label="Keyboard shortcuts"
+            title="Keyboard shortcuts (Ctrl+/ or ?)"
+          >
+            <i className="fa-solid fa-keyboard text-[11px]"></i>
+          </button>
+          <button
+            type="button"
+            data-testid="topbar-settings-btn"
+            className="btn btn-icon"
+            onClick={openSettings}
+            aria-label="Settings"
+            title="Settings"
+          >
+            <i className="fa-solid fa-gear text-[11px]"></i>
+          </button>
         </div>
       </div>
 

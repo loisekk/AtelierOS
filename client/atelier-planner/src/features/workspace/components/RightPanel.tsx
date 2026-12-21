@@ -26,11 +26,17 @@ import {
 import {
   canonicalizeRuntimeWorkspace,
   fetchRuntimeCapabilities,
+  getPersistedSessionHistory,
+  listPersistedRuntimeSessions,
   type AcpCapabilitiesEntry,
   type RuntimeInstallation,
   type SupervisedSessionInfo,
 } from '../../../platform/runtimeSupervisor';
 import { resolveInspectedAgentId } from '../agentBadgeModel';
+import { CliModelPicker } from './CliModelPicker';
+import { ProjectPicker } from './ProjectPicker';
+import { resolveLinkedRuntimeAgent } from '../phase4Contracts';
+import { resolveRuntimeTruthDimensions } from '../runtimeTruthModel';
 import {
   buildUnifiedModelOptions,
   type ProviderWithVaultView,
@@ -40,6 +46,7 @@ import { CollapsibleInspectorSection, StatusPill } from './OperationalInspectorS
 
 export interface InspectorTargetContext {
   agentId?: string | null;
+  deskItemId?: string | null;
   taskId?: string | null;
   sessionId?: string | null;
 }
@@ -82,8 +89,11 @@ interface RightPanelProps {
   providers?: ProviderWithVaultView[];
   sidecarState?: SidecarLifecycleState;
   availableWorkspaces?: string[];
+  activeProjectRoot?: string;
+  onSelectProjectRoot?: (canonicalPath: string) => void;
   onRefreshOrchestration?: () => Promise<void>;
   onOpenInspector?: (ctx?: InspectorTargetContext) => void;
+  onLinkEmployeeRuntimeAgent?: (employee: PlacedItemMeta) => void;
   onOpenAgentsNav?: () => void;
   onOpenTasksNav?: () => void;
   onOpenProcessesNav?: () => void;
@@ -134,8 +144,11 @@ interface DispatchTaskCardProps {
   providers: ProviderWithVaultView[];
   sidecarState: SidecarLifecycleState;
   availableWorkspaces: string[];
+  activeProjectRoot?: string;
+  onSelectProjectRoot?: (canonicalPath: string) => void;
   onRefreshOrchestration?: () => Promise<void>;
   onOpenInspector?: (ctx?: InspectorTargetContext) => void;
+  onLinkEmployeeRuntimeAgent?: (employee: PlacedItemMeta) => void;
   onOpenAgentsNav?: () => void;
   onOpenTasksNav?: () => void;
   onOpenProcessesNav?: () => void;
@@ -156,6 +169,8 @@ const DispatchTaskCard: FC<DispatchTaskCardProps> = ({
   providers,
   sidecarState,
   availableWorkspaces,
+  activeProjectRoot,
+  onSelectProjectRoot,
   onRefreshOrchestration,
   onOpenInspector,
   onOpenAgentsNav,
@@ -170,6 +185,7 @@ const DispatchTaskCard: FC<DispatchTaskCardProps> = ({
   const [selectedModel, setSelectedModel] = useState('');
   const [executionMode, setExecutionMode] = useState<'direct' | 'langgraph'>('direct');
   const [workspaceOverride, setWorkspaceOverride] = useState<string | null>(null);
+  const [showAdvancedDispatch, setShowAdvancedDispatch] = useState(false);
   const [adapterCapsMap, setAdapterCapsMap] = useState<Record<string, AcpCapabilitiesEntry>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [dispatchError, setDispatchError] = useState<string | null>(null);
@@ -187,19 +203,18 @@ const DispatchTaskCard: FC<DispatchTaskCardProps> = ({
     };
   }, [isDesktop]);
 
-  const matchedAgentFromSelection = useMemo(() => {
-    if (!selectedEmployee) return null;
-    return (
-      runtimeAgents.find((a) => a.deskItemId === selectedEmployee.id || a.id === selectedEmployee.id) ?? null
-    );
-  }, [runtimeAgents, selectedEmployee]);
+  const matchedAgentFromSelection = useMemo(
+    () => resolveLinkedRuntimeAgent(selectedEmployee, runtimeAgents),
+    [runtimeAgents, selectedEmployee],
+  );
 
   const effectiveAgentId = useMemo(() => {
     if (selectedAgentId && runtimeAgents.some((a) => a.id === selectedAgentId)) {
       return selectedAgentId;
     }
     if (matchedAgentFromSelection) return matchedAgentFromSelection.id;
-    return runtimeAgents[0]?.id ?? '';
+    const firstDispatchable = runtimeAgents.find((a) => a.runtimeAdapter.toLowerCase() !== 'shell');
+    return firstDispatchable?.id ?? runtimeAgents[0]?.id ?? '';
   }, [selectedAgentId, runtimeAgents, matchedAgentFromSelection]);
 
   const activeAgent = useMemo(
@@ -229,20 +244,13 @@ const DispatchTaskCard: FC<DispatchTaskCardProps> = ({
   const supportsModelOverride = useMemo(() => {
     if (executionMode === 'langgraph') return modelChoices.length > 0;
     if (!activeAgent) return false;
-    const capFlag = activeAdapterCaps?.capabilities.supports_model_selection ?? true;
-    return capFlag && modelChoices.length > 0;
+    return activeAdapterCaps?.capabilities.supports_model_selection ?? true;
   }, [executionMode, activeAgent, activeAdapterCaps, modelChoices]);
 
   const effectiveModel = useMemo(() => {
     if (!supportsModelOverride) return '';
-    if (selectedModel && modelChoices.some((m) => m.modelId === selectedModel)) {
-      return selectedModel;
-    }
-    if (activeAgent?.modelPreference && modelChoices.some((m) => m.modelId === activeAgent.modelPreference)) {
-      return activeAgent.modelPreference;
-    }
-    return '';
-  }, [supportsModelOverride, selectedModel, modelChoices, activeAgent]);
+    return selectedModel.trim() || '';
+  }, [supportsModelOverride, selectedModel]);
 
   const workspaceChoices = useMemo(() => {
     const set = new Set<string>();
@@ -259,7 +267,7 @@ const DispatchTaskCard: FC<DispatchTaskCardProps> = ({
   // Never silently coerce missing workspace to '.'
   const effectiveWorkspace = workspaceOverride !== null
     ? workspaceOverride
-    : activeAgent?.workspaceRoot || workspaceChoices[0] || '';
+    : activeProjectRoot?.trim() || activeAgent?.workspaceRoot || workspaceChoices[0] || '';
 
   const unavailabilityReason = useMemo(() => {
     if (!isDesktop) {
@@ -271,8 +279,12 @@ const DispatchTaskCard: FC<DispatchTaskCardProps> = ({
     if (!activeAgent) {
       return 'Select a persistent agent profile.';
     }
+    if (activeAgent.runtimeAdapter.toLowerCase() === 'shell') {
+      return `"${activeAgent.displayName}" is an interactive Shell Console (Mode A) and cannot execute orchestrated coding tasks. Select an agent backed by a coding CLI.`;
+    }
     if (activeAgent.state === 'archived' || activeAgent.state === 'failed') {
-      return `Agent "${activeAgent.displayName}" is in state '${activeAgent.state}' — reset it to ready in Home → Agents.`;
+      const reason = activeAgent.lastTransitionReason ? ` (${activeAgent.lastTransitionReason})` : '';
+      return `Agent "${activeAgent.displayName}" is in state '${activeAgent.state}'${reason} — inspect or reset it in Home → Agents.`;
     }
     if (executionMode === 'direct' && activeInstallation && activeInstallation.installationState !== 'ready') {
       return `${activeInstallation.displayName} is ${activeInstallation.installationState.replace('_', ' ')}. Configure its binary path in Settings or choose LangGraph mode.`;
@@ -386,12 +398,14 @@ const DispatchTaskCard: FC<DispatchTaskCardProps> = ({
   const policyLabel = activeAgent ? parsePolicyProfileName(activeAgent.policyProfileJson) : 'workspace_approve_writes';
 
   return (
-    <div className="glass-card space-y-3" data-testid="right-dispatch-card">
+    <div className="glass-card space-y-2.5" data-testid="right-dispatch-card">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <div className="panel-section-title" style={{ marginBottom: 1 }}>Command Desk</div>
+          <div className="panel-section-title" style={{ marginBottom: 1 }}>Quick Command</div>
           <div className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>
-            Canonical Task Composition
+            {activeAgent
+              ? `${activeAgent.displayName} · ${activeAgent.runtimeAdapter}`
+              : 'Select an agent & project to run coding tasks'}
           </div>
         </div>
         <div className="flex items-center gap-1.5">
@@ -405,15 +419,75 @@ const DispatchTaskCard: FC<DispatchTaskCardProps> = ({
               type="button"
               onClick={onOpenTasksNav}
               className="btn text-[9.5px] py-0.5 px-2"
-              title="Open full Tasks workspace"
+              title="Open full Tasks workspace (acceptance criteria & verification)"
             >
-              Tasks
+              Full Tasks
             </button>
           )}
         </div>
       </div>
 
-      <form onSubmit={(e) => void handleDispatch(e)} className="space-y-2.5">
+      <form onSubmit={(e) => void handleDispatch(e)} className="space-y-2">
+        <div>
+          <label
+            htmlFor="right-dispatch-project"
+            className="block text-[10px] font-medium mb-1"
+            style={{ color: 'var(--charcoal-2)' }}
+          >
+            Project
+          </label>
+          <ProjectPicker
+            compact
+            value={effectiveWorkspace}
+            onChange={(path) => {
+              setWorkspaceOverride(path);
+              onSelectProjectRoot?.(path);
+            }}
+            knownPaths={workspaceChoices}
+            selectTestId="right-dispatch-workspace"
+            onNotify={onNotify}
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="right-dispatch-agent"
+            className="block text-[10px] font-medium mb-1"
+            style={{ color: 'var(--charcoal-2)' }}
+          >
+            Agent (Default Model: {activeAgent?.modelPreference || 'CLI Auto'})
+          </label>
+          <select
+            id="right-dispatch-agent"
+            data-testid="right-dispatch-agent"
+            value={effectiveAgentId}
+            onChange={(e) => setSelectedAgentId(e.target.value)}
+            disabled={runtimeAgents.length === 0}
+            className="atelier-control w-full truncate font-mono text-[10.5px]"
+          >
+            {runtimeAgents.length === 0 ? (
+              <option value="">No registered agents</option>
+            ) : (
+              runtimeAgents.map((ag) => {
+                const inst = installByAdapter.get(ag.runtimeAdapter);
+                const readyTag =
+                  ag.runtimeAdapter.toLowerCase() === 'shell'
+                    ? 'shell only'
+                    : ag.state === 'archived' || ag.state === 'failed'
+                      ? ag.state
+                      : inst && inst.installationState !== 'ready'
+                        ? inst.installationState
+                        : ag.state;
+                return (
+                  <option key={ag.id} value={ag.id}>
+                    {ag.displayName} · {ag.runtimeAdapter} ({readyTag})
+                  </option>
+                );
+              })
+            )}
+          </select>
+        </div>
+
         <div>
           <label
             htmlFor="right-dispatch-prompt"
@@ -425,155 +499,79 @@ const DispatchTaskCard: FC<DispatchTaskCardProps> = ({
           <textarea
             id="right-dispatch-prompt"
             data-testid="right-dispatch-prompt"
-            rows={3}
+            rows={2}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Describe what should be implemented, verified, or fixed in this workspace…"
+            placeholder="What should this agent implement, fix, or verify?"
             className="atelier-control w-full resize-none"
           />
         </div>
 
-        {/* Row 1: Agent & Model */}
-        <div className="grid grid-cols-2 gap-2">
-          <div className="min-w-0">
-            <label
-              htmlFor="right-dispatch-agent"
-              className="block text-[10px] font-medium mb-1"
-              style={{ color: 'var(--charcoal-2)' }}
-            >
-              Agent
-            </label>
-            <select
-              id="right-dispatch-agent"
-              data-testid="right-dispatch-agent"
-              value={effectiveAgentId}
-              onChange={(e) => setSelectedAgentId(e.target.value)}
-              disabled={runtimeAgents.length === 0}
-              className="atelier-control w-full truncate font-mono text-[10.5px]"
-            >
-              {runtimeAgents.length === 0 ? (
-                <option value="">None</option>
-              ) : (
-                runtimeAgents.map((ag) => {
-                  const inst = installByAdapter.get(ag.runtimeAdapter);
-                  const readyTag =
-                    ag.state === 'archived' || ag.state === 'failed'
-                      ? ag.state
-                      : inst && inst.installationState !== 'ready'
-                        ? inst.installationState
-                        : ag.state;
-                  return (
-                    <option key={ag.id} value={ag.id}>
-                      {ag.displayName} · {ag.runtimeAdapter} ({readyTag})
-                    </option>
-                  );
-                })
-              )}
-            </select>
-          </div>
+        <div className="flex items-center justify-between gap-2 text-[9.5px] font-mono px-2 py-1 rounded" style={{ background: 'rgba(0, 0, 0, 0.28)', color: 'var(--charcoal-3)' }}>
+          <span className="truncate">
+            Target: {effectiveWorkspace ? (effectiveWorkspace.split(/[\\/]/).pop() || effectiveWorkspace) : 'No project'} · {effectiveModel || activeAgent?.modelPreference || 'Auto'}
+          </span>
+          <button
+            type="button"
+            data-testid="right-dispatch-advanced-toggle"
+            onClick={() => setShowAdvancedDispatch((v) => !v)}
+            className="underline bg-transparent border-0 p-0 cursor-pointer shrink-0"
+            style={{ color: '#fdba74' }}
+          >
+            {showAdvancedDispatch ? 'Hide Advanced' : 'Advanced'}
+          </button>
+        </div>
 
-          <div className="min-w-0">
-            <label
-              htmlFor="right-dispatch-model"
-              className="block text-[10px] font-medium mb-1"
-              style={{ color: 'var(--charcoal-2)' }}
-            >
-              Model
-            </label>
-            {supportsModelOverride ? (
+        {showAdvancedDispatch && (
+          <div className="space-y-2 p-2 rounded border" style={{ borderColor: 'var(--line-soft)', background: 'rgba(0, 0, 0, 0.22)' }}>
+            <div>
+              <label className="block text-[10px] font-medium mb-1" style={{ color: 'var(--charcoal-2)' }}>
+                Model Override
+              </label>
+              <CliModelPicker
+                compact
+                adapterId={
+                  executionMode === 'langgraph'
+                    ? 'gateway_api'
+                    : activeAgent?.runtimeAdapter || 'opencode'
+                }
+                providerId={activeAgent?.providerId ?? null}
+                workspaceRoot={effectiveWorkspace || null}
+                value={selectedModel}
+                onChange={setSelectedModel}
+                gatewayModels={modelChoices.length > 0 ? modelChoices : buildUnifiedModelOptions(providers)}
+                selectTestId="right-dispatch-model"
+                autoLabel={
+                  activeAgent?.modelPreference
+                    ? `Agent (${activeAgent.modelPreference})`
+                    : 'CLI Default (Auto)'
+                }
+                allowAdvancedRawInput={false}
+                disabled={!supportsModelOverride}
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="right-dispatch-mode"
+                className="block text-[10px] font-medium mb-1"
+                style={{ color: 'var(--charcoal-2)' }}
+              >
+                Execution Mode · Policy ({activeAgent ? `${activeAgent.isolationMode} · ${policyLabel}` : 'host_supervised'})
+              </label>
               <select
-                id="right-dispatch-model"
-                data-testid="right-dispatch-model"
-                value={effectiveModel}
-                onChange={(e) => setSelectedModel(e.target.value)}
+                id="right-dispatch-mode"
+                data-testid="right-dispatch-mode"
+                value={executionMode}
+                onChange={(e) => setExecutionMode(e.target.value as 'direct' | 'langgraph')}
                 className="atelier-control w-full truncate font-mono text-[10.5px]"
               >
-                <option value="">Agent / CLI Default</option>
-                {modelChoices.map((m) => (
-                  <option key={m.value} value={m.modelId}>
-                    {m.providerName}: {m.displayName}
-                  </option>
-                ))}
+                <option value="direct">Direct CLI</option>
+                <option value="langgraph">LangGraph</option>
               </select>
-            ) : (
-              <div
-                id="right-dispatch-model"
-                data-testid="right-dispatch-model-native"
-                title={
-                  executionMode === 'direct'
-                    ? 'Native CLI runtime manages its own configured model'
-                    : 'Configure an enabled provider model in AI Runtime & Providers'
-                }
-                className="atelier-control w-full truncate font-mono text-[10px] flex items-center"
-                style={{ color: 'var(--charcoal-3)', opacity: 0.9 }}
-              >
-                {executionMode === 'direct' ? 'CLI native config' : 'No gateway models'}
-              </div>
-            )}
+            </div>
           </div>
-        </div>
-
-        {/* Row 2: Execution Mode & Project / Workspace */}
-        <div className="grid grid-cols-2 gap-2">
-          <div className="min-w-0">
-            <label
-              htmlFor="right-dispatch-mode"
-              className="block text-[10px] font-medium mb-1"
-              style={{ color: 'var(--charcoal-2)' }}
-            >
-              Execution Mode
-            </label>
-            <select
-              id="right-dispatch-mode"
-              data-testid="right-dispatch-mode"
-              value={executionMode}
-              onChange={(e) => setExecutionMode(e.target.value as 'direct' | 'langgraph')}
-              className="atelier-control w-full truncate font-mono text-[10.5px]"
-            >
-              <option value="direct">Direct CLI</option>
-              <option value="langgraph">LangGraph</option>
-            </select>
-          </div>
-
-          <div className="min-w-0">
-            <label
-              htmlFor="right-dispatch-workspace"
-              className="block text-[10px] font-medium mb-1"
-              style={{ color: 'var(--charcoal-2)' }}
-            >
-              Project / Workspace
-            </label>
-            <input
-              id="right-dispatch-workspace"
-              data-testid="right-dispatch-workspace"
-              list="right-dispatch-workspaces"
-              value={effectiveWorkspace}
-              onChange={(e) => setWorkspaceOverride(e.target.value)}
-              placeholder="Select workspace root"
-              className="atelier-control w-full font-mono text-[10.5px]"
-            />
-            {workspaceChoices.length > 0 && (
-              <datalist id="right-dispatch-workspaces">
-                {workspaceChoices.map((ws) => (
-                  <option key={ws} value={ws} />
-                ))}
-              </datalist>
-            )}
-          </div>
-        </div>
-
-        <div className="text-[9.5px] font-mono px-2 py-1.5 rounded space-y-0.5" style={{ background: 'rgba(0, 0, 0, 0.28)', color: 'var(--charcoal-3)' }}>
-          <div className="flex justify-between gap-2">
-            <span>Isolation / Policy</span>
-            <span className="truncate" style={{ color: 'var(--charcoal-2)' }}>
-              {activeAgent
-                ? `${activeAgent.isolationMode} · ${policyLabel}`
-                : executionMode === 'direct'
-                  ? 'host_supervised (Windows Job Object)'
-                  : 'gateway_api checkpoint'}
-            </span>
-          </div>
-        </div>
+        )}
 
         {unavailabilityReason && (
           <div
@@ -774,8 +772,11 @@ export const RightPanel: FC<RightPanelProps> = ({
   providers = [],
   sidecarState = 'stopped',
   availableWorkspaces = [],
+  activeProjectRoot,
+  onSelectProjectRoot,
   onRefreshOrchestration,
   onOpenInspector,
+  onLinkEmployeeRuntimeAgent,
   onOpenAgentsNav,
   onOpenTasksNav,
   onOpenProcessesNav,
@@ -787,6 +788,48 @@ export const RightPanel: FC<RightPanelProps> = ({
   onNotify,
 }) => {
   const desktopRuntime = isTauriDesktop();
+  const [transcriptsOpen, setTranscriptsOpen] = useState(false);
+  const [sessionTranscripts, setSessionTranscripts] = useState<Array<{ id: string; adapter: string; status: string; excerpt: string }>>([]);
+  const [transcriptsLoading, setTranscriptsLoading] = useState(false);
+
+  useEffect(() => {
+    if (!transcriptsOpen || !desktopRuntime) return;
+    let cancelled = false;
+    void listPersistedRuntimeSessions(null, 5)
+      .then(async (sessions) => {
+        const loaded: Array<{ id: string; adapter: string; status: string; excerpt: string }> = [];
+        for (const s of sessions.slice(0, 4)) {
+          try {
+            const hist = await getPersistedSessionHistory(s.id);
+            const raw = (hist.transcriptText || '').trim();
+            loaded.push({
+              id: s.id,
+              adapter: s.adapter,
+              status: s.status,
+              excerpt: raw ? raw.slice(-280) : '(No transcript bytes saved)',
+            });
+          } catch {
+            loaded.push({
+              id: s.id,
+              adapter: s.adapter,
+              status: s.status,
+              excerpt: '(Transcript unavailable)',
+            });
+          }
+        }
+        if (!cancelled) setSessionTranscripts(loaded);
+      })
+      .catch(() => {
+        if (!cancelled) setSessionTranscripts([]);
+      })
+      .finally(() => {
+        if (!cancelled) setTranscriptsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [transcriptsOpen, desktopRuntime]);
+
   const seats = placedItems.reduce((s, i) => s + i.seats, 0);
   const total = placedItems.reduce((s, i) => s + i.price, 0);
   const pct = maxCapacity > 0 ? Math.min(100, Math.round((seats / maxCapacity) * 100)) : 0;
@@ -820,39 +863,38 @@ export const RightPanel: FC<RightPanelProps> = ({
     tasks.filter((t) => t.status === 'running' || t.status === 'queued').length +
     orchestratorTasks.filter((t) => t.status === 'doing' || t.status === 'queued').length;
   const activeBotsCount = helperBots.filter((b) => b.state !== 'idle').length;
-  const configuredProvidersCount = providers.filter((p) => p.enabled).length;
-  const readyAgentsCount = runtimeAgents.filter((ag) => ag.state !== 'archived' && ag.state !== 'failed').length;
   const isOnLeave = selectedEmployee?.status === 'on_leave';
 
-  const linkedPersistentAgent = useMemo(() => {
-    if (!selectedEmployee) return null;
-    return (
-      runtimeAgents.find((a) => a.deskItemId === selectedEmployee.id || a.id === selectedEmployee.id) ?? null
-    );
-  }, [runtimeAgents, selectedEmployee]);
+  const linkedPersistentAgent = useMemo(
+    () => resolveLinkedRuntimeAgent(selectedEmployee, runtimeAgents),
+    [runtimeAgents, selectedEmployee],
+  );
 
   const linkedTask = useMemo(() => {
-    if (!selectedEmployee) return null;
-    const targetIds = new Set([selectedEmployee.id, linkedPersistentAgent?.id].filter(Boolean));
+    if (!linkedPersistentAgent) return null;
     return (
       orchestratorTasks.find(
         (t) =>
-          targetIds.has(t.ownerAgentId ?? '') &&
-          (t.status === 'doing' || t.status === 'queued' || t.status === 'review'),
+          t.ownerAgentId === linkedPersistentAgent.id &&
+          (t.status === 'doing' ||
+            t.status === 'queued' ||
+            t.status === 'review' ||
+            t.status === 'blocked' ||
+            t.status === 'awaiting_approval'),
       ) ??
-      orchestratorTasks.find((t) => targetIds.has(t.ownerAgentId ?? '')) ??
+      orchestratorTasks.find((t) => t.ownerAgentId === linkedPersistentAgent.id) ??
       null
     );
-  }, [orchestratorTasks, selectedEmployee, linkedPersistentAgent]);
+  }, [orchestratorTasks, linkedPersistentAgent]);
 
   const linkedActivation = useMemo(() => {
-    if (!selectedEmployee) return null;
-    const targetIds = new Set([selectedEmployee.id, linkedPersistentAgent?.id].filter(Boolean));
+    if (!linkedPersistentAgent) return null;
     return (
-      subagentActivations.find((a) => targetIds.has(a.childAgentId) || targetIds.has(a.parentAgentId)) ??
-      null
+      subagentActivations.find(
+        (a) => a.childAgentId === linkedPersistentAgent.id || a.parentAgentId === linkedPersistentAgent.id,
+      ) ?? null
     );
-  }, [subagentActivations, selectedEmployee, linkedPersistentAgent]);
+  }, [subagentActivations, linkedPersistentAgent]);
 
   const linkedLiveSession = useMemo(() => {
     if (!linkedActivation?.sessionId && !linkedPersistentAgent?.id) return null;
@@ -865,6 +907,32 @@ export const RightPanel: FC<RightPanelProps> = ({
     );
   }, [liveSessions, linkedActivation, linkedPersistentAgent]);
 
+  const truthDims = resolveRuntimeTruthDimensions({
+    desktopRuntime,
+    sidecarState,
+    gatewayConnected: isConnected,
+    providers,
+    runtimeInstallations,
+    runtimeAgents,
+    orchestratorTasks,
+    liveSessionsCount: liveSessions.length,
+  });
+
+  // Truthful Cognitive Engine status derived strictly from runtime signals (never assumed Online on mount).
+  const cognitiveStatus: { label: string; color: string; detail: string } = !desktopRuntime
+    ? { label: 'Unknown', color: 'var(--charcoal-3)', detail: 'Native desktop runtime required to verify Cognitive Engine.' }
+    : sidecarState === 'error'
+      ? { label: 'Error', color: '#fca5a5', detail: 'Python runtime sidecar reported an error.' }
+      : sidecarState === 'degraded'
+        ? { label: 'Degraded', color: '#fbbf24', detail: 'Sidecar running with degraded capabilities.' }
+        : sidecarState === 'starting'
+          ? { label: 'Connecting', color: '#fbbf24', detail: 'Cognitive Engine sidecar starting up.' }
+          : isConnected && sidecarState === 'ready'
+            ? { label: 'Online', color: 'var(--success)', detail: 'Gateway WebSocket and Python sidecar healthy.' }
+            : isConnected
+              ? { label: 'Degraded', color: '#fbbf24', detail: 'Gateway connected but sidecar state not confirmed ready.' }
+              : { label: 'Offline', color: 'var(--charcoal-3)', detail: 'On-demand Cognitive Engine idle/stopped until invoked.' };
+
   if (mode === 'main') {
     const is2d = viewMode === '2d';
     const displayState = (
@@ -876,60 +944,56 @@ export const RightPanel: FC<RightPanelProps> = ({
 
     return (
       <aside style={{ display: 'flex', flexDirection: 'column', gap: 10, background: 'transparent', border: 'none' }}>
-        {/* 1. Company Status Card — Precise Desktop / Gateway / Provider / Agent / Task State */}
-        <div className="glass-card" data-testid="company-status-card">
-          <div className="panel-section-title">Company Status</div>
+        {/* 1. Truthful Multi-Dimension Studio & System Status */}
+        <div className="glass-card" data-testid="company-status-card" style={{ order: selectedEmployee ? 3 : 1 }}>
+          <div className="panel-section-title flex items-center justify-between gap-2">
+            <span>System &amp; Studio Status</span>
+            <span className="text-[9.5px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+              {activeTasksCount} active tasks
+            </span>
+          </div>
           <div className="space-y-1">
-            <div className="status-stat-row">
-              <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
-                <i className="fa-solid fa-desktop text-[10px]" style={{ color: desktopRuntime ? 'var(--success)' : '#fbbf24' }}></i>{' '}
-                Desktop Runtime
+            <div className="status-stat-row" data-testid="status-cognitive-engine" title={cognitiveStatus.detail}>
+              <span className="text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
+                Cognitive Engine
               </span>
-              <span className="font-mono font-semibold text-[11px]" style={{ color: desktopRuntime ? 'var(--success)' : '#fbbf24' }}>
-                {desktopRuntime ? 'Active' : 'Web Preview'}
-              </span>
-            </div>
-            <div className="status-stat-row">
-              <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
-                <span className="w-2 h-2 rounded-full" style={{ background: isConnected ? 'var(--success)' : sidecarState === 'ready' ? '#c084fc' : 'var(--charcoal-3)' }}></span>{' '}
-                Gateway
-              </span>
-              <span
-                className="font-mono font-semibold text-[11px]"
-                style={{ color: isConnected ? 'var(--success)' : sidecarState === 'error' ? '#fca5a5' : 'var(--charcoal-2)' }}
-              >
-                {isConnected ? 'Connected' : sidecarState === 'ready' ? 'Standby' : sidecarState === 'error' ? 'Error' : 'Stopped'}
+              <span className="font-mono font-semibold text-[10.5px]" style={{ color: cognitiveStatus.color }}>
+                {cognitiveStatus.label}
               </span>
             </div>
-            <div className="status-stat-row">
-              <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
-                <i className="fa-solid fa-key text-[10px]" style={{ color: configuredProvidersCount > 0 ? '#7dd3fc' : 'var(--charcoal-3)' }}></i>{' '}
-                Provider
+            <div className="status-stat-row" data-testid="status-seat-count">
+              <span className="text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
+                Seats Placed
               </span>
-              <span className="font-mono font-semibold text-[11px]" style={{ color: configuredProvidersCount > 0 ? '#7dd3fc' : 'var(--charcoal-3)' }}>
-                {configuredProvidersCount > 0 ? `${configuredProvidersCount} Active` : 'None'}
-              </span>
-            </div>
-            <div className="status-stat-row">
-              <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
-                <i className="fa-solid fa-robot text-[10px]" style={{ color: readyAgentsCount > 0 ? '#c084fc' : 'var(--charcoal-3)' }}></i>{' '}
-                Agent
-              </span>
-              <span className="font-mono font-semibold text-[11px]" style={{ color: readyAgentsCount > 0 ? 'var(--charcoal)' : 'var(--charcoal-3)' }}>
-                {runtimeAgents.length > 0 ? `${readyAgentsCount}/${runtimeAgents.length} Ready` : 'None'}
+              <span className="font-mono font-semibold text-[10.5px]" style={{ color: 'var(--charcoal)' }}>
+                {seats}
               </span>
             </div>
-            <div className="status-stat-row">
-              <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
-                <span className="w-2 h-2 rounded-full" style={{ background: '#38bdf8' }}></span> Active Tasks
-              </span>
-              <span className="font-mono font-bold text-[12px]" style={{ color: 'var(--charcoal)' }}>
-                {activeTasksCount}
-              </span>
-            </div>
+            {truthDims.map((dim) => {
+              const color =
+                dim.tone === 'ok'
+                  ? 'var(--success)'
+                  : dim.tone === 'warn'
+                    ? '#fbbf24'
+                    : dim.tone === 'err'
+                      ? '#fca5a5'
+                      : dim.tone === 'ai'
+                        ? '#c084fc'
+                        : 'var(--charcoal-3)';
+              return (
+                <div key={dim.id} className="status-stat-row" title={dim.detail}>
+                  <span className="text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
+                    {dim.label}
+                  </span>
+                  <span className="font-mono font-semibold text-[10.5px]" style={{ color }}>
+                    {dim.valueText}
+                  </span>
+                </div>
+              );
+            })}
             <div className="status-stat-row pt-1 mt-1 border-t" style={{ borderColor: 'rgba(118, 88, 72, 0.2)' }}>
-              <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
-                <i className="fa-solid fa-users text-[10px]"></i> Floor Staff ({employees.length})
+              <span className="text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
+                Floor Staff ({employees.length})
               </span>
               <span className="font-mono text-[10.5px]" style={{ color: 'var(--charcoal-2)' }}>
                 {workingCount}W · {idleCount}I{onLeaveCount > 0 ? ` · ${onLeaveCount}L` : ''}
@@ -937,35 +1001,114 @@ export const RightPanel: FC<RightPanelProps> = ({
             </div>
             {is2d && (
               <div className="status-stat-row">
-                <span className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
-                  <i className="fa-solid fa-microchip text-[10px]" style={{ color: '#38bdf8' }}></i> Helper Bots
+                <span className="text-[11px]" style={{ color: 'var(--charcoal-3)' }}>
+                  Helper Bots
                 </span>
-                <span className="font-mono font-bold text-[11px]" style={{ color: 'var(--charcoal)' }}>
+                <span className="font-mono font-bold text-[10.5px]" style={{ color: 'var(--charcoal)' }}>
                   {helperBots.length} ({activeBotsCount} active)
                 </span>
               </div>
             )}
+            <div className="pt-1.5 mt-1 border-t" style={{ borderColor: 'rgba(118, 88, 72, 0.2)' }}>
+              <button
+                type="button"
+                data-testid="status-transcripts-toggle"
+                aria-expanded={transcriptsOpen}
+                onClick={() => {
+                  setTranscriptsOpen((v) => {
+                    const next = !v;
+                    if (next && desktopRuntime) setTranscriptsLoading(true);
+                    return next;
+                  });
+                }}
+                className="w-full flex items-center justify-between text-[10px] font-semibold uppercase py-0.5 bg-transparent border-0 cursor-pointer"
+                style={{ color: 'var(--charcoal-2)' }}
+              >
+                <span>Transcripts &amp; Activity</span>
+                <i className={`fa-solid fa-chevron-${transcriptsOpen ? 'up' : 'down'} text-[9px]`} />
+              </button>
+              {transcriptsOpen && (
+                <div className="mt-1.5 space-y-2 max-h-52 overflow-y-auto scroll-thin pr-0.5" data-testid="status-transcripts-panel">
+                  <div>
+                    <div className="text-[9px] uppercase font-mono mb-0.5" style={{ color: 'var(--charcoal-3)' }}>
+                      Cognitive Engine Replies ({brainResponses.length})
+                    </div>
+                    {brainResponses.length === 0 ? (
+                      <div className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>
+                        No recent replies recorded.
+                      </div>
+                    ) : (
+                      <div className="space-y-1">
+                        {brainResponses.map((line, i) => (
+                          <div key={i} className="text-[9.5px] font-mono p-1 rounded bg-black/35 border border-white/10" style={{ color: '#e9d5ff' }}>
+                            {line}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  {auditLog.length > 0 && (
+                    <div>
+                      <div className="text-[9px] uppercase font-mono mb-0.5" style={{ color: 'var(--charcoal-3)' }}>
+                        Activity History ({auditLog.length})
+                      </div>
+                      <AuditLogSection entries={auditLog} />
+                    </div>
+                  )}
+                  {desktopRuntime && (
+                    <div>
+                      <div className="text-[9px] uppercase font-mono mb-0.5" style={{ color: 'var(--charcoal-3)' }}>
+                        Recent Session Transcripts
+                      </div>
+                      {transcriptsLoading ? (
+                        <div className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>Loading transcripts…</div>
+                      ) : sessionTranscripts.length === 0 ? (
+                        <div className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>No saved sessions yet.</div>
+                      ) : (
+                        <div className="space-y-1">
+                          {sessionTranscripts.map((st) => (
+                            <div key={st.id} className="p-1.5 rounded bg-black/35 border border-white/10 text-[9px] font-mono">
+                              <div className="flex justify-between gap-1 mb-0.5" style={{ color: '#fdba74' }}>
+                                <span className="truncate">{st.adapter} · {st.id.slice(0, 10)}</span>
+                                <span style={{ color: 'var(--charcoal-3)' }}>{st.status}</span>
+                              </div>
+                              <pre className="whitespace-pre-wrap break-words max-h-16 overflow-hidden" style={{ color: 'var(--charcoal-2)' }}>
+                                {st.excerpt}
+                              </pre>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* 2. Redesigned Command Desk (Canonical Task Composition) */}
-        <DispatchTaskCard
-          selectedEmployee={selectedEmployee}
-          runtimeAgents={runtimeAgents}
-          orchestratorTasks={orchestratorTasks}
-          runtimeInstallations={runtimeInstallations}
-          orchestratorStatus={orchestratorStatus}
-          providers={providers}
-          sidecarState={sidecarState}
-          availableWorkspaces={availableWorkspaces}
-          onRefreshOrchestration={onRefreshOrchestration}
-          onOpenInspector={onOpenInspector}
-          onOpenAgentsNav={onOpenAgentsNav}
-          onOpenTasksNav={onOpenTasksNav}
-          onOpenProcessesNav={onOpenProcessesNav}
-          onOpenRuntimeTerminalForAgent={onOpenRuntimeTerminalForAgent}
-          onNotify={onNotify}
-        />
+        {/* 2. Compact Command Desk */}
+        <div style={{ order: 2 }}>
+          <DispatchTaskCard
+            selectedEmployee={selectedEmployee}
+            runtimeAgents={runtimeAgents}
+            orchestratorTasks={orchestratorTasks}
+            runtimeInstallations={runtimeInstallations}
+            orchestratorStatus={orchestratorStatus}
+            providers={providers}
+            sidecarState={sidecarState}
+            availableWorkspaces={availableWorkspaces}
+            activeProjectRoot={activeProjectRoot}
+            onSelectProjectRoot={onSelectProjectRoot}
+            onRefreshOrchestration={onRefreshOrchestration}
+            onOpenInspector={onOpenInspector}
+            onOpenAgentsNav={onOpenAgentsNav}
+            onOpenTasksNav={onOpenTasksNav}
+            onOpenProcessesNav={onOpenProcessesNav}
+            onOpenRuntimeTerminalForAgent={onOpenRuntimeTerminalForAgent}
+            onNotify={onNotify}
+          />
+        </div>
 
         {/* 3. Helper Bot Inspector Card (2D selection) */}
         {is2d && selectedBot && (
@@ -1114,7 +1257,7 @@ export const RightPanel: FC<RightPanelProps> = ({
                   className="w-full rounded px-2 py-1 text-[11px] bg-[#141110] border text-[#f5ede4]"
                   style={{ borderColor: 'var(--line-soft)' }}
                 >
-                  <option value="room_default">Room Default Overview</option>
+                  <option value="room_default">Auto Activity / Room Default</option>
                   <option value="agent_terminal">Agent Terminal Tail</option>
                   <option value="task_board">Task Board</option>
                   <option value="process_trace">Process Trace</option>
@@ -1128,6 +1271,19 @@ export const RightPanel: FC<RightPanelProps> = ({
 
               {activeProjectorBinding.sourceKind !== 'room_default' && (
                 <>
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="text-[9.5px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                      Pinned read-only view
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="projector-resume-auto-btn"
+                      onClick={() => onUpdateProjectorBinding?.(selectedDisplay.id, null)}
+                      className="btn text-[10px] py-0.5 px-2"
+                    >
+                      Resume Auto
+                    </button>
+                  </div>
                   <label className="block space-y-0.5">
                     <span style={{ color: 'var(--charcoal-3)' }}>Target Agent / Owner</span>
                     <select
@@ -1309,8 +1465,8 @@ export const RightPanel: FC<RightPanelProps> = ({
           </div>
         )}
 
-        {/* 4. Employee Workstation Inspection & Movement Control Card */}
-        <div className="glass-card" data-testid="employee-inspection-card">
+        {/* 4. Contextual Employee / Agent Priority Panel (moves to top via CSS order when selected) */}
+        <div className="glass-card" data-testid="employee-inspection-card" style={{ order: selectedEmployee ? 0 : 4 }}>
           <div className="panel-section-title flex items-center justify-between gap-2">
             <span>{is2d ? 'Employee Inspection' : 'Employee Workstation'}</span>
             {isHoverPreview ? (
@@ -1441,61 +1597,100 @@ export const RightPanel: FC<RightPanelProps> = ({
                 </div>
               )}
 
-              {(linkedPersistentAgent || linkedTask || linkedActivation || linkedLiveSession || selectedEmployee.config?.harness) && (
-                <div
-                  data-testid="agent-inspection-runtime-details"
-                  className="text-[10px] font-mono space-y-1 p-2 rounded border"
-                  style={{ borderColor: 'var(--line-soft)', background: 'rgba(255,255,255,0.025)' }}
-                >
-                  <div className="flex justify-between gap-2">
-                    <span style={{ color: 'var(--charcoal-3)' }}>Runtime</span>
-                    <span style={{ color: 'var(--charcoal)' }}>
-                      {linkedPersistentAgent?.runtimeAdapter ?? selectedEmployee.config?.harness ?? 'gateway_api'}
+              <div
+                data-testid="agent-inspection-runtime-details"
+                className="text-[10px] font-mono space-y-1 p-2 rounded border"
+                style={{ borderColor: 'var(--line-soft)', background: 'rgba(255,255,255,0.025)' }}
+              >
+                <div className="flex justify-between items-center gap-2">
+                  <span style={{ color: 'var(--charcoal-3)' }}>Operational Link</span>
+                  {linkedPersistentAgent ? (
+                    <span className="px-1.5 py-0.5 rounded" style={{ background: 'rgba(52,211,153,0.14)', color: '#86efac' }}>
+                      Linked · {linkedPersistentAgent.id.slice(0, 12)}
                     </span>
-                  </div>
-                  {(linkedPersistentAgent?.modelPreference || selectedEmployee.config?.model) && (
+                  ) : (
+                    <span
+                      data-testid="employee-not-linked-badge"
+                      className="px-1.5 py-0.5 rounded"
+                      style={{ background: 'rgba(148,163,184,0.16)', color: '#cbd5e1' }}
+                    >
+                      Not linked
+                    </span>
+                  )}
+                </div>
+
+                {linkedPersistentAgent ? (
+                  <>
+                    <div className="flex justify-between gap-2">
+                      <span style={{ color: 'var(--charcoal-3)' }}>CLI / Status</span>
+                      <span style={{ color: 'var(--charcoal)' }}>
+                        {linkedPersistentAgent.runtimeAdapter} · {linkedPersistentAgent.state}
+                      </span>
+                    </div>
                     <div className="flex justify-between gap-2">
                       <span style={{ color: 'var(--charcoal-3)' }}>Model</span>
                       <span className="truncate" style={{ color: 'var(--charcoal)' }}>
-                        {linkedPersistentAgent?.modelPreference ?? selectedEmployee.config?.model}
+                        {linkedPersistentAgent.modelPreference || 'CLI Default'}
                       </span>
                     </div>
-                  )}
-                  <div className="flex justify-between gap-2">
-                    <span style={{ color: 'var(--charcoal-3)' }}>Task</span>
-                    <span className="truncate" style={{ color: linkedTask ? '#fdba74' : 'var(--charcoal-3)' }}>
-                      {linkedTask ? `${linkedTask.title} (${linkedTask.status})` : 'No active task'}
-                    </span>
-                  </div>
-                  {(linkedActivation || linkedLiveSession) && (
                     <div className="flex justify-between gap-2">
-                      <span style={{ color: 'var(--charcoal-3)' }}>Session</span>
-                      <span className="truncate" style={{ color: '#86efac' }}>
-                        {linkedActivation
-                          ? `Mode B · ${linkedActivation.status}`
-                          : `${linkedLiveSession?.adapterId} · PID ${linkedLiveSession?.pid}`}
+                      <span style={{ color: 'var(--charcoal-3)' }}>Project</span>
+                      <span className="truncate" title={linkedPersistentAgent.workspaceRoot || ''} style={{ color: 'var(--charcoal-2)' }}>
+                        {linkedPersistentAgent.workspaceRoot
+                          ? (linkedPersistentAgent.workspaceRoot.split(/[\\/]/).pop() || linkedPersistentAgent.workspaceRoot)
+                          : 'Unset'}
                       </span>
                     </div>
-                  )}
-                </div>
-              )}
+                    <div className="flex justify-between gap-2">
+                      <span style={{ color: 'var(--charcoal-3)' }}>Task</span>
+                      <span className="truncate" style={{ color: linkedTask ? '#fdba74' : 'var(--charcoal-3)' }}>
+                        {linkedTask ? `${linkedTask.title} (${linkedTask.status})` : 'No active task'}
+                      </span>
+                    </div>
+                    {(linkedActivation || linkedLiveSession) && (
+                      <div className="flex justify-between gap-2">
+                        <span style={{ color: 'var(--charcoal-3)' }}>Session</span>
+                        <span className="truncate" style={{ color: '#86efac' }}>
+                          {linkedActivation
+                            ? `Subagent · ${linkedActivation.status}`
+                            : `${linkedLiveSession?.adapterId} · PID ${linkedLiveSession?.pid}`}
+                        </span>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="space-y-1.5 pt-0.5">
+                    <div className="text-[9.5px] leading-snug" style={{ color: 'var(--charcoal-3)' }}>
+                      Visual office persona only. Link a persistent runtime agent to run coding CLIs or receive tasks.
+                    </div>
+                    {onLinkEmployeeRuntimeAgent && (
+                      <button
+                        type="button"
+                        data-testid="link-employee-runtime-btn"
+                        className="btn btn-primary w-full justify-center text-[10px] py-1"
+                        onClick={() => onLinkEmployeeRuntimeAgent(selectedEmployee)}
+                      >
+                        <i className="fa-solid fa-link text-[9.5px]" /> Link Runtime Agent
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
 
-              {subagentActivations.filter((a) => a.parentAgentId === (linkedPersistentAgent?.id ?? selectedEmployee.id)).length > 0 && (
+              {linkedPersistentAgent && subagentActivations.filter((a) => a.parentAgentId === linkedPersistentAgent.id).length > 0 && (
                 <CollapsibleInspectorSection
                   id="right-subagents"
                   title="Child Workers"
                   icon="fa-people-arrows"
                   badge={String(
-                    subagentActivations.filter(
-                      (a) => a.parentAgentId === (linkedPersistentAgent?.id ?? selectedEmployee.id),
-                    ).length,
+                    subagentActivations.filter((a) => a.parentAgentId === linkedPersistentAgent.id).length,
                   )}
                   badgeTone="ai"
-                  defaultOpen
+                  defaultOpen={false}
                 >
                   <div className="space-y-1 max-h-32 overflow-y-auto scroll-thin">
                     {subagentActivations
-                      .filter((a) => a.parentAgentId === (linkedPersistentAgent?.id ?? selectedEmployee.id))
+                      .filter((a) => a.parentAgentId === linkedPersistentAgent.id)
                       .slice(0, 6)
                       .map((child) => (
                         <div
@@ -1533,6 +1728,13 @@ export const RightPanel: FC<RightPanelProps> = ({
                     type="button"
                     data-testid={is2d ? 'open-agent-terminal-btn' : 'open-agent-terminal-btn-3d'}
                     className="btn justify-center text-[10px]"
+                    disabled={!linkedPersistentAgent}
+                    title={
+                      linkedPersistentAgent
+                        ? `Open terminal for ${linkedPersistentAgent.displayName}`
+                        : 'Link this employee to a runtime agent first'
+                    }
+                    style={{ opacity: linkedPersistentAgent ? 1 : 0.48 }}
                     onClick={() => onOpenTerminal(selectedEmployee.id)}
                   >
                     <i className="fa-solid fa-terminal text-[10px]"></i> Terminal
@@ -1545,7 +1747,8 @@ export const RightPanel: FC<RightPanelProps> = ({
                     className="btn justify-center text-[10px]"
                     onClick={() =>
                       onOpenInspector({
-                        agentId: linkedPersistentAgent?.id ?? selectedEmployee.id,
+                        agentId: linkedPersistentAgent?.id ?? null,
+                        deskItemId: linkedPersistentAgent ? null : selectedEmployee.id,
                       })
                     }
                   >
@@ -1579,8 +1782,9 @@ export const RightPanel: FC<RightPanelProps> = ({
 
               <CollapsibleInspectorSection
                 id="right-navigate"
-                title={isOnLeave ? 'Move (Deactivated — Reactivate first)' : 'Move / Navigate'}
+                title={isOnLeave ? 'Advanced: Move (Reactivate First)' : 'Advanced: Move & Helper Bots'}
                 icon="fa-route"
+                defaultOpen={false}
               >
                 <div className="grid grid-cols-2 gap-1.5">
                   <button type="button" disabled={isOnLeave} className="btn justify-center text-[10px] disabled:opacity-40" onClick={() => onWalkTo(selectedEmployee.id, 'meeting_table')}>Meeting</button>
@@ -1594,74 +1798,88 @@ export const RightPanel: FC<RightPanelProps> = ({
                   )}
                   <button type="button" disabled={isOnLeave} className="btn justify-center text-[10px] disabled:opacity-40" onClick={() => onWalkTo(selectedEmployee.id, 'desk')}>Return Desk</button>
                 </div>
-              </CollapsibleInspectorSection>
-
-              {is2d && onSummonHelperBot && helperBots.length > 0 && (
-                <div className="pt-1.5 border-t" style={{ borderColor: 'var(--line-soft)' }}>
-                  <div className="text-[9.5px] uppercase mb-1.5" style={{ color: 'var(--charcoal-3)' }}>
-                    Summon Helper Bot
-                  </div>
-                  <div className="grid grid-cols-3 gap-1">
-                    <button type="button" className="btn justify-center text-[9.5px]" onClick={() => onSummonHelperBot(selectedEmployee.id, 'assist_research')}>Assist</button>
-                    <button type="button" className="btn justify-center text-[9.5px]" onClick={() => onSummonHelperBot(selectedEmployee.id, 'carry_documents')}>Docs</button>
-                    <button type="button" className="btn justify-center text-[9.5px]" onClick={() => onSummonHelperBot(selectedEmployee.id, 'fetch_equipment')}>Equip</button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* 5. Live Activity Card (Zero fabricated activity!) */}
-        <div className="glass-card" data-testid="live-activity-card">
-          <div className="panel-section-title">Live Activity</div>
-          {tasks.length === 0 && auditLog.length === 0 ? (
-            <div className="text-[10.5px] py-2 leading-relaxed" style={{ color: 'var(--charcoal-3)' }}>
-              {isConnected
-                ? 'No active gateway tasks running. Dispatch work to view real-time team logs.'
-                : 'Gateway offline — no simulated live activity. Dispatch persistent CLI tasks above or move employees locally.'}
-            </div>
-          ) : (
-            <>
-              {tasks.length > 0 && (
-                <div className="space-y-1.5 max-h-36 overflow-y-auto scroll-thin">
-                  {tasks.map((t) => (
-                    <div key={t.id} className="activity-item-pixel">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className="w-2 h-2 rounded-full flex-shrink-0"
-                          style={{ background: t.status === 'running' ? '#34d399' : t.status === 'failed' ? '#f87171' : '#38bdf8' }}
-                        ></span>
-                        <span className="text-[10.5px] truncate" style={{ color: 'var(--charcoal)' }}>{t.prompt}</span>
-                      </div>
-                      <span className="text-[9px] font-mono uppercase flex-shrink-0" style={{ color: 'var(--charcoal-3)' }}>
-                        {t.status}
-                      </span>
+                {is2d && onSummonHelperBot && helperBots.length > 0 && (
+                  <div className="pt-2 mt-2 border-t" style={{ borderColor: 'var(--line-soft)' }}>
+                    <div className="text-[9.5px] uppercase mb-1.5" style={{ color: 'var(--charcoal-3)' }}>
+                      Summon Helper Bot
                     </div>
-                  ))}
-                </div>
-              )}
-              <AuditLogSection entries={auditLog} />
-            </>
+                    <div className="grid grid-cols-3 gap-1">
+                      <button type="button" className="btn justify-center text-[9.5px]" onClick={() => onSummonHelperBot(selectedEmployee.id, 'assist_research')}>Assist</button>
+                      <button type="button" className="btn justify-center text-[9.5px]" onClick={() => onSummonHelperBot(selectedEmployee.id, 'carry_documents')}>Docs</button>
+                      <button type="button" className="btn justify-center text-[9.5px]" onClick={() => onSummonHelperBot(selectedEmployee.id, 'fetch_equipment')}>Equip</button>
+                    </div>
+                  </div>
+                )}
+              </CollapsibleInspectorSection>
+            </div>
           )}
         </div>
 
-        {/* 6. AI Brain Response Card */}
-        <div className="glass-card" data-testid="brain-response-card">
-          <div className="panel-section-title">AI Brain Response</div>
-          {brainResponses.length === 0 ? (
-            <div className="text-[10.5px] py-2" style={{ color: 'var(--charcoal-3)' }}>
-              {isConnected ? 'CEO Brain idle. Dispatch a task to begin.' : 'Offline — connect backend gateway or dispatch a CLI task above.'}
-            </div>
-          ) : (
-            <div className="space-y-1.5 max-h-40 overflow-y-auto scroll-thin pr-1">
-              {brainResponses.map((line, i) => (
-                <div key={i} className="text-[10px] font-mono p-1.5 rounded bg-black/40 border border-purple-900/40" style={{ color: '#e9d5ff' }}>
-                  {line}
+        {/* 5. Collapsed Activity & Brain Drawer (Zero visual clutter when idle) */}
+        <div className="glass-card" data-testid="right-activity-drawer" style={{ order: 5 }}>
+          <CollapsibleInspectorSection
+            id="right-live-activity"
+            title={`Activity & Brain Feed (${tasks.length + auditLog.length + brainResponses.length})`}
+            icon="fa-wave-square"
+            badge={tasks.length > 0 ? `${tasks.length} running` : brainResponses.length > 0 ? `${brainResponses.length} replies` : 'Quiet'}
+            defaultOpen={false}
+          >
+            <div className="space-y-2.5">
+              <div data-testid="live-activity-card">
+                <div className="text-[10px] font-semibold uppercase mb-1" style={{ color: 'var(--charcoal-3)' }}>
+                  Live Activity
                 </div>
-              ))}
+                {tasks.length === 0 && auditLog.length === 0 ? (
+                  <div className="text-[10.5px] leading-relaxed" style={{ color: 'var(--charcoal-3)' }}>
+                    {isConnected
+                      ? 'No active gateway tasks running.'
+                      : 'Gateway offline — dispatch persistent CLI tasks above.'}
+                  </div>
+                ) : (
+                  <>
+                    {tasks.length > 0 && (
+                      <div className="space-y-1.5 max-h-32 overflow-y-auto scroll-thin">
+                        {tasks.map((t) => (
+                          <div key={t.id} className="activity-item-pixel">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-2 h-2 rounded-full flex-shrink-0"
+                                style={{ background: t.status === 'running' ? '#34d399' : t.status === 'failed' ? '#f87171' : '#38bdf8' }}
+                              ></span>
+                              <span className="text-[10.5px] truncate" style={{ color: 'var(--charcoal)' }}>{t.prompt}</span>
+                            </div>
+                            <span className="text-[9px] font-mono uppercase flex-shrink-0" style={{ color: 'var(--charcoal-3)' }}>
+                              {t.status}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <AuditLogSection entries={auditLog} />
+                  </>
+                )}
+              </div>
+
+              <div className="pt-2 border-t" style={{ borderColor: 'var(--line-soft)' }} data-testid="brain-response-card">
+                <div className="text-[10px] font-semibold uppercase mb-1" style={{ color: 'var(--charcoal-3)' }}>
+                  AI Brain Response
+                </div>
+                {brainResponses.length === 0 ? (
+                  <div className="text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>
+                    {isConnected ? 'Atlas idle.' : 'Gateway stopped; direct CLI mode active.'}
+                  </div>
+                ) : (
+                  <div className="space-y-1.5 max-h-36 overflow-y-auto scroll-thin pr-1">
+                    {brainResponses.map((line, i) => (
+                      <div key={i} className="text-[10px] font-mono p-1.5 rounded bg-black/40 border border-purple-900/40" style={{ color: '#e9d5ff' }}>
+                        {line}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
-          )}
+          </CollapsibleInspectorSection>
         </div>
       </aside>
     );

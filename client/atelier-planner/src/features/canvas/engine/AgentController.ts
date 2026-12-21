@@ -76,6 +76,7 @@ export class AgentController {
   private sitStates = new Map<string, SitAnimationState>();
   private navStatusMap = new Map<string, { status: AgentNavStatus; reason?: string; blockedByDoorId?: string }>();
   private animStates = new Map<string, AgentAnimState>();
+  private animationsPaused = false;
   private idleWalkManager = new IdleWalkManager();
   private profiler: ForensicProfiler | null = null;
   private forensicPatrolCallbacks: EngineCallbacksLike | null = null;
@@ -881,7 +882,22 @@ export class AgentController {
     return ok;
   }
 
+  public setAnimationsPaused(paused: boolean): void {
+    const next = Boolean(paused);
+    if (this.animationsPaused === next) return;
+    this.animationsPaused = next;
+    const scale = next ? 0 : 1;
+    this.animStates.forEach((st) => {
+      st.mixer.timeScale = scale;
+    });
+  }
+
+  public areAnimationsPaused(): boolean {
+    return this.animationsPaused;
+  }
+
   public update(dt: number, t: number, callbacks: EngineCallbacksLike) {
+    if (this.animationsPaused) return;
     const safeDt = Math.min(Math.max(dt, 0.001), 0.10);
     const fyBase = this.floorY;
     const prof = this.profiler?.enabled ? this.profiler : null;

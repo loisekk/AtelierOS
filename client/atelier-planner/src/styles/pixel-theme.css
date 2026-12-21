@@ -347,7 +347,7 @@
   border-radius: 7px;
   background: transparent;
   color: var(--charcoal-2);
-  font-family: 'Manrope', sans-serif;
+  font-family: var(--font-ui, 'JetBrains Mono', ui-monospace, monospace);
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
@@ -366,14 +366,36 @@
   color: #fbbf24;
 }
 
-/* Edge-to-edge Fullscreen Locked 2D Frame (matching Screen Recording 2026-11-25) */
+/* Edge-to-edge Fullscreen Locked 2D Frame & Immersive 3D Office Focus Mode */
 .workspace-full.fullscreen-2d-locked .topbar-glass,
 .workspace-full.fullscreen-2d-locked .floating-left,
 .workspace-full.fullscreen-2d-locked .floating-right,
 .workspace-full.fullscreen-2d-locked .hud-bc,
 .workspace-full.fullscreen-2d-locked .hud-bl,
-.workspace-full.fullscreen-2d-locked .hud-tr {
+.workspace-full.fullscreen-2d-locked .hud-tr,
+.workspace-full.immersive-3d-active .topbar-glass,
+.workspace-full.immersive-3d-active .floating-left,
+.workspace-full.immersive-3d-active .floating-right,
+.workspace-full.immersive-3d-active .stage-hud-layer {
   display: none !important;
+}
+
+.immersive-focus-hint {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 65;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border);
+  background: rgba(18, 15, 14, 0.82);
+  color: var(--charcoal-2);
+  font-family: var(--font-ui, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 11px;
+  pointer-events: none;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+  transition: opacity 0.35s ease;
 }
 
 .fullscreen-2d-pill {

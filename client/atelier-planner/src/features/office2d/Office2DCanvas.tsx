@@ -11,6 +11,7 @@ import {
 import type { PlacedItemMeta } from '../ai-agents/types';
 import { isStaffEmployee } from '../ai-agents/types';
 import type { BrainColorPresetId } from '../simulation/brainPresets';
+import type { PerformanceMode } from '../simulation/PerformanceGovernor';
 import type { HitTarget } from './renderer/hitTest';
 import type { ProjectedAgentAnchor } from '../workspace/agentBadgeModel';
 
@@ -78,6 +79,7 @@ export interface SceneAction2D {
 
 interface Office2DCanvasProps {
   active?: boolean;
+  performanceMode?: PerformanceMode;
   engineRef: RefObject<AtelierEngine | null>;
   items: PlacedItemMeta[];
   selectedId: string | null;
@@ -207,6 +209,7 @@ interface Tooltip { x: number; y: number; title: string; subtitle: string; isRoo
  */
 export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   active = true,
+  performanceMode = 'office_interactive',
   engineRef,
   items,
   selectedId,
@@ -239,6 +242,8 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
   useEffect(() => { onSceneReadyRef.current = onSceneReady; }, [onSceneReady]);
   const activeRef = useRef(active);
   useEffect(() => { activeRef.current = active; }, [active]);
+  const perfModeRef = useRef<PerformanceMode>(performanceMode);
+  useEffect(() => { perfModeRef.current = performanceMode; }, [performanceMode]);
   const [evictedSinceLeave, setEvictedSinceLeave] = useState(!active);
   const shouldMountPhaser = active || !evictedSinceLeave;
   const [mode, setMode] = useState<'loading' | 'phaser' | 'fallback'>('loading');
@@ -453,19 +458,24 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
         gameRef.current = game;
         sceneRef.current = scene;
         scene.setAppState(latestAppStateRef.current);
-        scene.setPausedByView(!activeRef.current);
+        scene.setPerformanceMode(activeRef.current ? perfModeRef.current : 'workspace_foreground');
         setEvictedSinceLeave(false);
         setMode('phaser');
       })
       .catch(() => { if (!disposed) setMode('fallback'); });
     const applyPauseState = (hiddenOrMinimized: boolean) => {
       if (!game) return;
-      if (hiddenOrMinimized || !activeRef.current) {
-        sceneRef.current?.setPausedByView(true);
+      if (hiddenOrMinimized) {
+        sceneRef.current?.setPerformanceMode('background_hidden');
+        game.loop?.sleep();
+      } else if (!activeRef.current) {
+        sceneRef.current?.setPerformanceMode('workspace_foreground');
         game.loop?.sleep();
       } else {
-        sceneRef.current?.setPausedByView(false);
-        sceneRef.current?.wakeLoop(10);
+        sceneRef.current?.setPerformanceMode(perfModeRef.current);
+        if (perfModeRef.current === 'office_interactive') {
+          sceneRef.current?.wakeLoop(10);
+        }
       }
     };
     const onVisibilityChange = () => {
@@ -510,9 +520,9 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
     evictionRef.current?.onViewChanged(active, shouldMountPhaser);
     const scene = sceneRef.current;
     if (!scene) return;
-    get2DLifecycleTelemetry().state = active ? 'active' : 'paused_3d';
-    scene.setPausedByView(!active);
-    if (!active) {
+    get2DLifecycleTelemetry().state = active ? (performanceMode === 'office_interactive' ? 'active' : 'paused_3d') : 'paused_3d';
+    scene.setPerformanceMode(active ? performanceMode : 'workspace_foreground');
+    if (!active || performanceMode !== 'office_interactive') {
       return;
     }
     const m = measureViewportInsets(hostRef.current, fullscreenRef.current);
@@ -528,7 +538,7 @@ export const Office2DCanvas: FC<Office2DCanvasProps> = ({
       }
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [active, shouldMountPhaser, mode]);
+  }, [active, performanceMode, shouldMountPhaser, mode]);
 
   // Forward engine walk commands (RightPanel / Start Standup / Voice) directly to 2D A* nav
   useEffect(() => {

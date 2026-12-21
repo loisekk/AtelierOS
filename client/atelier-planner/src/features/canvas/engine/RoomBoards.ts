@@ -3,6 +3,7 @@ import { ROOM_ZONES } from '../architecture/SpatialConfig';
 import { roomBannerFor } from '../architecture/roomLabels';
 import { isStaffEmployee, type PlacedItemMeta } from '../../ai-agents/types';
 import type { ProjectorSourceBinding } from '../../../platform/orchestration';
+import { buildAutoRoomActivityCard } from '../../workspace/projectorActivity';
 import type { ScreenManager } from './ScreenManager';
 
 export interface RoomLiveContext {
@@ -12,9 +13,19 @@ export interface RoomLiveContext {
   brainResponses: string[];
   dagNodes: Array<{ role: string; status: string }>;
   projectorBindings?: Record<string, ProjectorSourceBinding>;
-  runtimeAgents?: Array<{ id: string; displayName: string; role: string; state: string; runtimeAdapter: string }>;
-  orchestratorTasks?: Array<{ id: string; title: string; status: string; ownerAgentId?: string | null; priority: number }>;
-  liveSessions?: Array<{ sessionId: string; adapterId: string; state: string; workspaceRoot: string; pid?: number | null }>;
+  projectorRotationTick?: number;
+  runtimeAgents?: Array<{ id: string; displayName: string; role: string; state: string; runtimeAdapter: string; deskItemId?: string | null }>;
+  orchestratorTasks?: Array<{
+    id: string;
+    title: string;
+    status: string;
+    ownerAgentId?: string | null;
+    priority: number;
+    resultSummary?: string | null;
+    verificationSummary?: string | null;
+    changedFilesCount?: number;
+  }>;
+  liveSessions?: Array<{ sessionId: string; adapterId: string; state: string; workspaceRoot: string; pid?: number | null; agentId?: string | null }>;
   subagentActivations?: Array<{ activationId: string; childAgentId: string; parentAgentId: string; roleProfileId?: string | null; status: string; taskId?: string | null; sessionId?: string | null }>;
 }
 
@@ -121,13 +132,46 @@ export class RoomBoards {
     if (displaysByRoom.size === 0) return;
 
     const bindings = this.liveContext.projectorBindings ?? {};
+    const itemById = new Map(placedItems.map((it) => [it.id, it]));
+    const rtAgents = this.liveContext.runtimeAgents ?? [];
     for (const [rid, boards] of displaysByRoom) {
+      // Canonical deskItemId -> room association (never infer from visual coordinates when linked).
+      const roomRtAgents = rtAgents.filter((ag) => {
+        if (!ag.deskItemId) return false;
+        const desk = itemById.get(ag.deskItemId);
+        if (!desk) return false;
+        return RoomBoards.zoneIdAt(desk.position.x, desk.position.z) === rid;
+      });
       boards.forEach((entry, idx) => {
         const binding = bindings[entry.id];
-        const model =
-          binding && binding.sourceKind !== 'room_default'
-            ? this.buildBoundDisplayModel(rid, entry.id, binding)
+        let model: RoomDisplayModel;
+        if (binding && binding.sourceKind !== 'room_default') {
+          model = this.buildBoundDisplayModel(rid, entry.id, binding);
+        } else {
+          const autoCard = buildAutoRoomActivityCard({
+            roomLabel: roomBannerFor(rid)?.text || rid.replace('_', ' ').toUpperCase(),
+            roomAgents: roomRtAgents,
+            tasks: this.liveContext.orchestratorTasks ?? [],
+            sessions: this.liveContext.liveSessions ?? [],
+            rotationTick: this.liveContext.projectorRotationTick ?? 0,
+            recentAudit: this.liveContext.auditLog.map((a) => `[${a.time}] ${a.text}`),
+          });
+          model = autoCard
+            ? {
+                title: autoCard.heading,
+                subtitle: autoCard.subheading,
+                accent: autoCard.accent,
+                statusBadge: { text: autoCard.badgeText, color: autoCard.badgeColor },
+                kpis: [
+                  { label: 'ROOM AGENTS', value: `${roomRtAgents.length}`, color: '#f8fafc' },
+                  { label: 'CARD', value: `${autoCard.pageIndex + 1}/${autoCard.totalPages}`, color: autoCard.accent },
+                  { label: 'MODE', value: 'AUTO', color: '#34d399' },
+                ],
+                rows: autoCard.rows,
+                footerLines: [autoCard.footer],
+              }
             : this.buildRoomDisplayModel(rid, idx, placedItems);
+        }
         this.drawBoard(entry.mesh, entry.isProjector ? 'dag' : 'room_board', model);
       });
     }

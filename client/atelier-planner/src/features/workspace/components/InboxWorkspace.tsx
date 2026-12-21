@@ -4,6 +4,7 @@ import { isTauriDesktop } from '../../../platform/desktopBridge';
 import {
   classifyInboxChannel,
   getInboxUnreadCount,
+  listAgentHierarchies,
   markAllInboxRead,
   searchInboxItems,
   sendCeoTurn,
@@ -194,12 +195,15 @@ export const InboxWorkspace: FC<InboxWorkspaceProps> = ({
         });
         onNotify?.(`CEO responded (${ceoRes.delegated ? `delegated: ${ceoRes.batchStatus}` : 'direct'})`);
       } else {
+        const hierarchies = await listAgentHierarchies().catch(() => []);
+        const recHier = hierarchies.find((h) => h.agentId === composeRecipient);
+        const targetRootId = recHier?.rootAgentId || composeRecipient;
         await sendSubagentMessage({
-          rootAgentId: 'agent-ceo-root',
-          senderAgentId: 'desktop_operator',
+          rootAgentId: targetRootId,
+          senderAgentId: targetRootId,
           recipientAgentId: composeRecipient,
-          messageType: 'operator_message',
-          payload: { text: composeText.trim() },
+          messageType: 'direct_message',
+          payload: { text: composeText.trim(), sentBy: 'desktop_operator' },
         });
         onNotify?.(`Sent message to ${composeRecipient}`);
       }
@@ -727,21 +731,26 @@ export const InboxWorkspace: FC<InboxWorkspaceProps> = ({
               </div>
             </div>
 
-            {/* Structured Redacted Payload & Timestamps */}
-            <dl className="grid grid-cols-2 gap-1.5 text-[10px] font-mono pt-1">
-              <div><dt style={{ color: 'var(--charcoal-3)' }}>Source Kind</dt><dd className="m-0">{selectedItem.sourceKind}</dd></div>
-              <div><dt style={{ color: 'var(--charcoal-3)' }}>Source ID</dt><dd className="m-0 truncate">{selectedItem.sourceId}</dd></div>
-              {selectedItem.readAt && <div><dt style={{ color: 'var(--charcoal-3)' }}>Read At</dt><dd className="m-0">{selectedItem.readAt.slice(0, 19)}</dd></div>}
-              {selectedItem.acknowledgedAt && <div><dt style={{ color: 'var(--charcoal-3)' }}>Acknowledged</dt><dd className="m-0">{selectedItem.acknowledgedAt.slice(0, 19)}</dd></div>}
-              {selectedItem.resolvedAt && <div><dt style={{ color: 'var(--charcoal-3)' }}>Resolved At</dt><dd className="m-0">{selectedItem.resolvedAt.slice(0, 19)}</dd></div>}
-              {selectedItem.archivedAt && <div><dt style={{ color: 'var(--charcoal-3)' }}>Archived At</dt><dd className="m-0">{selectedItem.archivedAt.slice(0, 19)}</dd></div>}
-            </dl>
-            <pre
-              className="text-[10px] font-mono p-2.5 rounded overflow-x-auto max-h-44 bg-[#141110] border"
-              style={{ borderColor: 'var(--line-soft)', color: '#cbd5e1' }}
-            >
-              {JSON.stringify(selectedPayload, null, 2)}
-            </pre>
+            {/* Technical metadata & raw JSON collapsed by default for clean reading experience */}
+            <details className="pt-2 border-t text-[10.5px]" style={{ borderColor: 'var(--line-soft)' }} data-testid="inbox-raw-details">
+              <summary className="cursor-pointer select-none font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                Advanced Details &amp; Redacted Payload
+              </summary>
+              <dl className="grid grid-cols-2 gap-1.5 text-[10px] font-mono pt-2">
+                <div><dt style={{ color: 'var(--charcoal-3)' }}>Source Kind</dt><dd className="m-0">{selectedItem.sourceKind}</dd></div>
+                <div><dt style={{ color: 'var(--charcoal-3)' }}>Source ID</dt><dd className="m-0 truncate">{selectedItem.sourceId}</dd></div>
+                {selectedItem.readAt && <div><dt style={{ color: 'var(--charcoal-3)' }}>Read At</dt><dd className="m-0">{selectedItem.readAt.slice(0, 19)}</dd></div>}
+                {selectedItem.acknowledgedAt && <div><dt style={{ color: 'var(--charcoal-3)' }}>Acknowledged</dt><dd className="m-0">{selectedItem.acknowledgedAt.slice(0, 19)}</dd></div>}
+                {selectedItem.resolvedAt && <div><dt style={{ color: 'var(--charcoal-3)' }}>Resolved At</dt><dd className="m-0">{selectedItem.resolvedAt.slice(0, 19)}</dd></div>}
+                {selectedItem.archivedAt && <div><dt style={{ color: 'var(--charcoal-3)' }}>Archived At</dt><dd className="m-0">{selectedItem.archivedAt.slice(0, 19)}</dd></div>}
+              </dl>
+              <pre
+                className="text-[10px] font-mono p-2.5 mt-2 rounded overflow-x-auto max-h-44 bg-[#141110] border"
+                style={{ borderColor: 'var(--line-soft)', color: '#cbd5e1' }}
+              >
+                {JSON.stringify(selectedPayload, null, 2)}
+              </pre>
+            </details>
           </aside>
         )}
       </div>

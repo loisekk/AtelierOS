@@ -207,7 +207,7 @@ export class ScreenManager {
     for (let y = 0; y < 512; y += 40) {
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(1024, y); ctx.stroke();
     }
-    ctx.font = 'bold 32px Archivo, sans-serif';
+    ctx.font = 'bold 32px JetBrains Mono, monospace';
     ctx.fillStyle = '#d4622b';
     ctx.fillText('DIRECTED ACYCLIC GRAPH', 40, 60);
     ctx.font = '20px JetBrains Mono, monospace';
@@ -216,7 +216,7 @@ export class ScreenManager {
 
     if (steps.length === 0) {
       ctx.fillStyle = '#6b7280';
-      ctx.font = '24px Manrope, sans-serif';
+      ctx.font = '24px JetBrains Mono, monospace';
       ctx.fillText('Awaiting Task Dispatch...', 40, 256);
       (mesh.userData.dagTexture as THREE.CanvasTexture).needsUpdate = true;
       return;
@@ -249,7 +249,7 @@ export class ScreenManager {
       ctx.fill();
       if (step.status === 'pending') ctx.stroke();
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = 'bold 18px Archivo, sans-serif';
+      ctx.font = 'bold 18px JetBrains Mono, monospace';
       ctx.fillText(step.role || 'Agent', x + 15, y + 30);
       ctx.font = '14px JetBrains Mono, monospace';
       ctx.fillStyle = '#E0E0E0';
@@ -289,7 +289,7 @@ export class ScreenManager {
     ctx.roundRect(10, 10, 492, 236, 16);
     ctx.stroke();
 
-    ctx.font = 'bold 22px Archivo, sans-serif';
+    ctx.font = 'bold 22px JetBrains Mono, monospace';
     ctx.fillStyle = this.hudPrimaryAccent;
     ctx.fillText('ATELIER OS // BRAIN CORE', 26, 46);
 
@@ -304,7 +304,7 @@ export class ScreenManager {
     ctx.fillText(`TASKS FINISHED : ${completedTasks}`, 26, 174);
 
     ctx.fillStyle = this.hudSecondaryAccent;
-    ctx.font = '13px Manrope, sans-serif';
+    ctx.font = '13px JetBrains Mono, monospace';
     ctx.fillText('Live brain telemetry & orchestration bus', 26, 214);
     this.hudTexture.needsUpdate = true;
   }
@@ -337,7 +337,7 @@ export class ScreenManager {
         const { ctx, texture } = c.userData.screenData as CanvasTextureBundle;
         ctx.fillStyle = '#141318';
         ctx.fillRect(0, 0, 512, 256);
-        ctx.font = 'bold 48px Archivo, sans-serif';
+        ctx.font = 'bold 48px JetBrains Mono, monospace';
         ctx.fillStyle =
           status === 'working' ? '#10b981'
           : status === 'error' ? '#ef4444'
@@ -345,7 +345,7 @@ export class ScreenManager {
           : status === 'celebrate' ? '#38bdf8'
           : '#9ca3af';
         ctx.fillText(status.toUpperCase(), 20, 140);
-        ctx.font = '24px Manrope, sans-serif';
+        ctx.font = '24px JetBrains Mono, monospace';
         ctx.fillStyle = '#6b7280';
         ctx.fillText('ATELIER OS', 20, 50);
         texture.needsUpdate = true;

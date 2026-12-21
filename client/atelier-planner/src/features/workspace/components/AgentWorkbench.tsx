@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FC } from 'react';
+import { getDesktopRuntimeInfo } from '../../../platform/desktopBridge';
 import {
   ackAgentMessage,
   buildPolicyProfileJson,
@@ -51,7 +52,8 @@ import {
   type RuntimeInstallation,
   type SupervisedSessionInfo,
 } from '../../../platform/runtimeSupervisor';
-import { redactSensitivePayload, safeParseJsonRecord } from '../phase4Contracts';
+import { redactSensitivePayload, resolveLinkedEmployee, safeParseJsonRecord } from '../phase4Contracts';
+import { isStaffEmployee, type PlacedItemMeta } from '../../ai-agents/types';
 import { AgentPermissionsSection } from './AgentPermissionsSection';
 import { MemoryWorkspace } from './MemoryWorkspace';
 import {
@@ -62,6 +64,10 @@ import {
   EmptyOperationalState,
   StatusPill,
 } from './OperationalInspectorSections';
+import { CliModelPicker } from './CliModelPicker';
+import { ProjectPicker } from './ProjectPicker';
+import { TaskCompletionCard } from './TaskCompletionCard';
+import { getCachedDiscoveredProjects } from '../projectRoutingModel';
 import type { InspectorTargetContext } from './RightPanel';
 import type { LinkedRuntimeAgent } from './RuntimeTerminalWorkspace';
 
@@ -76,21 +82,33 @@ export type AgentWorkbenchTab =
 export interface AgentWorkbenchProps {
   desktop: boolean;
   agents: RuntimeAgentRecord[];
+  placedItems?: PlacedItemMeta[];
   tasks: TaskRecord[];
   approvals: ApprovalRequestRecord[];
   runtimes: RuntimeInstallation[];
   providers?: ProviderWithVaultView[];
   preselectedAgentId?: string | null;
   initialMode?: 'workbench' | 'temps';
+  activeProjectRoot?: string;
+  onSelectProjectRoot?: (canonicalPath: string) => void;
   onRefreshAll: () => Promise<void>;
   onOpenTerminal?: (agent: LinkedRuntimeAgent) => void;
   onOpenInspector?: (ctx: InspectorTargetContext) => void;
+  onFocusEmployeeInOffice?: (agentIdOrDeskId: string) => void;
+  onSyncEmployeeConfigFromAgent?: (
+    deskItemId: string,
+    cfg: { displayName: string; runtimeAdapter: string; modelPreference?: string | null; providerId?: string | null },
+  ) => void;
   onNotify?: (msg: string) => void;
 }
 
 const ADAPTER_CHOICES = [
   { id: 'opencode', label: 'OpenCode CLI' },
+  { id: 'codex', label: 'OpenAI Codex CLI' },
+  { id: 'claude_code', label: 'Claude Code CLI' },
   { id: 'gemini_cli', label: 'Gemini CLI' },
+  { id: 'qwen_code', label: 'Qwen Code CLI' },
+  { id: 'aider', label: 'Aider CLI' },
   { id: 'agy', label: 'Antigravity (agy)' },
   { id: 'gateway_api', label: 'Gateway API' },
 ];
@@ -118,15 +136,20 @@ function parseJsonObj(raw?: string | null): Record<string, unknown> {
 export const AgentWorkbench: FC<AgentWorkbenchProps> = ({
   desktop,
   agents,
+  placedItems = [],
   tasks,
   approvals,
   runtimes,
   providers = [],
   preselectedAgentId,
   initialMode = 'workbench',
+  activeProjectRoot,
+  onSelectProjectRoot,
   onRefreshAll,
   onOpenTerminal,
   onOpenInspector,
+  onFocusEmployeeInOffice,
+  onSyncEmployeeConfigFromAgent,
   onNotify,
 }) => {
   const [viewMode, setViewMode] = useState<'workbench' | 'temps'>(initialMode);
@@ -156,6 +179,22 @@ export const AgentWorkbench: FC<AgentWorkbenchProps> = ({
     [preselectedAgentId],
   );
   const [activeTab, setActiveTab] = useState<AgentWorkbenchTab>('inbox');
+  const [userHomeDefault, setUserHomeDefault] = useState<string>('');
+
+  useEffect(() => {
+    if (!desktop) return;
+    let active = true;
+    void getDesktopRuntimeInfo()
+      .then((info) => {
+        if (active && info?.defaultWorkspaceRoot) {
+          setUserHomeDefault(info.defaultWorkspaceRoot);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [desktop]);
   const [searchRoster, setSearchRoster] = useState('');
   const [tempsFilter, setTempsFilter] = useState<string>('all');
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -192,10 +231,13 @@ export const AgentWorkbench: FC<AgentWorkbenchProps> = ({
   const [formAdapter, setFormAdapter] = useState('opencode');
   const [formProviderId, setFormProviderId] = useState('');
   const [formModel, setFormModel] = useState('');
-  const [formWorkspace, setFormWorkspace] = useState('.');
+  const [formWorkspace, setFormWorkspace] = useState(
+    () => activeProjectRoot || getCachedDiscoveredProjects()[0]?.canonicalPath || agents[0]?.workspaceRoot || '',
+  );
   const [formPolicy, setFormPolicy] = useState<PermissionProfileKind>('workspace_approve_writes');
   const [formBudgetUsd, setFormBudgetUsd] = useState('25');
   const [formMaxConcurrent, setFormMaxConcurrent] = useState('2');
+  const [formDeskItemId, setFormDeskItemId] = useState('');
   const [importJsonText, setImportJsonText] = useState('');
   const [showImportBox, setShowImportBox] = useState(false);
 
@@ -324,10 +366,11 @@ export const AgentWorkbench: FC<AgentWorkbenchProps> = ({
     setFormAdapter('opencode');
     setFormProviderId('');
     setFormModel('');
-    setFormWorkspace(selectedAgent?.workspaceRoot || '.');
+    setFormWorkspace(activeProjectRoot?.trim() || userHomeDefault || selectedAgent?.workspaceRoot || '');
     setFormPolicy('workspace_approve_writes');
     setFormBudgetUsd('25');
     setFormMaxConcurrent('2');
+    setFormDeskItemId('');
     setShowProfileForm(true);
   };
 
@@ -346,6 +389,7 @@ export const AgentWorkbench: FC<AgentWorkbenchProps> = ({
     setFormPolicy(parsePolicyProfileName(ag.policyProfileJson));
     setFormBudgetUsd(String(budget.maxMonthlyUsd ?? '25'));
     setFormMaxConcurrent(String(budget.maxConcurrency ?? '2'));
+    setFormDeskItemId(ag.deskItemId || '');
     setShowProfileForm(true);
   };
 
@@ -402,11 +446,20 @@ export const AgentWorkbench: FC<AgentWorkbenchProps> = ({
         policyProfileJson: buildPolicyProfileJson(formPolicy),
         budgetProfileJson: budgetJson,
         state: existing?.state ?? 'ready',
-        deskItemId: existing?.deskItemId ?? null,
+        deskItemId: formDeskItemId.trim() || null,
         lastTransitionReason: existing ? 'profile_updated' : 'workbench_registered',
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,
       });
+
+      if (saved.deskItemId && onSyncEmployeeConfigFromAgent) {
+        onSyncEmployeeConfigFromAgent(saved.deskItemId, {
+          displayName: saved.displayName,
+          runtimeAdapter: saved.runtimeAdapter,
+          modelPreference: saved.modelPreference,
+          providerId: saved.providerId,
+        });
+      }
 
       setSelectedAgentId(saved.id);
       setShowProfileForm(false);
@@ -465,7 +518,7 @@ export const AgentWorkbench: FC<AgentWorkbenchProps> = ({
         }
       }
       const displayName = String(parsed.displayName || '').trim();
-      const ws = String(parsed.workspaceRoot || '.').trim();
+      const ws = String(parsed.workspaceRoot || activeProjectRoot?.trim() || userHomeDefault || '').trim();
       if (!displayName) throw new Error('Imported JSON must define "displayName".');
       const policyKind: PermissionProfileKind =
         parsed.policyProfile === 'read_only' || parsed.policyProfile === 'supervised_auto_edits'
@@ -526,7 +579,7 @@ export const AgentWorkbench: FC<AgentWorkbenchProps> = ({
           senderAgentId: selectedAgent.id,
           recipientAgentId: recipient,
           taskId: agentTasks[0]?.id,
-          messageType: 'note',
+          messageType: 'direct_message',
           payload: { text: messageDraft.trim(), from: selectedAgent.displayName },
         });
         onNotify?.(`Routed message to ${recipient}`);
@@ -788,7 +841,15 @@ export const AgentWorkbench: FC<AgentWorkbenchProps> = ({
               >
                 {ADAPTER_CHOICES.map((opt) => {
                   const p = runtimeByAdapter.get(opt.id);
-                  const lbl = p ? (p.installationState === 'ready' ? `v${p.version || 'ready'}` : 'missing') : opt.id === 'gateway_api' ? 'HTTP' : 'unprobed';
+                  const lbl = p
+                    ? p.installationState === 'ready'
+                      ? p.authState === 'authenticated'
+                        ? `Authenticated${p.version ? ` v${p.version}` : ''}`
+                        : `Installed${p.version ? ` v${p.version}` : ''}`
+                      : 'Not installed'
+                    : opt.id === 'gateway_api'
+                      ? 'HTTP'
+                      : 'Unprobed';
                   return (
                     <option key={opt.id} value={opt.id}>
                       {opt.label} ({lbl})
@@ -815,22 +876,19 @@ export const AgentWorkbench: FC<AgentWorkbenchProps> = ({
               </select>
             </label>
 
-            <label className="block space-y-1 text-[10.5px]">
-              <span>Model Preference</span>
-              <input
-                list="workbench-model-suggestions"
+            <div className="space-y-1 text-[10.5px]">
+              <span>Model Selection</span>
+              <CliModelPicker
+                adapterId={formAdapter}
+                providerId={formProviderId || null}
+                workspaceRoot={formWorkspace.trim() && formWorkspace.trim() !== '.' ? formWorkspace.trim() : null}
                 value={formModel}
-                onChange={(e) => setFormModel(e.target.value)}
-                placeholder="Model ID or Default"
-                className="w-full px-2 py-1 rounded border bg-[#141110]"
-                style={{ borderColor: 'var(--line-soft)', color: 'var(--charcoal)' }}
+                onChange={setFormModel}
+                runtimeInstallation={runtimeByAdapter.get(formAdapter) ?? null}
+                gatewayModels={modelOptions}
+                selectTestId="workbench-model-select"
               />
-              <datalist id="workbench-model-suggestions">
-                {modelOptions.map((m) => (
-                  <option key={`${m.providerId}:${m.modelId}`} value={m.modelId} />
-                ))}
-              </datalist>
-            </label>
+            </div>
 
             <label className="block space-y-1 text-[10.5px]">
               <span>Permission Profile</span>
@@ -850,16 +908,19 @@ export const AgentWorkbench: FC<AgentWorkbenchProps> = ({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
-            <label className="md:col-span-2 block space-y-1 text-[10.5px]">
-              <span>Workspace Root</span>
-              <input
-                required
+            <div className="md:col-span-2 space-y-1 text-[10.5px]">
+              <span>Project / Workspace</span>
+              <ProjectPicker
                 value={formWorkspace}
-                onChange={(e) => setFormWorkspace(e.target.value)}
-                className="w-full px-2 py-1 rounded border font-mono bg-[#141110]"
-                style={{ borderColor: 'var(--line-soft)', color: 'var(--charcoal)' }}
+                onChange={(next) => {
+                  setFormWorkspace(next);
+                  onSelectProjectRoot?.(next);
+                }}
+                knownPaths={[activeProjectRoot ?? '', ...agents.map((a) => a.workspaceRoot)].filter(Boolean)}
+                selectTestId="workbench-project-select"
+                onNotify={onNotify}
               />
-            </label>
+            </div>
             <label className="block space-y-1 text-[10.5px]">
               <span>Monthly Budget ($ USD)</span>
               <input
@@ -885,6 +946,32 @@ export const AgentWorkbench: FC<AgentWorkbenchProps> = ({
               />
             </label>
           </div>
+
+          {placedItems.some((item) => isStaffEmployee(item)) && (
+            <label className="block space-y-1 text-[10.5px]">
+              <span>Linked Office Desk / Employee</span>
+              <select
+                data-testid="workbench-agent-desk-select"
+                value={formDeskItemId}
+                onChange={(e) => setFormDeskItemId(e.target.value)}
+                className="w-full px-2 py-1 rounded border bg-[#141110]"
+                style={{ borderColor: 'var(--line-soft)', color: 'var(--charcoal)' }}
+              >
+                <option value="">No office seat (background / unseated)</option>
+                {placedItems
+                  .filter((item) => isStaffEmployee(item))
+                  .map((emp) => {
+                    const claimedBy = agents.find((a) => a.deskItemId === emp.id && a.id !== editingAgentId);
+                    return (
+                      <option key={emp.id} value={emp.id} disabled={Boolean(claimedBy)}>
+                        {emp.config?.name || emp.name} ({emp.role || emp.type})
+                        {claimedBy ? ` — linked to ${claimedBy.displayName}` : ''}
+                      </option>
+                    );
+                  })}
+              </select>
+            </label>
+          )}
 
           <div className="flex justify-end gap-2">
             <button type="button" className="btn text-[11px]" onClick={() => setShowProfileForm(false)}>
@@ -1095,6 +1182,14 @@ export const AgentWorkbench: FC<AgentWorkbenchProps> = ({
                       </span>
                       <StatusPill value={selectedAgent.state} />
                       <StatusPill value={selectedAgent.runtimeAdapter} tone="ai" />
+                      {(() => {
+                        const seat = resolveLinkedEmployee(selectedAgent, placedItems);
+                        return seat ? (
+                          <StatusPill value={`Seat: ${seat.config?.name || seat.name}`} tone="ok" />
+                        ) : (
+                          <StatusPill value="No office seat" tone="neutral" />
+                        );
+                      })()}
                     </div>
                     <div className="text-[10.5px] font-mono mt-0.5 truncate" style={{ color: 'var(--charcoal-3)' }}>
                       ID: {selectedAgent.id} · Model: {selectedAgent.modelPreference || 'Default'} · Root: {selectedAgent.workspaceRoot}
@@ -1104,13 +1199,32 @@ export const AgentWorkbench: FC<AgentWorkbenchProps> = ({
                         {selectedAgent.goal}
                       </div>
                     )}
+                    {(selectedAgent.state === 'failed' || selectedAgent.state === 'blocked') && selectedAgent.lastTransitionReason && (
+                      <div
+                        data-testid="workbench-failed-reason"
+                        className="mt-1 px-2 py-1 rounded border text-[10.5px] font-mono"
+                        style={{
+                          borderColor: 'rgba(239, 68, 68, 0.42)',
+                          background: 'rgba(239, 68, 68, 0.12)',
+                          color: '#fca5a5',
+                        }}
+                      >
+                        Last reason: {selectedAgent.lastTransitionReason}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1.5 flex-wrap shrink-0">
                     {selectedAgent.state !== 'ready' && selectedAgent.state !== 'working' && desktop && (
                       <button
                         type="button"
-                        className="btn text-[10.5px]"
+                        disabled={Boolean(activeLiveSession)}
+                        title={
+                          activeLiveSession
+                            ? `Active process PID ${activeLiveSession.pid} is still running — stop it before resetting Ready.`
+                            : 'Reset failed/stale state back to Ready (preserves config, tasks, and history).'
+                        }
+                        className="btn text-[10.5px] disabled:opacity-40 disabled:cursor-not-allowed"
                         onClick={() => void transitionRuntimeAgent(selectedAgent.id, 'ready', 'workbench_reset').then(() => onRefreshAll())}
                       >
                         Mark Ready
@@ -1119,6 +1233,16 @@ export const AgentWorkbench: FC<AgentWorkbenchProps> = ({
                     <button type="button" className="btn text-[10.5px]" onClick={() => openEditForm(selectedAgent)}>
                       Edit Config
                     </button>
+                    {onFocusEmployeeInOffice && resolveLinkedEmployee(selectedAgent, placedItems) && (
+                      <button
+                        type="button"
+                        data-testid="workbench-focus-office-btn"
+                        className="btn text-[10.5px]"
+                        onClick={() => onFocusEmployeeInOffice(selectedAgent.id)}
+                      >
+                        Locate Desk
+                      </button>
+                    )}
                     {onOpenTerminal && (
                       <button
                         type="button"
@@ -1295,11 +1419,7 @@ export const AgentWorkbench: FC<AgentWorkbenchProps> = ({
                                 Acceptance: {t.acceptanceCriteria}
                               </div>
                             )}
-                            {t.resultSummary && (
-                              <div className="text-[11px]" style={{ color: 'var(--charcoal-2)' }}>
-                                {t.resultSummary}
-                              </div>
-                            )}
+                            <TaskCompletionCard task={t} ownerAgent={selectedAgent} compact />
                             <div className="flex items-center gap-1.5 flex-wrap">
                               {onOpenInspector && (
                                 <button
