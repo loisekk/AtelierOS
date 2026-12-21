@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -123,25 +124,30 @@ class P10_05VoiceTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(VoiceValidationError):
                 validate_and_prepare_audio(huge_b64, "audio/wav")
 
-            # 9. Compressed container (OGG/Opus via PyAV without deprecated metadata_errors kwarg) decodes to 16kHz float32
-            import av
-            import numpy as np
-            from voice_models import decode_audio_bytes_to_float32_16k_mono
+    @unittest.skipUnless(
+        importlib.util.find_spec("av") is not None and importlib.util.find_spec("numpy") is not None,
+        "Optional PyAV/NumPy voice dependencies not installed",
+    )
+    def test_compressed_ogg_opus_audio_decode_via_pyav(self) -> None:
+        # 9. Compressed container (OGG/Opus via PyAV without deprecated metadata_errors kwarg) decodes to 16kHz float32
+        import av
+        import numpy as np
+        from voice_models import decode_audio_bytes_to_float32_16k_mono
 
-            ogg_buf = io.BytesIO()
-            with av.open(ogg_buf, mode="w", format="ogg") as out_c:
-                stream = out_c.add_stream("libopus", rate=48000)
-                pcm = np.zeros((1, 960), dtype=np.float32)
-                for _ in range(15):
-                    frame = av.AudioFrame.from_ndarray(pcm, format="fltp", layout="mono")
-                    frame.sample_rate = 48000
-                    for pkt in stream.encode(frame):
-                        out_c.mux(pkt)
-                for pkt in stream.encode(None):
+        ogg_buf = io.BytesIO()
+        with av.open(ogg_buf, mode="w", format="ogg") as out_c:
+            stream = out_c.add_stream("libopus", rate=48000)
+            pcm = np.zeros((1, 960), dtype=np.float32)
+            for _ in range(15):
+                frame = av.AudioFrame.from_ndarray(pcm, format="fltp", layout="mono")
+                frame.sample_rate = 48000
+                for pkt in stream.encode(frame):
                     out_c.mux(pkt)
-            decoded_arr, decoded_dur = decode_audio_bytes_to_float32_16k_mono(ogg_buf.getvalue(), "audio/ogg")
-            self.assertGreater(decoded_dur, 0.15)
-            self.assertEqual(decoded_arr.dtype.name, "float32")
+            for pkt in stream.encode(None):
+                out_c.mux(pkt)
+        decoded_arr, decoded_dur = decode_audio_bytes_to_float32_16k_mono(ogg_buf.getvalue(), "audio/ogg")
+        self.assertGreater(decoded_dur, 0.15)
+        self.assertEqual(decoded_arr.dtype.name, "float32")
 
     async def test_separated_stt_and_tts_plus_fish_audio_and_elevenlabs_mocks(self) -> None:
         with tempfile.TemporaryDirectory() as td:

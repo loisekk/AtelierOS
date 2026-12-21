@@ -760,16 +760,19 @@ for line in sys.stdin:
             entries = await svc.discover_skills(persist=True)
             by_slug = {e.slug: e for e in entries if not e.shadowed_by}
 
-            for required in (
-                "ponytail",
+            required = [
                 "ui-ux-design",
                 "presentation-pptx",
                 "research-verification",
                 "software-engineering",
                 "testing-debugging",
                 "technical-documentation",
-            ):
-                self.assertIn(required, by_slug, f"Missing built-in skill '{required}'")
+            ]
+            # .agents/skills/ponytail is optional/local (untracked in clean checkouts).
+            if (ENGINE_DIR.parent / ".agents" / "skills" / "ponytail").is_dir():
+                required.append("ponytail")
+            for req in required:
+                self.assertIn(req, by_slug, f"Missing built-in skill '{req}'")
 
             # Level 2 templates loading works
             tpl = await svc.load_level2_resource("presentation-pptx", "templates/deck-outline-template.md")

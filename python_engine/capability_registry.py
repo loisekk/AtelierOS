@@ -266,16 +266,20 @@ class CapabilityGrant:
             return False
         if self.provider_version != manifest.version:
             return False
-        grant_ws = os.path.normpath(self.workspace_root).rstrip("/\\").lower()
-        req_ws = os.path.normpath(workspace_root).rstrip("/\\").lower()
+        def _canon_norm(p: str) -> str:
+            # Resolve Windows 8.3 short paths (e.g. RUNNER~1 vs runneradmin) and junctions to match pipeline paths.
+            return os.path.normpath(os.path.realpath(p)).rstrip("/\\").lower()
+
+        grant_ws = _canon_norm(self.workspace_root)
+        req_ws = _canon_norm(workspace_root)
         if grant_ws != req_ws:
             return False
         if self.allowed_operations and operation not in self.allowed_operations and "*" not in self.allowed_operations:
             return False
         if self.resource_scope != "*" and target_paths:
-            scope_norm = os.path.normpath(self.resource_scope).lower()
+            scope_norm = _canon_norm(self.resource_scope)
             for tp in target_paths:
-                tp_norm = os.path.normpath(tp).lower()
+                tp_norm = _canon_norm(tp)
                 if tp_norm != scope_norm and not tp_norm.startswith(scope_norm + os.sep):
                     return False
         return True

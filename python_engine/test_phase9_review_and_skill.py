@@ -155,16 +155,19 @@ class Phase9ReviewAndSkillTests(unittest.TestCase):
         self.assertEqual(spatial.scripts, [])
         self.assertTrue(any("2d-3d-parity-checklist.md" in r for r in spatial.references))
         # Protected assets & existing 6 built-ins remain intact and valid
-        for expected in (
+        expected_skills = [
             "presentation-pptx",
             "research-verification",
             "software-engineering",
             "technical-documentation",
             "testing-debugging",
             "ui-ux-design",
-            "ponytail",
-            "testsprite-verify",
-        ):
+        ]
+        # Local .agents/ skills are untracked and absent in clean CI checkouts.
+        for local_slug in ("ponytail", "testsprite-verify"):
+            if (ENGINE_DIR.parent / ".agents" / "skills" / local_slug).is_dir():
+                expected_skills.append(local_slug)
+        for expected in expected_skills:
             self.assertIn(expected, by_slug)
             self.assertEqual(by_slug[expected].validation_status, "valid")
 
