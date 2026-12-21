@@ -248,6 +248,9 @@ class DelegationService:
 
         canon_ws = str((await self._sup.canonicalize_workspace(workspace_root))["workspaceRoot"])
         parent_hier = await self._sup.db_get_agent_hierarchy(parent_agent_id)
+        if parent_hier is None and parent_agent_id == "agent-ceo-root" and hasattr(self._subagents, "ensure_ceo"):
+            await self._subagents.ensure_ceo(workspace_root=canon_ws, preferred_id="agent-ceo-root")
+            parent_hier = await self._sup.db_get_agent_hierarchy(parent_agent_id)
         root_agent_id = str((parent_hier or {}).get("rootAgentId") or parent_agent_id)
 
         await self._emit_delegation_event(

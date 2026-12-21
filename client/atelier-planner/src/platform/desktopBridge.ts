@@ -29,6 +29,9 @@ const DESKTOP_SETTING_KEYS = [
   'atelier.gatewayEnabled.v1',
   'atelier.gatewayUrl.v1',
   'atelier.projectorBindings.v1',
+  'atelier.activeProjectId.v1',
+  'atelier.activeProjectRoot.v1',
+  'atelier.voicePrefs.v1',
 ] as const;
 
 export interface DesktopRuntimeInfo {
@@ -503,4 +506,154 @@ export function subscribeDesktopWindowMaximized(
 
 export function hasDesktopStorageKey(key: string): boolean {
   return key.startsWith(WORKSPACE_KEY_PREFIX) || DESKTOP_SETTING_KEYS.includes(key as (typeof DESKTOP_SETTING_KEYS)[number]);
+}
+
+export interface ApprovedRootRecord {
+  id: string;
+  label: string;
+  canonicalPath: string;
+  source: string;
+  enabled: boolean;
+  lastScannedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SuggestedUserRoot {
+  label: string;
+  canonicalPath: string;
+  source: string;
+}
+
+export interface DiscoveredProjectRecord {
+  id: string;
+  displayName: string;
+  canonicalPath: string;
+  locationLabel: string;
+  approvedRootId: string | null;
+  projectType: string;
+  markers: string[];
+  isGitRepo: boolean;
+  gitBranch: string | null;
+  lastUsedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectCandidateMatch {
+  project: DiscoveredProjectRecord;
+  confidence: number;
+  matchReason: string;
+  approvedRootMembership: boolean;
+}
+
+export interface ProjectResolutionResult {
+  status: 'matched' | 'ambiguous' | 'not_found' | string;
+  query: string;
+  selected: ProjectCandidateMatch | null;
+  candidates: ProjectCandidateMatch[];
+  reason: string;
+}
+
+export interface ProjectScanSummary {
+  scanId: string;
+  scannedDirs: number;
+  skippedReparse: number;
+  foundProjects: number;
+  cancelled: boolean;
+  durationMs: number;
+  projects: DiscoveredProjectRecord[];
+}
+
+export interface ProjectScanProgress {
+  scanId: string;
+  scannedDirs: number;
+  foundProjects: number;
+  currentPath: string;
+  done: boolean;
+  cancelled: boolean;
+}
+
+export async function listSuggestedProjectRoots(): Promise<SuggestedUserRoot[]> {
+  if (!isTauriDesktop()) return [];
+  return invoke<SuggestedUserRoot[]>('projects_list_suggested_roots');
+}
+
+export async function listApprovedProjectRoots(): Promise<ApprovedRootRecord[]> {
+  if (!isTauriDesktop()) return [];
+  return invoke<ApprovedRootRecord[]>('projects_list_approved_roots');
+}
+
+export async function upsertApprovedProjectRoot(input: {
+  label: string;
+  canonicalPath: string;
+  source?: string;
+  enabled?: boolean;
+}): Promise<ApprovedRootRecord> {
+  return invoke<ApprovedRootRecord>('projects_upsert_approved_root', {
+    label: input.label,
+    canonicalPath: input.canonicalPath,
+    source: input.source ?? 'user_selected',
+    enabled: input.enabled ?? true,
+  });
+}
+
+export async function removeApprovedProjectRoot(rootId: string): Promise<boolean> {
+  if (!isTauriDesktop()) return false;
+  return invoke<boolean>('projects_remove_approved_root', { rootId });
+}
+
+export async function scanApprovedProjects(
+  rootId?: string | null,
+  scanId?: string | null,
+): Promise<ProjectScanSummary> {
+  return invoke<ProjectScanSummary>('projects_scan_approved', {
+    rootId: rootId ?? null,
+    scanId: scanId ?? null,
+  });
+}
+
+export async function cancelProjectScan(scanId: string): Promise<boolean> {
+  if (!isTauriDesktop()) return false;
+  return invoke<boolean>('projects_cancel_scan', { scanId });
+}
+
+export async function listDiscoveredProjects(): Promise<DiscoveredProjectRecord[]> {
+  if (!isTauriDesktop()) return [];
+  return invoke<DiscoveredProjectRecord[]>('projects_list_discovered');
+}
+
+export async function searchApprovedProjects(
+  query: string,
+  limit = 10,
+): Promise<ProjectResolutionResult> {
+  if (!isTauriDesktop()) {
+    return {
+      status: 'not_found',
+      query,
+      selected: null,
+      candidates: [],
+      reason: 'Approved folder search requires the native AtelierOS Windows desktop runtime.',
+    };
+  }
+  return invoke<ProjectResolutionResult>('projects_search', { query, limit });
+}
+
+export async function registerOrMarkProjectUsed(
+  canonicalPath: string,
+  markUsed = true,
+): Promise<DiscoveredProjectRecord> {
+  return invoke<DiscoveredProjectRecord>('projects_register_or_mark_used', {
+    canonicalPath,
+    markUsed,
+  });
+}
+
+export async function pickProjectFolder(
+  promptTitle?: string,
+): Promise<DiscoveredProjectRecord | null> {
+  if (!isTauriDesktop()) return null;
+  return invoke<DiscoveredProjectRecord | null>('projects_pick_folder', {
+    promptTitle: promptTitle ?? null,
+  });
 }

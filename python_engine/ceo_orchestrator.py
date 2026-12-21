@@ -19,6 +19,49 @@ from supervisor_client import SupervisorClientProtocol
 
 MAX_CEO_SESSION_HISTORY = 24
 
+_PROJECT_ROUTE_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"\b(?:use|open)\s+(?:the\s+)?project\s+(?:that\s+)?(?:i\s+)?worked\s+on\s+(yesterday|recently|last)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:find|open|switch\s+to|go\s+to|use)\s+(?:the\s+|my\s+)?project\s+(?:named|called)\s+([A-Za-z0-9_.\- ]{2,64})",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:open|switch\s+to|go\s+to|use)\s+(?:the\s+|my\s+)?(?!the\b|my\b|this\b|a\b)([A-Za-z0-9_.\- ]{2,48}?)\s+(?:on\s+(?:my\s+)?(?:desktop|documents)|project)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bin\s+(?:the\s+)?(?!the\b|my\b|this\b|a\b)([A-Za-z0-9_.\-]{2,40})\s+project\b",
+        re.IGNORECASE,
+    ),
+)
+
+
+def extract_project_query_intent(message: str) -> tuple[str, bool] | None:
+    """Extract structured `(project_query, switch_only)` without letting LLMs forge paths."""
+    cleaned = re.sub(r"^\s*(?:hey\s+)?atlas[,:\s]+", "", message.strip(), flags=re.IGNORECASE)
+    for pat in _PROJECT_ROUTE_PATTERNS:
+        m = pat.search(cleaned)
+        if not m:
+            continue
+        candidate = m.group(1).strip(" .,:;\"'")
+        candidate = re.sub(r"\s+on\s+(?:my\s+)?(desktop|documents)\b", r" \1", candidate, flags=re.IGNORECASE).strip()
+        if not candidate:
+            continue
+        # Preserve desktop/documents location qualifier if mentioned right after candidate
+        loc_match = re.search(r"\b(desktop|documents)\b", cleaned, re.IGNORECASE)
+        query = f"{candidate} {loc_match.group(1)}" if loc_match and loc_match.group(1).lower() not in candidate.lower() else candidate
+        # Switch-only if message has no trailing coding verb beyond opening/finding/using the project
+        remainder = (cleaned[: m.start()] + " " + cleaned[m.end() :]).strip(" .,:;\"'")
+        remainder = re.sub(r"\b(?:on\s+(?:my\s+)?(?:desktop|documents)|please)\b", "", remainder, flags=re.IGNORECASE).strip(" .,:;")
+        switch_only = len(remainder) <= 10 and not any(
+            v in message.lower() for v in ("fix", "edit", "write", "refactor", "test", "implement", "debug", "build", "create", "add")
+        )
+        return (query, switch_only)
+    return None
+
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -244,10 +287,102 @@ class CeoOrchestrator:
         source_channel: str = "text",  # text | voice
     ) -> dict[str, Any]:
         """Execute a unified CEO turn: direct response OR delegated multi-agent verification & synthesis."""
+        resolved_project: dict[str, Any] | None = None
+        project_resolution: dict[str, Any] | None = None
+        effective_workspace = workspace_root
+
+        project_intent = extract_project_query_intent(message)
+        if project_intent is not None and hasattr(self._sup, "search_projects"):
+            proj_query, switch_only = project_intent
+            try:
+                project_resolution = await self._sup.search_projects(proj_query, limit=6)
+                if project_resolution.get("status") == "not_found" and hasattr(self._sup, "scan_approved_projects"):
+                    await self._sup.scan_approved_projects()
+                    project_resolution = await self._sup.search_projects(proj_query, limit=6)
+            except Exception as exc:
+                project_resolution = {
+                    "status": "not_found",
+                    "query": proj_query,
+                    "selected": None,
+                    "candidates": [],
+                    "reason": f"Project search failed: {exc}",
+                }
+
+            status = str((project_resolution or {}).get("status") or "not_found")
+            if status == "ambiguous":
+                cands = list((project_resolution or {}).get("candidates") or [])
+                lines = [
+                    f"{idx + 1}. {c['project']['displayName']} ({c['project']['locationLabel']})"
+                    for idx, c in enumerate(cands[:5])
+                ]
+                reply = (
+                    f"Multiple approved projects match \"{proj_query}\". Please confirm which project you want before running code tools:\n"
+                    + "\n".join(lines)
+                )
+                return {
+                    "ceoAgentId": DEFAULT_CEO_AGENT_ID,
+                    "sessionId": f"proj-clarify-{uuid.uuid4().hex[:8]}",
+                    "channel": source_channel,
+                    "delegated": False,
+                    "requiresProjectClarification": True,
+                    "projectResolution": project_resolution,
+                    "reply": reply,
+                    "approvalRequired": False,
+                    "usage": [],
+                    "delegation": None,
+                }
+            if status == "not_found":
+                reply = (
+                    f"Could not find an approved project matching \"{proj_query}\". "
+                    "Scan your approved Desktop/Documents folders in Projects or use Browse Folder to grant access."
+                )
+                return {
+                    "ceoAgentId": DEFAULT_CEO_AGENT_ID,
+                    "sessionId": f"proj-missing-{uuid.uuid4().hex[:8]}",
+                    "channel": source_channel,
+                    "delegated": False,
+                    "requiresProjectSelection": True,
+                    "projectResolution": project_resolution,
+                    "reply": reply,
+                    "approvalRequired": False,
+                    "usage": [],
+                    "delegation": None,
+                }
+            selected_entry = (project_resolution or {}).get("selected") or {}
+            if isinstance(selected_entry, dict) and isinstance(selected_entry.get("project"), dict):
+                resolved_project = selected_entry["project"]
+                effective_workspace = str(resolved_project["canonicalPath"])
+                if hasattr(self._sup, "select_project"):
+                    try:
+                        await self._sup.select_project(effective_workspace, mark_used=True)
+                    except Exception:
+                        pass
+                if switch_only:
+                    reply = (
+                        f"Project: {resolved_project['displayName']}\n"
+                        f"Location: {resolved_project.get('locationLabel', resolved_project['displayName'])}\n"
+                        f"Type: {resolved_project.get('projectType', 'folder')}"
+                        + (f" ({resolved_project['gitBranch']})" if resolved_project.get("gitBranch") else "")
+                        + "\nWorkspace: Validated inside user-approved root."
+                    )
+                    return {
+                        "ceoAgentId": DEFAULT_CEO_AGENT_ID,
+                        "sessionId": f"proj-switch-{uuid.uuid4().hex[:8]}",
+                        "channel": source_channel,
+                        "delegated": False,
+                        "resolvedProject": resolved_project,
+                        "projectResolution": project_resolution,
+                        "reply": reply,
+                        "approvalRequired": False,
+                        "usage": [],
+                        "delegation": None,
+                    }
+
         ceo, sess = await self.get_or_ensure_session(
-            workspace_root=workspace_root, provider_id=provider_id, model=model
+            workspace_root=effective_workspace, provider_id=provider_id, model=model
         )
         root_id = str(ceo["agentId"])
+        sess.workspace_root = effective_workspace if resolved_project is not None else sess.workspace_root
         sess.append_turn("user", message, {"channel": source_channel})
 
         # Safety check: CEO cannot bypass approval rules on high-risk destructive phrasing
@@ -323,6 +458,8 @@ class CeoOrchestrator:
                 "sessionId": sess.session_id,
                 "channel": source_channel,
                 "delegated": False,
+                "resolvedProject": resolved_project,
+                "projectResolution": project_resolution,
                 "reply": reply,
                 "approvalRequired": destructive_hint,
                 "usage": usage_records,
@@ -453,6 +590,8 @@ class CeoOrchestrator:
             "sessionId": sess.session_id,
             "channel": source_channel,
             "delegated": True,
+            "resolvedProject": resolved_project,
+            "projectResolution": project_resolution,
             "batchStatus": batch["status"],
             "reply": final_reply,
             "approvalRequired": destructive_hint,

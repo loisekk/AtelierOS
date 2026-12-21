@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FC } from 'react';
 import { isTauriDesktop } from '../../../platform/desktopBridge';
+import { ProviderLogo } from './ProviderLogo';
 import {
   cancelSubagentActivation,
   decideApproval,
@@ -57,8 +58,10 @@ import {
   formatTelemetryMetric,
   parseVerificationReport,
   redactSensitivePayload,
+  resolveLinkedEmployee,
   safeParseJsonRecord,
 } from '../phase4Contracts';
+import { isStaffEmployee, type PlacedItemMeta } from '../../ai-agents/types';
 import {
   CollapsibleInspectorSection,
   StatusPill,
@@ -70,9 +73,11 @@ export interface AgentInspectorViewProps {
   embedded?: boolean;
   initialContext?: InspectorTargetContext | null;
   agents: RuntimeAgentRecord[];
+  placedItems?: PlacedItemMeta[];
   tasks: TaskRecord[];
   onClose: () => void;
   onOpenTerminal?: (agent: { id: string; name: string; harness?: string; model?: string; sessionId?: string }) => void;
+  onFocusEmployeeInOffice?: (agentIdOrDeskId: string) => void;
   onRefreshWorkspace?: () => Promise<void>;
   onNotify?: (msg: string) => void;
 }
@@ -116,15 +121,24 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
   embedded = false,
   initialContext,
   agents,
+  placedItems = [],
   tasks,
   onClose,
   onOpenTerminal,
+  onFocusEmployeeInOffice,
   onRefreshWorkspace,
   onNotify,
 }) => {
   const desktop = isTauriDesktop();
   const initialMatchedTask = initialContext?.taskId ? tasks.find((t) => t.id === initialContext.taskId) : undefined;
-  const initialAgentResolved = initialContext?.agentId || initialMatchedTask?.ownerAgentId || agents[0]?.id || '';
+  const unlinkedDeskEmployee =
+    initialContext?.deskItemId && !initialContext?.agentId
+      ? placedItems.find((i) => i.id === initialContext.deskItemId && isStaffEmployee(i)) ?? null
+      : null;
+  const initialAgentResolved =
+    unlinkedDeskEmployee
+      ? ''
+      : initialContext?.agentId || initialMatchedTask?.ownerAgentId || agents[0]?.id || '';
   const initialTaskResolved =
     initialContext?.taskId ||
     (initialAgentResolved ? tasks.find((t) => t.ownerAgentId === initialAgentResolved)?.id ?? '' : tasks[0]?.id ?? '');
@@ -151,11 +165,23 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
   const [teamTaskEvidenceJson, setTeamTaskEvidenceJson] = useState<string | null>(null);
   const [terminalTail, setTerminalTail] = useState('');
   const [expandedEventIds, setExpandedEventIds] = useState<Record<string, boolean>>({});
+  const [expandedAlertIds, setExpandedAlertIds] = useState<Record<string, boolean>>({});
+  const [showAllAgentEvents, setShowAllAgentEvents] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [syncState, setSyncState] = useState<'idle' | 'syncing' | 'error'>('idle');
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const maxSeqRef = useRef<number>(0);
+  const loadSeqRef = useRef<number>(0);
+  const agentsRef = useRef(agents);
+  const tasksRef = useRef(tasks);
+  const probedOnOpenRef = useRef(false);
+
+  useEffect(() => {
+    agentsRef.current = agents;
+    tasksRef.current = tasks;
+  }, [agents, tasks]);
 
   useEffect(() => {
     if (!open) return;
@@ -167,8 +193,16 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
   }, [open, onClose]);
 
   const loadSnapshot = useCallback(async (incrementalOnly: boolean) => {
-    if (!open || !desktop) return;
-    if (!incrementalOnly) setLoading(true);
+    if (!open || !desktop) {
+      setSyncState('idle');
+      setLoading(false);
+      return;
+    }
+    const callSeq = ++loadSeqRef.current;
+    if (!incrementalOnly) {
+      setLoading(true);
+      setSyncState('syncing');
+    }
     try {
       const targetAgent = selectedAgentId || null;
       const filterTask = !targetAgent && selectedTaskId ? selectedTaskId : null;
@@ -200,8 +234,8 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
       }
 
       const activeWs =
-        agents.find((a) => a.id === targetAgent)?.workspaceRoot ||
-        tasks.find((t) => t.id === filterTask)?.projectWorkspace ||
+        agentsRef.current.find((a) => a.id === targetAgent)?.workspaceRoot ||
+        tasksRef.current.find((t) => t.id === filterTask)?.projectWorkspace ||
         undefined;
 
       const [
@@ -212,12 +246,8 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
         eventRows,
         hierRows,
         actRows,
-        rtRows,
-        mcpRows,
-        skRows,
         memRows,
         usageRows,
-        permSnap,
         profRec,
         gitRes,
       ] = await Promise.all([
@@ -239,9 +269,6 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
         }),
         listAgentHierarchies().catch(() => []),
         listSubagentActivations({ parentAgentId: targetAgent ?? undefined, limit: 80 }).catch(() => []),
-        probeCliRuntimes().catch(() => []),
-        listMcpServersRuntime(activeWs).catch(() => []),
-        listSkillsCatalog().catch(() => []),
         searchMemories({
           limit: 20,
           caller: {
@@ -250,10 +277,10 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
           },
         }).catch(() => []),
         listUsageLedger({ agentId: targetAgent ?? undefined, limit: 40 }).catch(() => []),
-        targetAgent ? listCapabilityPermissions(targetAgent).catch(() => null) : Promise.resolve(null),
         targetAgent ? getAgentCapabilityProfile(targetAgent).catch(() => null) : Promise.resolve(null),
         activeWs ? getWorkspaceGitStatus(activeWs).catch(() => null) : Promise.resolve(null),
       ]);
+      if (callSeq !== loadSeqRef.current) return;
       setSessions(sessionRows);
       setLiveSessions(liveRows);
       setProcessRuns(runRows);
@@ -261,19 +288,27 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
       setEvents(eventRows);
       setHierarchies(hierRows);
       setChildActivations(actRows);
-      setRuntimes(rtRows);
-      setMcpServers(mcpRows);
-      setSkillsList(skRows);
       setMemoryHits(memRows);
       setUsageLedger(usageRows);
-      setCapPermissions(permSnap);
       setCapProfile(profRec);
       setGitStatus(gitRes);
       maxSeqRef.current = eventRows.reduce((max, ev) => Math.max(max, ev.seq), 0);
       setLoadError(null);
 
+      // Load sidecar-backed metadata out-of-band so a cold/offline Python sidecar never stalls core Inspector telemetry.
+      void Promise.all([
+        listMcpServersRuntime(activeWs).catch(() => []),
+        listSkillsCatalog().catch(() => []),
+        targetAgent ? listCapabilityPermissions(targetAgent).catch(() => null) : Promise.resolve(null),
+      ]).then(([mcpRows, skRows, permSnap]) => {
+        if (callSeq !== loadSeqRef.current) return;
+        setMcpServers(mcpRows);
+        setSkillsList(skRows);
+        setCapPermissions(permSnap);
+      });
+
       const resolvedTaskId =
-        selectedTaskId || (targetAgent ? tasks.find((t) => t.ownerAgentId === targetAgent)?.id : tasks[0]?.id);
+        selectedTaskId || (targetAgent ? tasksRef.current.find((t) => t.ownerAgentId === targetAgent)?.id : tasksRef.current[0]?.id);
       if (resolvedTaskId) {
         try {
           const meta = await getTeamTaskMeta(resolvedTaskId);
@@ -297,6 +332,8 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
         setTerminalTail('');
       }
 
+      // Ignore stale responses if user switched context or closed Inspector mid-request.
+      if (callSeq !== loadSeqRef.current) return;
       // If opened with a sessionId but no agentId was known yet, adopt the session's owner agent.
       if (!selectedAgentId && selectedSessionId) {
         const matched = sessionRows.find((s) => s.id === selectedSessionId);
@@ -304,20 +341,31 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
       } else if (sessionRows.length > 0 && !selectedSessionId) {
         setSelectedSessionId(sessionRows[0].id);
       }
+      setSyncState('idle');
     } catch (err) {
+      if (callSeq !== loadSeqRef.current) return;
       setLoadError(String(err));
+      setSyncState('error');
     } finally {
-      if (!incrementalOnly) setLoading(false);
+      if (callSeq === loadSeqRef.current && !incrementalOnly) setLoading(false);
     }
-  }, [open, desktop, selectedAgentId, selectedTaskId, selectedSessionId, agents, tasks]);
+  }, [open, desktop, selectedAgentId, selectedTaskId, selectedSessionId]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      probedOnOpenRef.current = false;
+      return;
+    }
     const timer = window.setTimeout(() => {
       void loadSnapshot(false);
     }, 0);
+    // Run CLI subprocess probing out-of-band once per open so it never blocks SQLite state or causes stuck Syncing…
+    if (desktop && !probedOnOpenRef.current) {
+      probedOnOpenRef.current = true;
+      void probeCliRuntimes().then((rtRows) => setRuntimes(rtRows)).catch(() => undefined);
+    }
     return () => window.clearTimeout(timer);
-  }, [open, selectedAgentId, selectedTaskId, selectedSessionId, loadSnapshot]);
+  }, [open, desktop, selectedAgentId, selectedTaskId, selectedSessionId, loadSnapshot]);
 
   const selectedAgent = useMemo(
     () => agents.find((a) => a.id === selectedAgentId) ?? null,
@@ -359,15 +407,28 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
     return processRuns[0] ?? null;
   }, [processRuns, activeSessionId, selectedTask]);
 
+  const sessionTerminationReason = useMemo(() => {
+    if (!activeSessionId) return null;
+    for (let i = events.length - 1; i >= 0; i--) {
+      const ev = events[i];
+      if (ev.sessionId === activeSessionId && ev.eventType === 'session.closed') {
+        const p = safeParseJsonRecord(ev.payloadJson);
+        if (typeof p?.reason === 'string' && p.reason.trim()) return p.reason.trim();
+      }
+    }
+    return null;
+  }, [events, activeSessionId]);
+
   const sessionClassification = useMemo(
     () =>
       classifySessionLifecycleState({
         dbStatus: selectedSession?.status,
         processState: matchingLive?.state ?? matchingProcessRun?.lifecycleState,
-        liveActive: Boolean(matchingLive && matchingLive.state === 'running'),
+        liveActive: Boolean(matchingLive && (matchingLive.state === 'running' || matchingLive.state === 'starting')),
         exitCode: matchingLive?.exitCode ?? matchingProcessRun?.exitCode ?? selectedSession?.exitCode,
+        terminationReason: sessionTerminationReason,
       }),
-    [selectedSession, matchingLive, matchingProcessRun],
+    [selectedSession, matchingLive, matchingProcessRun, sessionTerminationReason],
   );
 
   const shouldPollIncremental = useMemo(() => {
@@ -390,18 +451,18 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
     return () => window.clearInterval(timer);
   }, [shouldPollIncremental, loadSnapshot]);
 
-  // Filter events matching task/session when an agent has multiple runs, while keeping agent-level context visible.
+  // Correlate events strictly by canonical identifiers (agentId / taskId / runId / sessionId).
+  // Never silently mix unrelated cancelled tasks with a newer terminal session.
   const scopedEvents = useMemo(() => {
-    const filtered = events.filter((ev) => {
-      if (activeSessionId && ev.sessionId && ev.sessionId !== activeSessionId) {
-        if (selectedTask?.id && ev.taskId === selectedTask.id) return true;
-        return false;
-      }
-      if (selectedTask?.id && ev.taskId && ev.taskId !== selectedTask.id) return false;
-      return true;
+    if (showAllAgentEvents) return events;
+    if (!activeSessionId && !selectedTask?.id) return events;
+    return events.filter((ev) => {
+      if (activeSessionId && ev.sessionId) return ev.sessionId === activeSessionId;
+      if (selectedTask?.id && ev.taskId) return ev.taskId === selectedTask.id;
+      if (matchingProcessRun?.id && ev.runId) return ev.runId === matchingProcessRun.id;
+      return !ev.sessionId && !ev.taskId;
     });
-    return filtered.length > 0 ? filtered : events;
-  }, [events, activeSessionId, selectedTask]);
+  }, [events, activeSessionId, selectedTask, matchingProcessRun, showAllAgentEvents]);
 
   const toolEvents = useMemo(
     () =>
@@ -456,67 +517,196 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
     return Array.from(new Set([...fromVerify, ...fromTask, ...fromEvents]));
   }, [selectedTask?.artifactsJson, verificationReport?.changedFiles, scopedEvents]);
 
-  const errorsAndRecovery = useMemo(() => {
-    const items: Array<{ severity: 'err' | 'warn'; title: string; recovery: string }> = [];
-    if (loadError) {
-      items.push({ severity: 'err', title: `Inspector fetch error: ${loadError}`, recovery: 'Verify desktop SQLite state and click Refresh.' });
-    }
-    if (sessionMissing) {
-      items.push({
-        severity: 'warn',
-        title: `Session "${selectedSessionId}" was not found in persisted or live runtime records.`,
-        recovery: 'Select another session above or launch a new session from Terminals & Sessions.',
-      });
-    }
-    if (sessionClassification.kind === 'disconnected') {
-      items.push({
-        severity: 'warn',
-        title: 'Session marked active in SQLite, but no live Rust supervisor process is running.',
-        recovery: 'The process likely exited during an earlier run or app restart. Inspect transcript or start a fresh session.',
-      });
-    }
-    if (sessionClassification.kind === 'failed' || (matchingProcessRun?.errorCode && matchingProcessRun.errorCode.length > 0)) {
-      items.push({
-        severity: 'err',
-        title: `Process exited cleanly=false (${matchingProcessRun?.errorCode ?? `exit ${matchingProcessRun?.exitCode ?? selectedSession?.exitCode ?? 'unknown'}`}).`,
-        recovery: 'Open the session terminal transcript and review the last runtime events before re-dispatching.',
-      });
-    }
-    if (telemetry.breakerTripped) {
-      items.push({
-        severity: 'err',
-        title: `Circuit breaker tripped: ${telemetry.breakerReason ?? 'Budget/loop safety limit exceeded.'}`,
-        recovery: 'Review task scope and approval limits before retrying dispatch.',
-      });
-    }
-    if (selectedAgent?.lastTransitionReason && (selectedAgent.state === 'failed' || selectedAgent.state === 'blocked')) {
-      items.push({
-        severity: 'warn',
-        title: `Agent lifecycle note: ${selectedAgent.lastTransitionReason}`,
-        recovery: 'Transition the agent back to Ready from Agents after resolving the blocker.',
-      });
-    }
-    if (selectedTask?.status === 'review') {
-      items.push({
-        severity: 'warn',
-        title: 'Task halted in Review: verifier requires explicit verification evidence before marking Done.',
-        recovery: 'Inspect Verification Evidence below and click Run Verifier or resolve failed checks.',
-      });
-    }
-    for (const ev of scopedEvents) {
-      if (ev.eventType.endsWith('.failed') || ev.eventType === 'agent.error') {
-        const payload = safeParseJsonRecord(ev.payloadJson);
-        const msg = typeof payload?.error === 'string' ? payload.error : typeof payload?.message === 'string' ? payload.message : ev.eventType;
-        items.push({ severity: 'err', title: `[seq ${ev.seq}] ${msg}`, recovery: 'Inspect expanded event payload in the timeline.' });
-      }
-    }
-    return items.slice(0, 8);
-  }, [loadError, sessionMissing, selectedSessionId, sessionClassification.kind, matchingProcessRun, selectedSession?.exitCode, telemetry.breakerTripped, telemetry.breakerReason, selectedAgent, selectedTask?.status, scopedEvents]);
-
   const checkerReview = useMemo(
     () => parseCheckerReviewFromTask(selectedTask, teamTaskEvidenceJson),
     [selectedTask, teamTaskEvidenceJson],
   );
+
+  interface GroupedOperationalAlert {
+    key: string;
+    severity: 'err' | 'warn';
+    title: string;
+    agentLabel: string;
+    taskLabel: string;
+    sessionLabel: string;
+    occurredAt: string | null;
+    reason: string;
+    affectsCurrentWork: boolean;
+    recovery: string;
+    rawEvents: Array<{ seq: number; eventType: string; taskId: string | null; sessionId: string | null; payload: unknown }>;
+  }
+
+  const errorsAndRecovery = useMemo<GroupedOperationalAlert[]>(() => {
+    const byKey = new Map<string, GroupedOperationalAlert>();
+    const addOrMerge = (alert: GroupedOperationalAlert) => {
+      const existing = byKey.get(alert.key);
+      if (existing) {
+        existing.rawEvents.push(...alert.rawEvents);
+        if (!existing.occurredAt && alert.occurredAt) existing.occurredAt = alert.occurredAt;
+      } else {
+        byKey.set(alert.key, alert);
+      }
+    };
+
+    const agentLabel = selectedAgent ? `${selectedAgent.displayName} (${selectedAgent.runtimeAdapter})` : selectedAgentId || 'Unassigned';
+    const taskLabel = selectedTask ? `${selectedTask.title} [${selectedTask.status}]` : 'No task';
+    const sessionLabel = selectedSession
+      ? `${selectedSession.adapter} · ${selectedSession.id.slice(0, 10)}${selectedSession.processId ? ` (PID ${selectedSession.processId})` : ''}`
+      : activeSessionId || 'No session';
+
+    if (loadError) {
+      addOrMerge({
+        key: 'inspector:load_error',
+        severity: 'err',
+        title: 'Inspector could not load runtime data',
+        agentLabel,
+        taskLabel,
+        sessionLabel,
+        occurredAt: null,
+        reason: loadError,
+        affectsCurrentWork: true,
+        recovery: 'Verify desktop SQLite state and click Refresh.',
+        rawEvents: [],
+      });
+    }
+    if (sessionMissing) {
+      addOrMerge({
+        key: `session:missing:${selectedSessionId}`,
+        severity: 'warn',
+        title: 'Selected session not found',
+        agentLabel,
+        taskLabel,
+        sessionLabel: selectedSessionId,
+        occurredAt: null,
+        reason: `No live or persisted record exists for "${selectedSessionId}".`,
+        affectsCurrentWork: false,
+        recovery: 'Pick another session above or start a fresh one in Terminals & Sessions.',
+        rawEvents: [],
+      });
+    }
+    if (sessionClassification.kind === 'disconnected') {
+      addOrMerge({
+        key: `session:disconnected:${activeSessionId}`,
+        severity: 'warn',
+        title: 'Session disconnected after app restart or exit',
+        agentLabel,
+        taskLabel,
+        sessionLabel,
+        occurredAt: selectedSession?.startedAt ?? null,
+        reason: 'SQLite marked the session active, but no live Rust supervisor process owns it.',
+        affectsCurrentWork: false,
+        recovery: 'Inspect the transcript or start a fresh session.',
+        rawEvents: [],
+      });
+    }
+    if (sessionClassification.kind === 'failed' || (matchingProcessRun?.errorCode && matchingProcessRun.errorCode.length > 0)) {
+      const exitInfo = matchingProcessRun?.errorCode ?? `exit ${matchingProcessRun?.exitCode ?? selectedSession?.exitCode ?? 'unknown'}`;
+      addOrMerge({
+        key: `session:exit:${activeSessionId || matchingProcessRun?.id || 'unknown'}`,
+        severity: 'err',
+        title: `Session exited abnormally (${exitInfo})`,
+        agentLabel,
+        taskLabel,
+        sessionLabel,
+        occurredAt: matchingProcessRun?.endedAt ?? selectedSession?.endedAt ?? null,
+        reason: sessionTerminationReason
+          ? `${exitInfo} · reason: ${sessionTerminationReason}`
+          : matchingProcessRun?.errorCode === 'reconciled_after_restart'
+            ? 'Previous desktop process exited before cleanly closing this session.'
+            : `Process returned ${exitInfo}.`,
+        affectsCurrentWork: Boolean(matchingLive),
+        recovery: 'Open Terminal History to inspect the CLI output (e.g., expired API key or crash) before relaunching.',
+        rawEvents: [],
+      });
+    }
+    if (telemetry.breakerTripped) {
+      addOrMerge({
+        key: `breaker:${selectedAgentId}`,
+        severity: 'err',
+        title: 'Safety circuit breaker tripped',
+        agentLabel,
+        taskLabel,
+        sessionLabel,
+        occurredAt: null,
+        reason: telemetry.breakerReason ?? 'Budget or loop limit exceeded.',
+        affectsCurrentWork: true,
+        recovery: 'Review task scope and limits before retrying dispatch.',
+        rawEvents: [],
+      });
+    }
+    if (selectedAgent?.lastTransitionReason && (selectedAgent.state === 'failed' || selectedAgent.state === 'blocked')) {
+      const isShellAdapterErr = selectedAgent.lastTransitionReason.toLowerCase().includes("'shell'");
+      addOrMerge({
+        key: `agent:reason:${selectedAgent.id}:${selectedAgent.lastTransitionReason}`,
+        severity: 'warn',
+        title: isShellAdapterErr
+          ? 'Shell runtime was previously dispatched as a coding task'
+          : `Agent is in '${selectedAgent.state}' state`,
+        agentLabel,
+        taskLabel,
+        sessionLabel: 'Agent lifecycle',
+        occurredAt: selectedAgent.updatedAt,
+        reason: selectedAgent.lastTransitionReason,
+        affectsCurrentWork: true,
+        recovery: isShellAdapterErr
+          ? 'Do not dispatch coding tasks to a shell-only console. Select a real coding CLI agent (OpenCode, Codex, Claude Code) or fix the agent adapter.'
+          : 'Resolve the blocker first, then transition back to Ready.',
+        rawEvents: [],
+      });
+    }
+    if (selectedTask?.status === 'review') {
+      addOrMerge({
+        key: `task:review:${selectedTask.id}`,
+        severity: 'warn',
+        title: 'Task awaiting verification review',
+        agentLabel,
+        taskLabel,
+        sessionLabel,
+        occurredAt: selectedTask.updatedAt,
+        reason: 'Verifier requires explicit evidence before marking Done.',
+        affectsCurrentWork: true,
+        recovery: 'Run Verifier or inspect the checker findings below.',
+        rawEvents: [],
+      });
+    }
+
+    for (const ev of scopedEvents) {
+      if (!ev.eventType.endsWith('.failed') && ev.eventType !== 'agent.error') continue;
+      const payload = safeParseJsonRecord(ev.payloadJson);
+      // Legacy pre-fix cancelled task events were logged with event_type='task.failed' and toStatus='cancelled'.
+      if (ev.eventType === 'task.failed' && String(payload?.toStatus ?? '').toLowerCase() === 'cancelled') {
+        continue;
+      }
+      const msg =
+        typeof payload?.reason === 'string'
+          ? payload.reason
+          : typeof payload?.resultSummary === 'string'
+            ? payload.resultSummary
+            : typeof payload?.error === 'string'
+              ? payload.error
+              : typeof payload?.message === 'string'
+                ? payload.message
+                : ev.eventType;
+      const isCurrentTask = Boolean(selectedTask?.id && ev.taskId === selectedTask.id && selectedTask.status !== 'cancelled' && selectedTask.status !== 'done');
+      const isCurrentSession = Boolean(activeSessionId && ev.sessionId === activeSessionId && matchingLive);
+      addOrMerge({
+        key: `event:${ev.taskId ?? ev.sessionId ?? ev.agentId}:${msg.slice(0, 80)}`,
+        severity: 'err',
+        title: ev.eventType === 'task.failed' ? 'Task execution failed' : ev.eventType === 'agent.failed' ? 'Agent runtime failed' : msg,
+        agentLabel: ev.agentId || agentLabel,
+        taskLabel: ev.taskId ? (tasks.find((t) => t.id === ev.taskId)?.title ? `${tasks.find((t) => t.id === ev.taskId)!.title} [${tasks.find((t) => t.id === ev.taskId)!.status}]` : ev.taskId) : 'No task',
+        sessionLabel: ev.sessionId ? ev.sessionId.slice(0, 12) : 'No session',
+        occurredAt: ev.occurredAt,
+        reason: msg,
+        affectsCurrentWork: isCurrentTask || isCurrentSession,
+        recovery: msg.toLowerCase().includes("'shell'")
+          ? 'Dispatch tasks only to a supported coding CLI agent (not a Shell Console).'
+          : 'Inspect technical details below to verify the exact run and timestamp.',
+        rawEvents: [{ seq: ev.seq, eventType: ev.eventType, taskId: ev.taskId ?? null, sessionId: ev.sessionId ?? null, payload: redactSensitivePayload(payload ?? ev.payloadJson) }],
+      });
+    }
+    return Array.from(byKey.values()).slice(0, 8);
+  }, [loadError, sessionMissing, selectedSessionId, activeSessionId, sessionClassification.kind, sessionTerminationReason, matchingProcessRun, matchingLive, selectedSession, telemetry.breakerTripped, telemetry.breakerReason, selectedAgent, selectedAgentId, selectedTask, scopedEvents, tasks]);
 
   if (!open) return null;
 
@@ -605,13 +795,31 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
                 Operational Inspector
               </h2>
               <div className="text-[11px] flex items-center gap-2" style={{ color: 'var(--charcoal-3)' }}>
-                <span>{shouldPollIncremental ? 'Live subscription active (2.5s incremental seq)' : 'Static snapshot (subscription paused when idle)'}</span>
-                {loading && <span style={{ color: 'var(--accent)' }}>• Syncing…</span>}
+                <span>
+                  {syncState === 'syncing'
+                    ? 'Refreshing runtime state…'
+                    : syncState === 'error'
+                      ? 'Snapshot error — click Refresh to retry'
+                      : shouldPollIncremental
+                        ? 'Live (2.5s updates)'
+                        : 'Snapshot up to date (paused when idle)'}
+                </span>
+                {syncState === 'syncing' && loading && <span style={{ color: 'var(--accent)' }}>• Syncing…</span>}
               </div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {onFocusEmployeeInOffice && selectedAgent && resolveLinkedEmployee(selectedAgent, placedItems) && (
+              <button
+                type="button"
+                className="btn text-[11px] py-1 px-2.5"
+                data-testid="inspector-focus-office-btn"
+                onClick={() => onFocusEmployeeInOffice(selectedAgent.id)}
+              >
+                <i className="fa-solid fa-location-dot mr-1" /> Locate Desk
+              </button>
+            )}
             {onOpenTerminal && selectedAgent && (
               <button
                 type="button"
@@ -634,7 +842,10 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
               type="button"
               className="btn text-[11px] py-1 px-2.5"
               data-testid="inspector-refresh-btn"
-              onClick={() => void loadSnapshot(false)}
+              onClick={() => {
+                void loadSnapshot(false);
+                if (desktop) void probeCliRuntimes().then((rtRows) => setRuntimes(rtRows)).catch(() => undefined);
+              }}
               disabled={!desktop || loading}
             >
               <i className="fa-solid fa-rotate mr-1" /> Refresh
@@ -650,6 +861,26 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Unlinked Floor Employee Notice */}
+        {unlinkedDeskEmployee && !selectedAgent && (
+          <div
+            data-testid="inspector-unlinked-employee-banner"
+            className="mb-3 rounded border px-3 py-2 text-[11px]"
+            style={{
+              borderColor: 'rgba(148,163,184,0.35)',
+              background: 'rgba(148,163,184,0.08)',
+              color: 'var(--charcoal)',
+            }}
+          >
+            <div className="font-semibold">
+              Office employee &ldquo;{unlinkedDeskEmployee.config?.name || unlinkedDeskEmployee.name}&rdquo; is not linked to a persistent runtime agent.
+            </div>
+            <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--charcoal-3)' }}>
+              Visual office seats without a linked SQLite agent cannot run coding CLIs or hold execution telemetry. Return to the Office panel or open Agents Workbench to link this seat, or choose an existing agent below.
+            </div>
+          </div>
+        )}
 
         {/* Context Selector Bar */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2 mb-3">
@@ -724,12 +955,122 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
           </div>
         )}
 
-        {/* 12 Progressive-Disclosure Phase 9 Operational Sections */}
-        <div className="space-y-2.5">
-          {/* 1. Identity & 2. State & Health */}
+        {/* 6 Canonical State Dimensions — Never conflate agent, process, task, session, ACP, or checker states */}
+        <div
+          data-testid="inspector-state-dimensions"
+          className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mb-3 text-[10.5px]"
+        >
+          <div className="glass-card p-2">
+            <div className="text-[9px] uppercase" style={{ color: 'var(--charcoal-3)' }}>Agent</div>
+            <div className="font-semibold capitalize truncate">{selectedAgent?.state ?? 'None'}</div>
+          </div>
+          <div className="glass-card p-2">
+            <div className="text-[9px] uppercase" style={{ color: 'var(--charcoal-3)' }}>Process</div>
+            <div className="font-semibold capitalize truncate">
+              {matchingLive ? `${matchingLive.state} (${matchingLive.pid})` : matchingProcessRun ? `${matchingProcessRun.lifecycleState}${matchingProcessRun.exitCode !== null ? ` · ${matchingProcessRun.exitCode}` : ''}` : 'None'}
+            </div>
+          </div>
+          <div className="glass-card p-2">
+            <div className="text-[9px] uppercase" style={{ color: 'var(--charcoal-3)' }}>Task</div>
+            <div className="font-semibold capitalize truncate">{selectedTask?.status ?? 'None'}</div>
+          </div>
+          <div className="glass-card p-2">
+            <div className="text-[9px] uppercase" style={{ color: 'var(--charcoal-3)' }}>Session</div>
+            <div className="font-semibold truncate">{sessionClassification.label}</div>
+          </div>
+          <div className="glass-card p-2">
+            <div className="text-[9px] uppercase" style={{ color: 'var(--charcoal-3)' }}>ACP</div>
+            <div className="font-semibold truncate">
+              {selectedSession?.transportMode === 'acp' || selectedSession?.transportMode === 'stdio_structured'
+                ? matchingLive ? 'Connected' : 'Disconnected'
+                : 'Not ACP'}
+            </div>
+          </div>
+          <div className="glass-card p-2">
+            <div className="text-[9px] uppercase" style={{ color: 'var(--charcoal-3)' }}>Checker</div>
+            <div className="font-semibold truncate">{checkerReview ? checkerReview.verdict : verificationReport ? (verificationReport.passed ? 'PASS' : 'FAIL') : 'Not Run'}</div>
+          </div>
+        </div>
+
+        {(errorsAndRecovery.length > 0 || selectedTask?.status === 'awaiting_approval') && (
+          <div
+            data-testid="inspector-priority-alerts"
+            role="alert"
+            className="glass-card p-3 mb-3 border space-y-2 text-xs"
+            style={{
+              borderColor: errorsAndRecovery.some((e) => e.severity === 'err')
+                ? 'rgba(239,68,68,0.45)'
+                : 'rgba(245,158,11,0.45)',
+              background: errorsAndRecovery.some((e) => e.severity === 'err')
+                ? 'rgba(239,68,68,0.08)'
+                : 'rgba(245,158,11,0.08)',
+            }}
+          >
+            <div className="font-semibold flex items-center justify-between gap-2" style={{ color: errorsAndRecovery.some((e) => e.severity === 'err') ? '#fca5a5' : '#fde68a' }}>
+              <span>
+                <i className="fa-solid fa-triangle-exclamation mr-1.5" />
+                {selectedTask?.status === 'awaiting_approval'
+                  ? 'Human Approval Gate Pending'
+                  : `${errorsAndRecovery.length} Operational Alert(s) (Grouped by Incident)`}
+              </span>
+              <span className="text-[10px] font-mono">
+                {errorsAndRecovery.some((e) => e.affectsCurrentWork) ? 'Affects Current Work' : 'Historical Only'}
+              </span>
+            </div>
+            <div className="space-y-1.5">
+              {errorsAndRecovery.map((item) => {
+                const openDiag = Boolean(expandedAlertIds[item.key]);
+                return (
+                  <div
+                    key={item.key}
+                    className="rounded border p-2 text-[11px] space-y-1"
+                    style={{ borderColor: 'var(--line-soft)', background: 'rgba(0,0,0,0.28)' }}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="font-semibold" style={{ color: item.severity === 'err' ? '#fca5a5' : '#fde68a' }}>
+                        {item.title}
+                        {item.rawEvents.length > 1 ? ` (${item.rawEvents.length} events)` : ''}
+                      </span>
+                      <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-white/5" style={{ color: item.affectsCurrentWork ? '#fdba74' : 'var(--charcoal-3)' }}>
+                        {item.affectsCurrentWork ? 'Current' : 'Historical'}
+                      </span>
+                    </div>
+                    <div className="text-[10px] font-mono" style={{ color: 'var(--charcoal-3)' }}>
+                      Agent: {item.agentLabel} · Task: {item.taskLabel} · Session: {item.sessionLabel}
+                      {item.occurredAt ? ` · ${shortTimestamp(item.occurredAt)}` : ''}
+                    </div>
+                    <div style={{ color: 'var(--charcoal-2)' }}>Reason: {item.reason}</div>
+                    <div className="text-[10.5px]" style={{ color: '#86efac' }}>Next step: {item.recovery}</div>
+                    {item.rawEvents.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setExpandedAlertIds((p) => ({ ...p, [item.key]: !p[item.key] }))}
+                          className="text-[10px] underline bg-transparent border-0 p-0 cursor-pointer"
+                          style={{ color: '#fb923c' }}
+                        >
+                          {openDiag ? 'Hide technical diagnostics' : 'Technical diagnostics'}
+                        </button>
+                        {openDiag && (
+                          <pre className="p-2 rounded bg-black/50 text-[9.5px] font-mono overflow-x-auto max-h-36" style={{ color: 'var(--charcoal-2)' }}>
+                            {JSON.stringify(item.rawEvents, null, 2)}
+                          </pre>
+                        )}
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* 11 Progressive-Disclosure Operational Sections (Core open first, Technical details collapsed) */}
+        <div className="space-y-2.5" data-testid="inspector-sections-container">
+          {/* 1. Operational Summary (Identity, Status, Project, Task & CLI) */}
           <CollapsibleInspectorSection
             id="identity"
-            title="1. Identity · 2. State & Health"
+            title="1. Operational Summary (Identity, Status, Project & CLI)"
             badge={selectedAgent ? selectedAgent.state : 'No Agent'}
             badgeTone={statusKind(selectedAgent?.state ?? selectedTask?.status)}
             icon="fa-id-badge"
@@ -765,9 +1106,22 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
                   </div>
                   <div className="space-y-1">
                     <div className="flex justify-between gap-2">
+                      <span style={{ color: 'var(--charcoal-3)' }}>Project / Workspace</span>
+                      <span className="font-mono truncate text-right" title={selectedAgent.workspaceRoot || ''} style={{ color: '#86efac' }}>
+                        {selectedAgent.workspaceRoot || 'Not assigned'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
                       <span style={{ color: 'var(--charcoal-3)' }}>Adapter / Model</span>
-                      <span style={{ color: 'var(--charcoal)' }}>
-                        {selectedAgent.runtimeAdapter} · {selectedAgent.modelPreference || 'Default'}
+                      <span className="flex items-center gap-1.5" style={{ color: 'var(--charcoal)' }}>
+                        <ProviderLogo providerKey={selectedAgent.runtimeAdapter} size={13} fallbackIconClass="fa-terminal" fallbackColor="var(--charcoal-3)" />
+                        <span>{selectedAgent.runtimeAdapter} · {selectedAgent.modelPreference || 'CLI Auto / Default'}</span>
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span style={{ color: 'var(--charcoal-3)' }}>Current Task</span>
+                      <span className="truncate text-right" style={{ color: selectedTask ? '#fdba74' : 'var(--charcoal-3)' }}>
+                        {selectedTask ? `${selectedTask.title} (${selectedTask.status})` : 'Idle'}
                       </span>
                     </div>
                     <div className="flex justify-between gap-2">
@@ -792,10 +1146,10 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
             </div>
           </CollapsibleInspectorSection>
 
-          {/* 3. Runtime · 10. Controls */}
+          {/* 2. Runtime & Adapter Controls */}
           <CollapsibleInspectorSection
             id="runtime"
-            title="3. Runtime & Adapter Controls"
+            title="2. Runtime & Adapter Controls"
             badge={sessionClassification.label}
             badgeTone={statusKind(sessionClassification.kind === 'live' ? 'running' : sessionClassification.kind)}
             icon="fa-microchip"
@@ -885,7 +1239,21 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
                 <button
                   type="button"
                   className="btn text-[10.5px] py-0.5 px-2 disabled:opacity-40"
-                  disabled={!desktop || !selectedAgent || selectedAgent.state === 'ready' || busyAction !== null}
+                  disabled={
+                    !desktop ||
+                    !selectedAgent ||
+                    selectedAgent.state === 'ready' ||
+                    Boolean(matchingLive) ||
+                    (selectedAgent.runtimeAdapter.toLowerCase() === 'shell' && selectedAgent.role === 'coding_agent') ||
+                    busyAction !== null
+                  }
+                  title={
+                    matchingLive
+                      ? `Process PID ${matchingLive.pid} is still live — stop it before resetting Ready.`
+                      : selectedAgent?.runtimeAdapter.toLowerCase() === 'shell' && selectedAgent.role === 'coding_agent'
+                        ? 'Shell-only adapter cannot be marked Ready as a coding agent. Correct its runtime adapter first.'
+                        : 'Reset stale or resolved failed state back to Ready (preserves config, tasks, and history).'
+                  }
                   onClick={() => {
                     if (!selectedAgent) return;
                     setBusyAction('ready');
@@ -909,10 +1277,10 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
             </div>
           </CollapsibleInspectorSection>
 
-          {/* 4. Terminal Preview */}
+          {/* 3. Terminal Preview & Anchors */}
           <CollapsibleInspectorSection
             id="terminal"
-            title="4. Terminal Preview & Anchors"
+            title="3. Terminal Preview & Anchors"
             badge={activeSessionId ? activeSessionId.slice(0, 10) : 'Idle'}
             icon="fa-terminal"
             defaultOpen={Boolean(terminalTail || matchingLive)}
@@ -950,45 +1318,10 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
             </div>
           </CollapsibleInspectorSection>
 
-          {/* 5. Tool Activity */}
-          <CollapsibleInspectorSection
-            id="tools"
-            title={`5. Tool Activity (${toolEvents.length})`}
-            icon="fa-wrench"
-            badge={String(toolEvents.length)}
-          >
-            <div data-testid="inspector-tools-section">
-              {toolEvents.length === 0 ? (
-                <div className="text-xs" style={{ color: 'var(--charcoal-3)' }}>
-                  No tool call activity recorded in runtime events.
-                </div>
-              ) : (
-                <div className="space-y-1 max-h-44 overflow-y-auto scroll-thin text-[11px]">
-                  {toolEvents.map((ev) => {
-                    const parsed = redactSensitivePayload(safeParseJsonRecord(ev.payloadJson) ?? {}) as Record<string, unknown>;
-                    const label = String(parsed.toolName ?? parsed.tool ?? parsed.command ?? ev.eventType);
-                    const decision = typeof parsed.decision === 'string' ? parsed.decision : null;
-                    return (
-                      <div key={ev.eventId} className="rounded p-1.5 border space-y-0.5" style={{ borderColor: 'var(--line-soft)' }}>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono font-semibold truncate" style={{ color: 'var(--charcoal)' }}>{label}</span>
-                          <span className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>
-                            {decision ? `${decision} · ` : ''}{ev.eventType} · {shortTimestamp(ev.occurredAt)}
-                          </span>
-                        </div>
-                        <div className="text-[10px] font-mono truncate opacity-75">{JSON.stringify(parsed)}</div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </CollapsibleInspectorSection>
-
-          {/* 6. Tasks, Handoff, Verification & Checker Review */}
+          {/* 4. Tasks, Handoff, Verification & Checker Review */}
           <CollapsibleInspectorSection
             id="tasks"
-            title="6. Tasks, Handoff, Verifier & Independent Checker"
+            title="4. Tasks, Handoff, Verifier & Independent Checker"
             badge={selectedTask?.status ?? 'No Task'}
             badgeTone={statusKind(selectedTask?.status)}
             icon="fa-list-check"
@@ -1160,12 +1493,140 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
             </div>
           </CollapsibleInspectorSection>
 
+          {/* 5. Execution Event Timeline & Errors */}
+          <CollapsibleInspectorSection
+            id="timeline"
+            title={`5. Execution Event Timeline (${scopedEvents.length}) & Errors`}
+            badge={errorsAndRecovery.length > 0 ? `${errorsAndRecovery.length} alerts` : '0 alerts'}
+            badgeTone={errorsAndRecovery.length > 0 ? 'err' : 'ok'}
+            icon="fa-timeline"
+            defaultOpen={errorsAndRecovery.length > 0}
+          >
+            <div className="space-y-2.5">
+              <div className="rounded border p-2" data-testid="inspector-errors-section" style={{ borderColor: errorsAndRecovery.length > 0 ? 'rgba(239,68,68,0.35)' : 'var(--line-soft)' }}>
+                <div className="flex items-center justify-between gap-2 mb-1.5 text-[10px]">
+                  <span style={{ color: 'var(--charcoal-3)' }}>
+                    {showAllAgentEvents ? 'Showing all events for this agent' : 'Scoped strictly to selected session/task'}
+                  </span>
+                  <label className="flex items-center gap-1 cursor-pointer select-none" style={{ color: 'var(--charcoal-2)' }}>
+                    <input
+                      type="checkbox"
+                      checked={showAllAgentEvents}
+                      onChange={(e) => setShowAllAgentEvents(e.target.checked)}
+                    />
+                    Show all agent events
+                  </label>
+                </div>
+                {errorsAndRecovery.length === 0 ? (
+                  <div className="text-xs" style={{ color: 'var(--charcoal-3)' }}>
+                    No active runtime errors, circuit breaker trips, or missing session anomalies reported.
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {errorsAndRecovery.map((item) => (
+                      <div key={item.key} className="text-[11px] rounded px-2 py-1" style={{ background: 'rgba(255,255,255,0.03)' }}>
+                        <div style={{ color: item.severity === 'err' ? '#fca5a5' : '#fdba74' }}>{item.title} — {item.reason}</div>
+                        <div className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>Recovery: {item.recovery}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div data-testid="inspector-timeline-section">
+                {scopedEvents.length === 0 ? (
+                  <div className="text-xs py-1" style={{ color: 'var(--charcoal-3)' }}>
+                    No execution events recorded for this context.
+                  </div>
+                ) : (
+                  <div className="space-y-1 max-h-56 overflow-y-auto scroll-thin">
+                    {scopedEvents.map((ev) => {
+                      const isOpen = Boolean(expandedEventIds[ev.eventId]);
+                      const safePayload = isOpen ? redactSensitivePayload(safeParseJsonRecord(ev.payloadJson) ?? ev.payloadJson) : null;
+                      return (
+                        <div key={ev.eventId} className="rounded px-2 py-1 text-[11px]" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--line-soft)' }}>
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="font-mono text-[10px]" style={{ color: 'var(--charcoal-3)' }}>#{ev.seq}</span>
+                              <span className="font-mono text-[10px]" style={{ color: 'var(--charcoal-3)' }}>{shortTimestamp(ev.occurredAt)}</span>
+                              <span className="font-semibold truncate" style={{ color: 'var(--charcoal)' }}>{ev.eventType}</span>
+                              <span className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>({ev.source})</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedEventIds((prev) => ({
+                                  ...prev,
+                                  [ev.eventId]: !prev[ev.eventId],
+                                }))
+                              }
+                              className="text-[10px] underline shrink-0"
+                              style={{ color: '#fb923c' }}
+                            >
+                              {isOpen ? 'Hide' : 'Payload'}
+                            </button>
+                          </div>
+                          {isOpen && (
+                            <pre className="mt-1 p-1.5 rounded text-[10px] font-mono overflow-x-auto" style={{ background: 'rgba(0,0,0,0.45)', color: 'var(--charcoal-2)' }}>
+                              {typeof safePayload === 'string' ? safePayload : JSON.stringify(safePayload, null, 2)}
+                            </pre>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </CollapsibleInspectorSection>
+
+          <div className="pt-2 border-t text-[10px] font-mono uppercase tracking-wider" style={{ borderColor: 'var(--line-soft)', color: 'var(--charcoal-3)' }}>
+            Advanced Diagnostics &amp; Configuration
+          </div>
+
+          {/* 6. Tool Activity */}
+          <CollapsibleInspectorSection
+            id="tools"
+            title={`6. Tool Activity (${toolEvents.length})`}
+            icon="fa-wrench"
+            badge={String(toolEvents.length)}
+            defaultOpen={false}
+          >
+            <div data-testid="inspector-tools-section">
+              {toolEvents.length === 0 ? (
+                <div className="text-xs" style={{ color: 'var(--charcoal-3)' }}>
+                  No tool call activity recorded in runtime events.
+                </div>
+              ) : (
+                <div className="space-y-1 max-h-44 overflow-y-auto scroll-thin text-[11px]">
+                  {toolEvents.map((ev) => {
+                    const parsed = redactSensitivePayload(safeParseJsonRecord(ev.payloadJson) ?? {}) as Record<string, unknown>;
+                    const label = String(parsed.toolName ?? parsed.tool ?? parsed.command ?? ev.eventType);
+                    const decision = typeof parsed.decision === 'string' ? parsed.decision : null;
+                    return (
+                      <div key={ev.eventId} className="rounded p-1.5 border space-y-0.5" style={{ borderColor: 'var(--line-soft)' }}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-semibold truncate" style={{ color: 'var(--charcoal)' }}>{label}</span>
+                          <span className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>
+                            {decision ? `${decision} · ` : ''}{ev.eventType} · {shortTimestamp(ev.occurredAt)}
+                          </span>
+                        </div>
+                        <div className="text-[10px] font-mono truncate opacity-75">{JSON.stringify(parsed)}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </CollapsibleInspectorSection>
+
           {/* 7. Capabilities & Exact Permission Scopes */}
           <CollapsibleInspectorSection
             id="capabilities"
             title="7. Capabilities, MCPs & Skills"
             badge={`${allowedMcpIds.length} MCP · ${allowedSkillIds.length} Skills`}
             icon="fa-shield-halved"
+            defaultOpen={false}
           >
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]">
               <div className="rounded border p-2 space-y-1" style={{ borderColor: 'var(--line-soft)' }}>
@@ -1206,6 +1667,7 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
             icon="fa-database"
             badge={String(memoryHits.length)}
             badgeTone="ai"
+            defaultOpen={false}
           >
             {memoryHits.length === 0 ? (
               <div className="text-xs" style={{ color: 'var(--charcoal-3)' }}>
@@ -1234,7 +1696,7 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
             title={`9. Child Subagents (${childActivations.length})`}
             icon="fa-people-arrows"
             badge={String(childActivations.length)}
-            defaultOpen={childActivations.length > 0}
+            defaultOpen={false}
           >
             {childActivations.length === 0 ? (
               <div className="text-xs" style={{ color: 'var(--charcoal-3)' }}>
@@ -1270,14 +1732,14 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
             )}
           </CollapsibleInspectorSection>
 
-          {/* 11. Budget & Usage Policy */}
+          {/* 10. Budget & Usage Policy */}
           <CollapsibleInspectorSection
             id="budget"
             title="10. Budget & Usage Telemetry"
             badge={telemetry.breakerTripped ? 'Breaker Tripped' : 'Unknown vs Metered'}
             badgeTone={telemetry.breakerTripped ? 'err' : 'ai'}
             icon="fa-coins"
-            defaultOpen
+            defaultOpen={false}
           >
             <div data-testid="inspector-telemetry-section" className="space-y-2">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]">
@@ -1310,6 +1772,7 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
             title={`11. Files & Git (${gitStatus?.isGitRepo ? gitStatus.branch ?? 'HEAD' : 'No Repo'})`}
             badge={gitStatus?.dirty ? `${gitStatus.files.length} changed` : 'Clean'}
             icon="fa-code-branch"
+            defaultOpen={false}
           >
             <div data-testid="inspector-workspace-section" className="space-y-2 text-[11px]">
               <div className="font-mono text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>
@@ -1341,75 +1804,6 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
                   No changed files or artifacts recorded by verifier or file events.
                 </div>
               )}
-            </div>
-          </CollapsibleInspectorSection>
-
-          {/* 12. Timeline & Errors */}
-          <CollapsibleInspectorSection
-            id="timeline"
-            title={`12. Execution Event Timeline (${scopedEvents.length}) & Errors`}
-            badge={errorsAndRecovery.length > 0 ? `${errorsAndRecovery.length} alerts` : '0 alerts'}
-            badgeTone={errorsAndRecovery.length > 0 ? 'err' : 'ok'}
-            icon="fa-timeline"
-            defaultOpen={errorsAndRecovery.length > 0}
-          >
-            <div className="space-y-2.5">
-              <div className="rounded border p-2" data-testid="inspector-errors-section" style={{ borderColor: errorsAndRecovery.length > 0 ? 'rgba(239,68,68,0.35)' : 'var(--line-soft)' }}>
-                {errorsAndRecovery.length === 0 ? (
-                  <div className="text-xs" style={{ color: 'var(--charcoal-3)' }}>
-                    No active runtime errors, circuit breaker trips, or missing session anomalies reported.
-                  </div>
-                ) : (
-                  <div className="space-y-1.5">
-                    {errorsAndRecovery.map((item, idx) => (
-                      <div key={idx} className="text-[11px] rounded px-2 py-1" style={{ background: 'rgba(255,255,255,0.03)' }}>
-                        <div style={{ color: item.severity === 'err' ? '#fca5a5' : '#fdba74' }}>{item.title}</div>
-                        <div className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>Recovery: {item.recovery}</div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div data-testid="inspector-timeline-section">
-                {scopedEvents.length === 0 ? (
-                  <div className="text-xs py-1" style={{ color: 'var(--charcoal-3)' }}>
-                    No execution events recorded for this context.
-                  </div>
-                ) : (
-                  <div className="space-y-1 max-h-56 overflow-y-auto scroll-thin">
-                    {scopedEvents.map((ev) => {
-                      const isOpen = Boolean(expandedEventIds[ev.eventId]);
-                      const safePayload = isOpen ? redactSensitivePayload(safeParseJsonRecord(ev.payloadJson) ?? ev.payloadJson) : null;
-                      return (
-                        <div key={ev.eventId} className="rounded px-2 py-1 text-[11px]" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--line-soft)' }}>
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="font-mono text-[10px]" style={{ color: 'var(--charcoal-3)' }}>#{ev.seq}</span>
-                              <span className="font-mono text-[10px]" style={{ color: 'var(--charcoal-3)' }}>{shortTimestamp(ev.occurredAt)}</span>
-                              <span className="font-semibold truncate" style={{ color: 'var(--charcoal)' }}>{ev.eventType}</span>
-                              <span className="text-[10px]" style={{ color: 'var(--charcoal-3)' }}>({ev.source})</span>
-                            </div>
-                            <button
-                              type="button"
-                              className="text-[10px] underline shrink-0"
-                              style={{ color: 'var(--accent)' }}
-                              onClick={() => setExpandedEventIds((prev) => ({ ...prev, [ev.eventId]: !prev[ev.eventId] }))}
-                            >
-                              {isOpen ? 'Hide' : 'Payload'}
-                            </button>
-                          </div>
-                          {isOpen && (
-                            <pre className="mt-1 p-1.5 rounded text-[10px] font-mono overflow-x-auto" style={{ background: 'rgba(0,0,0,0.35)', color: 'var(--charcoal-2)' }}>
-                              {JSON.stringify(safePayload, null, 2)}
-                            </pre>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
             </div>
           </CollapsibleInspectorSection>
         </div>

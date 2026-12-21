@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from adapters.base import StartSessionConfig, utc_now_iso
 from adapters.registry import RuntimeAdapterRegistry
+from gateway_types import redact_secrets
 from supervisor_client import RustSupervisorClient, SupervisorClientProtocol, SupervisorRpcError
 
 
@@ -226,6 +227,21 @@ class RuntimeSessionManager:
         _, registry = self._ensure_registry()
         return await registry.detect_all(refresh=refresh)
 
+    async def probe_cli_models(
+        self,
+        adapter_id: str,
+        *,
+        workspace_root: str | None = None,
+        refresh: bool = False,
+    ) -> dict[str, Any]:
+        sup, registry = self._ensure_registry()
+        canonical = registry.normalize_id(adapter_id)
+        return await sup.probe_cli_models(
+            canonical,
+            workspace_root=workspace_root,
+            refresh=refresh,
+        )
+
     async def get_capabilities(self) -> dict[str, dict[str, Any]]:
         items = await self.detect_runtimes(refresh=False)
         out: dict[str, dict[str, Any]] = {}
@@ -304,6 +320,14 @@ class RuntimeSessionManager:
         protocol_mode = str(handle.get("protocolMode") or req.protocol_mode or "acp")
         upstream_sid = handle.get("upstreamSessionId")
 
+        negotiated_caps = {
+            **caps.model_dump(),
+            "protocolVersion": handle.get("protocolVersion"),
+            "agentInfo": handle.get("agentInfo") or {},
+            "agentCapabilities": handle.get("agentCapabilities") or {},
+            "authMethods": handle.get("authMethods") or [],
+            "replayMode": handle.get("replayMode"),
+        }
         managed = _ManagedSession(
             session_id=resolved_sid,
             agent_id=req.agent_id,
@@ -315,7 +339,7 @@ class RuntimeSessionManager:
             pid=pid,
             upstream_session_id=upstream_sid if isinstance(upstream_sid, str) else None,
             started_at=now_iso,
-            capabilities=caps.model_dump(),
+            capabilities=negotiated_caps,
         )
         self._sessions[resolved_sid] = managed
         if req.task_id:
@@ -335,7 +359,7 @@ class RuntimeSessionManager:
                     "authMode": "cli_native",
                     "isolationMode": str(handle.get("isolationClass") or req.sandbox_mode),
                     "status": "active",
-                    "capabilitiesJson": caps.model_dump_json(),
+                    "capabilitiesJson": json.dumps(negotiated_caps, ensure_ascii=False),
                     "startedAt": now_iso,
                 }
             )
@@ -539,6 +563,7 @@ class RuntimeSessionManager:
                     "id": managed.run_id,
                     "agentId": managed.agent_id,
                     "sessionId": managed.session_id,
+                    "taskId": self._session_tasks.get(managed.session_id),
                     "adapterId": managed.adapter_id,
                     "executablePath": managed.adapter_id,
                     "isolationMode": "host_supervised",
@@ -563,17 +588,41 @@ class RuntimeSessionManager:
         self, session_id: str, req: PromptRuntimeSessionRequest
     ) -> dict[str, Any]:
         managed, adapter = self._require_managed(session_id)
+        sup, _ = self._ensure_registry()
+
+        async def _sync_upstream(new_uid: str) -> None:
+            if new_uid and new_uid != managed.upstream_session_id:
+                managed.upstream_session_id = new_uid
+                await self._db_safe(
+                    sup.db_upsert_session(
+                        {
+                            "id": managed.session_id,
+                            "agentId": managed.agent_id,
+                            "adapter": managed.adapter_id,
+                            "transportMode": managed.transport_mode,
+                            "upstreamSessionId": managed.upstream_session_id,
+                            "processId": managed.pid,
+                            "workingDirectory": managed.workspace_root,
+                            "authMode": "cli_native",
+                            "isolationMode": "host_supervised",
+                            "status": managed.status,
+                            "capabilitiesJson": json.dumps(managed.capabilities, ensure_ascii=False),
+                            "startedAt": managed.started_at,
+                        }
+                    )
+                )
+
         if req.wait:
             result = await adapter.prompt(session_id, req.prompt)
             if isinstance(result.get("upstreamSessionId"), str):
-                managed.upstream_session_id = result["upstreamSessionId"]
+                await _sync_upstream(result["upstreamSessionId"])
             return result
 
         async def _bg() -> None:
             try:
                 result = await adapter.prompt(session_id, req.prompt)
                 if isinstance(result.get("upstreamSessionId"), str):
-                    managed.upstream_session_id = result["upstreamSessionId"]
+                    await _sync_upstream(result["upstreamSessionId"])
             except Exception as exc:
                 cursor = managed.next_cursor
                 managed.next_cursor += 1
@@ -685,6 +734,52 @@ class RuntimeSessionManager:
                     "liveActive": not managed.ended,
                 }
         return list(by_id.values())[:limit]
+
+    async def resolve_default_session_transport(self, adapter_id: str) -> tuple[str, str]:
+        """Choose the primary supported transport/protocol mode for a CLI adapter."""
+        canonical = adapter_id.strip().lower()
+        try:
+            _, registry = self._ensure_registry()
+            canonical = registry.normalize_id(adapter_id)
+            caps = await self.get_capabilities()
+            cap = caps.get(canonical) or {}
+            if cap.get("supports_acp"):
+                return ("stdio_structured", "acp")
+            if cap.get("supports_json_stream"):
+                return ("stdio_structured", "ndjson")
+            if cap.get("supports_pty"):
+                return ("conpty", "pty")
+        except Exception:
+            pass
+        if canonical in ("opencode", "gemini_cli", "agy"):
+            return ("stdio_structured", "acp")
+        return ("stdio_structured", "ndjson")
+
+    def extract_agent_output(self, session_id: str, *, max_chars: int = 4000) -> str:
+        """Collect bounded secret-redacted assistant/output chunks captured during a session."""
+        managed = self._sessions.get(session_id)
+        if managed is None:
+            return ""
+        chunks: list[str] = []
+        for ev in managed.buffer:
+            if ev.get("type") != "terminal.output":
+                continue
+            payload = ev.get("payload")
+            if not isinstance(payload, dict):
+                continue
+            channel = str(payload.get("channel") or "").lower()
+            if channel in ("agent_thought", "stderr_debug"):
+                continue
+            txt = str(payload.get("text") or "")
+            if txt:
+                chunks.append(txt)
+        joined = "".join(chunks).strip()
+        if not joined:
+            return ""
+        redacted = redact_secrets(joined)
+        if len(redacted) > max_chars:
+            return "... " + redacted[-max_chars:]
+        return redacted
 
     async def shutdown(self) -> None:
         for sid in list(self._sessions.keys()):

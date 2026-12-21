@@ -32,7 +32,16 @@ from langgraph.checkpoint.base import (  # noqa: E402
     get_checkpoint_id,
     get_checkpoint_metadata,
 )
-from langgraph.checkpoint.memory import writes_sort_key  # noqa: E402
+try:
+    from langgraph.checkpoint.memory import writes_sort_key  # type: ignore[attr-defined]  # noqa: E402
+except ImportError:
+    def writes_sort_key(task_path: str, task_id: str, idx: int) -> tuple[Any, ...]:
+        parsed_path = (
+            tuple(int(part) if part.isdigit() else part for part in task_path.split(","))
+            if task_path
+            else ()
+        )
+        return (parsed_path, task_id, idx)
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer  # noqa: E402
 
 

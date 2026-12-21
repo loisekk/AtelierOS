@@ -775,6 +775,25 @@ async def api_runtime_detect(refresh: bool = False) -> dict[str, Any]:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+@app.get("/api/runtimes/models", dependencies=[Depends(require_master_auth)])
+async def api_runtime_models(
+    adapterId: str,
+    workspaceRoot: str | None = None,
+    refresh: bool = False,
+) -> dict[str, Any]:
+    mgr = _runtime_manager()
+    try:
+        return await mgr.probe_cli_models(
+            adapterId,
+            workspace_root=workspaceRoot,
+            refresh=refresh,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
 @app.get("/api/runtimes/capabilities", dependencies=[Depends(require_master_auth)])
 async def api_runtime_capabilities() -> dict[str, Any]:
     mgr = _runtime_manager()
@@ -1199,6 +1218,7 @@ def _phase7(workspace_root: str = ".") -> dict[str, Any]:
     from supervisor_client import RustSupervisorClient
     from team_board import TeamBoardService
     from usage_telemetry import UsageTelemetryService
+    from voice_models import VoiceModelManager
     from voice_service import OpenAiCompatSttProvider, OpenAiCompatTtsProvider, VoiceInteractionService
     from workspace_isolation import WorkspaceIsolationManager
 
@@ -1216,7 +1236,7 @@ def _phase7(workspace_root: str = ".") -> dict[str, Any]:
     sub_mgr.register_provider(
         GatewayLlmSubagentProvider(gateway_service=provider_gateway, pipeline=p6.get("pipeline"))
     )
-    for cli_adapter in ("opencode", "gemini_cli", "agy"):
+    for cli_adapter in ("opencode", "codex", "claude_code", "gemini_cli", "qwen_code", "aider", "agy"):
         sub_mgr.register_provider(ManagedCliSubagentProvider(cli_adapter, runtime_manager))
 
     mailbox = MailboxService(sup)
@@ -1239,11 +1259,13 @@ def _phase7(workspace_root: str = ".") -> dict[str, Any]:
         pipeline=p6.get("pipeline"),
         context_assembler=p6.get("assembler"),
     )
+    voice_models = VoiceModelManager()
     voice = VoiceInteractionService(
         supervisor=sup,
         ceo_orchestrator=ceo,
         stt_provider=OpenAiCompatSttProvider(provider_registry=provider_registry),
         tts_provider=OpenAiCompatTtsProvider(provider_registry=provider_registry),
+        model_manager=voice_models,
     )
     usage = UsageTelemetryService(supervisor=sup)
 
@@ -1257,6 +1279,7 @@ def _phase7(workspace_root: str = ".") -> dict[str, Any]:
         "delegation": delegation,
         "ceo": ceo,
         "voice": voice,
+        "voiceModels": voice_models,
         "usage": usage,
     }
     _PHASE7_HOLDER.append(bundle)
@@ -1282,6 +1305,22 @@ async def api_ceo_turn(payload: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+@app.get("/api/projects/search", dependencies=[Depends(require_master_auth)])
+async def api_projects_search(q: str = "", limit: int = 8) -> dict[str, Any]:
+    sup = _phase7(".").get("supervisor")
+    return await sup.search_projects(q, limit=min(max(limit, 1), 50))
+
+
+@app.post("/api/projects/scan", dependencies=[Depends(require_master_auth)])
+async def api_projects_scan(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    sup = _phase7(".").get("supervisor")
+    body = payload or {}
+    return await sup.scan_approved_projects(
+        root_id=body.get("rootId"),
+        scan_id=body.get("scanId"),
+    )
+
+
 @app.post("/api/voice/turn", dependencies=[Depends(require_master_auth)])
 async def api_voice_turn(payload: dict[str, Any]) -> dict[str, Any]:
     for key in ("sttProviderPayload", "ttsProviderPayload", "ceoProviderPayload"):
@@ -1297,15 +1336,18 @@ async def api_voice_turn(payload: dict[str, Any]) -> dict[str, Any]:
             audio_mime_type=str(payload.get("audioMimeType") or "audio/webm"),
             language_hint=payload.get("languageHint"),
             prompt_hints=payload.get("promptHints"),
+            stt_mode=payload.get("sttMode"),
             stt_provider_id=payload.get("sttProviderId"),
             stt_model=payload.get("sttModel"),
             ceo_provider_id=payload.get("ceoProviderId"),
             ceo_model=payload.get("ceoModel"),
+            tts_mode=payload.get("ttsMode"),
             tts_provider_id=payload.get("ttsProviderId"),
             tts_model=payload.get("ttsModel"),
             tts_voice=payload.get("ttsVoice"),
             persist_transcript=bool(payload.get("persistTranscript", False)),
             allow_delegation=payload.get("allowDelegation"),
+            transcribe_only=bool(payload.get("transcribeOnly", False)),
             turn_id=payload.get("turnId"),
         )
     except ValueError as exc:
@@ -1319,6 +1361,66 @@ async def api_voice_cancel(turn_id: str) -> dict[str, Any]:
     p7 = _phase7(".")
     cancelled = p7["voice"].cancel_turn(turn_id)
     return {"ok": True, "turnId": turn_id, "cancelled": cancelled}
+
+
+@app.get("/api/voice/models", dependencies=[Depends(require_master_auth)])
+async def api_voice_list_models() -> dict[str, Any]:
+    return _phase7(".")["voiceModels"].list_models()
+
+
+@app.post("/api/voice/models/{model_id}/download", dependencies=[Depends(require_master_auth)])
+async def api_voice_download_model(model_id: str) -> dict[str, Any]:
+    try:
+        return _phase7(".")["voiceModels"].start_download(model_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/voice/models/{model_id}/cancel", dependencies=[Depends(require_master_auth)])
+async def api_voice_cancel_model(model_id: str) -> dict[str, Any]:
+    return {"ok": _phase7(".")["voiceModels"].cancel_download(model_id), "modelId": model_id}
+
+
+@app.post("/api/voice/models/{model_id}/load", dependencies=[Depends(require_master_auth)])
+async def api_voice_load_model(model_id: str) -> dict[str, Any]:
+    try:
+        return _phase7(".")["voiceModels"].load_model(model_id)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/voice/models/{model_id}/unload", dependencies=[Depends(require_master_auth)])
+async def api_voice_unload_model(model_id: str) -> dict[str, Any]:
+    return _phase7(".")["voiceModels"].unload_model(model_id)
+
+
+@app.delete("/api/voice/models/{model_id}", dependencies=[Depends(require_master_auth)])
+async def api_voice_delete_model(model_id: str) -> dict[str, Any]:
+    return _phase7(".")["voiceModels"].delete_model(model_id)
+
+
+@app.get("/api/voice/tts/accounts/{provider}/voices", dependencies=[Depends(require_master_auth)])
+async def api_voice_list_tts_voices(provider: str) -> dict[str, Any]:
+    try:
+        return await _phase7(".")["voice"].list_tts_account_voices(provider)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=redact_secrets(str(exc), provider_registry.active_secret_values())) from exc
+
+
+@app.post("/api/voice/tts/test", dependencies=[Depends(require_master_auth)])
+async def api_voice_test_tts(payload: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return await _phase7(".")["voice"].synthesize_preview(
+            tts_mode=str(payload.get("ttsMode") or "disabled"),
+            text=str(payload.get("text") or "AtelierOS voice verification complete."),
+            tts_provider_id=payload.get("ttsProviderId"),
+            tts_model=payload.get("ttsModel"),
+            tts_voice=payload.get("ttsVoice"),
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=redact_secrets(str(exc), provider_registry.active_secret_values())) from exc
 
 
 @app.post("/api/delegation/batch", dependencies=[Depends(require_master_auth)])

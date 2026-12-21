@@ -307,7 +307,8 @@ async def test_antigravity_acp_stream_json_and_registry() -> None:
         )
         registry = RuntimeAdapterRegistry(sup)
         matrix = await registry.detect_all()
-        assert len(matrix) == 3
+        assert len(matrix) == 7
+        assert {"opencode", "gemini_cli", "agy"}.issubset({item["adapter_id"] for item in matrix})
         assert registry.normalize_id("antigravity_cli") == "agy"
 
         agy = registry.get("antigravity_cli")

@@ -288,6 +288,10 @@ class AsyncOrchestrator:
             agent = await lifecycle.get_agent(owner_agent_id)
             if agent is None:
                 raise KeyError(f"Assigned agent '{owner_agent_id}' not found")
+            if exec_mode == "direct" and str(agent.get("runtimeAdapter") or "").strip().lower() == "shell":
+                raise ValueError(
+                    "This session is a shell, not a coding agent. Select a supported coding CLI such as OpenCode, Codex, Claude Code or another installed compatible agent."
+                )
             if str(agent["state"]) in ("archived", "failed"):
                 raise LifecycleTransitionError(
                     f"Agent '{owner_agent_id}' is in state '{agent['state']}' and cannot accept tasks"
@@ -473,6 +477,43 @@ class AsyncOrchestrator:
             except Exception:
                 pass
 
+    async def _emit_task_stage(
+        self,
+        lifecycle: LifecycleEngine,
+        *,
+        task_id: str,
+        agent_id: str,
+        stage: str,
+        run_id: str | None = None,
+        session_id: str | None = None,
+        extra: dict[str, Any] | None = None,
+    ) -> None:
+        try:
+            payload: dict[str, Any] = {
+                "stage": stage,
+                "taskId": task_id,
+                "agentId": agent_id,
+            }
+            if extra:
+                payload.update(extra)
+            await lifecycle._sup.db_append_event(
+                {
+                    "eventId": f"ev-stage-{task_id}-{stage}-{uuid.uuid4().hex[:6]}",
+                    "schemaVersion": 1,
+                    "correlationId": task_id,
+                    "agentId": agent_id,
+                    "runId": run_id,
+                    "sessionId": session_id,
+                    "taskId": task_id,
+                    "eventType": "task.stage_changed",
+                    "source": "orchestrator",
+                    "occurredAt": utc_now_iso(),
+                    "payloadJson": json.dumps(payload, ensure_ascii=False),
+                }
+            )
+        except Exception:
+            pass
+
     async def _execute_direct_cli_task(
         self,
         run_state: ActiveRunState,
@@ -488,9 +529,18 @@ class AsyncOrchestrator:
         async with agent_lock:
             agent = await lifecycle.get_agent(agent_id)
             assert agent is not None
+            await self._emit_task_stage(
+                lifecycle,
+                task_id=task_id,
+                agent_id=agent_id,
+                stage="resolving_project",
+                run_id=run_state.run_id,
+            )
             raw_ws = str(task.get("projectWorkspace") or agent["workspaceRoot"])
             canon_ws_info = await sup.canonicalize_workspace(raw_ws)
             canon_ws = str(canon_ws_info["workspaceRoot"])
+            adapter_id = str(agent.get("runtimeAdapter") or "opencode")
+            resolved_model = task.get("modelOverride") or agent.get("modelPreference")
 
             if self._policy_hook is not None:
                 allowed = await self._policy_hook(
@@ -498,13 +548,30 @@ class AsyncOrchestrator:
                 )
                 if not allowed:
                     await lifecycle.transition_task(
-                        task_id, "blocked", result_summary="Blocked by agent permission policy"
+                        task_id,
+                        "blocked",
+                        result_summary="Blocked by agent permission policy",
+                        verification={
+                            "executionStage": "blocked",
+                            "projectWorkspace": canon_ws,
+                            "runtimeAdapter": adapter_id,
+                            "modelResolved": resolved_model,
+                            "deskItemId": agent.get("deskItemId"),
+                        },
                     )
                     await lifecycle.transition_agent(
                         agent_id, "blocked", reason="policy_blocked", task_id=task_id
                     )
                     return {"taskId": task_id, "status": "blocked"}
 
+            await self._emit_task_stage(
+                lifecycle,
+                task_id=task_id,
+                agent_id=agent_id,
+                stage="starting",
+                run_id=run_state.run_id,
+                extra={"workspaceRoot": canon_ws, "adapterId": adapter_id},
+            )
             if str(agent["state"]) in ("ready", "idle", "stopped", "completed"):
                 await lifecycle.transition_agent(
                     agent_id, "starting", reason="direct_dispatch", run_id=run_state.run_id, task_id=task_id
@@ -525,11 +592,13 @@ class AsyncOrchestrator:
                     session_alive = False
 
             if not session_alive:
-                adapter_id = str(agent.get("runtimeAdapter") or "opencode")
                 isolation = (
                     "cli_sandbox"
                     if str(agent.get("isolationMode")) == "cli_sandbox"
                     else "host_supervised"
+                )
+                transport_mode, protocol_mode = await self._runtime_mgr.resolve_default_session_transport(
+                    adapter_id
                 )
                 started = await self._runtime_mgr.start_session(
                     StartRuntimeSessionRequest(
@@ -537,9 +606,9 @@ class AsyncOrchestrator:
                         adapter_id=adapter_id,
                         workspace_root=canon_ws,
                         task_id=task_id,
-                        transport_mode="stdio_structured",
-                        protocol_mode="acp",
-                        model=task.get("modelOverride") or agent.get("modelPreference"),
+                        transport_mode=transport_mode,
+                        protocol_mode=protocol_mode,
+                        model=resolved_model,
                         effort=agent.get("effortPreference"),
                         sandbox_mode=isolation,
                     )
@@ -554,7 +623,6 @@ class AsyncOrchestrator:
                     task_id,
                     "doing",
                     run_id=run_state.run_id,
-                    latest_run_id=run_state.run_id,
                     session_id=session_id,
                 )
             await lifecycle.transition_agent(
@@ -564,6 +632,14 @@ class AsyncOrchestrator:
                 run_id=run_state.run_id,
                 session_id=session_id,
                 task_id=task_id,
+            )
+            await self._emit_task_stage(
+                lifecycle,
+                task_id=task_id,
+                agent_id=agent_id,
+                stage="running",
+                run_id=run_state.run_id,
+                session_id=session_id,
             )
 
             prompt_text = str(task["description"])
@@ -628,11 +704,23 @@ class AsyncOrchestrator:
                 for ev in events_page.get("events", []):
                     event_sink(ev)
 
+            # Yield briefly so buffered ACP/stdout events pump cleanly before harvesting text output.
+            await asyncio.sleep(0.01)
+            agent_output = self._runtime_mgr.extract_agent_output(session_id, max_chars=4000)
+
             # Native CLI billing stays strictly distinct from Gateway API billing; missing usage stays None.
             reported_usage = prompt_result.get("usage")
             monitor.record_cli_usage(reported_usage if isinstance(reported_usage, dict) else None)
-            auth_summary = {
+            provenance_meta = {
                 "authContext": "cli_native",
+                "taskId": task_id,
+                "agentId": agent_id,
+                "deskItemId": agent.get("deskItemId"),
+                "projectWorkspace": canon_ws,
+                "runtimeAdapter": adapter_id,
+                "modelResolved": resolved_model,
+                "sessionId": session_id,
+                "runId": run_state.run_id,
                 "stopReason": prompt_result.get("stopReason"),
                 "usage": monitor.cli_native_usage,
                 "usageKnown": monitor.cli_native_usage is not None,
@@ -641,9 +729,25 @@ class AsyncOrchestrator:
                 "snapshotDigest": p6_snapshot_digest,
             }
 
-            summary = f"CLI runtime completed turn (stopReason={prompt_result.get('stopReason', 'completed')})"
-            verification: dict[str, Any] = {"executed": False, "passed": None, "details": "No verifier configured"}
+            await self._emit_task_stage(
+                lifecycle,
+                task_id=task_id,
+                agent_id=agent_id,
+                stage="verifying",
+                run_id=run_state.run_id,
+                session_id=session_id,
+            )
+
+            stop_reason_str = str(prompt_result.get("stopReason") or "completed")
+            if agent_output:
+                compact_line = " ".join(agent_output.splitlines()).strip()
+                summary = compact_line[:280] + ("..." if len(compact_line) > 280 else "")
+            else:
+                summary = f"CLI runtime completed turn (stopReason={stop_reason_str}; no assistant text emitted)"
+
+            verification: dict[str, Any] = {"executed": False, "passed": None, "testStatus": "not_run", "details": "No verifier configured"}
             final_status: Literal["review", "done", "failed"] = "review"
+            artifacts_out: list[str] = []
 
             if self._verify_hook is not None:
                 verification = await self._verify_hook(
@@ -652,6 +756,7 @@ class AsyncOrchestrator:
                         "agent": agent,
                         "workspaceRoot": canon_ws,
                         "promptResult": prompt_result,
+                        "agentOutput": agent_output,
                         "events": events_page.get("events", []),
                     }
                 )
@@ -661,28 +766,57 @@ class AsyncOrchestrator:
                     final_status = "failed"
                 else:
                     final_status = "review"
+                raw_art = verification.get("changedFiles") or verification.get("verifiedArtifacts")
+                if isinstance(raw_art, list):
+                    artifacts_out = [str(x) for x in raw_art[:100]]
             else:
-                sess_status = await self._runtime_mgr.get_status(session_id)
+                try:
+                    sess_status = await self._runtime_mgr.get_status(session_id)
+                except Exception:
+                    sess_status = {}
                 report = await completion_verifier.verify_task_completion(
                     task=task,
                     workspace_root=canon_ws,
                     process_exit_code=sess_status.get("exitCode"),
                     stop_reason=prompt_result.get("stopReason"),
+                    agent_output_excerpt=agent_output,
+                    execution_stage="review",
+                    require_changes_or_output=True,
                     authorize_test_run=False,
                 )
+                provenance_meta["exitCode"] = sess_status.get("exitCode")
                 verification = report.to_dict()
+                artifacts_out = list(report.changed_files or [])
                 if report.recommended_status == "failed":
                     final_status = "failed"
+                    verification["executionStage"] = "failed"
                 else:
-                    # Honest verification: direct turns without explicit test runs hold at 'review' until verified.
+                    # Honest verification: direct turns hold at 'review' / 'awaiting_approval' until verified/approved.
                     final_status = "review"
+                    verification["executionStage"] = "awaiting_approval"
 
+            # Guard against duplicate completion / concurrent cancellation races
+            current_before_commit = await lifecycle.get_task(task_id)
+            if str(current_before_commit.get("status")) in ("cancelled", "done", "failed"):
+                return {
+                    "taskId": task_id,
+                    "runId": run_state.run_id,
+                    "sessionId": session_id,
+                    "status": current_before_commit.get("status"),
+                    "duplicateSuppressed": True,
+                    "authContext": "cli_native",
+                    "usage": provenance_meta["usage"],
+                    "verification": {**verification, **provenance_meta},
+                }
+
+            merged_verification = {**verification, **provenance_meta}
             if final_status == "failed":
                 await lifecycle.transition_task(
                     task_id,
                     "failed",
-                    result_summary=str(verification.get("summary") or "Verification failed"),
-                    verification={**verification, **auth_summary},
+                    result_summary=str(verification.get("reasons", [""])[0] or summary or "Verification failed"),
+                    artifacts=artifacts_out,
+                    verification=merged_verification,
                     run_id=run_state.run_id,
                     session_id=session_id,
                 )
@@ -699,7 +833,8 @@ class AsyncOrchestrator:
                     task_id,
                     final_status,
                     result_summary=summary,
-                    verification={**verification, **auth_summary},
+                    artifacts=artifacts_out,
+                    verification=merged_verification,
                     run_id=run_state.run_id,
                     session_id=session_id,
                 )
@@ -711,6 +846,15 @@ class AsyncOrchestrator:
                     session_id=session_id,
                     task_id=task_id,
                 )
+
+            await self._emit_task_stage(
+                lifecycle,
+                task_id=task_id,
+                agent_id=agent_id,
+                stage=str(merged_verification.get("executionStage") or final_status),
+                run_id=run_state.run_id,
+                session_id=session_id,
+            )
 
             if final_status == "done" and hasattr(sup, "db_stage_memory_candidate"):
                 try:
@@ -735,8 +879,8 @@ class AsyncOrchestrator:
                 "sessionId": session_id,
                 "status": final_status,
                 "authContext": "cli_native",
-                "usage": auth_summary["usage"],
-                "verification": verification,
+                "usage": provenance_meta["usage"],
+                "verification": merged_verification,
             }
 
     async def _execute_langgraph_task(
@@ -809,7 +953,6 @@ class AsyncOrchestrator:
             task_id,
             "doing",
             checkpoint_thread_id=thread_id,
-            latest_run_id=run_state.run_id,
             run_id=run_state.run_id,
         )
         config = {"configurable": {"thread_id": thread_id}}
@@ -899,18 +1042,45 @@ class AsyncOrchestrator:
             if ag and ag.get("workspaceRoot"):
                 ws = str(ag["workspaceRoot"])
         canon_ws = str((await sup.canonicalize_workspace(ws))["workspaceRoot"])
+        prior_ver: dict[str, Any] = {}
+        raw_prior_ver = task.get("verificationJson") or task.get("verification")
+        if isinstance(raw_prior_ver, str) and raw_prior_ver.strip():
+            try:
+                parsed_pv = json.loads(raw_prior_ver)
+                if isinstance(parsed_pv, dict):
+                    prior_ver = parsed_pv
+            except Exception:
+                pass
+        elif isinstance(raw_prior_ver, dict):
+            prior_ver = dict(raw_prior_ver)
+        prior_artifacts: list[str] = []
+        raw_arts = task.get("artifactsJson") or task.get("artifacts")
+        if isinstance(raw_arts, str) and raw_arts.strip():
+            try:
+                parsed_pa = json.loads(raw_arts)
+                if isinstance(parsed_pa, list):
+                    prior_artifacts = [str(x) for x in parsed_pa]
+            except Exception:
+                pass
+        elif isinstance(raw_arts, list):
+            prior_artifacts = [str(x) for x in raw_arts]
+
         report = await completion_verifier.verify_task_completion(
             task=task,
             workspace_root=canon_ws,
             process_exit_code=process_exit_code,
-            stop_reason=stop_reason,
-            artifacts=artifacts,
+            stop_reason=stop_reason if stop_reason is not None else prior_ver.get("stopReason"),
+            artifacts=artifacts if artifacts is not None else prior_artifacts,
             test_command=test_command,
             authorize_test_run=authorize_test_run,
             require_tests=require_tests,
+            agent_output_excerpt=prior_ver.get("agentOutputExcerpt"),
+            execution_stage="verifying",
         )
         cur_status = str(task.get("status") or "")
         next_status = report.recommended_status
+        merged_report = {**prior_ver, **report.to_dict(), "executionStage": next_status}
+        merged_artifacts = list(dict.fromkeys([*(report.changed_files or []), *(report.verified_artifacts or [])]))
         updated = task
         if cur_status != next_status and next_status in ("done", "failed", "review"):
             try:
@@ -918,10 +1088,22 @@ class AsyncOrchestrator:
                     task_id,
                     next_status,  # type: ignore[arg-type]
                     result_summary="; ".join(report.reasons),
-                    artifacts=report.verified_artifacts,
-                    verification=report.to_dict(),
+                    artifacts=merged_artifacts,
+                    verification=merged_report,
                 )
             except LifecycleTransitionError:
+                pass
+        elif next_status == cur_status and hasattr(sup, "db_transition_task"):
+            try:
+                updated = await sup.db_transition_task(
+                    task_id,
+                    cur_status,
+                    result_summary=str(task.get("resultSummary") or "; ".join(report.reasons)),
+                    artifacts_json=json.dumps(merged_artifacts),
+                    verification_json=json.dumps(merged_report),
+                    now_iso=utc_now_iso(),
+                )
+            except Exception:
                 pass
         if hasattr(sup, "db_stage_memory_candidate") and str(updated.get("status")) == "done":
             try:

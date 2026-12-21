@@ -102,13 +102,19 @@ def _find_free_port() -> int:
 
 
 def _start_live_mcp_v2_server(expected_bearer: str) -> tuple[str, list[str], Any]:
-    """Starts an authentic MCP v2 Streamable HTTP server on 127.0.0.1 requiring Bearer auth."""
+    """Starts an authentic MCP Streamable HTTP server on 127.0.0.1 requiring Bearer auth."""
     import uvicorn
-    from mcp.server.mcpserver import MCPServer
     from mcp.types import ToolAnnotations
 
     seen_auth: list[str] = []
-    srv = MCPServer("atelier-test-mcp")
+    try:
+        from mcp.server.mcpserver import MCPServer
+        srv: Any = MCPServer("atelier-test-mcp")
+        use_stateless_kw = True
+    except ImportError:
+        from mcp.server.fastmcp import FastMCP
+        srv = FastMCP("atelier-test-mcp", stateless_http=True)
+        use_stateless_kw = False
 
     @srv.tool(
         name="echo_safe",
@@ -118,7 +124,7 @@ def _start_live_mcp_v2_server(expected_bearer: str) -> tuple[str, list[str], Any
     def echo_safe(message: str) -> str:
         return f"ECHO:{message}"
 
-    app = srv.streamable_http_app(stateless_http=True)
+    app = srv.streamable_http_app(stateless_http=True) if use_stateless_kw else srv.streamable_http_app()
 
     class _AuthMiddleware:
         def __init__(self, inner: Any) -> None:

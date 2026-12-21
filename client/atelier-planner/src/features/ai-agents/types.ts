@@ -11,6 +11,7 @@ export interface AgentConfig {
   provider: string;
   providerId?: string;
   shift?: ShiftType;
+  linkRuntimeAgent?: boolean;
 }
 
 export interface PlacedItemMeta {

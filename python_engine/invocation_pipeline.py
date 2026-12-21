@@ -421,7 +421,16 @@ class ToolInvocationPipeline:
         clean_result = json.loads(redacted_text) if was_redacted else raw_result
 
         if manifest.output_schema is not None and isinstance(clean_result, dict):
-            _jsonschema_validate(clean_result, manifest.output_schema, label=f"{capability_id}.output")
+            # MCP CallToolResult envelopes return structured payloads under structuredContent per MCP spec.
+            schema_target: Any = clean_result
+            if manifest.kind == "mcp" and "structuredContent" in clean_result:
+                schema_target = clean_result.get("structuredContent")
+                if schema_target is None:
+                    raise ToolPipelineError(
+                        "schema_validation_failed",
+                        f"{capability_id}.output missing structuredContent required by output_schema",
+                    )
+            _jsonschema_validate(schema_target, manifest.output_schema, label=f"{capability_id}.output")
 
         latency_ms = int((time.monotonic() - t0) * 1000)
 

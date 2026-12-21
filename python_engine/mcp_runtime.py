@@ -11,7 +11,17 @@ import time
 import uuid
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+import inspect
+from datetime import datetime, timedelta, timezone
+
+
+def _mcp_read_timeout_arg(client_session_cls: Any, timeout_s: float) -> Any:
+    """Adapt read_timeout_seconds across mcp 1.x (timedelta) and mcp 2.x (float)."""
+    param = inspect.signature(client_session_cls.__init__).parameters.get("read_timeout_seconds")
+    raw = str(param.annotation) if param is not None else ""
+    if "timedelta" in raw and "float" not in raw:
+        return timedelta(seconds=float(timeout_s))
+    return float(timeout_s)
 from pathlib import Path
 from typing import Any, AsyncIterator
 
@@ -830,7 +840,11 @@ class McpRuntimeManager:
                 from mcp.client.session import ClientSession
 
                 session = await stack.enter_async_context(
-                    ClientSession(read_stream, write_stream, read_timeout_seconds=timeout_s)
+                    ClientSession(
+                        read_stream,
+                        write_stream,
+                        read_timeout_seconds=_mcp_read_timeout_arg(ClientSession, timeout_s),
+                    )
                 )
                 init_res = await asyncio.wait_for(session.initialize(), timeout=timeout_s)
                 srv.protocol_version = str(getattr(init_res, "protocolVersion", "") or "2026-07-28")
@@ -935,7 +949,16 @@ class McpRuntimeManager:
     async def _open_stdio_bridge(self, srv: ManagedMcpServer) -> AsyncIterator[tuple[Any, Any]]:
         assert self._supervisor is not None
         from mcp.shared.message import SessionMessage
-        from mcp.types import jsonrpc_message_adapter
+        try:
+            from mcp.types import jsonrpc_message_adapter
+
+            def _validate_jsonrpc(raw_json: str) -> Any:
+                return jsonrpc_message_adapter.validate_json(raw_json, by_name=False)
+        except ImportError:
+            from mcp.types import JSONRPCMessage
+
+            def _validate_jsonrpc(raw_json: str) -> Any:
+                return JSONRPCMessage.model_validate_json(raw_json, by_name=False)
 
         session_id = f"mcp-{re.sub(r'[^A-Za-z0-9_-]+', '_', srv.server_id)[:20]}-{uuid.uuid4().hex[:8]}"
         non_secret_env = srv.settings.get("nonSecretEnv") if isinstance(srv.settings, dict) else None
@@ -989,7 +1012,7 @@ class McpRuntimeManager:
                                 if not stripped or not stripped.startswith("{"):
                                     continue
                                 try:
-                                    msg = jsonrpc_message_adapter.validate_json(stripped, by_name=False)
+                                    msg = _validate_jsonrpc(stripped)
                                     await read_writer.send(SessionMessage(message=msg))
                                 except Exception:
                                     continue
@@ -997,7 +1020,7 @@ class McpRuntimeManager:
                     if proc_state in ("exited", "terminated", "failed") and not chunks:
                         if buf.strip().startswith("{"):
                             try:
-                                msg = jsonrpc_message_adapter.validate_json(buf.strip(), by_name=False)
+                                msg = _validate_jsonrpc(buf.strip())
                                 await read_writer.send(SessionMessage(message=msg))
                             except Exception:
                                 pass
@@ -1074,13 +1097,22 @@ class McpRuntimeManager:
                 follow_redirects=False,
             )
         )
-        return await stack.enter_async_context(
-            streamable_http_client(
-                target,
-                http_client=http_client,
-                max_sse_event_size=MAX_SSE_EVENT_BYTES,
+        try:
+            opened = await stack.enter_async_context(
+                streamable_http_client(
+                    target,
+                    http_client=http_client,
+                    max_sse_event_size=MAX_SSE_EVENT_BYTES,
+                )
             )
-        )
+        except TypeError:
+            opened = await stack.enter_async_context(
+                streamable_http_client(
+                    target,
+                    http_client=http_client,
+                )
+            )
+        return opened[0], opened[1]
 
     async def discover_capabilities(self) -> list[CapabilityManifest]:
         # Lazy connection rule: only exposes already-discovered manifests of enabled trusted servers.
@@ -1135,14 +1167,18 @@ class McpRuntimeManager:
                 from mcp.client.session import ClientSession
 
                 session = await stack.enter_async_context(
-                    ClientSession(read_stream, write_stream, read_timeout_seconds=timeout_s)
+                    ClientSession(
+                        read_stream,
+                        write_stream,
+                        read_timeout_seconds=_mcp_read_timeout_arg(ClientSession, timeout_s),
+                    )
                 )
                 await asyncio.wait_for(session.initialize(), timeout=timeout_s)
                 result = await asyncio.wait_for(
                     session.call_tool(
                         tool_name,
                         arguments=arguments,
-                        read_timeout_seconds=timeout_s,
+                        read_timeout_seconds=_mcp_read_timeout_arg(ClientSession, timeout_s),
                     ),
                     timeout=timeout_s,
                 )

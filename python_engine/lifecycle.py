@@ -86,7 +86,7 @@ TASK_STATUS_EVENT_MAP: dict[str, str] = {
     "review": "task.review_required",
     "done": "task.completed",
     "failed": "task.failed",
-    "cancelled": "task.failed",
+    "cancelled": "task.cancelled",
 }
 
 
@@ -346,9 +346,8 @@ class LifecycleStore:
         extra_kwargs: dict[str, Any] = {}
         if checkpoint_thread_id is not None:
             extra_kwargs["checkpoint_thread_id"] = checkpoint_thread_id
-        resolved_run_id = latest_run_id or run_id
-        if resolved_run_id is not None:
-            extra_kwargs["latest_run_id"] = resolved_run_id
+        if latest_run_id is not None:
+            extra_kwargs["latest_run_id"] = latest_run_id
         if error_summary is not None:
             extra_kwargs["error_summary"] = error_summary
         if reviewed_at is not None:

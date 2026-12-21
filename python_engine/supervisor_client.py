@@ -20,6 +20,9 @@ class SupervisorRpcError(RuntimeError):
 
 class SupervisorClientProtocol(Protocol):
     async def probe_clis(self, refresh: bool = False) -> list[dict[str, Any]]: ...
+    async def probe_cli_models(
+        self, adapter_id: str, workspace_root: str | None = None, refresh: bool = False
+    ) -> dict[str, Any]: ...
     async def canonicalize_workspace(
         self, workspace_root: str, target_path: str | None = None
     ) -> dict[str, Any]: ...
@@ -254,6 +257,17 @@ class RustSupervisorClient:
         )
         clis = data.get("clis", [])
         return list(clis) if isinstance(clis, list) else []
+
+    async def probe_cli_models(
+        self, adapter_id: str, workspace_root: str | None = None, refresh: bool = False
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {
+            "adapterId": adapter_id,
+            "refresh": "1" if refresh else "0",
+        }
+        if workspace_root:
+            params["workspaceRoot"] = workspace_root
+        return await self._request_json("GET", "/supervisor/cli-models", params=params)
 
     async def canonicalize_workspace(
         self, workspace_root: str, target_path: str | None = None
@@ -1079,3 +1093,57 @@ class RustSupervisorClient:
 
     async def delete_webhook_secret(self, automation_id: str) -> dict[str, Any]:
         return await self._request_json("DELETE", f"/supervisor/secrets/webhook/{automation_id}")
+
+    # ---- P10-04: Approved Roots & Canonical Project Resolution ----
+
+    async def list_approved_project_roots(self) -> dict[str, Any]:
+        return await self._request_json("GET", "/supervisor/db/projects/roots")
+
+    async def scan_approved_projects(
+        self, *, root_id: str | None = None, scan_id: str | None = None
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {}
+        if root_id:
+            body["rootId"] = root_id
+        if scan_id:
+            body["scanId"] = scan_id
+        return await self._request_json("POST", "/supervisor/db/projects/scan", json_body=body)
+
+    async def list_projects(self) -> list[dict[str, Any]]:
+        data = await self._request_json("GET", "/supervisor/db/projects")
+        return list(data.get("projects") or [])
+
+    async def search_projects(self, query: str, limit: int = 8) -> dict[str, Any]:
+        return await self._request_json(
+            "GET",
+            "/supervisor/db/projects/search",
+            params={"q": query, "limit": limit},
+        )
+
+    async def select_project(
+        self, canonical_path: str, *, mark_used: bool = True
+    ) -> dict[str, Any]:
+        data = await self._request_json(
+            "POST",
+            "/supervisor/db/projects/select",
+            json_body={"canonicalPath": canonical_path, "markUsed": mark_used},
+        )
+        return dict(data.get("project") or {})
+
+    # ---- P10-05: Voice TTS Vault Secrets ----
+
+    async def get_tts_secret(
+        self, provider_id: str, *, status_only: bool = False
+    ) -> dict[str, Any]:
+        params = {"statusOnly": "true"} if status_only else None
+        return await self._request_json(
+            "GET", f"/supervisor/secrets/tts/{provider_id}", params=params
+        )
+
+    async def set_tts_secret(self, provider_id: str, secret: str) -> dict[str, Any]:
+        return await self._request_json(
+            "POST", f"/supervisor/secrets/tts/{provider_id}", json_body={"secret": secret}
+        )
+
+    async def delete_tts_secret(self, provider_id: str) -> dict[str, Any]:
+        return await self._request_json("DELETE", f"/supervisor/secrets/tts/{provider_id}")

@@ -80,10 +80,10 @@ export interface HomeNavGroup {
 export const HOME_NAV_GROUPS: HomeNavGroup[] = [
   {
     id: 'workspace_agents',
-    title: 'AGENT WORKSPACE',
+    title: 'WORK & RUNTIME',
     items: [
-      { id: 'agents', label: 'Agents', icon: 'fa-robot', availability: 'active', description: 'Register, configure, and inspect persistent local coding agents.' },
-      { id: 'tasks', label: 'Tasks & Verification', icon: 'fa-list-check', availability: 'active', description: 'Plan, queue, dispatch, verify, and complete durable agent work.' },
+      { id: 'agents', label: 'Agents', icon: 'fa-robot', availability: 'active', description: 'Register, configure, and inspect persistent local coding agents and office links.' },
+      { id: 'tasks', label: 'Tasks', icon: 'fa-list-check', availability: 'active', description: 'Plan, queue, dispatch, verify, and complete durable agent work.' },
       { id: 'inbox', label: 'Inbox', icon: 'fa-inbox', availability: 'active', description: 'Review actionable agent handoffs, blockers, completions, and approval alerts.' },
       { id: 'approvals', label: 'Approvals', icon: 'fa-shield-halved', availability: 'active', description: 'Authorize or deny exact single-use SHA-256 bound actions.' },
       { id: 'processes', label: 'Processes', icon: 'fa-microchip', availability: 'active', description: 'Monitor and safely control Rust-supervised OS process runs and sessions.' },
@@ -106,12 +106,10 @@ export const HOME_NAV_GROUPS: HomeNavGroup[] = [
     id: 'workspace',
     title: 'WORKSPACE',
     items: [
-      { id: 'task_box', label: 'Task Box', icon: 'fa-box-archive', availability: 'active', description: 'Compact workspace task intake and cross-link view.' },
-      { id: 'automations', label: 'Automations', icon: 'fa-clock-rotate-left', availability: 'active', description: 'Scheduled, event, task-completion, and HMAC webhook automations driving canonical CEO tasks.' },
+      { id: 'projects', label: 'Projects', icon: 'fa-folder-open', availability: 'active', description: 'User-approved scanning roots and canonical AtelierOS project bindings.' },
       { id: 'memory', label: 'Memory', icon: 'fa-database', availability: 'active', description: 'Search, curate, revise, and approve persistent agent and project memories.' },
+      { id: 'automations', label: 'Automations', icon: 'fa-clock-rotate-left', availability: 'active', description: 'Scheduled, event, task-completion, and HMAC webhook automations driving canonical CEO tasks.' },
       { id: 'stepper', label: 'Stepper', icon: 'fa-shoe-prints', availability: 'limited', description: 'Active execution step progression tied to durable tasks and events.' },
-      { id: 'projects', label: 'Projects', icon: 'fa-folder-open', availability: 'active', description: 'Canonical workspace roots bound to persisted AtelierOS agents.' },
-      { id: 'agent', label: 'Agent', icon: 'fa-id-card', availability: 'active', description: 'Direct policy profile, isolation posture, and workspace binding per agent.' },
     ],
   },
   {
@@ -119,15 +117,23 @@ export const HOME_NAV_GROUPS: HomeNavGroup[] = [
     title: 'SETTINGS',
     items: [
       { id: 'settings_appearance', label: 'Appearance & UI', icon: 'fa-sliders', availability: 'active', description: 'Typography, JetBrains Mono readability, density, motion, and visual environment.' },
-      { id: 'settings_runtime', label: 'AI Runtime & Providers', icon: 'fa-microchip', availability: 'active', description: 'API providers, native CLI installations, models, and measured token usage.' },
+      { id: 'settings_runtime', label: 'System & Voice', icon: 'fa-microchip', availability: 'active', description: 'Desktop storage, Gateway toggle, native CLIs, telemetry ledger, Voice STT/TTS & local models.' },
     ],
   },
 ];
 
+/** Normalizes legacy/alias route IDs (task_box -> tasks, agent -> agents) to one canonical destination. */
+export function normalizeHomeNavId(id: HomeNavId): HomeNavId {
+  if (id === 'task_box') return 'tasks';
+  if (id === 'agent') return 'agents';
+  return id;
+}
+
 export function findHomeNavMeta(id: HomeNavId): { groupTitle: string; entry: HomeNavEntry } | null {
-  if (id === 'office_home') return null;
+  const canonical = normalizeHomeNavId(id);
+  if (canonical === 'office_home') return null;
   for (const group of HOME_NAV_GROUPS) {
-    const entry = group.items.find((item) => item.id === id);
+    const entry = group.items.find((item) => item.id === canonical);
     if (entry) return { groupTitle: group.title, entry };
   }
   return null;
@@ -208,10 +214,20 @@ export function classifySessionLifecycleState(params: {
   processState?: string | null;
   liveActive: boolean;
   exitCode?: number | null;
+  terminationReason?: string | null;
 }): SessionLifecycleClassification {
   const proc = (params.processState ?? '').trim().toLowerCase();
   const db = (params.dbStatus ?? '').trim().toLowerCase();
+  const reason = (params.terminationReason ?? '').trim().toLowerCase();
   const effective = proc || db;
+  const userStopped =
+    effective === 'terminated' ||
+    effective === 'killed' ||
+    effective === 'stopped' ||
+    effective === 'cancelled' ||
+    reason === 'user_terminated' ||
+    reason === 'operator_terminated' ||
+    params.exitCode === -1073741510;
 
   if (params.liveActive && (!effective || effective === 'running' || effective === 'starting' || effective === 'active')) {
     return {
@@ -220,7 +236,15 @@ export function classifySessionLifecycleState(params: {
       detail: 'Attached to active host-supervised session',
     };
   }
-  if (effective === 'failed' || effective === 'error' || (params.exitCode !== null && params.exitCode !== undefined && params.exitCode !== 0)) {
+  if (userStopped && db !== 'crashed') {
+    const codeText = params.exitCode !== null && params.exitCode !== undefined ? ` (exit ${params.exitCode})` : '';
+    return {
+      kind: 'closed',
+      label: `Stopped${codeText ? ` · ${params.exitCode}` : ''}`,
+      detail: 'Session was stopped by operator or lifecycle shutdown (not a crash)',
+    };
+  }
+  if (effective === 'failed' || effective === 'crashed' || effective === 'error' || (params.exitCode !== null && params.exitCode !== undefined && params.exitCode !== 0)) {
     const codeText = params.exitCode !== null && params.exitCode !== undefined ? ` (exit ${params.exitCode})` : '';
     return {
       kind: 'failed',
@@ -228,7 +252,7 @@ export function classifySessionLifecycleState(params: {
       detail: 'Process exited with non-zero status or adapter launch error',
     };
   }
-  if (effective === 'terminated' || effective === 'stopped' || effective === 'closed' || effective === 'cancelled') {
+  if (effective === 'closed') {
     return {
       kind: 'closed',
       label: 'Closed',
@@ -772,12 +796,28 @@ export function parseVerificationReport(raw?: string | null): VerificationReport
   if (typeof parsed.passed !== 'boolean' || typeof parsed.recommendedStatus !== 'string') {
     return null;
   }
+  const rawTestStatus = typeof parsed.testStatus === 'string' ? parsed.testStatus : null;
+  const inferredTestStatus: 'passed' | 'failed' | 'not_run' | 'unknown' | 'unsupported' =
+    rawTestStatus === 'passed' ||
+      rawTestStatus === 'failed' ||
+      rawTestStatus === 'not_run' ||
+      rawTestStatus === 'unknown' ||
+      rawTestStatus === 'unsupported'
+      ? rawTestStatus
+      : parsed.testsExecuted === true
+        ? parsed.testsPassed === true
+          ? 'passed'
+          : parsed.testsPassed === false
+            ? 'failed'
+            : 'unknown'
+        : 'not_run';
   return {
     passed: parsed.passed,
     recommendedStatus: parsed.recommendedStatus,
     exitOk: Boolean(parsed.exitOk),
     testsExecuted: Boolean(parsed.testsExecuted),
     testsPassed: typeof parsed.testsPassed === 'boolean' ? parsed.testsPassed : null,
+    testStatus: inferredTestStatus,
     changedFiles: Array.isArray(parsed.changedFiles)
       ? parsed.changedFiles.filter((x): x is string => typeof x === 'string')
       : [],
@@ -786,10 +826,89 @@ export function parseVerificationReport(raw?: string | null): VerificationReport
       : [],
     testExitCode: typeof parsed.testExitCode === 'number' ? parsed.testExitCode : null,
     testOutputTail: typeof parsed.testOutputTail === 'string' ? parsed.testOutputTail : '',
+    gitBranch: typeof parsed.gitBranch === 'string' ? parsed.gitBranch : null,
+    gitStatusSummary: Array.isArray(parsed.gitStatusSummary)
+      ? parsed.gitStatusSummary.filter((x): x is string => typeof x === 'string')
+      : [],
+    gitDiffStat: typeof parsed.gitDiffStat === 'string' ? parsed.gitDiffStat : null,
+    agentOutputExcerpt: typeof parsed.agentOutputExcerpt === 'string' ? parsed.agentOutputExcerpt : null,
+    executionStage: typeof parsed.executionStage === 'string' ? parsed.executionStage : null,
+    projectWorkspace: typeof parsed.projectWorkspace === 'string' ? parsed.projectWorkspace : null,
+    runtimeAdapter: typeof parsed.runtimeAdapter === 'string' ? parsed.runtimeAdapter : null,
+    modelResolved: typeof parsed.modelResolved === 'string' ? parsed.modelResolved : null,
+    sessionId: typeof parsed.sessionId === 'string' ? parsed.sessionId : null,
+    runId: typeof parsed.runId === 'string' ? parsed.runId : null,
+    stopReason: typeof parsed.stopReason === 'string' ? parsed.stopReason : null,
+    exitCode: typeof parsed.exitCode === 'number' ? parsed.exitCode : null,
     reasons: Array.isArray(parsed.reasons)
       ? parsed.reasons.filter((x): x is string => typeof x === 'string')
       : [],
   };
+}
+
+export type CanonicalTaskLifecycleStage =
+  | 'queued'
+  | 'resolving_project'
+  | 'starting'
+  | 'running'
+  | 'verifying'
+  | 'review'
+  | 'awaiting_approval'
+  | 'done'
+  | 'blocked'
+  | 'failed'
+  | 'cancelled';
+
+/** Map persisted task status + verification stage + approvals to the observable P10 lifecycle progression. */
+export function deriveCanonicalTaskLifecycleStage(params: {
+  status: string;
+  verification?: Partial<VerificationReport> | null;
+  hasPendingApproval?: boolean;
+}): CanonicalTaskLifecycleStage {
+  const st = params.status.toLowerCase();
+  if (st === 'cancelled' || st === 'failed' || st === 'blocked' || st === 'done') {
+    return st as CanonicalTaskLifecycleStage;
+  }
+  const rawStage = params.verification?.executionStage?.toLowerCase();
+  if (st === 'review') {
+    if (params.hasPendingApproval || rawStage === 'awaiting_approval') {
+      return 'awaiting_approval';
+    }
+    return 'review';
+  }
+  if (st === 'doing') {
+    if (
+      rawStage === 'resolving_project' ||
+      rawStage === 'starting' ||
+      rawStage === 'running' ||
+      rawStage === 'verifying'
+    ) {
+      return rawStage;
+    }
+    return 'running';
+  }
+  return 'queued';
+}
+
+export function formatTestStatusBadge(
+  report?: Partial<VerificationReport> | null,
+): { status: 'passed' | 'failed' | 'not_run' | 'unknown' | 'unsupported'; label: string; bg: string; color: string } {
+  const st =
+    report?.testStatus ??
+    (report?.testsExecuted ? (report.testsPassed ? 'passed' : 'failed') : 'not_run');
+  if (st === 'passed') {
+    return { status: 'passed', label: 'Tests: Passed', bg: 'rgba(52,211,153,0.16)', color: '#86efac' };
+  }
+  if (st === 'failed') {
+    return { status: 'failed', label: 'Tests: Failed', bg: 'rgba(248,113,113,0.18)', color: '#fca5a5' };
+  }
+  if (st === 'unsupported') {
+    return { status: 'unsupported', label: 'Tests: Unsupported', bg: 'rgba(245,158,11,0.16)', color: '#fcd34d' };
+  }
+  if (st === 'unknown') {
+    return { status: 'unknown', label: 'Tests: Unknown', bg: 'rgba(148,163,184,0.18)', color: '#cbd5e1' };
+  }
+  return { status: 'not_run', label: 'Tests: Not run', bg: 'rgba(148,163,184,0.14)', color: '#cbd5e1' };
 }
 
 /** Filter output chunks rendered after a non-destructive terminal view clear. */
@@ -817,4 +936,136 @@ export function searchTerminalBufferLines(lines: string[], query: string): Termi
     }
   }
   return matches;
+}
+
+/** Normalize UI/office CLI harness aliases onto canonical runtime adapter IDs. */
+export function normalizeRuntimeAdapterId(raw?: string | null): string {
+  const key = (raw ?? '').trim().toLowerCase();
+  if (!key) return 'opencode';
+  if (key === 'claude' || key === 'claude-code' || key === 'claude_code') return 'claude_code';
+  if (key === 'gemini' || key === 'gemini-cli' || key === 'gemini_cli') return 'gemini_cli';
+  if (key === 'qwen' || key === 'qwen-code' || key === 'qwen_code') return 'qwen_code';
+  if (key === 'antigravity' || key === 'agy') return 'agy';
+  return key;
+}
+
+export interface EmployeeIdentityLike {
+  id: string;
+  name: string;
+  role?: string | null;
+  department?: string | null;
+  config?: {
+    name?: string;
+    harness?: string;
+    model?: string;
+    providerId?: string;
+  };
+}
+
+/**
+ * Resolve the canonical SQLite runtime agent explicitly linked to an office employee.
+ * Returns null when the floor employee is visual-only / unlinked (never spoofs deskId as agentId).
+ */
+export function resolveLinkedRuntimeAgent<
+  T extends { id: string; deskItemId?: string | null },
+>(
+  employee: { id: string } | null | undefined,
+  runtimeAgents: readonly T[],
+): T | null {
+  if (!employee?.id) return null;
+  return (
+    runtimeAgents.find((a) => a.deskItemId === employee.id) ??
+    runtimeAgents.find((a) => a.id === employee.id) ??
+    null
+  );
+}
+
+/** Reverse lookup: locate the spatial office employee/desk linked to a canonical runtime agent. */
+export function resolveLinkedEmployee<
+  E extends { id: string; role?: string | null; type?: string },
+>(
+  agent: { id: string; deskItemId?: string | null } | null | undefined,
+  placedItems: readonly E[],
+): E | null {
+  if (!agent) return null;
+  if (agent.deskItemId) {
+    const byDesk = placedItems.find((item) => item.id === agent.deskItemId);
+    if (byDesk) return byDesk;
+  }
+  return placedItems.find((item) => item.id === agent.id) ?? null;
+}
+
+/** Build a canonical RuntimeAgentRecord upsert payload from a spatial office employee. */
+export function buildRuntimeAgentInputFromEmployee(params: {
+  employee: EmployeeIdentityLike;
+  existing?: {
+    id: string;
+    displayName: string;
+    role: string;
+    goal: string;
+    department?: string | null;
+    runtimeAdapter: string;
+    providerId?: string | null;
+    modelPreference?: string | null;
+    effortPreference?: string | null;
+    workspaceRoot: string;
+    isolationMode: string;
+    state: string;
+    deskItemId?: string | null;
+    policyProfileJson?: string | null;
+    budgetProfileJson?: string | null;
+    createdAt: string;
+  } | null;
+  fallbackWorkspaceRoot?: string;
+  newId?: string;
+}): {
+  id: string;
+  displayName: string;
+  role: string;
+  goal: string;
+  department: string | null;
+  runtimeAdapter: string;
+  providerId: string | null;
+  modelPreference: string | null;
+  effortPreference: string | null;
+  workspaceRoot: string;
+  isolationMode: string;
+  state: 'ready' | 'idle' | 'working' | 'draft' | 'starting' | 'waiting_approval' | 'waiting_input' | 'blocked' | 'stopping' | 'stopped' | 'completed' | 'failed' | 'archived';
+  deskItemId: string;
+  policyProfileJson: string;
+  budgetProfileJson: string;
+  createdAt: string;
+  updatedAt: string;
+} {
+  const { employee, existing, fallbackWorkspaceRoot = '' } = params;
+  const now = new Date().toISOString();
+  const rawModel = employee.config?.model?.trim() ?? '';
+  const modelPref =
+    rawModel && rawModel !== '__unconfigured__'
+      ? rawModel
+      : existing?.modelPreference ?? null;
+  const safeId =
+    existing?.id ??
+    params.newId ??
+    `agent-${employee.id.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 36)}-${Date.now().toString(36)}`;
+  return {
+    id: safeId,
+    displayName: (employee.config?.name || employee.name || existing?.displayName || 'Agent').trim(),
+    role: (employee.role || existing?.role || 'specialist').trim(),
+    goal: existing?.goal || `Execute coding and research tasks assigned to ${employee.config?.name || employee.name}.`,
+    department: employee.department ?? existing?.department ?? null,
+    runtimeAdapter: normalizeRuntimeAdapterId(employee.config?.harness ?? existing?.runtimeAdapter),
+    providerId: employee.config?.providerId ?? existing?.providerId ?? null,
+    modelPreference: modelPref,
+    effortPreference: existing?.effortPreference ?? null,
+    workspaceRoot: existing?.workspaceRoot || fallbackWorkspaceRoot,
+    isolationMode: existing?.isolationMode || 'host_supervised',
+    state: (existing?.state as 'ready') || 'ready',
+    deskItemId: employee.id,
+    policyProfileJson:
+      existing?.policyProfileJson || JSON.stringify({ profile: 'workspace_approve_writes' }),
+    budgetProfileJson: existing?.budgetProfileJson || JSON.stringify({}),
+    createdAt: existing?.createdAt || now,
+    updatedAt: now,
+  };
 }

@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { isTauriDesktop } from './desktopBridge';
 import type { VaultSecretStatus } from './providerGateway';
+export type { VaultSecretStatus };
 import type { ExecutionEventRecord, SupervisedSessionInfo } from './runtimeSupervisor';
 
 export type AgentLifecycleState =
@@ -21,9 +22,14 @@ export type AgentLifecycleState =
 export type TaskStatus =
   | 'todo'
   | 'queued'
+  | 'resolving_project'
+  | 'starting'
+  | 'running'
   | 'doing'
+  | 'verifying'
   | 'blocked'
   | 'review'
+  | 'awaiting_approval'
   | 'done'
   | 'failed'
   | 'cancelled';
@@ -168,10 +174,23 @@ export interface VerificationReport {
   exitOk: boolean;
   testsExecuted: boolean;
   testsPassed: boolean | null;
+  testStatus?: 'passed' | 'failed' | 'not_run' | 'unknown' | 'unsupported';
   changedFiles: string[];
   verifiedArtifacts: string[];
   testExitCode: number | null;
   testOutputTail: string;
+  gitBranch?: string | null;
+  gitStatusSummary?: string[];
+  gitDiffStat?: string | null;
+  agentOutputExcerpt?: string | null;
+  executionStage?: string | null;
+  projectWorkspace?: string | null;
+  runtimeAdapter?: string | null;
+  modelResolved?: string | null;
+  sessionId?: string | null;
+  runId?: string | null;
+  stopReason?: string | null;
+  exitCode?: number | null;
   reasons: string[];
 }
 
@@ -1150,6 +1169,14 @@ export interface CeoTurnResponse {
   batchStatus?: string;
   reply: string;
   approvalRequired?: boolean;
+  resolvedProject?: {
+    projectId?: string;
+    displayName?: string;
+    canonicalPath: string;
+    projectType?: string;
+    confidence?: number;
+  } | null;
+  projectResolution?: Record<string, unknown> | null;
   usage: Array<Record<string, unknown>>;
   delegation: Record<string, unknown> | null;
 }
@@ -1157,11 +1184,12 @@ export interface CeoTurnResponse {
 export interface VoiceTurnResponse {
   turnId: string;
   state: string;
+  awaitingConfirmation?: boolean;
   transcript: string;
   language?: string | null;
   reply: string;
-  ceo: CeoTurnResponse;
-  stt: { providerId?: string | null; model?: string | null; durationSec?: number | null };
+  ceo: CeoTurnResponse | null;
+  stt: { providerId?: string | null; model?: string | null; durationSec?: number | null } | null;
   tts: {
     providerId: string;
     model?: string | null;
@@ -1262,20 +1290,144 @@ export async function sendCeoVoiceTurn(payload: {
   audioMimeType?: string;
   languageHint?: string;
   promptHints?: string;
+  sttMode?: string;
   sttProviderId?: string | null;
   sttModel?: string | null;
   ceoProviderId?: string | null;
   ceoModel?: string | null;
+  ttsMode?: string;
   ttsProviderId?: string | null;
   ttsModel?: string | null;
   ttsVoice?: string | null;
   persistTranscript?: boolean;
   allowDelegation?: boolean;
+  transcribeOnly?: boolean;
 }): Promise<VoiceTurnResponse> {
   if (!isTauriDesktop()) {
     throw new Error('CEO voice interaction requires the native AtelierOS desktop runtime.');
   }
   return invoke<VoiceTurnResponse>('ceo_voice_turn', { payload });
+}
+
+export interface VoiceModelEntry {
+  id: string;
+  name: string;
+  purpose: 'stt' | 'tts' | string;
+  engine: string;
+  languages: string[];
+  sourceLabel: string;
+  sourceUrl: string;
+  license: string;
+  downloadBytes: number;
+  installedBytes: number;
+  hardwareRecommendation: string;
+  quantization: string;
+  runtimeSupported: boolean;
+  statusNote: string;
+  defaultSelected: boolean;
+  installed: boolean;
+  loaded: boolean;
+  downloadState: 'idle' | 'downloading' | 'installed' | 'cancelled' | 'error' | string;
+  progressBytes: number;
+  totalBytes: number;
+  error?: string | null;
+}
+
+export interface VoiceModelListResponse {
+  modelsDir: string;
+  models: VoiceModelEntry[];
+}
+
+export interface TtsAccountVoice {
+  id: string;
+  name: string;
+  category?: string;
+  language?: string;
+  restrictedOnFreeApi?: boolean;
+  previewUrl?: string | null;
+}
+
+export interface TtsVoiceListResponse {
+  provider: string;
+  voices: TtsAccountVoice[];
+  models: string[];
+  tierNote: string;
+}
+
+export interface TtsPreviewResponse {
+  providerId: string;
+  model?: string | null;
+  voice?: string | null;
+  mimeType?: string | null;
+  audioBase64?: string | null;
+  fallbackBrowserTts: boolean;
+  charCount: number;
+  error?: string | null;
+}
+
+export async function setVoiceTtsSecret(
+  providerId: string,
+  secret: string,
+): Promise<VaultSecretStatus> {
+  if (!isTauriDesktop()) {
+    throw new Error('OS Credential Vault TTS secret storage requires the native AtelierOS desktop app.');
+  }
+  return invoke<VaultSecretStatus>('vault_set_tts_secret', { providerId, secret });
+}
+
+export async function getVoiceTtsSecretStatus(
+  providerId: string,
+): Promise<VaultSecretStatus> {
+  if (!isTauriDesktop()) {
+    return { providerId, secretRef: '', hasSecret: false, maskedHint: null };
+  }
+  return invoke<VaultSecretStatus>('vault_tts_secret_status', { providerId });
+}
+
+export async function deleteVoiceTtsSecret(
+  providerId: string,
+): Promise<VaultSecretStatus> {
+  if (!isTauriDesktop()) {
+    return { providerId, secretRef: '', hasSecret: false, maskedHint: null };
+  }
+  return invoke<VaultSecretStatus>('vault_delete_tts_secret', { providerId });
+}
+
+export async function listVoiceModels(): Promise<VoiceModelListResponse> {
+  if (!isTauriDesktop()) {
+    return { modelsDir: '', models: [] };
+  }
+  return invoke<VoiceModelListResponse>('voice_list_models');
+}
+
+export async function manageVoiceModel(
+  modelId: string,
+  action: 'download' | 'cancel' | 'load' | 'unload' | 'delete',
+): Promise<Record<string, unknown>> {
+  if (!isTauriDesktop()) {
+    throw new Error('Local voice model management requires the native AtelierOS desktop app.');
+  }
+  return invoke<Record<string, unknown>>('voice_manage_model', { modelId, action });
+}
+
+export async function listVoiceTtsVoices(provider: string): Promise<TtsVoiceListResponse> {
+  if (!isTauriDesktop()) {
+    throw new Error('Loading account TTS voices requires the native AtelierOS desktop app.');
+  }
+  return invoke<TtsVoiceListResponse>('voice_list_tts_voices', { provider });
+}
+
+export async function testVoiceTts(payload: {
+  ttsMode: string;
+  text?: string;
+  ttsProviderId?: string | null;
+  ttsModel?: string | null;
+  ttsVoice?: string | null;
+}): Promise<TtsPreviewResponse> {
+  if (!isTauriDesktop()) {
+    throw new Error('Cloud/local TTS preview requires the native AtelierOS desktop app.');
+  }
+  return invoke<TtsPreviewResponse>('voice_test_tts', { payload });
 }
 
 export async function refreshUsageQuotas(force = false): Promise<{
