@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to validate (e.g. v2.0.0)'
+        description: 'Release tag to validate (e.g. v2.0.1)'
         required: true
-        default: 'v2.0.0'
+        default: 'v2.0.1'
 
 permissions:
   contents: write
@@ -74,6 +74,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r python_engine/requirements.txt httpx
+
+      - name: Build bundled Python 3.12 Core Engine runtime
+        run: ./scripts/build-python-engine.ps1
 
       - name: Run full verification gate before packaging
         run: |

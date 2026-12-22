@@ -561,7 +561,7 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
       )}
 
       {effectiveRoute === 'settings_appearance' && (
-        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin p-5 space-y-5" data-testid="settings-appearance-workspace">
+        <main aria-label="Appearance Settings" className="flex-1 min-h-0 overflow-y-auto scroll-thin p-5 space-y-5" data-testid="settings-appearance-workspace">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-xs" style={{ borderColor: 'var(--line-soft)', background: 'var(--surface-2)', color: 'var(--charcoal-3)' }}>
             <span>
               Appearance, Typography, Scale, Density, and Motion controls apply exclusively to UI presentation and persist separately from tasks &amp; runtime state.
@@ -1075,11 +1075,11 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
               )}
             </div>
           </div>
-        </div>
+        </main>
       )}
 
       {activeRoute === 'settings_runtime' && (
-        <div className="flex-1 min-h-0 overflow-y-auto scroll-thin p-5 space-y-5" data-testid="settings-runtime-workspace">
+        <main aria-label="Runtime Settings" className="flex-1 min-h-0 overflow-y-auto scroll-thin p-5 space-y-5" data-testid="settings-runtime-workspace">
           <div>
             <h2 className="text-xs font-semibold mb-2" style={{ color: 'var(--charcoal)' }}>Desktop Storage, Updates &amp; Gateway</h2>
             <div className="p-3.5 rounded-lg border space-y-2.5" style={{ borderColor: 'var(--line-soft)', background: 'var(--surface-2)' }}>
@@ -1454,7 +1454,7 @@ export const WorkspaceStageHost: FC<WorkspaceStageHostProps> = ({
               Open Capabilities -&gt; Providers
             </button>
           </div>
-        </div>
+        </main>
       )}
     </section>
   );

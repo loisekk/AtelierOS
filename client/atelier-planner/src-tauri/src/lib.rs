@@ -4932,6 +4932,12 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            if let (Some(mgr), Ok(res_dir)) = (
+                app.try_state::<Arc<SidecarManager>>(),
+                app.path().resource_dir(),
+            ) {
+                mgr.attach_resource_dir(res_dir);
+            }
             if let Ok(db_dir) = resolve_db_directory(app.handle()) {
                 let db_path = db_dir.join(DB_FILENAME);
                 eprintln!(
@@ -5186,16 +5192,21 @@ mod tests {
         drop(conn_mut);
         let _ = fs::remove_dir_all(&dir);
 
-        // Enforce narrow single-port loopback CSP (no :* wildcard ports)
+        // Enforce narrow loopback-only dynamic-port CSP (no external http:/ws:/0.0.0.0 wildcards)
         let conf: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).expect("valid tauri.conf.json");
         let connect_src = conf["app"]["security"]["csp"]["connect-src"]
             .as_str()
             .expect("connect-src string present");
-        assert!(connect_src.contains("ws://127.0.0.1:8000"));
-        assert!(connect_src.contains("ws://localhost:8000"));
-        assert!(!connect_src.contains("127.0.0.1:*"));
-        assert!(!connect_src.contains("localhost:*"));
+        assert!(connect_src.contains("ws://127.0.0.1:*"));
+        assert!(connect_src.contains("http://127.0.0.1:*"));
+        assert!(connect_src.contains("ws://localhost:*"));
+        assert!(connect_src.contains("http://localhost:*"));
+        assert!(!connect_src.contains("0.0.0.0"));
+        let tokens: Vec<&str> = connect_src.split_whitespace().collect();
+        for forbidden in ["*", "http:", "https:", "ws:", "wss:"] {
+            assert!(!tokens.contains(&forbidden), "forbidden broad CSP token '{forbidden}' in {connect_src}");
+        }
     }
 
     #[test]
@@ -5657,8 +5668,14 @@ mod tests {
         let s_act = migrations::get_agent_session_conn(&conn, "sess-stale-active")
             .expect("get active")
             .expect("exists");
-        assert_eq!(s_act.status, "crashed");
+        assert_eq!(s_act.status, "interrupted");
         assert!(s_act.ended_at.is_some());
+
+        let runs_after = migrations::list_process_runs_conn(&conn, Some("agent-alpha"), None, None, 10)
+            .expect("list runs");
+        let stale_run = runs_after.iter().find(|r| r.id == "run-stale-1").expect("run-stale-1");
+        assert_eq!(stale_run.lifecycle_state, "interrupted");
+        assert_eq!(stale_run.error_code.as_deref(), Some("reconciled_after_restart"));
 
         let s_idle = migrations::get_agent_session_conn(&conn, "sess-stale-idle")
             .expect("get idle")
@@ -6830,11 +6847,15 @@ mod tests {
             None,
             None,
             None,
-            Some("failed"),
+            Some("interrupted"),
             20,
         )
         .expect("check reconciled run");
-        assert!(child_after.iter().any(|r| r.id == "run-child" && r.resource_summary.is_none()));
+        assert!(child_after.iter().any(|r| {
+            r.id == "run-child"
+                && r.resource_summary.is_none()
+                && r.error_code.as_deref() == Some("reconciled_after_restart")
+        }));
 
         drop(conn);
         let _ = fs::remove_dir_all(&dir);

@@ -11,11 +11,11 @@
     %APPDATA%\com.atelieros.desktop\atelieros.db.
 
 .EXAMPLE
-  irm https://raw.githubusercontent.com/loisekk/AtelierOS/v2.0.0/scripts/install-windows.ps1 | iex
+  irm https://raw.githubusercontent.com/loisekk/AtelierOS/v2.0.1/scripts/install-windows.ps1 | iex
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = '2.0.0',
+    [string]$Version = '2.0.1',
     [string]$Repository = 'loisekk/AtelierOS',
     [string]$ExpectedSha256 = '',
     [switch]$Interactive,

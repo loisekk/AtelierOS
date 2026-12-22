@@ -3083,7 +3083,7 @@ pub fn reconcile_stale_runtime_state_conn(
             continue;
         }
 
-        let next_status = if s.status == "idle" { "closed" } else { "crashed" };
+        let next_status = if s.status == "idle" { "closed" } else { "interrupted" };
         let updated = tx
             .execute(
                 "UPDATE agent_sessions
@@ -3099,7 +3099,7 @@ pub fn reconcile_stale_runtime_state_conn(
         let runs_upd = tx
             .execute(
                 "UPDATE process_runs
-                 SET lifecycle_state = 'failed',
+                 SET lifecycle_state = 'interrupted',
                      error_code = COALESCE(error_code, 'reconciled_after_restart'),
                      ended_at = COALESCE(ended_at, ?1)
                  WHERE session_id = ?2 AND lifecycle_state IN ('spawning', 'running', 'interrupting')",
@@ -3162,7 +3162,7 @@ pub fn reconcile_stale_runtime_state_conn(
             let upd = tx
                 .execute(
                     "UPDATE process_runs
-                     SET lifecycle_state = 'failed',
+                     SET lifecycle_state = 'interrupted',
                          error_code = COALESCE(error_code, 'reconciled_after_restart'),
                          ended_at = COALESCE(ended_at, ?1)
                      WHERE id = ?2 AND lifecycle_state IN ('spawning', 'running', 'interrupting')",

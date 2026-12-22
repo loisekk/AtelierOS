@@ -2,6 +2,17 @@
 
 All notable changes to **AtelierOS Desktop** (`com.atelieros.desktop`) are documented in this file.
 
+## [2.0.1] - 2026-12-22
+
+Critical packaging & reliability patch making the Windows desktop app genuinely self-contained by bundling the Python Core Engine runtime inside both GitHub installers and the Microsoft Store MSIX, plus loopback CSP, restart reconciliation, accessibility, and Skills scope fixes.
+
+### Fixed
+- **Bundled Self-Contained Python 3.12 Core Engine (P1):** Added `scripts/build-python-engine.ps1`, `python_engine/requirements.runtime.txt`, and `python_engine/requirements.runtime.lock.txt` packaging the PSF Authenticode-signed CPython `3.12.10` embeddable runtime, pinned `cp312-win_amd64` runtime wheels, non-test `python_engine/` modules, and `builtin_skills/` via Tauri `bundle.resources` and MSIX staging. Wired into both `ci.yml` and `release-windows.yml`.
+- **Deterministic Sidecar Resolution, Drained Stderr & Diagnostics (P1):** `SidecarManager` now resolves strictly from Tauri's trusted `resource_dir()` / install directory in production (no CWD or `PATH` Python fallback), continuously drains a bounded redacted stderr ring buffer so sustained stderr never blocks the child process, retries ephemeral loopback binds up to 3 times on conflict, and distinguishes missing resources, missing interpreter, missing dependency, spawn failure, startup exit, auth failure (`401`/`403`), and health timeout diagnostics.
+- **Dynamic Sidecar Port vs Loopback CSP (P1):** Updated `tauri.conf.json` `connect-src` from single-port `:8000` to narrowly scoped loopback dynamic ports (`ws://127.0.0.1:* http://127.0.0.1:* ws://localhost:* http://localhost:*`) so WebView HTTP/WebSocket traffic succeeds when port `8000` is occupied (zero external wildcards or `0.0.0.0`).
+- **Process & Session Restart Reconciliation (P2):** `reconcile_stale_runtime_state_conn` now marks unrecovered sessions and `process_runs` as `interrupted` (not `crashed`/`failed`), `classifyProcessLifecycle` surfaces legacy `v2.0.0` `reconciled_after_restart` rows as `Interrupted (reconciled)` (and orphan `running` rows without live handles as `Interrupted`), `ProcessesWorkspace` replaces `Running / Unknown` with truthful `Running` / `Unavailable (reconciled)` / `Unknown (ended)`, and `AgentInspectorView` downgrades restart reconciliation alerts from error to warning.
+- **Accessibility & Skills Scan Scope (P2):** Added `htmlFor`/`id` associations for the three Inspector context `<select>` controls, explicit `aria-label` attributes on terminal inputs (including xterm's helper textarea), semantic `<main>` landmarks on Office, Inspector, and Settings views, and a visible `Scan Workspace` label + active scan scope note in `SkillsCenterPanel`.
+
 ## [2.0.0] - 2026-12-21
 
 Major Windows desktop release consolidating Phases 1–10.2 into a unified local-first AI-agent operating environment with independent terminal modes, capability-aware ACP workflows, persistent agents and orchestration, operational diagnostics, and hardened Windows packaging.

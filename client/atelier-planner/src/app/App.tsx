@@ -348,7 +348,7 @@ function App() {
   const updateStatusRef = useRef<UpdaterStatus>('idle');
   const updateStagedVersionRef = useRef<string | null>(null);
   const updatingScreenActiveRef = useRef(false);
-  const appVersionRef = useRef(desktopInfo?.appVersion ?? '2.0.0');
+  const appVersionRef = useRef(desktopInfo?.appVersion ?? '2.0.1');
   const userBusyRef = useRef(false);
   const updateLogSeqRef = useRef(1);
 
@@ -1837,7 +1837,11 @@ function App() {
 
   return (
     <Profiler id="AtelierApp" onRender={GATEWAY_FORENSICS_FN}>
-      <div className={`workspace-full ${viewMode === '2d' ? 'theme-pixel-2d' : ''} ${viewMode === '2d' && fullscreen2d ? 'fullscreen-2d-locked' : ''} ${viewMode === '3d' && fullscreen2d ? 'immersive-3d-active' : ''}`}>
+      <div
+        role={activeWorkspace === 'office_home' ? 'main' : undefined}
+        aria-label={activeWorkspace === 'office_home' ? 'Office workspace' : undefined}
+        className={`workspace-full ${viewMode === '2d' ? 'theme-pixel-2d' : ''} ${viewMode === '2d' && fullscreen2d ? 'fullscreen-2d-locked' : ''} ${viewMode === '3d' && fullscreen2d ? 'immersive-3d-active' : ''}`}
+      >
         {/* 3D stage: NEVER unmounted — display:none only (unmount = engine
           dispose = state reset). Engine + simulation keep running in 2D mode. */}
         <div ref={containerRef} className={`blueprint-grid stage-full ${viewMode === '2d' ? 'stage-hidden' : ''}`} />

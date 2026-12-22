@@ -253,6 +253,18 @@ assert.equal(
   classifyProcessLifecycle({ lifecycleState: 'exited', exitCode: 2, errorCode: 'EXIT_2' }).bucket,
   'failed',
 );
+assert.equal(
+  classifyProcessLifecycle({ lifecycleState: 'failed', exitCode: null, errorCode: 'reconciled_after_restart' }).bucket,
+  'interrupted',
+);
+assert.equal(
+  classifyProcessLifecycle({ lifecycleState: 'interrupted', exitCode: null, errorCode: 'reconciled_after_restart' }).isLive,
+  false,
+);
+assert.equal(
+  classifyProcessLifecycle({ lifecycleState: 'running', exitCode: null, errorCode: null }).bucket,
+  'interrupted',
+);
 
 // 11. P5-06 Appearance preferences sanitization & bundled JetBrains Mono license
 const sanitizedPref = sanitizeAppearancePreferences({

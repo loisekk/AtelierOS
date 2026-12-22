@@ -86,6 +86,9 @@ jobs:
         working-directory: client/atelier-planner
         run: bun run build
 
+      - name: Build bundled Python 3.12 Core Engine runtime
+        run: ./scripts/build-python-engine.ps1
+
       - name: Run Rust Clippy, Store feature check & unit tests
         working-directory: client/atelier-planner/src-tauri
         run: |

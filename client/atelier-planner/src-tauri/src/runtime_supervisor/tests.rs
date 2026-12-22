@@ -760,7 +760,7 @@ fn supervisor_db_rpc_persists_redacts_and_reconciles_sessions() {
     assert!(!ev_resp.contains("sk-should-be-redacted-1234"));
     assert!(ev_resp.contains("[REDACTED]"));
 
-    // 4. Reconcile marks dead PID 888888 as crashed
+    // 4. Reconcile marks dead PID 888888 as interrupted (not crashed/failed without exit evidence)
     let (st_rec, rec_body) = raw_rpc_request(
         port,
         "POST",
@@ -779,7 +779,7 @@ fn supervisor_db_rpc_persists_redacts_and_reconciles_sessions() {
         None,
     );
     assert_eq!(st_get, 200);
-    assert!(get_body.contains("\"status\":\"crashed\""));
+    assert!(get_body.contains("\"status\":\"interrupted\""));
 
     supervisor.shutdown_all();
     let _ = fs::remove_dir_all(&dir);

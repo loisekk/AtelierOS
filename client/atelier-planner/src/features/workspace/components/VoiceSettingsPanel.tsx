@@ -355,6 +355,7 @@ export const VoiceSettingsPanel: React.FC<VoiceSettingsPanelProps> = ({
           <input
             type="checkbox"
             data-testid="voice-confirm-transcript-toggle"
+            aria-label="Review and edit recognized speech before sending consequential commands"
             checked={prefs.confirmSpokenTranscript}
             onChange={(e) => onUpdatePrefs({ confirmSpokenTranscript: e.target.checked })}
           />

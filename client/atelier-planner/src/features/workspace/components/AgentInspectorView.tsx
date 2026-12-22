@@ -600,22 +600,27 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
       });
     }
     if (sessionClassification.kind === 'failed' || (matchingProcessRun?.errorCode && matchingProcessRun.errorCode.length > 0)) {
+      const isReconciled = matchingProcessRun?.errorCode === 'reconciled_after_restart';
       const exitInfo = matchingProcessRun?.errorCode ?? `exit ${matchingProcessRun?.exitCode ?? selectedSession?.exitCode ?? 'unknown'}`;
       addOrMerge({
         key: `session:exit:${activeSessionId || matchingProcessRun?.id || 'unknown'}`,
-        severity: 'err',
-        title: `Session exited abnormally (${exitInfo})`,
+        severity: isReconciled ? 'warn' : 'err',
+        title: isReconciled
+          ? 'Session interrupted across restart'
+          : `Session exited abnormally (${exitInfo})`,
         agentLabel,
         taskLabel,
         sessionLabel,
         occurredAt: matchingProcessRun?.endedAt ?? selectedSession?.endedAt ?? null,
         reason: sessionTerminationReason
           ? `${exitInfo} · reason: ${sessionTerminationReason}`
-          : matchingProcessRun?.errorCode === 'reconciled_after_restart'
-            ? 'Previous desktop process exited before cleanly closing this session.'
+          : isReconciled
+            ? 'Previous desktop process closed before this session exited cleanly; final exit code is unavailable.'
             : `Process returned ${exitInfo}.`,
         affectsCurrentWork: Boolean(matchingLive),
-        recovery: 'Open Terminal History to inspect the CLI output (e.g., expired API key or crash) before relaunching.',
+        recovery: isReconciled
+          ? 'Review saved terminal output or open a new session.'
+          : 'Open Terminal History to inspect the CLI output (e.g., expired API key or crash) before relaunching.',
         rawEvents: [],
       });
     }
@@ -769,7 +774,8 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
   };
 
   const sheetContent = (
-      <div
+      <main
+        aria-label="Operational Inspector"
         className={embedded ? 'flex-1 min-h-0 overflow-y-auto scroll-thin p-4' : 'export-sheet scroll-thin'}
         data-testid={embedded ? 'agent-inspector-modal' : undefined}
         style={
@@ -885,10 +891,11 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
         {/* Context Selector Bar */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2 mb-3">
           <div className="glass-card p-2">
-            <label className="block text-[10px] uppercase tracking-wider mb-1" style={{ color: 'var(--charcoal-3)' }}>
+            <label htmlFor="inspector-agent-context" className="block text-[10px] uppercase tracking-wider mb-1" style={{ color: 'var(--charcoal-3)' }}>
               Agent Context
             </label>
             <select
+              id="inspector-agent-context"
               className="w-full text-xs px-2 py-1 rounded border bg-[#141110]"
               style={{ borderColor: 'var(--line-soft)', color: 'var(--charcoal)' }}
               data-testid="inspector-agent-select"
@@ -909,10 +916,11 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
           </div>
 
           <div className="glass-card p-2">
-            <label className="block text-[10px] uppercase tracking-wider mb-1" style={{ color: 'var(--charcoal-3)' }}>
+            <label htmlFor="inspector-task-context" className="block text-[10px] uppercase tracking-wider mb-1" style={{ color: 'var(--charcoal-3)' }}>
               Task Context
             </label>
             <select
+              id="inspector-task-context"
               className="w-full text-xs px-2 py-1 rounded border bg-[#141110]"
               style={{ borderColor: 'var(--line-soft)', color: 'var(--charcoal)' }}
               data-testid="inspector-task-select"
@@ -929,10 +937,11 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
           </div>
 
           <div className="glass-card p-2">
-            <label className="block text-[10px] uppercase tracking-wider mb-1" style={{ color: 'var(--charcoal-3)' }}>
+            <label htmlFor="inspector-session-context" className="block text-[10px] uppercase tracking-wider mb-1" style={{ color: 'var(--charcoal-3)' }}>
               Session Context
             </label>
             <select
+              id="inspector-session-context"
               className="w-full text-xs px-2 py-1 rounded border bg-[#141110]"
               style={{ borderColor: 'var(--line-soft)', color: 'var(--charcoal)' }}
               data-testid="inspector-session-select"
@@ -1807,7 +1816,7 @@ export const AgentInspectorView: FC<AgentInspectorViewProps> = ({
             </div>
           </CollapsibleInspectorSection>
         </div>
-      </div>
+      </main>
   );
 
   if (embedded) return sheetContent;

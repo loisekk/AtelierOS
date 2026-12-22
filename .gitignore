@@ -55,6 +55,7 @@ client/atelier-planner/dist/
 client/atelier-planner/node_modules/
 client/atelier-planner/src-tauri/target/
 client/atelier-planner/src-tauri/gen/
+client/atelier-planner/src-tauri/resources/python_engine/
 *.glb.bak
 
 # Local asset source archives (never commit commercial packs / zip bundles)

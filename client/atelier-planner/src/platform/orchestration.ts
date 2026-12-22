@@ -634,9 +634,12 @@ export function classifyProcessLifecycle(
   if (ls === 'interrupting' || ls === 'interrupted') {
     return {
       bucket: 'interrupted',
-      label: ls === 'interrupting' ? 'Interrupting' : 'Interrupted',
+      label: ls === 'interrupting' ? 'Interrupting' : run.errorCode === 'reconciled_after_restart' ? 'Interrupted (reconciled)' : 'Interrupted',
       isLive: liveState === 'stopping',
     };
+  }
+  if (run.errorCode === 'reconciled_after_restart') {
+    return { bucket: 'interrupted', label: 'Interrupted (reconciled)', isLive: false };
   }
   if (ls === 'killed' || ls === 'cancelled' || liveState === 'terminated') {
     return { bucket: 'cancelled', label: 'Cancelled / Terminated', isLive: false };
@@ -645,7 +648,7 @@ export function classifyProcessLifecycle(
     if (agentState === 'waiting_approval' || agentState === 'waiting_input') {
       return { bucket: 'waiting', label: 'Waiting for Approval / Input', isLive: false };
     }
-    return { bucket: 'running', label: 'Running', isLive: false };
+    return { bucket: 'interrupted', label: 'Interrupted (no live process)', isLive: false };
   }
   const code = liveHandle?.exitCode ?? run.exitCode;
   if (ls === 'failed' || liveState === 'failed' || (typeof code === 'number' && code !== 0) || Boolean(run.errorCode)) {

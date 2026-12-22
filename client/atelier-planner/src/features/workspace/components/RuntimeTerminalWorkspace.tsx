@@ -455,7 +455,7 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
     const recent: UnifiedSessionRow[] = [];
     for (const row of unifiedSessions) {
       if (row.isLive) running.push(row);
-      else if (row.persisted?.status === 'closed' || row.persisted?.status === 'crashed' || row.liveInfo?.state === 'terminated' || row.liveInfo?.state === 'failed') {
+      else if (row.persisted?.status === 'closed' || row.persisted?.status === 'interrupted' || row.persisted?.status === 'crashed' || row.liveInfo?.state === 'terminated' || row.liveInfo?.state === 'failed') {
         if (stopped.length < 8) stopped.push(row);
         else recent.push(row);
       } else {
@@ -635,6 +635,7 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
 
       const { term, fit } = createTerminalInstance();
       term.open(host);
+      term.textarea?.setAttribute('aria-label', 'Terminal input');
 
       term.attachCustomKeyEventHandler((ev) => {
         if (ev.type === 'keydown' && ev.ctrlKey && ev.key.toLowerCase() === 'f') {
@@ -1517,6 +1518,7 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
                   <input
                     autoFocus
                     type="text"
+                    aria-label="Rename session"
                     value={renameDraft}
                     onChange={(e) => setRenameDraft(e.target.value)}
                     onKeyDown={(e) => {
@@ -2099,6 +2101,7 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
             <div data-testid="terminal-search-bar" className="px-3 py-1.5 border-b flex items-center gap-2 text-xs shrink-0" style={{ background: 'rgba(28, 23, 21, 0.95)', borderColor: 'var(--line-soft)' }}>
               <input
                 type="text"
+                aria-label="Search terminal output"
                 data-testid="terminal-search-input"
                 autoFocus
                 value={searchQuery}
@@ -2166,6 +2169,7 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
                     <span className="text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>Shell profile</span>
                     <select
                       data-testid="shell-profile-select"
+                      aria-label="Shell profile"
                       value={shellProfile}
                       onChange={(e) => setShellProfile(e.target.value as ShellProfileId)}
                       className="w-full rounded px-2.5 py-1.5 text-xs border bg-[#141110]"
@@ -2181,6 +2185,7 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
                     <span className="text-[10.5px]" style={{ color: 'var(--charcoal-3)' }}>Starting folder</span>
                     <input
                       type="text"
+                      aria-label="Shell starting folder"
                       data-testid="runtime-workspace-input"
                       value={workspaceRoot}
                       onChange={(e) => {
@@ -2242,6 +2247,7 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <input
                     type="text"
+                    aria-label="CLI TUI working folder"
                     value={workspaceRoot}
                     onChange={(e) => {
                       setWorkspaceOverride(e.target.value);
@@ -2385,6 +2391,7 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
                   <div className="flex flex-wrap items-center gap-2">
                     <input
                       type="text"
+                      aria-label="ACP working folder"
                       value={workspaceRoot}
                       onChange={(e) => {
                         setWorkspaceOverride(e.target.value);
@@ -2492,6 +2499,7 @@ export const RuntimeTerminalWorkspace: React.FC<RuntimeTerminalWorkspaceProps> =
               <form onSubmit={(e) => void handleSendAcpPrompt(e)} className="flex gap-2 shrink-0">
                 <input
                   type="text"
+                  aria-label="Send a prompt to the ACP agent"
                   data-testid="acp-prompt-input"
                   value={acpPromptInput}
                   onChange={(e) => setAcpPromptInput(e.target.value)}

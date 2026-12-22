@@ -457,7 +457,15 @@ export const ProcessesWorkspace: FC<ProcessesWorkspaceProps> = ({
               </div>
               <div>
                 <dt style={{ color: 'var(--charcoal-3)' }}>Exit Code</dt>
-                <dd className="m-0">{selectedEntry.live?.exitCode ?? selectedEntry.run.exitCode ?? 'Running / Unknown'}</dd>
+                <dd className="m-0">
+                  {selectedEntry.live?.exitCode ??
+                    selectedEntry.run.exitCode ??
+                    (selectedEntry.classified.isLive
+                      ? 'Running'
+                      : selectedEntry.run.errorCode === 'reconciled_after_restart'
+                        ? 'Unavailable (reconciled)'
+                        : 'Unknown (ended)')}
+                </dd>
               </div>
               <div>
                 <dt style={{ color: 'var(--charcoal-3)' }}>Isolation</dt>
@@ -482,8 +490,17 @@ export const ProcessesWorkspace: FC<ProcessesWorkspaceProps> = ({
             </dl>
 
             {selectedEntry.run.errorCode && (
-              <div className="rounded p-2 text-[10.5px] font-mono" style={{ background: 'rgba(248, 113, 113, 0.14)', border: '1px solid rgba(248, 113, 113, 0.35)', color: '#fecaca' }}>
-                Error Code: {selectedEntry.run.errorCode}
+              <div
+                className="rounded p-2 text-[10.5px] font-mono"
+                style={
+                  selectedEntry.run.errorCode === 'reconciled_after_restart'
+                    ? { background: 'rgba(245, 158, 11, 0.14)', border: '1px solid rgba(245, 158, 11, 0.35)', color: '#fcd34d' }
+                    : { background: 'rgba(248, 113, 113, 0.14)', border: '1px solid rgba(248, 113, 113, 0.35)', color: '#fecaca' }
+                }
+              >
+                {selectedEntry.run.errorCode === 'reconciled_after_restart'
+                  ? 'Reconciled after restart — process was no longer live when AtelierOS reopened (exit code unavailable).'
+                  : `Error Code: ${selectedEntry.run.errorCode}`}
               </div>
             )}
 

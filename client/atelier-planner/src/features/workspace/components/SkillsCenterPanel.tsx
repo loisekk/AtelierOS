@@ -126,31 +126,42 @@ export const SkillsCenterPanel: FC<SkillsCenterPanelProps> = ({
 
   return (
     <div className="space-y-3 text-xs" data-testid="capabilities-skills-panel">
-      <div className="glass-card p-3 flex flex-wrap items-center gap-2">
-        <input
-          type="text"
-          className="atelier-control flex-1 min-w-[180px] font-mono"
-          value={workspaceRoot}
-          onChange={(e) => onWorkspaceRootChange(e.target.value)}
-        />
-        <input
-          type="text"
-          className="atelier-control w-48"
-          placeholder="Filter skills…"
-          value={filterText}
-          onChange={(e) => setFilterText(e.target.value)}
-        />
-        <button
-          type="button"
-          className="btn text-xs py-1 px-2.5"
-          disabled={!desktop || scanLoading || loading}
-          onClick={() => {
-            onRefreshScan();
-            void loadCatalog();
-          }}
-        >
-          {loading || scanLoading ? 'Scanning…' : 'Refresh Skills'}
-        </button>
+      <div className="glass-card p-3 space-y-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor="skills-scan-root" className="text-[11px] font-semibold shrink-0" style={{ color: 'var(--charcoal-2)' }}>
+            Scan Workspace
+          </label>
+          <input
+            id="skills-scan-root"
+            type="text"
+            aria-label="Skills scan workspace directory"
+            className="atelier-control flex-1 min-w-[180px] font-mono"
+            value={workspaceRoot}
+            onChange={(e) => onWorkspaceRootChange(e.target.value)}
+          />
+          <input
+            type="text"
+            aria-label="Filter skills"
+            className="atelier-control w-48"
+            placeholder="Filter skills…"
+            value={filterText}
+            onChange={(e) => setFilterText(e.target.value)}
+          />
+          <button
+            type="button"
+            className="btn text-xs py-1 px-2.5"
+            disabled={!desktop || scanLoading || loading}
+            onClick={() => {
+              onRefreshScan();
+              void loadCatalog();
+            }}
+          >
+            {loading || scanLoading ? 'Scanning…' : 'Refresh Skills'}
+          </button>
+        </div>
+        <div className="text-[10.5px] font-mono" style={{ color: 'var(--charcoal-3)' }} data-testid="skills-scan-scope">
+          Scope: Built-in catalog + {workspaceRoot.trim() || '.'} (.agents/skills, .claude/skills)
+        </div>
       </div>
 
       {error && (

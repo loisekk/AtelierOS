@@ -4,7 +4,7 @@
 
 <br/>
 
-![Release Target](https://img.shields.io/badge/Version-2.0.0-D4622B?style=for-the-badge)
+![Release Target](https://img.shields.io/badge/Version-2.0.1-D4622B?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D4?style=for-the-badge&logo=windows&logoColor=white)
 ![macOS](https://img.shields.io/badge/macOS-Coming%20Soon%20(Not%20Yet%20Supported)-57534E?style=for-the-badge&logo=apple&logoColor=white)
 ![Tauri](https://img.shields.io/badge/Tauri_2-Rust-FFC131?style=for-the-badge&logo=tauri&logoColor=141110)
@@ -24,7 +24,7 @@
 
 **AtelierOS** (`com.atelieros.desktop`) is a local-first **Windows desktop AI-agent operating environment** that pairs an interactive **3D Three.js architectural headquarters** and **2D Phaser 3 pixel-art office** with real Windows ConPTY terminals, coding-CLI discovery, capability-aware ACP sessions, persistent agents, task routing, approvals, memory, MCP tools, and an Operational Inspector.
 
-You run AtelierOS as a native desktop app—no Node.js, Bun, Rust, or Docker required to launch the core Starter Workspace (`291` placed objects across `10` rooms, `139` seats) with JetBrains Mono default typography and local SQLite persistence (`atelieros.db`).
+You run AtelierOS as a native desktop app—no Python, Node.js, Bun, Rust, or Docker required to launch the Starter Workspace (`291` placed objects across `10` rooms, `139` seats) or the bundled **Python 3.12 Core Engine** (**Providers**, **MCP Servers**, **Integrations**, and **Gateway**), with JetBrains Mono default typography and local SQLite persistence (`atelieros.db`).
 
 ---
 
@@ -32,9 +32,9 @@ You run AtelierOS as a native desktop app—no Node.js, Bun, Rust, or Docker req
 
 | Distribution | Release Version | Package | Status |
 |---|---|---|---|
-| **GitHub Direct** | [`v2.0.0`](https://github.com/loisekk/AtelierOS/releases/tag/v2.0.0) | Windows x64 NSIS (`.exe`) & MSI (`.msi`) | **Primary desktop release** (`v1.2.1` preserved) |
-| **Microsoft Store** | [`9MSPJGC54T24`](https://apps.microsoft.com/detail/9MSPJGC54T24) | Windows x64 MSIX (`Loisekk.AtelierOS`, `2.0.0.0`) | `2.0.0.0` package built — pending Partner Center upload & certification (`1.2.2.0` hotfix prior) |
-| **macOS** | — | Not yet available | **Unsupported in v2.0.0** (see [Platform Support](#-platform-support)) |
+| **GitHub Direct** | [`v2.0.1`](https://github.com/loisekk/AtelierOS/releases/tag/v2.0.1) | Windows x64 NSIS (`.exe`) & MSI (`.msi`) | **Primary desktop release** (`v2.0.0` & `v1.2.1` preserved) |
+| **Microsoft Store** | [`9MSPJGC54T24`](https://apps.microsoft.com/detail/9MSPJGC54T24) | Windows x64 MSIX (`Loisekk.AtelierOS`, `2.0.1.0`) | `2.0.1.0` package built — pending Partner Center upload & certification (`2.0.0.0` superseded prior to upload) |
+| **macOS** | — | Not yet available | **Unsupported in v2.0.1** (see [Platform Support](#-platform-support)) |
 
 > GitHub direct installers and Microsoft Store MSIX packages are built independently with separate update channels: GitHub builds use Minisign-verified in-app updates, while Microsoft Store builds omit the GitHub updater and receive updates exclusively through Microsoft Store.
 
@@ -44,12 +44,12 @@ You run AtelierOS as a native desktop app—no Node.js, Bun, Rust, or Docker req
 
 ### Windows — Direct GitHub Installer
 
-1. Open **[AtelierOS v2.0.0 Releases](https://github.com/loisekk/AtelierOS/releases/tag/v2.0.0)** and download `AtelierOS_2.0.0_x64-setup.exe` (per-user NSIS, no Admin required) or `AtelierOS_2.0.0_x64_en-US.msi`.
+1. Open **[AtelierOS v2.0.1 Releases](https://github.com/loisekk/AtelierOS/releases/tag/v2.0.1)** and download `AtelierOS_2.0.1_x64-setup.exe` (per-user NSIS, no Admin required) or `AtelierOS_2.0.1_x64_en-US.msi`.
 2. Verify the SHA-256 digest against the release's `SHA256SUMS.txt` before running.
 3. Or run the PowerShell helper (downloads over HTTPS, verifies `SHA256SUMS.txt`, closes any running AtelierOS cleanly, preserves `%APPDATA%\com.atelieros.desktop\atelieros.db`, and installs per-user; supports `-VerifyOnly` and `-Interactive`):
 
 ```powershell
-irm https://raw.githubusercontent.com/loisekk/AtelierOS/v2.0.0/scripts/install-windows.ps1 | iex
+irm https://raw.githubusercontent.com/loisekk/AtelierOS/v2.0.1/scripts/install-windows.ps1 | iex
 ```
 
 > **Windows SmartScreen note:** Direct GitHub `.exe`/`.msi` releases are Minisign-signed for the in-app updater, but currently lack a commercial CA Authenticode certificate (`NotSigned`), so SmartScreen may show an "Unknown publisher" prompt on direct downloads. Inspect [`scripts/install-windows.ps1`](scripts/install-windows.ps1) before piping.
@@ -73,8 +73,8 @@ Install or update through the Microsoft Store listing (`Loisekk.AtelierOS`, Prod
 | **OS** | Windows 10 (19041+) or Windows 11, `x64` |
 | **Runtime** | Microsoft Edge WebView2 Runtime (bootstrapped or offline-bundled by installer) |
 | **Graphics** | Direct3D 11 / WebGL2 GPU (integrated Intel UHD or discrete RTX/RX) |
-| **Memory / Disk** | `4 GB` RAM (`8 GB+` recommended) · `~150 MB` free disk space |
-| **Optional** | Installed coding CLIs (`opencode`, `claude`, `codex`, `agy`, `qwen`, etc.) & Python `3.10+` for sidecar/ACP features |
+| **Memory / Disk** | `4 GB` RAM (`8 GB+` recommended) · `~550 MB` free disk space (includes bundled Python 3.12 Core Engine) |
+| **Optional** | Installed coding CLIs (`opencode`, `claude`, `codex`, `agy`, `qwen`, etc.) & external API credentials (Python is **already bundled** for end users) |
 
 ---
 

@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "AtelierOS",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "identifier": "com.atelieros.desktop",
   "build": {
     "beforeDevCommand": "bun run dev",
@@ -36,7 +36,7 @@
         "font-src": "'self' data:",
         "img-src": "'self' asset: http://asset.localhost blob: data:",
         "media-src": "'self' blob: data:",
-        "connect-src": "'self' ipc: http://ipc.localhost ws://127.0.0.1:8000 ws://localhost:8000 http://127.0.0.1:8000 http://localhost:8000 blob: data:",
+        "connect-src": "'self' ipc: http://ipc.localhost ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:* blob: data:",
         "worker-src": "'self' blob:",
         "object-src": "'none'",
         "base-uri": "'self'",
@@ -69,6 +69,9 @@
     "longDescription": "AtelierOS is a local-first spatial AI Company OS combining a 3D Three.js headquarters, a Phaser 3 2D pixel-art office, and Starter Workspace v1 with offline SQLite persistence.",
     "license": "Apache-2.0",
     "licenseFile": "../../../LICENSE",
+    "resources": {
+      "resources/python_engine/": "python_engine/"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

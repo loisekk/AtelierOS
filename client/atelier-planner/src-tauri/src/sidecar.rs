@@ -1,9 +1,15 @@
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStderr, Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+
+const MAX_STDERR_RING_LINES: usize = 64;
+const MAX_STDERR_RING_BYTES: usize = 16 * 1024;
+const MAX_BIND_RETRY_ATTEMPTS: usize = 3;
 
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
@@ -102,44 +108,206 @@ pub fn pick_ephemeral_loopback_port() -> Result<u16, String> {
     Ok(port)
 }
 
-pub fn resolve_python_engine_paths() -> Option<(PathBuf, PathBuf)> {
-    let mut engine_candidates: Vec<PathBuf> = Vec::new();
-    if let Ok(env_dir) = std::env::var("ATELIER_ENGINE_DIR") {
-        let p = PathBuf::from(env_dir);
-        if p.join("main.py").is_file() {
-            engine_candidates.push(p);
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SidecarResolveError {
+    BackendResourcesMissing(String),
+    InterpreterMissing(String),
+}
+
+impl std::fmt::Display for SidecarResolveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::BackendResourcesMissing(m) | Self::InterpreterMissing(m) => f.write_str(m),
         }
     }
-    if let Ok(exe_path) = std::env::current_exe() {
-        if let Some(exe_dir) = exe_path.parent() {
-            engine_candidates.push(exe_dir.join("python_engine"));
-            engine_candidates.push(exe_dir.join("resources").join("python_engine"));
+}
+
+fn bundled_python_relative_path() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "runtime/python.exe"
+    } else {
+        "runtime/bin/python3"
+    }
+}
+
+fn redact_sidecar_text(raw: &str, secrets: &[String]) -> String {
+    let mut out = raw.to_string();
+    for s in secrets {
+        if !s.is_empty() && out.contains(s.as_str()) {
+            out = out.replace(s.as_str(), "[REDACTED]");
         }
     }
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    for ancestor in manifest_dir.ancestors().take(5) {
-        engine_candidates.push(ancestor.join("python_engine"));
+    // Mask common bearer/API-key patterns before exposing diagnostics.
+    for prefix in ["Bearer ", "sk-", "ctx7sk-", "ghp_", "xoxb-"] {
+        if let Some(idx) = out.find(prefix) {
+            let start = idx + prefix.len();
+            let rest = &out[start..];
+            let end = rest
+                .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | '}' | ')'))
+                .unwrap_or(rest.len());
+            if end >= 8 {
+                out.replace_range(start..start + end, "[REDACTED]");
+            }
+        }
     }
-    if let Ok(cwd) = std::env::current_dir() {
-        for ancestor in cwd.ancestors().take(5) {
-            engine_candidates.push(ancestor.join("python_engine"));
+    out
+}
+
+struct StderrRing {
+    lines: VecDeque<String>,
+    total_bytes: usize,
+}
+
+impl StderrRing {
+    fn new() -> Self {
+        Self {
+            lines: VecDeque::new(),
+            total_bytes: 0,
         }
     }
 
-    let engine_dir = engine_candidates
+    fn push_line(&mut self, line: String) {
+        let trimmed: String = line.chars().take(512).collect();
+        self.total_bytes = self.total_bytes.saturating_add(trimmed.len());
+        self.lines.push_back(trimmed);
+        while (self.lines.len() > MAX_STDERR_RING_LINES || self.total_bytes > MAX_STDERR_RING_BYTES)
+            && !self.lines.is_empty()
+        {
+            if let Some(old) = self.lines.pop_front() {
+                self.total_bytes = self.total_bytes.saturating_sub(old.len());
+            }
+        }
+    }
+
+    fn tail_text(&self, max_chars: usize) -> String {
+        let joined = self.lines.iter().cloned().collect::<Vec<_>>().join(" | ");
+        if joined.chars().count() <= max_chars {
+            joined
+        } else {
+            let chars: Vec<char> = joined.chars().collect();
+            chars[chars.len() - max_chars..].iter().collect()
+        }
+    }
+}
+
+fn spawn_stderr_drainer(
+    stderr: ChildStderr,
+    ring: Arc<Mutex<StderrRing>>,
+    secrets: Vec<String>,
+) -> JoinHandle<()> {
+    std::thread::spawn(move || {
+        let reader = BufReader::new(stderr);
+        for line_res in reader.lines() {
+            match line_res {
+                Ok(line) => {
+                    let clean = redact_sidecar_text(line.trim_end(), &secrets);
+                    if !clean.is_empty() {
+                        if let Ok(mut guard) = ring.lock() {
+                            guard.push_line(clean);
+                        }
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+    })
+}
+
+fn is_port_bind_conflict(stderr_text: &str) -> bool {
+    let lower = stderr_text.to_ascii_lowercase();
+    lower.contains("error while attempting to bind")
+        || lower.contains("10048")
+        || lower.contains("only one usage of each socket address")
+        || lower.contains("address already in use")
+}
+
+fn is_missing_dependency_error(stderr_text: &str) -> bool {
+    stderr_text.contains("ModuleNotFoundError") || stderr_text.contains("ImportError")
+}
+
+pub fn resolve_python_engine_paths_detailed(
+    resource_dir: Option<&Path>,
+    allow_dev_fallback: bool,
+) -> Result<(PathBuf, PathBuf), SidecarResolveError> {
+    // 1. Trusted packaged application resource paths (ALWAYS checked first in both prod and dev).
+    let mut trusted_candidates: Vec<PathBuf> = Vec::new();
+    if let Some(rd) = resource_dir {
+        trusted_candidates.push(rd.join("python_engine"));
+    }
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(exe_dir) = exe_path.parent() {
+            trusted_candidates.push(exe_dir.join("python_engine"));
+            trusted_candidates.push(exe_dir.join("resources").join("python_engine"));
+        }
+    }
+
+    let bundled_rel = bundled_python_relative_path();
+    let mut found_dir_without_interp: Option<PathBuf> = None;
+    for dir in &trusted_candidates {
+        if dir.join("main.py").is_file() {
+            let bundled_py = dir.join(bundled_rel);
+            if bundled_py.is_file() {
+                return Ok((bundled_py, dir.clone()));
+            }
+            if found_dir_without_interp.is_none() {
+                found_dir_without_interp = Some(dir.clone());
+            }
+        }
+    }
+
+    // In production release builds, never walk arbitrary CWD ancestors or execute workspace Python.
+    if !allow_dev_fallback {
+        if let Some(dir) = found_dir_without_interp {
+            return Err(SidecarResolveError::InterpreterMissing(format!(
+                "Python interpreter missing: expected bundled runtime at {} (under {})",
+                dir.join(bundled_rel).display(),
+                dir.display()
+            )));
+        }
+        return Err(SidecarResolveError::BackendResourcesMissing(
+            "Backend resources missing: bundled python_engine/main.py not found in trusted application resource directory. Reinstall AtelierOS.".to_string(),
+        ));
+    }
+
+    // 2. Developer-only overrides & checkout virtualenvs (debug/test-isolation/unit tests only).
+    let mut dev_engine_candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(env_dir) = std::env::var("ATELIER_ENGINE_DIR") {
+        let p = PathBuf::from(env_dir);
+        if p.join("main.py").is_file() {
+            dev_engine_candidates.push(p);
+        }
+    }
+    if let Some(dir) = found_dir_without_interp {
+        dev_engine_candidates.push(dir);
+    }
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    for ancestor in manifest_dir.ancestors().take(5) {
+        dev_engine_candidates.push(ancestor.join("python_engine"));
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        for ancestor in cwd.ancestors().take(5) {
+            dev_engine_candidates.push(ancestor.join("python_engine"));
+        }
+    }
+
+    let engine_dir = dev_engine_candidates
         .into_iter()
-        .find(|dir| dir.join("main.py").is_file())?;
+        .find(|dir| dir.join("main.py").is_file())
+        .ok_or_else(|| {
+            SidecarResolveError::BackendResourcesMissing(
+                "Backend resources missing: python_engine/main.py not found in app resources or development checkout".to_string(),
+            )
+        })?;
 
     let mut python_candidates: Vec<PathBuf> = Vec::new();
     if let Ok(env_py) = std::env::var("ATELIER_PYTHON_BIN") {
         python_candidates.push(PathBuf::from(env_py));
     }
+    python_candidates.push(engine_dir.join(bundled_rel));
     if cfg!(target_os = "windows") {
-        python_candidates.push(engine_dir.join("runtime").join("python.exe"));
         python_candidates.push(engine_dir.join("venv").join("Scripts").join("python.exe"));
         python_candidates.push(engine_dir.join(".venv").join("Scripts").join("python.exe"));
     } else {
-        python_candidates.push(engine_dir.join("runtime").join("bin").join("python3"));
         python_candidates.push(engine_dir.join("venv").join("bin").join("python"));
         python_candidates.push(engine_dir.join(".venv").join("bin").join("python"));
     }
@@ -147,9 +315,26 @@ pub fn resolve_python_engine_paths() -> Option<(PathBuf, PathBuf)> {
     let python_exe = python_candidates
         .into_iter()
         .find(|p| p.is_file())
-        .or_else(|| resolve_executable_on_path(if cfg!(target_os = "windows") { "python.exe" } else { "python3" }))?;
+        .or_else(|| {
+            resolve_executable_on_path(if cfg!(target_os = "windows") {
+                "python.exe"
+            } else {
+                "python3"
+            })
+        })
+        .ok_or_else(|| {
+            SidecarResolveError::InterpreterMissing(format!(
+                "Python interpreter missing for engine at {} (no bundled runtime, venv, or python on PATH)",
+                engine_dir.display()
+            ))
+        })?;
 
-    Some((python_exe, engine_dir))
+    Ok((python_exe, engine_dir))
+}
+
+#[cfg(test)]
+pub fn resolve_python_engine_paths() -> Option<(PathBuf, PathBuf)> {
+    resolve_python_engine_paths_detailed(None, true).ok()
 }
 
 fn resolve_executable_on_path(binary_name: &str) -> Option<PathBuf> {
@@ -166,6 +351,8 @@ fn resolve_executable_on_path(binary_name: &str) -> Option<PathBuf> {
 struct RunningSidecar {
     child: Child,
     _job: Option<JobHandle>,
+    stderr_ring: Arc<Mutex<StderrRing>>,
+    _stderr_thread: Option<JoinHandle<()>>,
     port: u16,
     master_token: ZeroizingSecret,
     ui_ws_token: ZeroizingSecret,
@@ -175,6 +362,7 @@ struct RunningSidecar {
 pub struct SidecarManager {
     inner: Mutex<SidecarInner>,
     supervisor: Mutex<Option<Arc<RuntimeSupervisor>>>,
+    resource_dir: Mutex<Option<PathBuf>>,
     startup_lock: Mutex<()>,
 }
 
@@ -207,6 +395,7 @@ impl SidecarManager {
                 last_health_check_at: None,
             }),
             supervisor: Mutex::new(None),
+            resource_dir: Mutex::new(None),
             startup_lock: Mutex::new(()),
         }
     }
@@ -214,6 +403,12 @@ impl SidecarManager {
     pub fn attach_supervisor(&self, supervisor: Arc<RuntimeSupervisor>) {
         if let Ok(mut guard) = self.supervisor.lock() {
             *guard = Some(supervisor);
+        }
+    }
+
+    pub fn attach_resource_dir(&self, path: PathBuf) {
+        if let Ok(mut guard) = self.resource_dir.lock() {
+            *guard = Some(path);
         }
     }
 
@@ -256,10 +451,17 @@ impl SidecarManager {
     fn refresh_exit_state_locked(&self, guard: &mut SidecarInner) {
         if let Some(ref mut running) = guard.running {
             if let Ok(Some(exit_status)) = running.child.try_wait() {
+                let tail = running
+                    .stderr_ring
+                    .lock()
+                    .map(|r| r.tail_text(360))
+                    .unwrap_or_default();
                 guard.state = SidecarLifecycleState::Error;
-                guard.diagnostic = Some(format!(
-                    "Python Core Engine exited unexpectedly with status {exit_status}"
-                ));
+                guard.diagnostic = Some(if tail.is_empty() {
+                    format!("Python Core Engine exited unexpectedly with status {exit_status}")
+                } else {
+                    format!("Python Core Engine exited unexpectedly ({exit_status}): {tail}")
+                });
                 guard.running = None;
             }
         }
@@ -301,142 +503,201 @@ impl SidecarManager {
             self.stop()?;
         }
 
-        let (python_exe, engine_dir) = resolve_python_engine_paths().ok_or_else(|| {
-            let msg = "Python Core Engine runtime not found (python_engine/main.py or interpreter missing)";
-            if let Ok(mut guard) = self.inner.lock() {
-                guard.state = SidecarLifecycleState::Error;
-                guard.diagnostic = Some(msg.to_string());
-            }
-            msg.to_string()
-        })?;
+        let resource_dir = self.resource_dir.lock().ok().and_then(|g| g.clone());
+        let allow_dev_fallback = cfg!(any(debug_assertions, test, feature = "test-isolation"));
+        let (python_exe, engine_dir) =
+            resolve_python_engine_paths_detailed(resource_dir.as_deref(), allow_dev_fallback)
+                .map_err(|err| {
+                    let msg = err.to_string();
+                    if let Ok(mut guard) = self.inner.lock() {
+                        guard.state = SidecarLifecycleState::Error;
+                        guard.diagnostic = Some(msg.clone());
+                    }
+                    msg
+                })?;
 
-        let port = pick_ephemeral_loopback_port()?;
         let master_token = ZeroizingSecret::new(generate_entropy_hex_256()?);
         let ui_ws_token = ZeroizingSecret::new(generate_entropy_hex_256()?);
         let supervisor_creds = self.supervisor_rpc_credentials()?;
-
-        {
-            let mut guard = self
-                .inner
-                .lock()
-                .map_err(|_| "Sidecar state lock poisoned".to_string())?;
-            guard.state = SidecarLifecycleState::Starting;
-            guard.diagnostic = None;
+        let mut secrets_to_redact = vec![
+            master_token.as_str().to_string(),
+            ui_ws_token.as_str().to_string(),
+        ];
+        if let Some((_, ref sup_tok)) = supervisor_creds {
+            secrets_to_redact.push(sup_tok.as_str().to_string());
         }
 
-        let mut cmd = Command::new(&python_exe);
-        cmd.current_dir(&engine_dir)
-            .args([
-                "-m",
-                "uvicorn",
-                "main:app",
-                "--host",
-                "127.0.0.1",
-                "--port",
-                &port.to_string(),
-                "--log-level",
-                "warning",
-            ])
-            // Master, UI, and supervisor tokens travel ONLY via child env to python_engine, never CLI args or CLI child envs.
-            .env("ATELIER_GATEWAY_TOKEN", master_token.as_str())
-            .env("ATELIER_UI_WS_TOKEN", ui_ws_token.as_str())
-            .env("PYTHONUTF8", "1")
-            .env("PYTHONIOENCODING", "utf-8")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
+        let mut last_err_msg = String::new();
+        for attempt in 0..MAX_BIND_RETRY_ATTEMPTS {
+            let port = pick_ephemeral_loopback_port()?;
 
-        if let Some((ref sup_url, ref sup_tok)) = supervisor_creds {
-            cmd.env("ATELIER_SUPERVISOR_URL", sup_url)
-                .env("ATELIER_SUPERVISOR_TOKEN", sup_tok.as_str());
-        }
-        if let Some(data_dir) = std::env::var_os("ATELIEROS_DATA_DIR") {
-            cmd.env("ATELIEROS_DATA_DIR", data_dir);
-        }
-
-        #[cfg(target_os = "windows")]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x08000000;
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
-
-        let mut child = cmd.spawn().map_err(|e| {
-            let msg = format!("Failed starting Python Core Engine ({}): {e}", python_exe.display());
-            if let Ok(mut guard) = self.inner.lock() {
-                guard.state = SidecarLifecycleState::Error;
-                guard.diagnostic = Some(msg.clone());
+            {
+                let mut guard = self
+                    .inner
+                    .lock()
+                    .map_err(|_| "Sidecar state lock poisoned".to_string())?;
+                guard.state = SidecarLifecycleState::Starting;
+                guard.diagnostic = None;
             }
-            msg
-        })?;
 
-        let job = bind_child_kill_on_close(&child);
+            let mut cmd = Command::new(&python_exe);
+            cmd.current_dir(&engine_dir)
+                .args([
+                    "-m",
+                    "uvicorn",
+                    "main:app",
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    &port.to_string(),
+                    "--log-level",
+                    "warning",
+                ])
+                // Master, UI, and supervisor tokens travel ONLY via child env to python_engine, never CLI args or CLI child envs.
+                .env("ATELIER_GATEWAY_TOKEN", master_token.as_str())
+                .env("ATELIER_UI_WS_TOKEN", ui_ws_token.as_str())
+                .env("PYTHONUTF8", "1")
+                .env("PYTHONIOENCODING", "utf-8")
+                .env("PYTHONDONTWRITEBYTECODE", "1")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped());
 
-        let deadline = Instant::now() + Duration::from_secs(18);
-        let mut ready = false;
-        let mut early_exit: Option<String> = None;
-        while Instant::now() < deadline {
-            if let Ok(Some(exit_status)) = child.try_wait() {
-                let mut stderr_tail = String::new();
-                if let Some(mut err_pipe) = child.stderr.take() {
-                    let _ = err_pipe.read_to_string(&mut stderr_tail);
+            if let Some((ref sup_url, ref sup_tok)) = supervisor_creds {
+                cmd.env("ATELIER_SUPERVISOR_URL", sup_url)
+                    .env("ATELIER_SUPERVISOR_TOKEN", sup_tok.as_str());
+            }
+            if let Some(data_dir) = std::env::var_os("ATELIEROS_DATA_DIR") {
+                cmd.env("ATELIEROS_DATA_DIR", data_dir);
+            }
+
+            #[cfg(target_os = "windows")]
+            {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x08000000;
+                cmd.creation_flags(CREATE_NO_WINDOW);
+            }
+
+            let mut child = cmd.spawn().map_err(|e| {
+                let msg = format!(
+                    "Failed to start Python Core Engine ({}): {e}",
+                    python_exe.display()
+                );
+                if let Ok(mut guard) = self.inner.lock() {
+                    guard.state = SidecarLifecycleState::Error;
+                    guard.diagnostic = Some(msg.clone());
                 }
-                let trimmed_err: String = stderr_tail.trim().chars().take(400).collect();
-                early_exit = Some(format!(
-                    "Python Core Engine exited before becoming ready ({exit_status}): {trimmed_err}"
-                ));
-                break;
-            }
-            if matches!(
-                http_loopback_json(
+                msg
+            })?;
+
+            let job = bind_child_kill_on_close(&child);
+            let stderr_ring = Arc::new(Mutex::new(StderrRing::new()));
+            let stderr_thread = child
+                .stderr
+                .take()
+                .map(|pipe| spawn_stderr_drainer(pipe, Arc::clone(&stderr_ring), secrets_to_redact.clone()));
+
+            let deadline = Instant::now() + Duration::from_secs(20);
+            let mut ready = false;
+            let mut retry_bind = false;
+            let mut early_exit: Option<String> = None;
+            while Instant::now() < deadline {
+                if let Ok(Some(exit_status)) = child.try_wait() {
+                    // Brief pause so the drainer thread captures final stderr lines before formatting.
+                    std::thread::sleep(Duration::from_millis(40));
+                    let tail = stderr_ring
+                        .lock()
+                        .map(|r| r.tail_text(400))
+                        .unwrap_or_default();
+                    if attempt + 1 < MAX_BIND_RETRY_ATTEMPTS && is_port_bind_conflict(&tail) {
+                        retry_bind = true;
+                    } else if is_missing_dependency_error(&tail) {
+                        early_exit = Some(format!(
+                            "Required dependency missing in Python Core Engine ({exit_status}): {tail}"
+                        ));
+                    } else {
+                        early_exit = Some(format!(
+                            "Backend exited during startup ({exit_status}): {tail}"
+                        ));
+                    }
+                    break;
+                }
+                match http_loopback_json(
                     port,
                     "GET",
                     "/health",
                     Some(master_token.as_str()),
                     None,
                     Duration::from_millis(750),
-                ),
-                Ok((200, _))
-            ) {
-                ready = true;
-                break;
+                ) {
+                    Ok((200, _)) => {
+                        ready = true;
+                        break;
+                    }
+                    Ok((401, _)) | Ok((403, _)) => {
+                        early_exit = Some(
+                            "Authentication failed: Python Core Engine rejected sidecar health bearer token (HTTP 401/403)".to_string(),
+                        );
+                        break;
+                    }
+                    _ => {}
+                }
+                std::thread::sleep(Duration::from_millis(120));
             }
-            std::thread::sleep(Duration::from_millis(120));
-        }
 
-        if !ready {
+            if ready {
+                let checked = current_utc_iso();
+                {
+                    let mut guard = self
+                        .inner
+                        .lock()
+                        .map_err(|_| "Sidecar state lock poisoned".to_string())?;
+                    guard.state = SidecarLifecycleState::Ready;
+                    guard.diagnostic = None;
+                    guard.last_health_check_at = Some(checked.clone());
+                    guard.running = Some(RunningSidecar {
+                        child,
+                        _job: job,
+                        stderr_ring,
+                        _stderr_thread: stderr_thread,
+                        port,
+                        master_token,
+                        ui_ws_token,
+                        last_health_check_at: Some(checked),
+                    });
+                }
+                return Ok(self.status());
+            }
+
             let _ = child.kill();
             let _ = child.wait();
             drop(job);
-            let msg = early_exit
-                .unwrap_or_else(|| "Timed out waiting for Python Core Engine health endpoint".to_string());
-            if let Ok(mut guard) = self.inner.lock() {
-                guard.state = SidecarLifecycleState::Error;
-                guard.diagnostic = Some(msg.clone());
+            // Let the stderr drainer exit naturally on EOF without risking a pipe-inheritance deadlock.
+            drop(stderr_thread);
+
+            if retry_bind {
+                continue;
             }
-            return Err(msg);
-        }
 
-        let checked = current_utc_iso();
-        {
-            let mut guard = self
-                .inner
+            let tail = stderr_ring
                 .lock()
-                .map_err(|_| "Sidecar state lock poisoned".to_string())?;
-            guard.state = SidecarLifecycleState::Ready;
-            guard.diagnostic = None;
-            guard.last_health_check_at = Some(checked.clone());
-            guard.running = Some(RunningSidecar {
-                child,
-                _job: job,
-                port,
-                master_token,
-                ui_ws_token,
-                last_health_check_at: Some(checked),
+                .map(|r| r.tail_text(360))
+                .unwrap_or_default();
+            last_err_msg = early_exit.unwrap_or_else(|| {
+                if tail.is_empty() {
+                    "Health check timed out waiting for Python Core Engine /health endpoint".to_string()
+                } else {
+                    format!("Health check timed out waiting for Python Core Engine: {tail}")
+                }
             });
+            break;
         }
 
-        Ok(self.status())
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.state = SidecarLifecycleState::Error;
+            guard.diagnostic = Some(last_err_msg.clone());
+        }
+        Err(last_err_msg)
     }
 
     pub fn stop(&self) -> Result<SidecarStatus, String> {
@@ -454,6 +715,7 @@ impl SidecarManager {
             let _ = running.child.kill();
             let _ = running.child.wait();
             drop(running._job);
+            drop(running._stderr_thread);
         }
 
         Ok(self.status())
@@ -766,5 +1028,69 @@ mod tests {
                 "python sidecar PID {pid} must not remain running after stop(): {stdout}"
             );
         }
+    }
+
+    #[test]
+    fn sidecar_stderr_ring_is_bounded_redacted_and_never_blocks_on_burst() {
+        let mut ring = StderrRing::new();
+        for i in 0..200 {
+            ring.push_line(format!("line {i} token=secret-tok-123 Bearer abcdefghijkl123456"));
+        }
+        assert!(ring.lines.len() <= MAX_STDERR_RING_LINES);
+        assert!(ring.total_bytes <= MAX_STDERR_RING_BYTES);
+
+        let clean = redact_sidecar_text(
+            "failed auth tok=master-abc-999 Bearer xyz987654321 sk-proj-1234567890",
+            &["master-abc-999".to_string()],
+        );
+        assert!(!clean.contains("master-abc-999"));
+        assert!(!clean.contains("xyz987654321"));
+        assert!(!clean.contains("1234567890"));
+        assert!(clean.contains("[REDACTED]"));
+
+        // Verify draining a >128 KiB stderr burst from a real child never deadlocks.
+        if let Some((py, _)) = resolve_python_engine_paths() {
+            let mut cmd = Command::new(py);
+            cmd.args(["-c", "import sys; sys.stderr.write(('x'*250+'\\n')*600); sys.stderr.flush()"])
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped());
+            let mut child = cmd.spawn().expect("spawn stderr burst child");
+            let rr = Arc::new(Mutex::new(StderrRing::new()));
+            let drainer = spawn_stderr_drainer(child.stderr.take().unwrap(), Arc::clone(&rr), Vec::new());
+            let st = child.wait().expect("stderr burst child must exit without blocking");
+            assert!(st.success());
+            drainer.join().expect("stderr drainer joins");
+            let guard = rr.lock().unwrap();
+            assert!(guard.lines.len() <= MAX_STDERR_RING_LINES);
+            assert!(guard.total_bytes <= MAX_STDERR_RING_BYTES);
+        }
+    }
+
+    #[test]
+    fn sidecar_prod_resolver_reports_missing_resources_vs_interpreter_without_cwd_fallback() {
+        let missing_dir = std::env::temp_dir().join("atelier-nonexistent-res-dir-v201");
+        let err = resolve_python_engine_paths_detailed(Some(&missing_dir), false);
+        assert!(matches!(err, Err(SidecarResolveError::BackendResourcesMissing(_)) | Err(SidecarResolveError::InterpreterMissing(_))));
+
+        // Create fake engine_dir with main.py only (no bundled runtime/python.exe)
+        let fake_root = std::env::temp_dir().join(format!("atelier-fake-res-{}", std::process::id()));
+        let fake_eng = fake_root.join("python_engine");
+        let _ = std::fs::remove_dir_all(&fake_root);
+        std::fs::create_dir_all(&fake_eng).unwrap();
+        std::fs::write(fake_eng.join("main.py"), "# stub\n").unwrap();
+        let err_interp = resolve_python_engine_paths_detailed(Some(&fake_root), false);
+        assert!(matches!(err_interp, Err(SidecarResolveError::InterpreterMissing(_))));
+        let _ = std::fs::remove_dir_all(&fake_root);
+    }
+
+    #[test]
+    fn sidecar_falls_back_when_port_8000_is_occupied() {
+        let held = TcpListener::bind(("127.0.0.1", 8000));
+        let picked = pick_ephemeral_loopback_port().expect("pick fallback port");
+        if held.is_ok() {
+            assert_ne!(picked, 8000);
+        }
+        assert!(picked > 0);
+        drop(held);
     }
 }

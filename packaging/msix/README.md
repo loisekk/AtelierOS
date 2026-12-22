@@ -29,6 +29,7 @@ $stage = Join-Path $env:TEMP 'atelier-msix-stage'
 Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path (Join-Path $stage 'Assets') -Force | Out-Null
 Copy-Item 'client\atelier-planner\src-tauri\target\release\atelier-os.exe' (Join-Path $stage 'atelier-os.exe')
+Copy-Item 'client\atelier-planner\src-tauri\resources\python_engine' (Join-Path $stage 'python_engine') -Recurse -Force
 Copy-Item 'packaging\msix\AppxManifest.xml' (Join-Path $stage 'AppxManifest.xml')
 Copy-Item 'client\atelier-planner\src-tauri\icons\Square44x44Logo.png' (Join-Path $stage 'Assets\Square44x44Logo.png')
 Copy-Item 'client\atelier-planner\src-tauri\icons\Square71x71Logo.png' (Join-Path $stage 'Assets\Square71x71Logo.png')
@@ -37,7 +38,7 @@ Copy-Item 'client\atelier-planner\src-tauri\icons\StoreLogo.png' (Join-Path $sta
 
 # 3. Pack MSIX with Windows SDK makeappx.exe
 $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" | Sort-Object FullName -Descending | Select-Object -First 1
-& $makeappx.FullName pack /d $stage /p 'AtelierOS_2.0.0_x64.msix' /o
+& $makeappx.FullName pack /d $stage /p 'AtelierOS_2.0.1_x64.msix' /o
 ```
 
 ## Partner Center Submission Checklist
@@ -45,4 +46,4 @@ $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\ma
 1. Register an **Individual** (free) or **Company** account in Microsoft Partner Center (account type cannot be changed later).
 2. Reserve the app name (`AtelierOS`) and copy exact `Package/Identity/Name`, `Package/Identity/Publisher`, and `PublisherDisplayName` into `AppxManifest.xml`.
 3. Run Windows App Certification Kit (`appcert.exe` / Store WACK) locally against the packed MSIX (requires signing with a temporary test cert imported to `LocalMachine\TrustedPeople` only for local WACK/sideloading, never committed to git).
-4. Upload the unsigned `AtelierOS_2.0.0_x64.msix` directly to Partner Center (or `.msixupload` only if bundling `.appxsym` symbols from Visual Studio; never rename `.msix`); Microsoft re-signs the final Store package during certification.
+4. Upload the unsigned `AtelierOS_2.0.1_x64.msix` directly to Partner Center (or `.msixupload` only if bundling `.appxsym` symbols from Visual Studio; never rename `.msix`); Microsoft re-signs the final Store package during certification.
