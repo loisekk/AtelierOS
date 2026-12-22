@@ -155,9 +155,9 @@ try {
     }
     $manifest | ConvertTo-Json | Set-Content -Path (Join-Path $stageDir 'runtime-manifest.json') -Encoding utf8
 
-    # Security check: ensure zero forbidden files leaked into the staged bundle.
+    # Security check: ensure zero forbidden files leaked into the staged bundle (match relative segment to avoid 8.3 RUNNER~1 mismatch).
     $forbidden = @(Get-ChildItem -Path $stageDir -Recurse -File -Force | Where-Object {
-        ($_.DirectoryName -notlike "$sitePkgs*") -and (
+        ($_.DirectoryName -notmatch '[\\/]runtime[\\/]Lib[\\/]site-packages([\\/]|$)') -and (
             $_.Name -like '.env*' -or
             $_.Name -like 'test_*.py' -or
             $_.Extension -in @('.onnx', '.gguf', '.pt', '.pth', '.safetensors', '.key', '.pem')
