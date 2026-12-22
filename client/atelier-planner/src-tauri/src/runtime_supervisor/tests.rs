@@ -1667,11 +1667,21 @@ fn p10_2_conpty_interactive_cmd_powershell_python_and_echo_latency() {
         "ps cwd mismatch: expected {home_str}, got {ps_pwd:?} (prev={ps_out:?}, state={:?})",
         supervisor.poll_session_events("ps_int_1", ps_cur, 0).map(|p| (p.state, p.exit_code))
     );
+    // Windows Server conhost/PSReadLine on CI drops Devanagari combining marks (U+094D/U+0947) on stdin echo;
+    // verify multi-byte UTF-8 stdin with base Devanagari + CJK, then verify combining-mark output via ASCII [char].
     supervisor
-        .write_session_stdin("ps_int_1", "Write-Output ('ATELIER_UNI_' + 'नमस्ते')\r".as_bytes())
+        .write_session_stdin("ps_int_1", "Write-Output ('ATELIER_UNI_' + 'नमसत_日本語')\r".as_bytes())
         .expect("ps unicode");
-    let (ps_uni, ok_uni) = read_until("ps_int_1", &mut ps_cur, "ATELIER_UNI_नमस्ते", Duration::from_secs(15));
+    let (ps_uni, ok_uni) = read_until("ps_int_1", &mut ps_cur, "ATELIER_UNI_नमसत_日本語", Duration::from_secs(15));
     assert!(ok_uni, "powershell Unicode input/echo failed: {ps_uni:?}");
+    supervisor
+        .write_session_stdin(
+            "ps_int_1",
+            b"Write-Output ('ATELIER_CM_' + [string][char]0x0928 + [char]0x092E + [char]0x0938 + [char]0x094D + [char]0x0924 + [char]0x0947)\r",
+        )
+        .expect("ps combining unicode");
+    let (ps_cm, ok_cm) = read_until("ps_int_1", &mut ps_cur, "ATELIER_CM_नमस्ते", Duration::from_secs(15));
+    assert!(ok_cm, "powershell combining-mark output failed: {ps_cm:?}");
     let _ = supervisor.terminate_session("ps_int_1", 300);
 
     // 4. Interactive Python input()
