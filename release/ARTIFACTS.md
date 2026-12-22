@@ -1,44 +1,40 @@
-# AtelierOS v2.0.0 — Release & Store Artifacts Manifest
+# AtelierOS v2.0.1 — Release & Store Artifacts Manifest
 
-**Updated:** `2026-12-21`  
-**Published GitHub Release:** [`v2.0.0`](https://github.com/loisekk/AtelierOS/releases/tag/v2.0.0) (tag `v2.0.0` -> commit `0a5c8cb`, published `2026-12-21T15:48:30Z`, workflow run [`50835229410`](https://github.com/loisekk/AtelierOS/actions/runs/50835229410))  
-**Microsoft Store MSIX (`9MSPJGC54T24`, `2.0.0.0`):** **BUILT & VERIFIED FROM `0a5c8cb` — PENDING PARTNER CENTER UPLOAD**
+**Updated:** `2026-12-23`  
+**Published GitHub Release:** [`v2.0.1`](https://github.com/loisekk/AtelierOS/releases/tag/v2.0.1) (tag `v2.0.1` -> commit `3c6a995`, published `2026-12-22T07:26:36Z`, workflow run [`50995786529`](https://github.com/loisekk/AtelierOS/actions/runs/50995786529))  
+**Microsoft Store MSIX (`9MSPJGC54T24`, `2.0.1.0`):** **BUILT & UNPACK-VERIFIED (`001ac68`, app code identical to `3c6a995`) — PENDING PARTNER CENTER UPLOAD**
 
-## 1. Public CI-Published GitHub Release Assets (`v2.0.0` — `0a5c8cb`)
+## 1. Public CI-Published GitHub Release Assets (`v2.0.1` — `3c6a995`)
 
-All 6 assets downloaded from GitHub Releases and verified against `SHA256SUMS.txt` (`ALL_SUMS_MATCH=True`), GitHub API digests, and `scripts/install-windows.ps1 -VerifyOnly`:
+All 6 assets independently downloaded from GitHub Releases and verified against `SHA256SUMS.txt` (`ALL_SUMS_MATCH=True`), GitHub API digests, `msiexec /a` payload inspection, and `scripts/install-windows.ps1 -VerifyOnly` fetched directly from tag `v2.0.1` (`INSTALL_VERIFY_ONLY_RC=0`):
 
 | Asset | Size (B) | Signing / Authenticode | SHA-256 |
 |---|---:|---|---|
-| `AtelierOS_2.0.0_x64-setup.exe` | `12,422,794` | Minisign `.sig` (`440` B); Authenticode `NotSigned` (`FILE_VER=2.0.0`, `PROD_VER=2.0.0`) | `44A740D82E09EB3ADAA7E80BAE56D7CC1985051A5E56B7EF9175DFD320200895` |
-| `AtelierOS_2.0.0_x64-setup.exe.sig` | `440` | Minisign detached signature (matches `latest.json`) | `1CE8C514231E3D2AF33E3EEA50E77E421E20CC497FBA373B6B815CE9729899EF` |
-| `AtelierOS_2.0.0_x64_en-US.msi` | `13,570,048` | Minisign `.sig` (`440` B); Authenticode `NotSigned` | `8C87AA964AE3F2F48AC1BC9A0D5AAB7805C13C874DB9AF70D797987720919B41` |
-| `AtelierOS_2.0.0_x64_en-US.msi.sig` | `440` | Minisign detached signature | `412A6478A19062CB07023345D07611CF9FB684B081DB6EB4612A7FC5D3FCE0AD` |
-| `latest.json` | `4,269` | BOM-free UTF-8 (`version: "2.0.0"`, `pub_date: "2026-12-21T15:48:13Z"`, HTTPS URL) | `F077D229E1872ABCEFC9C6AE49C596963B2C033BB8CCE41B6328FF4C743BCDAC` |
-| `SHA256SUMS.txt` | `475` | Covers the 5 assets above | `E6E53359BF63B927562C181886D94B71B507BF7CE90F6220BF14AC4342A49519` |
+| `AtelierOS_2.0.1_x64-setup.exe` | `110,911,465` | Minisign `.sig` (`440` B); Authenticode `NotSigned` (`FILE_VER=2.0.1`, `PROD_VER=2.0.1`) | `9A4554A186AA77FD3D3BF7DF91930CD99A7DEFBEEF3868FABE8E5EF947AF6B42` |
+| `AtelierOS_2.0.1_x64-setup.exe.sig` | `440` | Minisign detached signature (matches `latest.json`) | `9CEB22346AB6C47397288E1EBD23541E4D654AA0938A26A220F21FA6F125D6FC` |
+| `AtelierOS_2.0.1_x64_en-US.msi` | `158,286,840` | Minisign `.sig` (`440` B); Authenticode `NotSigned` (`msiexec /a` verified `atelier-os.exe` `16,160,256` B `FILE_VER=2.0.1`, `python_engine\runtime\python.exe`, `adapters\base.py`, `7` `builtin_skills/`, and `PATH=C:\Windows\System32` import of all `42` modules / `89` routes) | `D25A51B1C9CC29709B4D9749351E2714AFD403176FA63477E0F00DBF5610AA45` |
+| `AtelierOS_2.0.1_x64_en-US.msi.sig` | `440` | Minisign detached signature | `C3ACE9DD43091A57A217CB0C5C532257A1FEBBE9D01C6F4A55E5EE53C9AC7600` |
+| `latest.json` | `4,668` | BOM-free UTF-8 (`version: "2.0.1"`, `pub_date: "2026-12-22T07:26:08Z"`, HTTPS URL) | `6A6766F453554655EFCB78E324B6CF2BAD7BF75164296794049F358EE40043F7` |
+| `SHA256SUMS.txt` | `475` | Covers the 5 assets above | `CDDFADE05823908130C3657C155852FF787C47BBCE9D2523677B9BFA7892A7FE` |
 
-*Zero internal executables (`atelier-os-v2.0.0-github.exe`, `atelier-os-v2.0.0-iso.exe`) were uploaded to GitHub Releases.*
+*Zero internal executables (`atelier-os-v2.0.1-iso.exe`) were uploaded to GitHub Releases. The installer size jump from `v2.0.0` (`~12–13 MB`) to `v2.0.1` (`~106–151 MB`) is the bundled self-contained PSF-signed CPython `3.12.10` Core Engine (`16,495` files, `394.04 MiB` uncompressed).*
 
-## 2. Microsoft Store MSIX (`release/microsoft-store/`, rebuilt from `0a5c8cb`)
+## 2. Microsoft Store MSIX (`release/microsoft-store/`, built from `001ac68`)
 
-| Artifact | Size (B) | Identity / Version | Binary Markers | SHA-256 |
+| Artifact | Size (B) | Identity / Version | Binary & Bundled Runtime Markers | SHA-256 |
 |---|---:|---|---|---|
-| `AtelierOS_2.0.0_x64.msix` (gitignored) | `10,519,772` | `Loisekk.AtelierOS` / `CN=B9C07C94-6A23-44C4-A8ED-170ED2203BC3` / **`2.0.0.0`** (`x64`, `runFullTrust`) | Packed & unpack-verified via `makeappx.exe` (`7` files incl. `AppxBlockMap.xml`); inner `atelier-os.exe` `14,627,840` B (`tauri_plugin_updater=0`, `GetCurrentPackageFullName=0`, `ft-store=1`, `--force-high-performance-gpu=1`, `FILE_VER=2.0.0`) | `1A9EE5719BB1BE88D0A6699A65F8C1465164C01FC2392F09998C8B0741DD8FD6` |
+| `AtelierOS_2.0.1_x64.msix` (gitignored) | `160,807,409` | `Loisekk.AtelierOS` / `CN=B9C07C94-6A23-44C4-A8ED-170ED2203BC3` / **`2.0.1.0`** (`x64`, `runFullTrust`) | Unpack-verified via `makeappx.exe`; inner `atelier-os.exe` `14,636,544` B (`FILE_VER=2.0.1`, `tauri_plugin_updater=0`, `GetCurrentPackageFullName=0`, `ft-store=1`, `--force-high-performance-gpu=1`); bundled `python_engine\runtime\python.exe` passed `PATH=C:\Windows\System32` smoke test (`3.12.10`, `routes: 89`, `modules: 42`, `builtinSkills: 7`, `adapters/base.py` present) | `A5C36D83138430DE163BB252A7C5639306A0E9DE8BD4F14B4899E0BAF30E709C` |
 
-*Prior preflight `2.0.0.0` MSIX (`D035D93C...4021`, built at `1956751` before the `cabbd8b`/`0a5c8cb` Windows 8.3 & `PSMODULEPATH` fixes) was superseded by the `0a5c8cb` rebuild above. Partner Center re-signs uploaded `.msix` packages during certification.*
+*Diff between `001ac68` and tagged `3c6a995` is strictly `2` lines in `scripts/build-python-engine.ps1` (8.3 short-path regex for CI) and `12` lines in `client/atelier-planner/src-tauri/src/runtime_supervisor/tests.rs` (Windows Server `PSReadLine` test split) — zero production app code difference. Partner Center re-signs uploaded `.msix` packages during certification.*
 
-## 3. Historical Local Preflight Artifacts (`dist/releases/v2.0.0/`, gitignored — NOT published)
+## 3. Local Verification Binary (gitignored — NOT published)
 
-Retained locally from the pre-CI preflight build (`1956751`) — superseded for public distribution by the CI-published `v2.0.0` assets in Section 1:
-- `AtelierOS_2.0.0_x64-setup.exe`: `12,271,752` B (`C39E1AABBC2C038711313B4EB4AD4233B9883F4A0570801E153E8D6DCAB038B3`)
-- `AtelierOS_2.0.0_x64_en-US.msi`: `14,557,184` B (`F961836EAB0D5DB0A30650B4E39EDF31A2B1C28632EF8A6ED93D98C65C429141`; `msiexec /a` verified `0` ML weights, inner exe `53C80E57...71BE`)
-- `atelier-os-v2.0.0-github.exe`: `16,186,368` B (`E6CBDFBF5E6941F1A44A7BDBED1A89FB50F26E10325C202C9BE244AE1F426C24`, internal build artifact)
-- `test-results/bin/atelier-os-v2.0.0-iso.exe`: `16,186,880` B (`6909601CB1DF7F9EF734E293E4766C9ABA010350704B1DA84980C7085D80D725`, `--features test-isolation`, `exit 78`)
+- `test-results/bin/atelier-os-v2.0.1-iso.exe`: `16,200,704` B (`FILE_VER=2.0.1`, `--features test-isolation`, `SHA-256: 5B0F56A6EB6CF0ADA0C39E162139D1D50A3CF6CA9A4A6A28541644FDD2B6AAC8`)
 
 ## 4. Preserved Legacy Release Artifacts
 
-- `v1.2.1` GitHub Release: https://github.com/loisekk/AtelierOS/releases/tag/v1.2.1 (untouched)
-- `v1.2.0` GitHub Release: https://github.com/loisekk/AtelierOS/releases/tag/v1.2.0 (untouched)
-- `v1.1.0` GitHub Release: https://github.com/loisekk/AtelierOS/releases/tag/v1.1.0 (untouched)
-- `v1.0.0` GitHub Release & tags (untouched)
-- Store `AtelierOS_1.2.1_x64.msix` and `AtelierOS_1.2.2_x64.msix` preserved untouched in `release/microsoft-store/`.
+- `v2.0.0` GitHub Release: https://github.com/loisekk/AtelierOS/releases/tag/v2.0.0 (tag `v2.0.0` -> `0a5c8cb`, untouched)
+  - `AtelierOS_2.0.0_x64-setup.exe` (`12,422,794` B, `44A740D82E09EB3ADAA7E80BAE56D7CC1985051A5E56B7EF9175DFD320200895`)
+  - `AtelierOS_2.0.0_x64_en-US.msi` (`13,570,048` B, `8C87AA964AE3F2F48AC1BC9A0D5AAB7805C13C874DB9AF70D797987720919B41`)
+- `v1.2.1`, `v1.2.0`, `v1.1.0`, and `v1.0.0` GitHub Releases & tags (untouched)
+- Store `AtelierOS_1.2.1_x64.msix`, `AtelierOS_1.2.2_x64.msix`, and superseded `AtelierOS_2.0.0_x64.msix` (`1A9EE571...8FD6`) preserved untouched in `release/microsoft-store/`.
